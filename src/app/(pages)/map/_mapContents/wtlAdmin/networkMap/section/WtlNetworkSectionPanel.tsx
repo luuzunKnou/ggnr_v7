@@ -1,18 +1,26 @@
 'use client'
 
-import { X } from 'lucide-react'
-import { MapFloatingPanel } from '../../../../_mapComponents/MapFloatingPanel'
+import { useEffect, useState } from 'react'
+import { MapDetailFloatingPanel } from '../../../../_mapComponents/MapDetailFloatingPanel'
+import { MAP_DETAIL_FLOAT_MINIMIZED_WIDTH } from '../../../../_mapComponents/mapDetailFloatingDock'
 import { cn } from '@/lib/utils'
 import type { SectionTab } from './useWtlNetworkSection'
-import {
-  WtlNetworkSectionSvg,
-  type SectionFeatureMark,
-  type SectionGroundPt,
-  type SectionSupplyAreaLine,
-  type SectionSupplyBandSegment,
+import type {
+  SectionFeatureMark,
+  SectionGroundPt,
+  SectionSupplyAreaLine,
+  SectionSupplyBandSegment,
 } from './wtlNetworkSectionSvg'
+import type { SectionSupplyElevRow } from './useWtlNetworkSection'
 import { WtlNetworkSectionThreeJsTab } from './WtlNetworkSectionThreeJsTab'
 import { WtlNetworkSectionChart } from './wtlNetworkSectionChart'
+import {
+  SectionFeatureLegendSkeleton,
+  type LongPipeLegendItem,
+} from './wtlNetworkSectionLegend'
+import { SECTION_PANEL_BODY_CLASS } from './wtlNetworkSectionLayout'
+
+const SECTION_PANEL_WIDTH = 'min(1100px, calc(100vw - 2rem))'
 
 type Props = {
   open: boolean
@@ -31,8 +39,16 @@ type Props = {
   enabledKeys?: string[]
   supplyAreaLines?: SectionSupplyAreaLine[]
   supplyAreaBands?: SectionSupplyBandSegment[]
+  supplyElevComposition?: SectionSupplyElevRow[]
+  minimized?: boolean
+  pinPosition?: { top: number; left: number } | null
+  onMinimizedChange?: (minimized: boolean) => void
   onClose: () => void
   onRedraw: () => void
+  /** 데이터 범례 항목 — 시설목록 행 선택과 동일 */
+  onLegendItemSelect?: (item: LongPipeLegendItem) => void
+  /** 범례 체크 해제로 선택 해제 시 지도 하이라이트도 끔 */
+  onLegendHighlightClear?: () => void
 }
 
 export function WtlNetworkSectionPanel({
@@ -47,142 +63,153 @@ export function WtlNetworkSectionPanel({
   groundMax = [],
   features,
   totalLengthM,
-  lineLonLat,
+  lineLonLat: _lineLonLat,
   line3857 = null,
   enabledKeys = [],
   supplyAreaLines: _supplyAreaLines = [],
   supplyAreaBands = [],
+  supplyElevComposition = [],
+  minimized = false,
+  pinPosition = null,
+  onMinimizedChange,
   onClose,
   onRedraw,
+  onLegendItemSelect,
+  onLegendHighlightClear,
 }: Props) {
+  /** 3D는 첫 진입 후 유지 — 탭 전환마다 씬·조회 재생성 방지 (횡·종단 캐시와 동일 의도) */
+  const [keepThreeJs, setKeepThreeJs] = useState(tab === 'threejs')
+  useEffect(() => {
+    if (tab === 'threejs') setKeepThreeJs(true)
+  }, [tab])
+  useEffect(() => {
+    if (!lineReady) setKeepThreeJs(false)
+  }, [lineReady])
+
   if (!open) return null
 
   const footer =
-    tab === 'cross'
-      ? '횡단: 레거시 횡단면도와 동일(개략 지표면·심도·관경 원). 켜진 레이어만.'
-      : tab === 'long'
-        ? '종단: 밑변=절단선, X=옆면(깊이), 사각형 안 표고·관. 켜진 레이어만.'
-        : tab === 'crossChart'
-          ? '횡단(차트): Chart.js 지형 선·관/시설 점·하단 간트. 켜진 레이어만.'
-          : tab === 'longChart'
-            ? '종단(차트): 지형·관 + 표고별 구역/분구/블록 구성 비율 차트 비교. 켜진 레이어만.'
-            : tab === 'threejs'
-              ? 'ThreeJs: 지형(단면도) + 켜진 레이어 도형으로 CAD 종·횡단 생성.'
-              : '기존: 작업 전 예시 지형 SVG(원본 모달과 동일).'
+    tab === 'crossChart'
+      ? '절단선 방향의 지반고·관로·시설과 급수구역 구성을 봅니다.'
+      : tab === 'longChart'
+        ? '절단 깊이축의 지반고·관로·시설과 표고별 구역·분구·블록 구성을 봅니다.'
+        : '절단 구간 지형과 관로·시설을 3D로 확인합니다.'
+
+  const sectionTitle = lineReady
+    ? `절단선 ${totalLengthM.toFixed(0)} m`
+    : '절단선 기준 단면'
 
   return (
-    <MapFloatingPanel
-      viewport
-      width="min(760px, calc(100vw - 2rem))"
-      maxHeight="88vh"
+    <MapDetailFloatingPanel
+      layer="단면도"
+      title={sectionTitle}
+      hideTitleWhenMinimized
+      minimized={minimized}
+      onMinimizedChange={onMinimizedChange}
+      onClose={onClose}
+      pinPosition={pinPosition}
+      width={SECTION_PANEL_WIDTH}
+      minimizedWidth={MAP_DETAIL_FLOAT_MINIMIZED_WIDTH}
+      maxHeight="94vh"
       defaultPosition={{ top: 72, right: 24 }}
-      /** 시설목록 상세보기(z=10050)보다 위 */
-      style={{ zIndex: 10100 }}
-      header={
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-semibold text-foreground">단면도</div>
-            <div className="truncate text-[11px] text-muted-foreground">
-              {lineReady
-                ? `절단선 ${totalLengthM.toFixed(0)} m · 시설 ${features.length}건`
-                : '절단선 기준 단면'}
-            </div>
-          </div>
-          <button
-            type="button"
-            className="inline-flex h-7 shrink-0 cursor-pointer items-center rounded border border-border px-2 text-[11px] text-foreground hover:bg-muted"
-            title="다시 그리기"
-            onClick={onRedraw}
-          >
-            다시 그리기
-          </button>
-          <button
-            type="button"
-            className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-muted"
-            title="닫기"
-            aria-label="닫기"
-            onClick={onClose}
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+      headerActions={
+        <button
+          type="button"
+          className="inline-flex h-7 shrink-0 cursor-pointer items-center rounded border border-border px-2 text-[11px] text-foreground hover:bg-muted"
+          title="다시 그리기"
+          onClick={onRedraw}
+        >
+          다시 그리기
+        </button>
       }
     >
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex shrink-0 gap-1 border-b border-border px-3 pt-2">
-          {(
-            [
-              { id: 'cross' as const, label: '횡단면도' },
-              { id: 'long' as const, label: '종단면도' },
-              { id: 'crossChart' as const, label: '횡단면도(차트형태)' },
-              { id: 'longChart' as const, label: '종단면도(차트형태)' },
-              { id: 'threejs' as const, label: 'ThreeJs' },
-              { id: 'prev' as const, label: '기존' },
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              title={t.label}
-              className={cn(
-                'cursor-pointer border-b-2 px-3 py-1.5 text-[12px] font-medium',
-                tab === t.id
-                  ? 'border-primary text-primary'
-                  : 'border-transparent text-muted-foreground hover:text-foreground'
-              )}
-              onClick={() => onTabChange(t.id)}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="min-h-0 flex-1 overflow-auto p-3">
-          {tab === 'threejs' ? (
-            !lineReady || !line3857 || line3857.length < 2 ? (
-              <p className="py-10 text-center text-[12px] text-muted-foreground">
-                절단선 데이터가 없습니다.
-              </p>
-            ) : (
-              <WtlNetworkSectionThreeJsTab
-                line3857={line3857}
-                enabledKeys={enabledKeys}
-              />
-            )
-          ) : loading ? (
-            <p className="py-10 text-center text-[12px] text-muted-foreground">등고·시설 조회 중…</p>
-          ) : error ? (
-            <p className="py-10 text-center text-[12px] text-destructive">{error}</p>
-          ) : !lineReady ? (
-            <p className="py-10 text-center text-[12px] text-muted-foreground">절단선 데이터가 없습니다.</p>
-          ) : tab === 'crossChart' || tab === 'longChart' ? (
-            <WtlNetworkSectionChart
-              mode={tab}
-              ground={ground}
-              groundMin={groundMin}
-              groundMax={groundMax}
-              features={features}
-              totalLengthM={totalLengthM}
-              supplyAreaBands={supplyAreaBands}
-            />
-          ) : (
-            <WtlNetworkSectionSvg
-              mode={tab}
-              ground={ground}
-              groundMin={groundMin}
-              groundMax={groundMax}
-              features={features}
-              totalLengthM={totalLengthM}
-              lineLonLat={lineLonLat}
-              supplyAreaBands={supplyAreaBands}
-            />
-          )}
-        </div>
-
-        <div className="shrink-0 border-t border-border px-3 py-2 text-[11px] text-muted-foreground">
-          {footer}
-        </div>
+      <div className="flex shrink-0 gap-1 border-b border-border px-3 pt-2">
+        {(
+          [
+            { id: 'crossChart' as const, label: '횡단면도' },
+            { id: 'longChart' as const, label: '종단면도' },
+            { id: 'threejs' as const, label: '3D' },
+          ] as const
+        ).map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            title={t.label}
+            className={cn(
+              'cursor-pointer border-b-2 px-3 py-1.5 text-xs font-medium',
+              tab === t.id
+                ? 'border-primary text-primary'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
+            )}
+            onClick={() => onTabChange(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
-    </MapFloatingPanel>
+
+      <div className={cn('overflow-hidden p-3', SECTION_PANEL_BODY_CLASS)}>
+        {tab !== 'threejs' ? (
+          loading ? (
+            <div className="flex h-full min-h-0 gap-2 overflow-hidden rounded border-2 border-border bg-background p-2">
+              <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center">
+                <p className="text-center text-xs text-muted-foreground">
+                  등고·시설 조회 중…
+                </p>
+              </div>
+              <SectionFeatureLegendSkeleton />
+            </div>
+          ) : error ? (
+            <p className="py-10 text-center text-xs text-destructive">
+              {error}
+            </p>
+          ) : !lineReady ? (
+            <p className="py-10 text-center text-xs text-muted-foreground">
+              절단선 데이터가 없습니다.
+            </p>
+          ) : (
+            <WtlNetworkSectionChart
+              mode={tab === 'longChart' ? 'longChart' : 'crossChart'}
+              ground={ground}
+              groundMin={groundMin}
+              groundMax={groundMax}
+              features={features}
+              totalLengthM={totalLengthM}
+              supplyAreaBands={supplyAreaBands}
+              supplyElevComposition={supplyElevComposition}
+              onLegendItemSelect={onLegendItemSelect}
+              onLegendHighlightClear={onLegendHighlightClear}
+            />
+          )
+        ) : !lineReady || !line3857 || line3857.length < 2 ? (
+          <p className="py-10 text-center text-xs text-muted-foreground">
+            절단선 데이터가 없습니다.
+          </p>
+        ) : null}
+
+        {(keepThreeJs || tab === 'threejs') &&
+        lineReady &&
+        line3857 &&
+        line3857.length >= 2 ? (
+          <div
+            className={cn(
+              'h-full min-h-0',
+              tab !== 'threejs' && 'hidden'
+            )}
+            aria-hidden={tab !== 'threejs'}
+          >
+            <WtlNetworkSectionThreeJsTab
+              line3857={line3857}
+              enabledKeys={enabledKeys}
+              onLegendItemSelect={onLegendItemSelect}
+            />
+          </div>
+        ) : null}
+      </div>
+
+      <div className="shrink-0 border-t border-border px-3 py-2 text-[11px] text-muted-foreground">
+        {footer}
+      </div>
+    </MapDetailFloatingPanel>
   )
 }

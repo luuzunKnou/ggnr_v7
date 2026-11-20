@@ -64,7 +64,7 @@
         </sld:Rule>
         <sld:Rule>
           <sld:Name>Name</sld:Name>
-          <sld:Title>d_wtl_pipe_lm_label</sld:Title>
+          <sld:Title>wtl_pipe_lm_label</sld:Title>
           <sld:Abstract>Abstract</sld:Abstract>
           <ogc:Filter>
             <ogc:And>
@@ -161,7 +161,7 @@
         </sld:Rule>
         <sld:Rule>
           <sld:Name>flow_arrow</sld:Name>
-          <sld:Title>d_wtl_pipe_lm_arrow</sld:Title>
+          <sld:Title>wtl_pipe_lm_arrow</sld:Title>
           <ogc:Filter>
             <ogc:And>
               <ogc:PropertyIsLessThanOrEqualTo>
@@ -235,7 +235,7 @@
                   </sld:CssParameter>
                 </sld:Stroke>
               </sld:Mark>
-              <sld:Size>
+              <sld:Size><ogc:Function name="if_then_else"><ogc:Function name="greaterThan"><ogc:Function name="env"><ogc:Literal>ignore_scale</ogc:Literal><ogc:Literal>0</ogc:Literal></ogc:Function><ogc:Literal>0</ogc:Literal></ogc:Function><ogc:Literal>18</ogc:Literal>
                 <ogc:Function name="if_then_else">
                   <ogc:Function name="greaterThan">
                     <ogc:Function name="env">
@@ -264,7 +264,7 @@
                     <ogc:Literal>4</ogc:Literal>
                   </ogc:Function>
                 </ogc:Function>
-              </sld:Size>
+              </ogc:Function></sld:Size>
               <sld:Rotation>
                 <ogc:Function name="endAngle">
                   <ogc:PropertyName>geom</ogc:PropertyName>
@@ -275,7 +275,7 @@
         </sld:Rule>
         <sld:Rule>
           <sld:Name>Name</sld:Name>
-          <sld:Title>d_wtl_pipe_lm_saa917</sld:Title>
+          <sld:Title>wtl_pipe_lm_saa917</sld:Title>
           <sld:Abstract>Abstract</sld:Abstract>
           <ogc:Filter>
             <ogc:And>
@@ -330,7 +330,7 @@
         </sld:Rule>
         <sld:Rule>
           <sld:Name>Name</sld:Name>
-          <sld:Title>d_wtl_pipe_lm_saa917_label</sld:Title>
+          <sld:Title>wtl_pipe_lm_saa917_label</sld:Title>
           <sld:Abstract>Abstract</sld:Abstract>
           <ogc:Filter>
             <ogc:And>
@@ -427,7 +427,7 @@
         </sld:Rule>
         <sld:Rule>
           <sld:Name>Name</sld:Name>
-          <sld:Title>d_wtl_pipe_lm_stddip</sld:Title>
+          <sld:Title>wtl_pipe_lm_stddip</sld:Title>
           <sld:Abstract>Abstract</sld:Abstract>
           <ogc:Filter>
             <ogc:And>
@@ -481,7 +481,7 @@
         </sld:Rule>
         <sld:Rule>
           <sld:Name>Name</sld:Name>
-          <sld:Title>d_wtl_pipe_lm_stddip_label</sld:Title>
+          <sld:Title>wtl_pipe_lm_stddip_label</sld:Title>
           <sld:Abstract>Abstract</sld:Abstract>
           <ogc:Filter>
             <ogc:And>
@@ -578,7 +578,7 @@
         </sld:Rule>
         <sld:Rule>
           <sld:Name>flow_arrow</sld:Name>
-          <sld:Title>d_wtl_pipe_lm_stddip_arrow</sld:Title>
+          <sld:Title>wtl_pipe_lm_stddip_arrow</sld:Title>
           <ogc:Filter>
             <ogc:And>
               <ogc:PropertyIsGreaterThan>
@@ -652,7 +652,7 @@
                   </sld:CssParameter>
                 </sld:Stroke>
               </sld:Mark>
-              <sld:Size>
+              <sld:Size><ogc:Function name="if_then_else"><ogc:Function name="greaterThan"><ogc:Function name="env"><ogc:Literal>ignore_scale</ogc:Literal><ogc:Literal>0</ogc:Literal></ogc:Function><ogc:Literal>0</ogc:Literal></ogc:Function><ogc:Literal>18</ogc:Literal>
                 <ogc:Function name="if_then_else">
                   <ogc:Function name="greaterThan">
                     <ogc:Function name="env">
@@ -681,7 +681,7 @@
                     <ogc:Literal>4</ogc:Literal>
                   </ogc:Function>
                 </ogc:Function>
-              </sld:Size>
+              </ogc:Function></sld:Size>
               <sld:Rotation>
                 <ogc:Function name="endAngle">
                   <ogc:PropertyName>geom</ogc:PropertyName>
@@ -692,7 +692,7 @@
         </sld:Rule>
         <sld:Rule>
           <sld:Name>Name</sld:Name>
-          <sld:Title>d_wtl_pipe_lm_stddip_saa917</sld:Title>
+          <sld:Title>wtl_pipe_lm_stddip_saa917</sld:Title>
           <sld:Abstract>Abstract</sld:Abstract>
           <ogc:Filter>
             <ogc:And>
@@ -747,7 +747,7 @@
         </sld:Rule>
         <sld:Rule>
           <sld:Name>Name</sld:Name>
-          <sld:Title>d_wtl_pipe_lm_stddip_saa917_label</sld:Title>
+          <sld:Title>wtl_pipe_lm_stddip_saa917_label</sld:Title>
           <sld:Abstract>Abstract</sld:Abstract>
           <ogc:Filter>
             <ogc:And>

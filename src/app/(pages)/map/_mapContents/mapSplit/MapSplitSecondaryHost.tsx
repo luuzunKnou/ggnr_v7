@@ -14,11 +14,13 @@ import { createBasicSectionLayers } from '../../_mapComponents/layerFactory/basi
 import { createJimokLayers } from '../../_mapComponents/layerFactory/jimokLayerFactory';
 import { createOwnershipLayers } from '../../_mapComponents/layerFactory/ownershipLayerFactory';
 import { createThematicMapLayers } from '../../_mapComponents/layerFactory/thematicMapLayerFactory';
+import { createUndergroundFacilityLayers } from '../../_mapComponents/layerFactory/undergroundFacilityLayerFactory';
 import { createSafetydataMapLayers } from '../../_mapComponents/layerFactory/safetydataMapLayerFactory';
 import { createServiceLayer } from '../../_mapComponents/layerFactory/serviceLayerFactory';
 import { bindMapGeometryStackOrder, mergeDefineLayerShpTypesIntoGeometryMap } from '@/lib/mapLayerGeometryOrder';
 import tables from '@/config/defineLayer/tables.json';
 import { useBackgroundLayer } from '../../_mapComponents/hooks/useBackgroundLayer';
+import { useBackgroundLabelLayer } from '../../_mapComponents/hooks/useBackgroundLabelLayer';
 import { FALLBACK_BACKGROUND_MAP_ID } from '../../_mapComponents/mapControlPanel/backgroundMapSelector';
 import { syncSecondaryLayersFromPrimary } from './syncSecondaryLayersFromPrimary';
 import {
@@ -77,6 +79,7 @@ export function MapSplitSecondaryHost({ active }: MapSplitSecondaryHostProps) {
         ...createJimokLayers(),
         ...createOwnershipLayers(),
         ...createThematicMapLayers(),
+        ...createUndergroundFacilityLayers(),
         ...createSafetydataMapLayers(),
       ],
       view: new View({
@@ -128,6 +131,10 @@ export function MapSplitSecondaryHost({ active }: MapSplitSecondaryHostProps) {
   useBackgroundLayer(
     secondaryReady ? secondaryMap : null,
     secondaryBackgroundId
+  );
+  useBackgroundLabelLayer(
+    secondaryReady ? secondaryMap : null,
+    mapContext?.mapBackgroundLabelVisible ?? true
   );
 
   // 레이어 visible/params + 동적(API) 레이어 미러
@@ -193,7 +200,7 @@ export function MapSplitSecondaryHost({ active }: MapSplitSecondaryHostProps) {
       <div ref={containerRef} className="h-full w-full [&_.ol-viewport]:bg-black" />
       {/* 우측 분할지도 중앙 마크 — 좌측과 동일 (주황 크로스헤어) */}
       <div
-        className="pointer-events-none absolute left-1/2 top-1/2 z-[5] flex -translate-x-1/2 -translate-y-1/2 items-center justify-center"
+        className="pointer-events-none absolute left-1/2 top-1/2 z-[1] flex -translate-x-1/2 -translate-y-1/2 items-center justify-center"
         aria-hidden
       >
         <Crosshair

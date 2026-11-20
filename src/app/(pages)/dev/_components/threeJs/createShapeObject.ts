@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { createCadDimensions, setCadDimensionsVisible } from './cadDimensions';
-import { createGroundContourOverlay } from './groundContours';
 import { createGroundElevMarkers } from './groundElevMarkers';
 import { createGroundRiverOverlay } from './groundRivers';
 import { createPipesOverlay } from './groundPipes';
@@ -8,6 +7,7 @@ import { createManholesOverlay } from './groundManholes';
 import {
   createInterpolatedGroundParts,
   createSectionRectGroundParts,
+  extractHighVariationEdgePositions,
 } from './groundInterpolatedMesh';
 import { getWtlLayerShapeDef } from '@/lib/wtlLayerShapeDefs';
 import { shapeHalfExtentY } from './shapeCatalog';
@@ -248,6 +248,7 @@ function buildGround(props: ShapeProps): THREE.Group {
       fillMaterial(props.color || '#84cc16', Math.max(props.opacity, 0.15), THREE.DoubleSide)
     );
     mesh.userData.isFill = true;
+    mesh.userData.isGroundSurface = true;
     group.add(mesh);
     const rimPts = [
       new THREE.Vector3(-halfU, 0.01, -halfU),
@@ -264,7 +265,7 @@ function buildGround(props: ShapeProps): THREE.Group {
     return group;
   }
 
-  // 윗면만 색상 채움 + 아랫면·옆면 외곽선
+  // 윗면 채움 + 윗·아랫면 외곽 + (두께 시) 네 모서리 세로 — 옆면 세로 밀집은 없음
   // 범위: AA 정사각 / 단면: 절단선 중심 ±halfWidth 띠 (관로 조회 polygon과 동일)
   const thicknessM = Math.max(0, props.height ?? 0);
   const sectionLine =
@@ -278,21 +279,45 @@ function buildGround(props: ShapeProps): THREE.Group {
 
   const colorHex = props.color || '#84cc16';
   const groundOpacity = Math.max(0, Math.min(1, props.opacity ?? 0.35));
-  const topMat = fillMaterial(
-    colorHex,
-    groundOpacity > 0 ? groundOpacity : 0.01,
-    THREE.DoubleSide
-  );
-  topMat.wireframe = false;
-  // 반투명 지형: 깊이쓰기 끄면 상단 채움이 구멍처럼 비는 현상 완화
-  if (groundOpacity < 0.99) {
-    topMat.depthWrite = false;
+  const texUrl = props.groundMapTextureUrl?.trim() || '';
+  let topMat: THREE.Material;
+  if (texUrl) {
+    const map = new THREE.TextureLoader().load(texUrl);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 8;
+    map.needsUpdate = true;
+    // 항공 사진 — 조명 영향 없이 지도 색 그대로 (초록 반투명 덮개 없음)
+    const basic = new THREE.MeshBasicMaterial({
+      map,
+      color: 0xffffff,
+      transparent: false,
+      opacity: 1,
+      depthWrite: true,
+      side: THREE.DoubleSide,
+    });
+    basic.userData.groundMapTexture = map;
+    topMat = basic;
+  } else {
+    const std = fillMaterial(
+      colorHex,
+      groundOpacity > 0 ? groundOpacity : 0.01,
+      THREE.DoubleSide
+    );
+    // 반투명 지형: 깊이쓰기 끄면 상단 채움이 구멍처럼 비는 현상 완화
+    if (groundOpacity < 0.99) {
+      std.depthWrite = false;
+    }
+    std.wireframe = false;
+    topMat = std;
   }
   const topMesh = new THREE.Mesh(parts.topGeo, topMat);
   topMesh.userData.isFill = true;
+  topMesh.userData.isGroundSurface = true;
   topMesh.renderOrder = 1;
   group.add(topMesh);
 
+  const rimColor = edgeColor(colorHex);
+  // 기존 영역 외곽선
   if (parts.outlinePositions.length >= 6) {
     const outlineGeo = new THREE.BufferGeometry();
     outlineGeo.setAttribute(
@@ -302,17 +327,36 @@ function buildGround(props: ShapeProps): THREE.Group {
     const outline = new THREE.LineSegments(
       outlineGeo,
       new THREE.LineBasicMaterial({
-        color: edgeColor(colorHex),
+        color: rimColor,
         depthTest: true,
       })
     );
     markEdgeOnly(outline);
     group.add(outline);
   }
-
-  // 등고·지반고·하천 — 범위(정사각) 발자국일 때만 (단면 사각형 메시와 격자 등고는 경계 불일치)
+  // 기복·경사 변화가 큰 면 경계만 추가 테두리 (전체 메시 조각 X)
+  // 2번째 인자(도): 작을수록 기복 테두리 더 많이 표시 (예: 8→많음, 20→적음)
+  const creasePos = extractHighVariationEdgePositions(parts.topGeo, 8.5);
+  if (creasePos.length >= 6) {
+    const creaseGeo = new THREE.BufferGeometry();
+    creaseGeo.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(creasePos, 3)
+    );
+    const crease = new THREE.LineSegments(
+      creaseGeo,
+      new THREE.LineBasicMaterial({
+        color: rimColor,
+        depthTest: true,
+        transparent: true,
+        opacity: 0.9,
+      })
+    );
+    markEdgeOnly(crease);
+    group.add(crease);
+  }
+  // 지반고·하천 — 범위(정사각) 발자국일 때만
   if (!sectionLine) {
-    group.add(createGroundContourOverlay(field));
     group.add(createGroundElevMarkers(field));
     group.add(
       createGroundRiverOverlay(field, {
@@ -369,6 +413,7 @@ function buildPipe(props: ShapeProps): THREE.Group {
   }
 
   if (props.pipeSegments?.length && cx != null && cy != null) {
+    const pipeDef = getWtlLayerShapeDef(props.kind);
     // 범위·단면 동일 — API 범위 클립만 사용 (클라이언트 단면 재클립 없음)
     group.add(
       createPipesOverlay({
@@ -379,6 +424,7 @@ function buildPipe(props: ShapeProps): THREE.Group {
         opacity: props.opacity ?? 0.92,
         surface: hasField ? 'field' : 'zero',
         field: hasField ? field : null,
+        layerKorName: pipeDef?.label ?? props.kind,
       })
     );
   }
@@ -386,7 +432,7 @@ function buildPipe(props: ShapeProps): THREE.Group {
   return group;
 }
 
-/** POINT(ps) 시설 — 지표→지상 원통. 윗면 SLD SVG 심볼 */
+/** POINT(ps) 시설 — 지표→지상 직육면체. 윗면 SLD SVG 심볼 */
 function buildManhole(props: ShapeProps): THREE.Group {
   const group = new THREE.Group();
   const field = props.manhHeightField;
@@ -439,6 +485,7 @@ function buildManhole(props: ShapeProps): THREE.Group {
         opacity: props.opacity ?? 0.9,
         field: hasField ? field : null,
         symbolStyleName: def?.styleName ?? props.kind,
+        layerKorName: def?.label ?? props.kind,
       })
     );
   }

@@ -33,7 +33,7 @@ import * as roadVideoTrackService from './roadVideoTrackService';
 import * as roadNetworkService from './roadNetworkService';
 import * as wtlNetworkService from './wtlNetworkService';
 import * as wtlFacilityService from './wtlFacilityService';
-import * as swlNetworkService from './swlNetworkService';
+import * as wtlRequestService from './wtlRequestService';
 import * as wtlOutageService from './wtlOutageService';
 import * as wtlLeakService from './wtlLeakService';
 import * as wtlSupplyPathService from './wtlSupplyPathService';
@@ -56,10 +56,13 @@ import * as integrationService from './integrationService';
 import * as fileConverterService from './fileConverterService';
 import * as pdfToJpgService from './pdfToJpgService';
 import * as shpToDxfService from './shpToDxfService';
+import * as layerCadExportService from './layerCadExportService';
+import * as layerCompareService from './layerCompareService';
 import * as ocrMigrationService from './ocrMigrationService';
 import * as layerRowService from './layerRowService';
 import * as layerExtraService from './layerExtraService';
 import * as gcpService from './gcpService';
+import * as cadastralControlPointService from './cadastralControlPointService';
 import * as mapAnalyseService from './mapAnalyseService';
 import * as elevationService from './elevationService';
 import * as floodRiskService from './floodRiskService';
@@ -93,7 +96,13 @@ import * as systemControlService from './systemControlService';
 import * as splitLayerService from './splitLayerService';
 import * as dashboardStatsService from './dashboardStatsService';
 import * as detailWondoService from './detailWondoService';
+import * as digitalMapService from './digitalMapService';
+import * as drawingDisplayService from './drawingDisplayService';
+import * as landArchiveService from './landArchiveService';
 import * as individualLandPriceService from './individualLandPriceService';
+import * as odorSensorService from './odorSensorService';
+import * as realTransactionPriceService from './realTransactionPriceService';
+import * as smallPublicService from './smallPublicService';
 
 export {
   configService,
@@ -130,7 +139,7 @@ export {
   roadNetworkService,
   wtlNetworkService,
   wtlFacilityService,
-  swlNetworkService,
+  wtlRequestService,
   wtlOutageService,
   wtlLeakService,
   wtlSupplyPathService,
@@ -153,10 +162,13 @@ export {
   fileConverterService,
   pdfToJpgService,
   shpToDxfService,
+  layerCadExportService,
+  layerCompareService,
   ocrMigrationService,
   layerRowService,
   layerExtraService,
   gcpService,
+  cadastralControlPointService,
   mapAnalyseService,
   elevationService,
   floodRiskService,
@@ -187,5 +199,11 @@ export {
   splitLayerService,
   dashboardStatsService,
   detailWondoService,
+  digitalMapService,
+  drawingDisplayService,
+  landArchiveService,
   individualLandPriceService,
+  odorSensorService,
+  realTransactionPriceService,
+  smallPublicService,
 };

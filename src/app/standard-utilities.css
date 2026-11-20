@@ -28,12 +28,61 @@
   @apply flex min-h-0 flex-1 flex-col bg-background;
 }
 
+/**
+ * 지도 우측 메뉴 버튼·확장 패널(배경지도·주제도 등) 공통 표면.
+ * 라이트/다크 모두 opacity-90 — dark:opacity-100 금지(모달만 불투명해지는 원인).
+ */
+@utility standard-map-float-surface {
+  @apply rounded-[5px] border border-slate-200 bg-white/95 opacity-90 shadow-lg backdrop-blur-sm dark:border-white/10 dark:bg-black/95 dark:text-white/90;
+}
+
+/** 지도 플로팅·우측 메뉴 모달 헤더 (배경지도 그룹 헤더와 동일 톤) */
+@utility standard-map-float-header {
+  @apply flex w-full cursor-pointer items-center justify-between bg-slate-100 px-3 py-2 text-[13px] font-medium text-primary transition-colors hover:bg-slate-200 dark:bg-white/10 dark:text-white/90 dark:hover:bg-white/15 dark:hover:text-white;
+}
+
+@utility standard-map-float-header-title {
+  @apply truncate font-medium;
+}
+
+@utility standard-map-float-header-close {
+  @apply cursor-pointer rounded p-0.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-white/10 dark:hover:text-white;
+}
+
+@utility standard-map-float-row-hover {
+  @apply transition-colors hover:bg-slate-50 dark:hover:bg-white/10;
+}
+
 @utility standard-panel-header {
   @apply flex min-h-10.25 shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5;
 }
 
 @utility standard-panel-title {
   @apply text-sm font-semibold text-foreground;
+}
+
+/**
+ * 상세 플로팅·패널 헤더 제목 블록.
+ * 펼침: 위 레이어 / 아래 title. 최소화: 가로 flex(layer + title).
+ */
+@utility standard-detail-float-heading {
+  @apply min-w-0 flex-1;
+}
+
+@utility standard-detail-float-heading-min {
+  @apply flex min-w-0 max-w-56 flex-1 items-center gap-1.5 pr-1;
+}
+
+@utility standard-detail-float-layer {
+  @apply block truncate text-[11px] font-normal text-muted-foreground;
+}
+
+@utility standard-detail-float-title {
+  @apply block truncate text-xs font-medium text-foreground;
+}
+
+@utility standard-detail-float-title-below {
+  @apply mt-0.5 block truncate text-xs font-medium text-foreground;
 }
 
 @utility standard-panel-close {
@@ -58,7 +107,7 @@
 
 /** 목록 패널 필터 select — villagePatrol과 동일 높이·글자, 너비만 축소 */
 @utility standard-filter-select {
-  @apply max-w-[5.5rem] shrink-0 cursor-pointer rounded-md border border-border bg-background px-2 py-1.5 text-xs text-foreground outline-none scheme-light dark:scheme-dark;
+  @apply max-w-22 shrink-0 cursor-pointer rounded-md border border-border bg-background px-2 py-1.5 text-xs text-foreground outline-none scheme-light dark:scheme-dark;
 }
 
 @utility standard-filter-chips {
@@ -92,7 +141,7 @@
 }
 
 @utility standard-table-thead {
-  @apply sticky top-0 z-[1] bg-muted;
+  @apply sticky top-0 z-1 bg-muted;
   box-shadow: 0 1px 0 0 var(--border);
 }
 
@@ -106,14 +155,14 @@
   @apply w-full min-w-0 table-fixed border-collapse text-left text-[11px];
 }
 
-/** 확장패널 내 목록 테이블 헤더 — 기본정보 라벨 톤 */
+/** 확장패널 내 목록 테이블 헤더 — 기본정보(attr-label)와 동일 톤 */
 @utility standard-detail-table-thead {
-  @apply sticky top-0 z-[1] bg-slate-100 dark:bg-muted;
+  @apply sticky top-0 z-1 bg-muted;
   box-shadow: 0 1px 0 0 var(--border);
 }
 
 @utility standard-detail-table-th {
-  @apply h-8 max-w-0 truncate align-middle border-b-0 bg-slate-100 px-2 py-0 text-[11px] font-medium leading-none text-slate-500 dark:bg-muted dark:text-muted-foreground;
+  @apply h-8 max-w-0 truncate align-middle border-b-0 bg-muted px-2 py-0 text-[11px] font-semibold leading-none text-foreground/90;
   box-shadow: inset 0 -2px 0 0 var(--border);
 }
 
@@ -357,7 +406,7 @@
 }
 
 @utility standard-detail-attr-table {
-  /* 라벨 열 ~120px — roadInfra 기본정보와 유사 */
+  /* 라벨 열 ~120px — roadInfra 기본정보와 유사 (div+grid) */
   @apply grid grid-cols-[7.5rem_minmax(0,1fr)] overflow-hidden rounded border border-border;
 
   /* 마지막 행 border-b는 바깥 테두리와 겹치므로 제거 (.contents 래퍼 / 직접 자식 둘 다) */
@@ -370,16 +419,70 @@
   }
 }
 
+/* table/th/td 상세 속성 — div grid와 동일 외형 */
+table.standard-detail-attr-table {
+  display: table;
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  overflow: hidden;
+  border-radius: var(--radius-sm, 0.25rem);
+  border: 1px solid var(--border);
+}
+
+table.standard-detail-attr-table th.standard-detail-attr-label {
+  width: 7.5rem;
+  white-space: normal;
+  word-break: keep-all;
+  text-align: left;
+  vertical-align: top;
+  font-weight: 600;
+  /* 시설목록 standard-table-th / thead 와 동일 톤 */
+  background-color: var(--muted);
+  color: color-mix(in oklab, var(--foreground) 90%, transparent);
+}
+
+/* 1row 2필드 — 두 번째 th 좌측 구분선 */
+table.standard-detail-attr-table th.standard-detail-attr-label:not(:first-child) {
+  border-left: 1px solid var(--border);
+}
+
+table.standard-detail-attr-table td.standard-detail-attr-value {
+  vertical-align: top;
+}
+
+table.standard-detail-attr-table tr:last-child > .standard-detail-attr-cell-border {
+  border-bottom-width: 0;
+}
+
 @utility standard-detail-attr-empty {
   @apply overflow-hidden rounded border border-border px-2.5 py-3 text-[11px] text-muted-foreground;
 }
 
 @utility standard-detail-attr-label {
-  @apply whitespace-nowrap bg-slate-100 px-2 py-1.5 text-[11px] font-medium text-slate-500 dark:bg-muted dark:text-muted-foreground;
+  /* 시설목록 thead(bg-muted) · th(text-foreground/90) 톤과 맞춤 */
+  @apply whitespace-nowrap border-r border-border bg-muted px-2 py-1.5 text-[11px] font-semibold text-foreground/90;
 }
 
 @utility standard-detail-attr-value {
   @apply min-w-0 break-all bg-background px-2 py-1.5 text-[11px] text-slate-900 dark:text-foreground;
+}
+
+/** 상세 값 — 제목 필드 강조. 값 칸 글자색보다 라이트·다크 모두 우선 */
+@utility standard-detail-attr-value-title {
+  @apply font-medium text-primary;
+}
+
+.standard-detail-attr-value.standard-detail-attr-value-title,
+.dark .standard-detail-attr-value.standard-detail-attr-value-title {
+  font-weight: 500;
+  color: var(--primary);
+}
+
+td.standard-detail-attr-value.standard-detail-attr-value-title,
+.dark td.standard-detail-attr-value.standard-detail-attr-value-title {
+  font-weight: 500;
+  color: var(--primary);
 }
 
 @utility standard-detail-attr-cell-border {
@@ -423,7 +526,7 @@
 }
 
 @utility standard-detail-address-card {
-  @apply flex min-h-[40px] w-full min-w-0 flex-1 items-center justify-start gap-1.5 rounded border border-border bg-background px-1.5 py-1.5 text-left text-[11px] font-medium leading-tight text-foreground transition-colors hover:bg-muted/50;
+  @apply flex min-h-10 w-full min-w-0 flex-1 items-center justify-start gap-1.5 rounded border border-border bg-background px-1.5 py-1.5 text-left text-[11px] font-medium leading-tight text-foreground transition-colors hover:bg-muted/50;
 }
 
 @utility standard-detail-address-card-selected {
@@ -435,7 +538,7 @@
 }
 
 @utility standard-detail-address-remove-btn {
-  @apply inline-flex h-[40px] w-8 shrink-0 items-center justify-center rounded border border-border text-muted-foreground hover:bg-destructive/10 hover:text-destructive;
+  @apply inline-flex h-10 w-8 shrink-0 items-center justify-center rounded border border-border text-muted-foreground hover:bg-destructive/10 hover:text-destructive;
 }
 
 @utility standard-detail-extra-drag-hint {
@@ -455,7 +558,7 @@
 }
 
 @utility standard-detail-extra-name-box {
-  @apply w-[100px] shrink-0;
+  @apply w-25 shrink-0;
 }
 
 @utility standard-detail-extra-icon-btn {
@@ -463,11 +566,11 @@
 }
 
 @utility standard-detail-extra-add-btn {
-  @apply flex h-7 min-w-0 max-w-[9.5rem] flex-1 basis-0 items-center justify-center gap-1 whitespace-nowrap rounded border border-dashed border-border bg-background px-2 text-[11px] text-muted-foreground hover:bg-muted;
+  @apply flex h-7 min-w-0 max-w-38 flex-1 basis-0 items-center justify-center gap-1 whitespace-nowrap rounded border border-dashed border-border bg-background px-2 text-[11px] text-muted-foreground hover:bg-muted;
 }
 
 @utility standard-detail-extra-def-select {
-  @apply h-7 min-w-0 max-w-[9.5rem] flex-1 basis-0 rounded border border-border bg-background px-1.5 text-center text-[11px] text-muted-foreground scheme-light dark:scheme-dark;
+  @apply h-7 min-w-0 max-w-38 flex-1 basis-0 rounded border border-border bg-background px-1.5 text-center text-[11px] text-muted-foreground scheme-light dark:scheme-dark;
 }
 
 @utility standard-detail-place-wrap {
@@ -487,7 +590,7 @@
 }
 
 @utility standard-detail-place-dropdown {
-  @apply absolute left-0 right-0 top-full z-30 mt-0.5 max-h-[180px] overflow-y-auto rounded border border-border bg-background shadow-md;
+  @apply absolute left-0 right-0 top-full z-30 mt-0.5 max-h-45 overflow-y-auto rounded border border-border bg-background shadow-md;
 }
 
 @utility standard-detail-place-result-btn {
@@ -518,4 +621,81 @@
 
 @utility standard-layer-toggle-chip-disabled {
   @apply pointer-events-none border-border bg-muted/50 text-muted-foreground opacity-50 hover:bg-muted;
+}
+
+/* 지도 UI 플로팅·모달 z-index (OL 레이어 zIndex와 별개)
+ * selected = 같은 티어에서 클릭한 패널만 +1 (끝없이 올리지 않음) */
+:root {
+  --map-ui-z-viewport: 120;
+  --map-ui-z-result: 1300;
+  --map-ui-z-address: 10000;
+  --map-ui-z-detail: 10050;
+  --map-ui-z-nested: 10100;
+  --map-ui-z-file-preview: 11000;
+  --map-ui-z-system-select: 20100;
+  --map-ui-z-access-request: 21000;
+}
+
+.map-ui-z-viewport {
+  z-index: var(--map-ui-z-viewport);
+}
+.map-ui-z-viewport.map-ui-z-selected {
+  z-index: calc(var(--map-ui-z-viewport) + 1);
+}
+
+.map-ui-z-result {
+  z-index: var(--map-ui-z-result);
+}
+.map-ui-z-result.map-ui-z-selected {
+  z-index: calc(var(--map-ui-z-result) + 1);
+}
+
+.map-ui-z-address {
+  z-index: var(--map-ui-z-address);
+}
+.map-ui-z-address.map-ui-z-selected {
+  z-index: calc(var(--map-ui-z-address) + 1);
+}
+
+.map-ui-z-detail {
+  z-index: var(--map-ui-z-detail);
+}
+.map-ui-z-detail.map-ui-z-selected {
+  z-index: calc(var(--map-ui-z-detail) + 1);
+}
+
+/** 연관 상세 — 본상세(10050)보다 +2 */
+.map-ui-z-detail-related {
+  z-index: calc(var(--map-ui-z-detail) + 2);
+}
+.map-ui-z-detail-related.map-ui-z-selected {
+  z-index: calc(var(--map-ui-z-detail) + 3);
+}
+
+.map-ui-z-nested {
+  z-index: var(--map-ui-z-nested);
+}
+.map-ui-z-nested.map-ui-z-selected {
+  z-index: calc(var(--map-ui-z-nested) + 1);
+}
+
+.map-ui-z-file-preview {
+  z-index: var(--map-ui-z-file-preview);
+}
+.map-ui-z-file-preview.map-ui-z-selected {
+  z-index: calc(var(--map-ui-z-file-preview) + 1);
+}
+
+.map-ui-z-system-select {
+  z-index: var(--map-ui-z-system-select);
+}
+.map-ui-z-system-select.map-ui-z-selected {
+  z-index: calc(var(--map-ui-z-system-select) + 1);
+}
+
+.map-ui-z-access-request {
+  z-index: var(--map-ui-z-access-request);
+}
+.map-ui-z-access-request.map-ui-z-selected {
+  z-index: calc(var(--map-ui-z-access-request) + 1);
 }

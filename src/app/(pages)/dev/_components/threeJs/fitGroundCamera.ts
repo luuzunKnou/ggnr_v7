@@ -13,6 +13,27 @@ import {
 } from './groundSection';
 
 /**
+ * 현재 타깃·거리·높이를 유지한 채 정북(−Z)을 바라보게 회전.
+ * 씬 규약: +X=동, −Z=북 — 카메라는 +Z(남) 쪽에 둠.
+ */
+export function faceNorthView(
+  camera: PerspectiveCamera,
+  orbit: OrbitControls
+): void {
+  const target = orbit.target.clone();
+  const offset = camera.position.clone().sub(target);
+  const horiz = Math.hypot(offset.x, offset.z);
+  const dist = Math.max(horiz, 1);
+  const y = camera.position.y;
+  camera.up.set(0, 1, 0);
+  camera.position.set(target.x, y, target.z + dist);
+  camera.updateProjectionMatrix();
+  orbit.target.copy(target);
+  orbit.update();
+  camera.lookAt(orbit.target);
+}
+
+/**
  * 정면도(정북) — 카메라가 +Z(남)에 있어 −Z(북)를 바라봄.
  * 씬 규약: +X=동, −Z=북.
  */
@@ -54,23 +75,24 @@ export function fitFrontView(
 
 /**
  * 단면도 — 절단선이 화면 가로(정면)가 되도록 라인 수직 방향에서 봄.
+ * @returns 초기 카메라 거리(축소 한도 계산용)
  */
 export function fitSectionLineView(
   camera: PerspectiveCamera,
   orbit: OrbitControls,
   object: THREE.Object3D,
   props: ShapeProps
-): void {
+): number {
   const field = props.groundHeightField;
   const line = props.groundSectionLine;
   if (!field || !line) {
     fitFrontView(camera, orbit, object);
-    return;
+    return camera.position.distanceTo(orbit.target);
   }
   const axes = sectionAxesFromField(field, line);
   if (!axes) {
     fitFrontView(camera, orbit, object);
-    return;
+    return camera.position.distanceTo(orbit.target);
   }
 
   const box = new THREE.Box3().setFromObject(object);
@@ -105,6 +127,7 @@ export function fitSectionLineView(
   orbit.target.copy(center);
   orbit.update();
   camera.lookAt(orbit.target);
+  return dist;
 }
 
 /** 지형 한 변이 화면에 들어오도록 — 초기에는 정북 정면도 + 약간 높은 시점 */

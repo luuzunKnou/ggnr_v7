@@ -9,7 +9,13 @@ import archiver from 'archiver';
 import { sql } from 'drizzle-orm';
 import db from '@/database/db';
 import {
+  RELATED_CHILD_BY_PARENT,
+  RELATED_CHILD_BIZ_NAME_FIELD_BY_TABLE,
+  relatedChildMatchByBizName,
+} from '@/app/(pages)/map/_mapContents/layerClickDetail/layerClickDetailRelatedConfig';
+import {
   getWtlNetLayerDef,
+  isWtlNetZoneLayerKey,
   isWtlSupplyZoneOrSubzoneLayerDef,
   wtlNetSaaSql,
   type WtlNetGeomKind,
@@ -17,6 +23,10 @@ import {
 } from '@/app/(pages)/map/_mapContents/wtlAdmin/networkMap/wtlNetworkLayerCatalog';
 import {
   buildWtlNetMapSourcesFromRows,
+  isWtlNetMapGroup,
+  listWtlNetSameKorTables,
+  listWtlNetSameKorTablesInGroup,
+  wtlNetKorNameForTable,
   type WtlNetMapSourceDef,
   type WtlNetMapSourceId,
   type WtlNetMapSourcePayload,
@@ -36,9 +46,24 @@ import type {
   WtlNetworkStatusStats,
   WtlNetworkYearMatrixParams,
 } from '@/app/(pages)/map/_mapContents/wtlAdmin/networkMap/wtlNetworkTypes';
-import { isWtlNetMapGroup } from '@/app/(pages)/map/_mapContents/wtlAdmin/networkMap/wtlNetworkMapSources';
+import adminTabsJson from '@/config/wtlAdmin/adminTabs.json';
+import { COORDINATE_SYSTEM_OPTIONS } from '@/app/(pages)/map/_mapComponents/landInfo/shared';
 import { exportLayerTableToShp } from '@/service/shpUploadService';
 import { buildCodeKeywordInClauses } from '@/lib/defineLayerCodeKeyword';
+
+const WTL_SHP_ALLOWED_SRS = new Set(
+  COORDINATE_SYSTEM_OPTIONS.map((o) => o.code)
+);
+const WTL_SHP_DEFAULT_SRS = 'EPSG:5179';
+
+function resolveWtlShpTargetSrs(raw: string | null | undefined): string {
+  const code = String(raw ?? '').trim().toUpperCase();
+  if (WTL_SHP_ALLOWED_SRS.has(code)) return code;
+  // short "5179" 형태도 허용
+  const asEpsg = code.startsWith('EPSG:') ? code : `EPSG:${code}`;
+  if (WTL_SHP_ALLOWED_SRS.has(asEpsg)) return asEpsg;
+  return WTL_SHP_DEFAULT_SRS;
+}
 
 export type {
   WtlNetworkAxisMode,
@@ -56,17 +81,15 @@ export type {
   WtlNetworkYearMatrixParams,
 };
 
-/** 현황 «상수시설» 개수 — Shell DISPLAY_GROUPS와 동일 */
-const STATUS_FACILITY_LAYERS: readonly { key: string; label: string }[] = [
-  { key: 'wtl_gain_ps', label: '취수장' },
-  { key: 'wtl_puri_as', label: '정수장' },
-  { key: 'wtl_serv_ps', label: '배수지' },
-  { key: 'wtl_pres_ps', label: '가압장' },
-  { key: 'wtl_rsrv_ps', label: '저수조' },
-  { key: 'wtl_fire_ps', label: '소방시설' },
-  { key: 'wtl_flow_ps', label: '유량계' },
-  { key: 'wtl_prga_ps', label: '수압계' },
-];
+/** 현황 «상수시설» 개수 — 시설관리 adminTabs.wtlFacility + tables.json 한글명 */
+const STATUS_FACILITY_LAYERS: readonly { key: string; label: string }[] = (
+  Array.isArray(adminTabsJson.wtlFacility) ? adminTabsJson.wtlFacility : []
+).map((raw) => {
+  const key = String(raw ?? '')
+    .trim()
+    .toLowerCase();
+  return { key, label: wtlNetKorNameForTable(key) || key };
+});
 
 const TABLES_JSON_PATH = path.join(
   process.cwd(),
@@ -77,17 +100,20 @@ const TABLES_JSON_PATH = path.join(
 );
 
 /** 요청마다 tables.json을 읽어 그룹 후보 생성 */
+let mapSourcesCache: WtlNetMapSourceDef[] | null = null;
 function loadWtlNetMapSourcesFromTablesJson(): WtlNetMapSourceDef[] {
+  if (mapSourcesCache) return mapSourcesCache;
   try {
     const raw = fs.readFileSync(TABLES_JSON_PATH, 'utf8');
     const rows = JSON.parse(raw) as Array<{
       define_table_group?: string;
       define_table_name?: string;
     }>;
-    return buildWtlNetMapSourcesFromRows(rows);
+    mapSourcesCache = buildWtlNetMapSourcesFromRows(rows);
   } catch {
-    return [];
+    mapSourcesCache = [];
   }
+  return mapSourcesCache;
 }
 
 function resolveWtlNetMapSource(id: string): WtlNetMapSourceDef | undefined {
@@ -113,6 +139,44 @@ function parseMapSourceIds(raw: unknown): WtlNetMapSourceId[] {
   return out.length > 0 ? out : fallback;
 }
 
+/**
+ * 한글명(tables.json) → 후보 define_table_name 묶음 →
+ * DB에 geom 데이터가 있는 테이블 우선, 없으면 테이블만 있는 것.
+ * (저수조: wtl_tank_ps / wtl_rsrv_ps)
+ */
+async function resolvePhysicalTableInSource(
+  source: WtlNetMapSourceDef,
+  baseTable: string
+): Promise<string | null> {
+  const base = String(baseTable ?? '')
+    .trim()
+    .toLowerCase();
+  if (!base) return null;
+  const remapped = String(source.remapTable(base) ?? '')
+    .trim()
+    .toLowerCase();
+  const sameKorInGroup = listWtlNetSameKorTablesInGroup(source.tables, base);
+  const sameKorAll = listWtlNetSameKorTables(base);
+  const ordered = [
+    ...new Set(
+      [...sameKorInGroup, remapped, ...sameKorAll, base]
+        .map((n) => String(n ?? '').trim().toLowerCase())
+        .filter(Boolean)
+    ),
+  ];
+  if (ordered.length === 0) return null;
+  const existing = await existingLayerTables(ordered);
+  if (existing.size === 0) return null;
+  const withData = await layerTablesWithGeomRows([...existing]);
+  for (const name of ordered) {
+    if (withData.has(name)) return name;
+  }
+  for (const name of ordered) {
+    if (existing.has(name)) return name;
+  }
+  return null;
+}
+
 /** tables.json에 나온 테이블명 중 layer 스키마에 실제 존재하는 것 */
 async function existingLayerTables(tableNames: readonly string[]): Promise<Set<string>> {
   const names = [
@@ -131,6 +195,35 @@ async function existingLayerTables(tableNames: readonly string[]): Promise<Set<s
     )
   );
   return new Set((res.rows ?? []).map((r) => String((r as { t?: string }).t ?? '')));
+}
+
+/** layer 스키마 — geom 행이 1건 이상인 테이블 */
+async function layerTablesWithGeomRows(
+  tableNames: readonly string[]
+): Promise<Set<string>> {
+  const names = [
+    ...new Set(
+      tableNames.map((t) => String(t ?? '').trim().toLowerCase()).filter(Boolean)
+    ),
+  ];
+  if (names.length === 0) return new Set();
+  const out = new Set<string>();
+  await Promise.all(
+    names.map(async (name) => {
+      const tbl = name.replace(/"/g, '""');
+      try {
+        const res = await db.execute(
+          sql.raw(
+            `SELECT 1 AS ok FROM layer."${tbl}" WHERE geom IS NOT NULL LIMIT 1`
+          )
+        );
+        if ((res.rows?.length ?? 0) > 0) out.add(name);
+      } catch {
+        /* 컬럼/권한 등 — 스킵 */
+      }
+    })
+  );
+  return out;
 }
 
 type ListParams = {
@@ -153,6 +246,8 @@ type ListParams = {
   supplyBlock?: string | null;
   /** EPSG:5181 위치 도형(읍면동·리·급수블록). 있으면 ST_Intersects */
   areaWkts5181?: string[] | null;
+  /** 행 도형 포함. 공사대장 관련시설 지도 강조용 */
+  withGeom?: boolean;
   limit?: number;
   page?: number;
   pageSize?: number;
@@ -160,19 +255,27 @@ type ListParams = {
 
 const FIELDS_DIR = path.join(process.cwd(), 'src', 'config', 'defineLayer', 'fields');
 
+const fieldRowsCache = new Map<string, Record<string, unknown>[]>();
+
 function loadDefineFieldRows(tableName: string): Record<string, unknown>[] {
   const safe = String(tableName ?? '')
     .replace(/[^a-zA-Z0-9_-]/g, '')
     .toLowerCase();
   if (!safe) return [];
+  const hit = fieldRowsCache.get(safe);
+  if (hit) return hit;
   const filePath = path.join(FIELDS_DIR, `table_${safe}.json`);
+  let rows: Record<string, unknown>[] = [];
   try {
-    if (!fs.existsSync(filePath)) return [];
-    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-    return Array.isArray(parsed) ? parsed : [];
+    if (fs.existsSync(filePath)) {
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+      rows = Array.isArray(parsed) ? parsed : [];
+    }
   } catch {
-    return [];
+    rows = [];
   }
+  fieldRowsCache.set(safe, rows);
+  return rows;
 }
 
 /** defineLayer 필드 JSON 조회 키 (물리 remap 전 기준 테이블) */
@@ -183,13 +286,14 @@ function resolveFieldsTableKeys(
   const base = String(def.table ?? '').trim();
   const defineTable = String(def.defineTable ?? '').trim();
   const physical = String(physicalTable ?? '').trim();
+  // 물리 테이블 필드 우선(한글명 remap: 저수조 tank 등). 없으면 논리·define 폴백
   const primary =
+    (physical && loadDefineFieldRows(physical).length > 0 && physical) ||
     (base && loadDefineFieldRows(base).length > 0 && base) ||
     (defineTable && loadDefineFieldRows(defineTable).length > 0 && defineTable) ||
-    (physical && loadDefineFieldRows(physical).length > 0 && physical) ||
     base ||
     physical;
-  const fallbacks = [base, defineTable, physical].filter(
+  const fallbacks = [physical, base, defineTable].filter(
     (t) => t && t.toLowerCase() !== primary.toLowerCase()
   );
   return { fieldsTable: primary, fieldsTableFallback: fallbacks[0] ?? null };
@@ -429,6 +533,7 @@ function parseGeom(raw: unknown): GeoJSON.Geometry | null {
 }
 
 const tableExistsCache = new Map<string, boolean>();
+const columnExistsCache = new Map<string, boolean>();
 
 async function tableExists(table: string): Promise<boolean> {
   const key = table.toLowerCase();
@@ -523,9 +628,12 @@ async function collectListWheres(
 
   if (opts.bbox && opts.bbox.length === 4) {
     const [minX, minY, maxX, maxY] = opts.bbox;
-    wheres.push(
-      `ST_Intersects(t.geom, ST_Transform(ST_MakeEnvelope(${minX},${minY},${maxX},${maxY},3857), ST_SRID(t.geom)))`
-    );
+    const tbl = String(physicalTable ?? def.table ?? '').replace(/"/g, '""');
+    // ST_SRID(t.geom) 은 행마다 계산되어 공간 색인을 못 탄다. 테이블 SRID 를 한 번만 읽어 상수 범위로 비교.
+    const env = tbl
+      ? `ST_Transform(ST_MakeEnvelope(${minX},${minY},${maxX},${maxY},3857), (SELECT ST_SRID(geom) FROM layer."${tbl}" WHERE geom IS NOT NULL LIMIT 1))`
+      : `ST_Transform(ST_MakeEnvelope(${minX},${minY},${maxX},${maxY},3857), 5181)`;
+    wheres.push(`(t.geom && ${env} AND ST_Intersects(t.geom, ${env}))`);
   }
 
   if (dipCol && opts.diameterFrom != null && opts.diameterTo != null) {
@@ -575,8 +683,24 @@ async function collectListWheres(
       .trim()
       .toLowerCase() === 'wtl_wtsba_as';
   if (supplyBlockName && isSupplyBlockTable) {
-    // 급수블록 레이어: wbb_nam 속성필터 (경계 접침 ST_Intersects 오탐·공간연산 부하 회피)
-    wheres.push(`NULLIF(trim(t.wbb_nam::text),'') = '${esc(supplyBlockName)}'`);
+    // 급수블록 레이어: 이름·부호 속성필터 (옵션 목록·도형조회와 동일)
+    const physCols = physicalTable
+      ? await listLayerPhysicalColumns(physicalTable)
+      : [];
+    const namCol = resolvePhysicalColumn(physCols, 'wbb_nam');
+    const cdeCol = resolvePhysicalColumn(physCols, 'wbb_cde');
+    const nameParts: string[] = [];
+    if (namCol) {
+      nameParts.push(`NULLIF(trim(t."${namCol}"::text),'') = '${esc(supplyBlockName)}'`);
+    }
+    if (cdeCol) {
+      nameParts.push(`NULLIF(trim(t."${cdeCol}"::text),'') = '${esc(supplyBlockName)}'`);
+    }
+    if (nameParts.length > 0) {
+      wheres.push(`(${nameParts.join(' OR ')})`);
+    } else {
+      wheres.push(`NULLIF(trim(t.wbb_nam::text),'') = '${esc(supplyBlockName)}'`);
+    }
   } else if (areaWkts.length > 0 && isWtlSupplyZoneOrSubzoneLayerDef(def)) {
     // 급수구역·분구: 블록보다 큼 → ST_Within(구역, 블록) 불가.
     // Shell 적재 순서 [행정?][블록?] — 블록 선택 시 마지막 WKT가 블록.
@@ -593,12 +717,21 @@ async function collectListWheres(
         wheres.push(`ST_Intersects(t.geom, ${geomOf(wkt)})`);
       }
     }
+  } else if (areaWkts.length > 0 && isSupplyBlockTable) {
+    // 급수블록 + 읍면동/리:
+    // - ST_Within(블록, 행정) → 경계 미세차로 본인 블록도 탈락
+    // - ST_Intersects / NOT TOUCHES → 인접 블록 미세 중첩까지 남음
+    // → 블록 대표점(PointOnSurface)이 행정경계 안이면 소속
+    const geomOf = (wkt: string) =>
+      `ST_Transform(ST_GeomFromText('${esc(wkt)}', 5181), ST_SRID(t.geom))`;
+    for (const wkt of areaWkts) {
+      wheres.push(`ST_Within(ST_PointOnSurface(t.geom), ${geomOf(wkt)})`);
+    }
   } else if (areaWkts.length > 0) {
     for (const wkt of areaWkts) {
-      // ST_Within: 경계만 맞닿은 도형 제외
-      wheres.push(
-        `ST_Within(t.geom, ST_Transform(ST_GeomFromText('${esc(wkt)}', 5181), ST_SRID(t.geom)))`
-      );
+      // ST_Intersects: 관로처럼 구역을 가로지르는 선도 포함 (ST_Within 이면 점만 남고 관로는 탈락)
+      const geomOf = `ST_Transform(ST_GeomFromText('${esc(wkt)}', 5181), ST_SRID(t.geom))`;
+      wheres.push(`(t.geom && ${geomOf} AND ST_Intersects(t.geom, ${geomOf}))`);
     }
   } else {
     if (def.hasHjd !== false) {
@@ -673,8 +806,17 @@ async function buildSelect(
     withGeom: boolean;
     /** null이면 내부 LIMIT 생략(바깥 페이지 처리) */
     limit?: number | null;
+    offset?: number;
+    ogcFids?: number[];
   }
-): Promise<string | null> {
+): Promise<{
+  dataSql: string;
+  countSql: string;
+  tbl: string;
+  whereSql: string;
+  sourceId: string;
+  layerKey: string;
+} | null> {
   const tbl = opts.physicalTable.replace(/"/g, '""');
   const nameExpr = def.nameExpr ?? `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`;
   const dipCol = def.diameterCol;
@@ -683,6 +825,10 @@ async function buildSelect(
   const yearCol = def.yearCol;
   const { fieldsTable, fieldsTableFallback } = resolveFieldsTableKeys(def, opts.physicalTable);
   const wheres = await collectListWheres(def, opts, opts.physicalTable);
+  const fidList = (opts.ogcFids ?? []).filter((n) => Number.isFinite(n));
+  if (fidList.length > 0) {
+    wheres.push(`t.ogc_fid IN (${fidList.map((n) => Math.trunc(n)).join(',')})`);
+  }
 
   const diamSel = dipCol ? `t."${dipCol}"::text` : `NULL`;
   const matSel = mopCol ? `t."${mopCol}"::text` : `NULL`;
@@ -697,13 +843,8 @@ async function buildSelect(
   const fieldsFallbackSel = fieldsTableFallback
     ? `'${esc(fieldsTableFallback)}'`
     : `NULL`;
-  const limitSql =
-    opts.limit == null
-      ? ''
-      : `LIMIT ${Math.max(1, Math.min(Number(opts.limit) || 1, 3000))}`;
-
-  return `
-    SELECT
+  const whereSql = wheres.length > 0 ? wheres.join(' AND ') : 'TRUE';
+  const selectList = `
       '${esc(opts.sourceId)}' AS "sourceId",
       '${esc(def.key)}' AS "layerKey",
       '${esc(def.geomKind)}' AS "geomKind",
@@ -717,11 +858,39 @@ async function buildSelect(
       ${geomSel} AS geom,
       ${recordSel} AS record,
       ${fieldsTableSel} AS "fieldsTable",
-      ${fieldsFallbackSel} AS "fieldsTableFallback"
-    FROM layer."${tbl}" t
-    WHERE ${wheres.join(' AND ')}
-    ${limitSql}
-  `;
+      ${fieldsFallbackSel} AS "fieldsTableFallback"`;
+  // ORDER BY 를 본 SELECT 에 두면 화면 안 전체 행의 to_jsonb 를 만든 뒤 LIMIT 한다.
+  // 번호만 먼저 고르고, 그 행만 JSON 으로 만든다.
+  const lim =
+    opts.limit == null
+      ? null
+      : Math.max(1, Math.min(Number(opts.limit) || 1, 3000));
+  const off = opts.offset != null && opts.offset > 0 ? Math.floor(opts.offset) : 0;
+  const dataSql =
+    lim == null
+      ? `SELECT ${selectList}
+         FROM layer."${tbl}" t
+         WHERE ${whereSql}`
+      : `WITH page AS (
+           SELECT t.ogc_fid AS fid
+           FROM layer."${tbl}" t
+           WHERE ${whereSql}
+           ORDER BY t.ogc_fid
+           LIMIT ${lim}${off ? ` OFFSET ${off}` : ''}
+         )
+         SELECT ${selectList}
+         FROM layer."${tbl}" t
+         JOIN page p ON p.fid = t.ogc_fid
+         ORDER BY t.ogc_fid`;
+  const countSql = `SELECT COUNT(*)::int AS cnt FROM layer."${tbl}" t WHERE ${whereSql}`;
+  return {
+    dataSql,
+    countSql,
+    tbl,
+    whereSql,
+    sourceId: opts.sourceId,
+    layerKey: def.key,
+  };
 }
 
 /** SHP용 — 동일 필터로 원본 행 SELECT */
@@ -836,14 +1005,14 @@ export async function getWtlNetworkList(params: ListParams = {}): Promise<{
     ? null
     : Math.max(30, Math.floor((params.limit ?? 1500) / slotCount));
   const materialBundle = await ensureMaterialTopBundle();
-  const parts: string[] = [];
+  const parts: NonNullable<Awaited<ReturnType<typeof buildSelect>>>[] = [];
 
   for (const source of sources) {
     for (const key of keys) {
       const def = getWtlNetLayerDef(key);
       if (!def?.table) continue;
-      const physicalTable = source.remapTable(def.table);
-      if (!(await tableExists(physicalTable))) continue;
+      const physicalTable = await resolvePhysicalTableInSource(source, def.table);
+      if (!physicalTable) continue;
       const sel = await buildSelect(def, {
         physicalTable,
         sourceId: source.id,
@@ -859,8 +1028,9 @@ export async function getWtlNetworkList(params: ListParams = {}): Promise<{
         riCode: params.riCode,
         supplyBlock: params.supplyBlock,
         areaWkts5181: params.areaWkts5181,
-        withGeom: false,
-        limit: limitPer,
+        withGeom: params.withGeom === true,
+        limit: usePaging && slotCount === 1 ? pageSize : limitPer,
+        offset: usePaging && slotCount === 1 ? offset : undefined,
       });
       if (sel) parts.push(sel);
     }
@@ -868,24 +1038,97 @@ export async function getWtlNetworkList(params: ListParams = {}): Promise<{
 
   if (parts.length === 0) return { ...empty, page, pageSize };
 
-  const unionBody = parts.map((p) => `(${p})`).join('\nUNION ALL\n');
+  if (usePaging && parts.length === 1) {
+    const only = parts[0]!;
+    const [countRes, dataRes] = await Promise.all([
+      db.execute(sql.raw(only.countSql)),
+      db.execute(sql.raw(only.dataSql)),
+    ]);
+    const total = Number((countRes.rows?.[0] as { cnt?: number } | undefined)?.cnt ?? 0);
+    const rows = (dataRes.rows ?? []).map((r) => mapRow(r as Record<string, unknown>, true));
+    return { rows, total, page, pageSize };
+  }
 
-  const countRes = await db.execute(
-    sql.raw(`SELECT COUNT(*)::int AS cnt FROM (${unionBody}) c`)
+  const countRows = await Promise.all(
+    parts.map((p) => db.execute(sql.raw(p.countSql)))
   );
-  const total = Number((countRes.rows?.[0] as { cnt?: number } | undefined)?.cnt ?? 0);
+  const total = countRows.reduce((sum, res) => {
+    return sum + Number((res.rows?.[0] as { cnt?: number } | undefined)?.cnt ?? 0);
+  }, 0);
 
-  const res = await db.execute(
+  if (!usePaging) {
+    const unionBody = parts.map((p) => `(${p.dataSql})`).join('\nUNION ALL\n');
+    const res = await db.execute(
+      sql.raw(`SELECT * FROM (${unionBody}) u LIMIT ${pageSize}`)
+    );
+    const rows = (res.rows ?? []).map((r) => mapRow(r as Record<string, unknown>, true));
+    return { rows, total, page, pageSize };
+  }
+
+  const idUnion = parts
+    .map(
+      (p) =>
+        `(SELECT '${esc(p.sourceId)}' AS sid, '${esc(p.layerKey)}' AS lk, t.ogc_fid AS fid FROM layer."${p.tbl}" t WHERE ${p.whereSql})`
+    )
+    .join('\nUNION ALL\n');
+  const idRes = await db.execute(
     sql.raw(
-      usePaging
-        ? `SELECT * FROM (${unionBody}) u
-           LIMIT ${pageSize} OFFSET ${offset}`
-        : `SELECT * FROM (${unionBody}) u
-           LIMIT ${pageSize}`
+      `SELECT sid, lk, fid FROM (${idUnion}) u ORDER BY fid LIMIT ${pageSize} OFFSET ${offset}`
     )
   );
-
-  const rows = (res.rows ?? []).map((r) => mapRow(r as Record<string, unknown>, true));
+  const fidGroups = new Map<string, number[]>();
+  for (const row of idRes.rows ?? []) {
+    const r = row as { sid?: unknown; lk?: unknown; fid?: unknown };
+    const sid = String(r.sid ?? '');
+    const lk = String(r.lk ?? '');
+    const fid = Number(r.fid);
+    if (!sid || !lk || !Number.isFinite(fid)) continue;
+    const gkey = `${sid}\0${lk}`;
+    const list = fidGroups.get(gkey) ?? [];
+    list.push(fid);
+    fidGroups.set(gkey, list);
+  }
+  const pageParts = await Promise.all(
+    parts.map(async (p) => {
+      const fids = fidGroups.get(`${p.sourceId}\0${p.layerKey}`);
+      if (!fids || fids.length === 0) return [] as WtlNetworkRow[];
+      const def = getWtlNetLayerDef(p.layerKey);
+      if (!def) return [] as WtlNetworkRow[];
+      const picked = await buildSelect(def, {
+        physicalTable: p.tbl,
+        sourceId: p.sourceId as WtlNetMapSourceId,
+        bbox: params.bbox,
+        keyword: params.keyword,
+        yearFrom: params.yearFrom,
+        yearTo: params.yearTo,
+        diameterFrom: params.diameterFrom,
+        diameterTo: params.diameterTo,
+        materials: params.materials,
+        materialBundle,
+        emdCode: params.emdCode,
+        riCode: params.riCode,
+        supplyBlock: params.supplyBlock,
+        areaWkts5181: params.areaWkts5181,
+        withGeom: false,
+        ogcFids: fids,
+      });
+      if (!picked) return [] as WtlNetworkRow[];
+      const res = await db.execute(sql.raw(picked.dataSql));
+      return (res.rows ?? []).map((r) => mapRow(r as Record<string, unknown>, true));
+    })
+  );
+  const order = new Map<string, number>();
+  (idRes.rows ?? []).forEach((row, i) => {
+    const r = row as { sid?: unknown; lk?: unknown; fid?: unknown };
+    order.set(`${String(r.sid ?? '')}\0${String(r.lk ?? '')}\0${Number(r.fid)}`, i);
+  });
+  const rows = pageParts.flat().sort((a, b) => {
+    const pa = parseNetworkRowId(a.id);
+    const pb = parseNetworkRowId(b.id);
+    const ka = `${pa?.sourceId ?? ''}\0${a.layerKey}\0${pa?.ogcFid ?? 0}`;
+    const kb = `${pb?.sourceId ?? ''}\0${b.layerKey}\0${pb?.ogcFid ?? 0}`;
+    return (order.get(ka) ?? 0) - (order.get(kb) ?? 0);
+  });
   return { rows, total, page, pageSize };
 }
 
@@ -923,8 +1166,8 @@ export async function getWtlNetworkDetail(params: {
     resolveWtlNetMapSource('상수') ??
     loadWtlNetMapSourcesFromTablesJson()[0];
   if (!source) return { row: null };
-  const physicalTable = source.remapTable(def.table);
-  if (!(await tableExists(physicalTable))) return { row: null };
+  const physicalTable = await resolvePhysicalTableInSource(source, def.table);
+  if (!physicalTable) return { row: null };
 
   const tbl = physicalTable.replace(/"/g, '""');
   const nameExpr = def.nameExpr ?? `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`;
@@ -972,13 +1215,49 @@ export async function getWtlNetworkDetail(params: {
 /**
  * 지도 클릭(3857) 근처 1건
  */
-/** 클릭 우선순위 — 점(ps) > 선 > 면. 작을수록 우선 */
-function atPointGeomRank(kind: WtlNetGeomKind | string | undefined): number {
-  const k = String(kind ?? '').trim().toLowerCase();
-  if (k === 'point') return 0;
-  if (k === 'line') return 1;
-  if (k === 'area' || k === 'polygon') return 2;
+/**
+ * 클릭 우선순위 — tables.json define_table_shp_type 기준.
+ * POINT(1) > LINE(2) > POLYGON(3). 작을수록 우선.
+ */
+function atPointGeomRank(shpOrKind: string | undefined): number {
+  const k = String(shpOrKind ?? '')
+    .trim()
+    .toUpperCase();
+  if (k === 'POINT' || k === 'MULTIPOINT') return 0;
+  if (k === 'LINE' || k === 'LINESTRING' || k === 'MULTILINESTRING') return 1;
+  if (
+    k === 'POLYGON' ||
+    k === 'MULTIPOLYGON' ||
+    k === 'AREA' ||
+    k === 'SURFACE'
+  ) {
+    return 2;
+  }
+  const low = k.toLowerCase();
+  if (low === 'point') return 0;
+  if (low === 'line') return 1;
+  if (low === 'area' || low === 'polygon') return 2;
   return 1;
+}
+
+/** 물리 테이블 → define_table_shp_type (없으면 null) */
+function shpTypeForTable(tableName: string): string | null {
+  const want = String(tableName ?? '')
+    .trim()
+    .toLowerCase();
+  if (!want) return null;
+  return loadTablesJsonShpByName().get(want) ?? null;
+}
+
+function geomKindFromShp(
+  shpOrKind: string | undefined,
+  fallback: WtlNetGeomKind
+): WtlNetGeomKind {
+  const rank = atPointGeomRank(shpOrKind);
+  if (rank === 0) return 'point';
+  if (rank === 1) return 'line';
+  if (rank === 2) return 'area';
+  return fallback;
 }
 
 export async function getWtlNetworkAtPoint(params: {
@@ -988,7 +1267,13 @@ export async function getWtlNetworkAtPoint(params: {
   mapSources?: string[];
   /** 미터 단위 대략 버퍼 (3857) */
   tolerance?: number;
-}): Promise<{ row: WtlNetworkRow | null }> {
+  keyword?: string;
+  yearFrom?: number | null;
+  yearTo?: number | null;
+  diameterFrom?: number | null;
+  diameterTo?: number | null;
+  materials?: string[];
+}): Promise<{ row: WtlNetworkRow | null; rows: WtlNetworkRow[] }> {
   const keys = (params.layerKeys ?? []).map((k) => String(k).trim()).filter(Boolean);
   const sources = parseMapSourceIds(params.mapSources)
     .map((id) => resolveWtlNetMapSource(id))
@@ -996,19 +1281,20 @@ export async function getWtlNetworkAtPoint(params: {
   const x = Number(params.x);
   const y = Number(params.y);
   if (!Number.isFinite(x) || !Number.isFinite(y) || keys.length === 0 || sources.length === 0) {
-    return { row: null };
+    return { row: null, rows: [] };
   }
   const tol = Math.max(1, Number(params.tolerance) || 8);
+  const materialBundle = await ensureMaterialTopBundle();
 
-  type Hit = { row: WtlNetworkRow; rank: number; dist: number };
+  type Hit = { row: WtlNetworkRow; rank: number; idx: number; dist: number };
   const hits: Hit[] = [];
 
   for (const source of sources) {
     for (const key of keys) {
       const def = getWtlNetLayerDef(key);
       if (!def?.table) continue;
-      const physicalTable = source.remapTable(def.table);
-      if (!(await tableExists(physicalTable))) continue;
+      const physicalTable = await resolvePhysicalTableInSource(source, def.table);
+      if (!physicalTable) continue;
       const tbl = physicalTable.replace(/"/g, '""');
       const saa = wtlNetSaaSql(def);
       const saaClause = saa ? `AND ${saa}` : '';
@@ -1026,13 +1312,61 @@ export async function getWtlNetworkAtPoint(params: {
       const fieldsFallbackSel = fieldsTableFallback
         ? `'${esc(fieldsTableFallback)}'`
         : `NULL`;
+      // 물리 테이블 shp_type 우선 (POINT > LINE > POLYGON)
+      const shp =
+        shpTypeForTable(physicalTable) ||
+        shpTypeForTable(def.table) ||
+        def.geomKind;
+      const geomKindOut = geomKindFromShp(shp, def.geomKind);
+
+      const attrParts: string[] = [];
+      if (dipCol && params.diameterFrom != null && params.diameterTo != null) {
+        attrParts.push(
+          `(
+            NULLIF(regexp_replace(COALESCE(t."${dipCol}"::text,''), '[^0-9.]', '', 'g'),'') IS NULL
+            OR (
+              NULLIF(regexp_replace(COALESCE(t."${dipCol}"::text,''), '[^0-9.]', '', 'g'),'') ~ '^[0-9]+(\\.[0-9]+)?$'
+              AND NULLIF(regexp_replace(COALESCE(t."${dipCol}"::text,''), '[^0-9.]', '', 'g'),'')::numeric
+                BETWEEN ${Number(params.diameterFrom)} AND ${Number(params.diameterTo)}
+            )
+          )`
+        );
+      }
+      if (yearCol && params.yearFrom != null && params.yearTo != null) {
+        attrParts.push(
+          `(
+            NULLIF(left(regexp_replace(COALESCE(t."${yearCol}"::text,''), '[^0-9]', '', 'g'), 4),'') IS NULL
+            OR (
+              NULLIF(left(regexp_replace(COALESCE(t."${yearCol}"::text,''), '[^0-9]', '', 'g'), 4),'') ~ '^[0-9]{4}$'
+              AND NULLIF(left(regexp_replace(COALESCE(t."${yearCol}"::text,''), '[^0-9]', '', 'g'), 4),'')::int
+                BETWEEN ${Number(params.yearFrom)} AND ${Number(params.yearTo)}
+            )
+          )`
+        );
+      }
+      if (mopCol && params.materials && params.materials.length > 0) {
+        const mw = buildMaterialWhere(mopCol, params.materials, materialBundle);
+        if (mw) attrParts.push(mw);
+      }
+      const kw = String(params.keyword ?? '').trim();
+      if (kw) {
+        const like = `%${esc(kw)}%`;
+        const parts = [
+          `${nameExpr} ILIKE '${like}'`,
+          `COALESCE(t.ftr_idn::text,'') ILIKE '${like}'`,
+        ];
+        if (dipCol) parts.push(`COALESCE(t."${dipCol}"::text,'') ILIKE '${like}'`);
+        if (mopCol) parts.push(`COALESCE(t."${mopCol}"::text,'') ILIKE '${like}'`);
+        attrParts.push(`(${parts.join(' OR ')})`);
+      }
+      const attrSql = attrParts.map((w) => `AND ${w}`).join('\n            ');
 
       const res = await db.execute(
         sql.raw(
           `SELECT
             '${esc(source.id)}' AS "sourceId",
             '${esc(def.key)}' AS "layerKey",
-            '${esc(def.geomKind)}' AS "geomKind",
+            '${esc(geomKindOut)}' AS "geomKind",
             t.ogc_fid AS "ogcFid",
             (${nameExpr}) AS name,
             ${diamSel} AS diameter,
@@ -1051,6 +1385,7 @@ export async function getWtlNetworkAtPoint(params: {
           FROM layer."${tbl}" t
           WHERE t.geom IS NOT NULL
             ${saaClause}
+            ${attrSql}
             AND ST_DWithin(
               ST_Transform(t.geom, 3857),
               ST_SetSRID(ST_MakePoint(${x}, ${y}), 3857),
@@ -1065,15 +1400,24 @@ export async function getWtlNetworkAtPoint(params: {
       const dist = Number(raw.dist);
       hits.push({
         row: mapRow(raw, true),
-        rank: atPointGeomRank(def.geomKind),
+        rank: atPointGeomRank(shp),
+        // 분할 키(defineTable)·layerKey 우선 — 동일 LINE끼리 idx 순서
+        idx: defineTableIdxForSort([
+          def.defineTable,
+          def.key,
+          def.table,
+          physicalTable,
+        ]),
         dist: Number.isFinite(dist) ? dist : Number.POSITIVE_INFINITY,
       });
     }
   }
 
-  if (hits.length === 0) return { row: null };
-  hits.sort((a, b) => a.rank - b.rank || a.dist - b.dist);
-  return { row: hits[0]!.row };
+  if (hits.length === 0) return { row: null, rows: [] };
+  // POINT → LINE → POLYGON, 이후 define_table_idx, 동률이면 거리
+  hits.sort((a, b) => a.rank - b.rank || a.idx - b.idx || a.dist - b.dist);
+  const rows = hits.map((h) => h.row);
+  return { row: rows[0] ?? null, rows };
 }
 
 /** layer 스키마에서 wtl_wtsba_as 계열 테이블명 */
@@ -1185,15 +1529,38 @@ export async function listWtlNetMapSources(): Promise<{
   const candidates = loadWtlNetMapSourcesFromTablesJson();
   const allNames = candidates.flatMap((s) => [...s.tables]);
   const existing = await existingLayerTables(allNames);
+  const metaByName = loadTablesJsonMetaByName();
 
   const sources: WtlNetMapSourcePayload[] = [];
   for (const source of candidates) {
-    const liveTables = source.tables.filter((t) => existing.has(t.toLowerCase()));
+    const liveTables = source.tables.filter((t) =>
+      existing.has(String(t).toLowerCase())
+    );
     if (liveTables.length === 0) continue;
+    const liveSet = new Set(liveTables.map((t) => String(t).toLowerCase()));
+    // 분할 레이어(wtl_pipe_lm_etc 등)는 DB에 없고 부모만 있는 경우가 많음.
+    // parents_layer가 실테이블이면 그룹 tables에 분할명도 유지 (가용·WMS·버튼용)
+    const tables: string[] = [];
+    const seen = new Set<string>();
+    for (const raw of source.tables) {
+      const name = String(raw ?? '').trim();
+      const low = name.toLowerCase();
+      if (!name || seen.has(low)) continue;
+      if (liveSet.has(low)) {
+        seen.add(low);
+        tables.push(name);
+        continue;
+      }
+      const parents = metaByName.get(low)?.parentsLayer ?? '';
+      if (parents && liveSet.has(parents)) {
+        seen.add(low);
+        tables.push(name);
+      }
+    }
     sources.push({
       id: source.id,
       label: source.label,
-      tables: liveTables,
+      tables,
     });
   }
   return { sources };
@@ -1203,6 +1570,8 @@ type TablesJsonMetaRow = {
   define_table_name?: string;
   define_table_schema?: string;
   define_table_parents_layer?: string;
+  define_table_shp_type?: string;
+  define_table_idx?: string | number;
 };
 
 function loadTablesJsonMetaByName(): Map<
@@ -1238,6 +1607,67 @@ function loadTablesJsonMetaByName(): Map<
   return map;
 }
 
+/** define_table_name → define_table_shp_type (UPPER) */
+let tablesJsonShpCache: Map<string, string> | null = null;
+function loadTablesJsonShpByName(): Map<string, string> {
+  if (tablesJsonShpCache) return tablesJsonShpCache;
+  const map = new Map<string, string>();
+  try {
+    const raw = fs.readFileSync(TABLES_JSON_PATH, 'utf8');
+    const rows = JSON.parse(raw) as TablesJsonMetaRow[];
+    for (const row of rows) {
+      const name = String(row.define_table_name ?? '')
+        .trim()
+        .toLowerCase();
+      const shp = String(row.define_table_shp_type ?? '')
+        .trim()
+        .toUpperCase();
+      if (!name || !shp || map.has(name)) continue;
+      map.set(name, shp);
+    }
+  } catch {
+    /* empty */
+  }
+  tablesJsonShpCache = map;
+  return map;
+}
+
+/** define_table_name → define_table_idx (숫자, 없으면 999999) */
+let tablesJsonIdxCache: Map<string, number> | null = null;
+function loadTablesJsonIdxByName(): Map<string, number> {
+  if (tablesJsonIdxCache) return tablesJsonIdxCache;
+  const map = new Map<string, number>();
+  try {
+    const raw = fs.readFileSync(TABLES_JSON_PATH, 'utf8');
+    const rows = JSON.parse(raw) as TablesJsonMetaRow[];
+    for (const row of rows) {
+      const name = String(row.define_table_name ?? '')
+        .trim()
+        .toLowerCase();
+      if (!name || map.has(name)) continue;
+      const idxRaw = parseInt(String(row.define_table_idx ?? ''), 10);
+      map.set(name, Number.isFinite(idxRaw) ? idxRaw : 999999);
+    }
+  } catch {
+    /* empty */
+  }
+  tablesJsonIdxCache = map;
+  return map;
+}
+
+function defineTableIdxForSort(names: readonly (string | null | undefined)[]): number {
+  const map = loadTablesJsonIdxByName();
+  for (const n of names) {
+    const key = String(n ?? '')
+      .trim()
+      .toLowerCase();
+    if (!key) continue;
+    const idx = map.get(key);
+    if (idx != null) return idx;
+  }
+  return 999999;
+}
+
 /** layer·public_layer 실테이블 존재 여부 (소문자 테이블명 Set) */
 async function existingTablesInSchema(
   schema: 'layer' | 'public_layer',
@@ -1268,11 +1698,15 @@ async function existingTablesInSchema(
 export async function listWtlNetworkAvailableLayerKeys(params: {
   mapSources?: string[];
   layerKeys?: string[];
-} = {}): Promise<{ availableKeys: string[] }> {
+} = {}): Promise<{
+  availableKeys: string[];
+  /** 출처별 논리키 → 한글명·데이터 실존 기준 물리 테이블 (범례·WMS·조회) */
+  physicalBySource: Record<string, Record<string, string>>;
+}> {
   const keys = (params.layerKeys ?? [])
     .map((k) => String(k ?? '').trim())
     .filter(Boolean);
-  if (keys.length === 0) return { availableKeys: [] };
+  if (keys.length === 0) return { availableKeys: [], physicalBySource: {} };
 
   const sourceIds = parseMapSourceIds(params.mapSources);
   const sources = sourceIds
@@ -1306,19 +1740,97 @@ export async function listWtlNetworkAvailableLayerKeys(params: {
       else layerNames.add(n);
     };
 
-    if (def?.table && sources.length > 0) {
-      for (const source of sources) {
-        add(source.remapTable(def.table), 'layer');
-        if (def.defineTable) add(source.remapTable(def.defineTable), 'layer');
-        add(source.remapTable(key), 'layer');
-      }
-    }
+    const baseTable = String(def?.table ?? '').trim();
+    const defineName = String(def?.defineTable ?? '').trim();
+    const keyName = String(key ?? '').trim();
+    const isVirtualSplit =
+      !!baseTable &&
+      ((!!keyName && keyName.toLowerCase() !== baseTable.toLowerCase()) ||
+        (!!defineName && defineName.toLowerCase() !== baseTable.toLowerCase()));
 
-    add(def?.table);
-    add(def?.defineTable);
-    add(key);
-    if (meta?.parentsLayer) add(meta.parentsLayer, meta.schema);
-    if (meta) add(key, meta.schema);
+    if (isWtlNetZoneLayerKey(key)) {
+      // 급수구역 — 출처(상수/광역) tables와 무관, layer 스키마 실존만 검사
+      add(def?.table);
+      add(def?.defineTable);
+      add(key);
+      for (const base of [def?.table, def?.defineTable, key]) {
+        for (const n of listWtlNetSameKorTables(String(base ?? ''))) add(n);
+      }
+      if (meta?.parentsLayer) add(meta.parentsLayer, meta.schema);
+      if (meta) add(key, meta.schema);
+    } else if (def?.table && sources.length > 0) {
+      // 출처가 있으면 해당 그룹 테이블만 후보 — 상수 wtl_pipe_lm 이 대진 가용을 오염시키지 않음
+      for (const source of sources) {
+        if (isVirtualSplit) {
+          // 관로 분할: 그룹 내 parents_layer LIKE '%wtl_pipe_lm' 인 레이어만 후보.
+          // DB에는 부모만 있는 경우가 많아 parents/부모 remap도 존재 검사에 포함.
+          let splitInGroup = false;
+          const keyLow = keyName.toLowerCase();
+          const defineLow = defineName.toLowerCase();
+          for (const raw of source.tables) {
+            const table = String(raw ?? '')
+              .trim()
+              .toLowerCase();
+            if (!table) continue;
+            const parents = metaByName.get(table)?.parentsLayer ?? '';
+            if (!parents.endsWith('wtl_pipe_lm')) continue;
+            const matchesKey =
+              table === keyLow ||
+              table.endsWith(`_${keyLow}`) ||
+              table.endsWith(keyLow) ||
+              (!!defineLow &&
+                (table === defineLow ||
+                  table.endsWith(`_${defineLow}`) ||
+                  table.endsWith(defineLow))) ||
+              listWtlNetSameKorTablesInGroup(source.tables, keyName).includes(table) ||
+              (!!defineName &&
+                listWtlNetSameKorTablesInGroup(source.tables, defineName).includes(table));
+            if (!matchesKey) continue;
+            add(table, 'layer');
+            add(parents, 'layer');
+            splitInGroup = true;
+          }
+          if (splitInGroup) {
+            add(source.remapTable(baseTable), 'layer');
+          }
+        } else {
+          // remap이 그룹에 없으면 원명(wtl_prga_ps)을 그대로 돌려 DB 실존만으로
+          // 대진 가용 처리되는 것을 막음 — 그룹 tables에 속한 후보만 추가
+          const addIfInSource = (name: string | null | undefined) => {
+            const n = String(name ?? '')
+              .trim()
+              .toLowerCase();
+            if (!n) return;
+            if (source.tables.some((t) => String(t).toLowerCase() === n)) {
+              add(n, 'layer');
+            }
+          };
+          addIfInSource(source.remapTable(def.table));
+          if (def.defineTable) addIfInSource(source.remapTable(def.defineTable));
+          addIfInSource(source.remapTable(key));
+          for (const n of listWtlNetSameKorTablesInGroup(source.tables, def.table)) {
+            add(n, 'layer');
+          }
+          if (def.defineTable) {
+            for (const n of listWtlNetSameKorTablesInGroup(source.tables, def.defineTable)) {
+              add(n, 'layer');
+            }
+          }
+          for (const n of listWtlNetSameKorTablesInGroup(source.tables, key)) {
+            add(n, 'layer');
+          }
+        }
+      }
+    } else {
+      add(def?.table);
+      add(def?.defineTable);
+      add(key);
+      for (const base of [def?.table, def?.defineTable, key]) {
+        for (const n of listWtlNetSameKorTables(String(base ?? ''))) add(n);
+      }
+      if (meta?.parentsLayer) add(meta.parentsLayer, meta.schema);
+      if (meta) add(key, meta.schema);
+    }
 
     for (const n of layerNames) layerCandidates.add(n);
     for (const n of publicNames) publicCandidates.add(n);
@@ -1337,7 +1849,28 @@ export async function listWtlNetworkAvailableLayerKeys(params: {
       plan.publicNames.some((n) => publicExist.has(n));
     if (ok) availableKeys.push(plan.key);
   }
-  return { availableKeys };
+
+  /** 한글명 후보 중 데이터 있는 물리 테이블 — 출처×키 */
+  const physicalBySource: Record<string, Record<string, string>> = {};
+  await Promise.all(
+    sources.map(async (source) => {
+      const byKey: Record<string, string> = {};
+      await Promise.all(
+        availableKeys.map(async (key) => {
+          const def = getWtlNetLayerDef(key);
+          const base = String(def?.table ?? key)
+            .trim()
+            .toLowerCase();
+          if (!base) return;
+          const phys = await resolvePhysicalTableInSource(source, base);
+          if (phys) byKey[key] = phys;
+        })
+      );
+      if (Object.keys(byKey).length > 0) physicalBySource[source.id] = byKey;
+    })
+  );
+
+  return { availableKeys, physicalBySource };
 }
 
 /** 가압장·정수장 상세 하단 연관 탭 후보 */
@@ -1347,17 +1880,6 @@ export type WtlNetworkRelatedChildTab = {
   /** defineLayer 필드용 논리 테이블명 */
   defineTable: string;
   label: string;
-};
-
-const RELATED_CHILD_BY_PARENT: Record<
-  string,
-  Array<{ defineTable: string; label: string }>
-> = {
-  wtl_pres_ps: [
-    { defineTable: 'wtl_pres_pm_ps', label: '펌프현황' },
-    { defineTable: 'wtl_pres_hj_ps', label: '흡수정 현황' },
-  ],
-  wtl_puri_as: [{ defineTable: 'wtl_puri_dt_ps', label: '펌프 현황' }],
 };
 
 /** layer 스키마 — 본명 또는 `*_본명` 접두 테이블 */
@@ -1436,13 +1958,38 @@ export type WtlNetworkRelatedChildRow = {
   geom: unknown | null;
 };
 
+async function resolveRelatedColumnExact(
+  physicalTable: string,
+  columnName: string
+): Promise<string | null> {
+  const colWant = String(columnName ?? '')
+    .trim()
+    .toLowerCase();
+  if (!colWant) return null;
+  const res = await db.execute(
+    sql.raw(
+      `SELECT column_name AS c
+       FROM information_schema.columns
+       WHERE table_schema = 'layer'
+         AND lower(table_name) = '${esc(physicalTable.toLowerCase())}'
+         AND lower(column_name) = '${esc(colWant)}'
+       LIMIT 1`
+    )
+  );
+  const c = String((res.rows?.[0] as { c?: string } | undefined)?.c ?? '').trim();
+  return c || null;
+}
+
 /**
- * 부모 ftr_idn 과 같은 값의 자식 현황 행 목록.
+ * 부모 ftr_idn 또는 사업장명과 같은 값의 자식 현황 행 목록.
+ * 수질계측기·염소투입설비는 parentBizName ↔ mtr_nam/inf_nam 매칭.
  */
 export async function listWtlNetworkRelatedChildRows(params: {
   table?: string;
   defineTable?: string;
   ftrIdn?: string;
+  /** 사업장명 매칭용 — 정수장명·배수지명·가압장명 */
+  parentBizName?: string;
   limit?: number;
 } = {}): Promise<{
   rows: WtlNetworkRelatedChildRow[];
@@ -1456,8 +2003,11 @@ export async function listWtlNetworkRelatedChildRows(params: {
   const defineTable =
     String(params.defineTable ?? '').trim().toLowerCase() || physical;
   const ftrIdn = String(params.ftrIdn ?? '').trim();
+  const parentBizName = String(params.parentBizName ?? '').trim();
   const limit = Math.max(1, Math.min(Number(params.limit) || 200, 500));
-  if (!physical || !ftrIdn) {
+  const byBizName = relatedChildMatchByBizName(defineTable);
+  const matchValue = byBizName ? parentBizName || ftrIdn : ftrIdn;
+  if (!physical || !matchValue) {
     return { rows: [], total: 0, table: physical, defineTable };
   }
   const resolved =
@@ -1466,19 +2016,32 @@ export async function listWtlNetworkRelatedChildRows(params: {
   if (!resolved) {
     return { rows: [], total: 0, table: physical, defineTable };
   }
-  const ftrCol = await resolveRelatedFtrIdnColumn(resolved);
-  if (!ftrCol) {
+
+  let matchCol: string | null = null;
+  if (byBizName) {
+    const wantField =
+      RELATED_CHILD_BIZ_NAME_FIELD_BY_TABLE[defineTable] ||
+      Object.entries(RELATED_CHILD_BIZ_NAME_FIELD_BY_TABLE).find(([k]) =>
+        resolved.endsWith(k)
+      )?.[1];
+    matchCol = wantField
+      ? await resolveRelatedColumnExact(resolved, wantField)
+      : null;
+  } else {
+    matchCol = await resolveRelatedFtrIdnColumn(resolved);
+  }
+  if (!matchCol) {
     return { rows: [], total: 0, table: resolved, defineTable };
   }
   const tbl = resolved.replace(/"/g, '""');
-  const col = ftrCol.replace(/"/g, '""');
+  const col = matchCol.replace(/"/g, '""');
   const hasOgc = await tableHasColumn(resolved, 'ogc_fid');
   const hasGeom = await tableHasColumn(resolved, 'geom');
   const countRes = await db.execute(
     sql.raw(
       `SELECT count(*)::int AS c
        FROM layer."${tbl}" t
-       WHERE lower(trim(t."${col}"::text)) = lower(trim('${esc(ftrIdn)}'))`
+       WHERE lower(trim(t."${col}"::text)) = lower(trim('${esc(matchValue)}'))`
     )
   );
   const total = Number((countRes.rows?.[0] as { c?: number } | undefined)?.c ?? 0);
@@ -1493,7 +2056,7 @@ export async function listWtlNetworkRelatedChildRows(params: {
          (to_jsonb(t) - 'geom') AS record,
          ${geomSel} AS geom
        FROM layer."${tbl}" t
-       WHERE lower(trim(t."${col}"::text)) = lower(trim('${esc(ftrIdn)}'))
+       WHERE lower(trim(t."${col}"::text)) = lower(trim('${esc(matchValue)}'))
        ORDER BY ${hasOgc ? 't.ogc_fid' : '1'}
        LIMIT ${limit}`
     )
@@ -1533,6 +2096,9 @@ function mopCdeSortKey(code: string, label: string): number {
 async function tableHasColumn(table: string, column: string): Promise<boolean> {
   const t = table.toLowerCase().replace(/"/g, '""');
   const c = column.toLowerCase().replace(/"/g, '""');
+  const cacheKey = `${t}\0${c}`;
+  const cached = columnExistsCache.get(cacheKey);
+  if (cached != null) return cached;
   const res = await db.execute(
     sql.raw(
       `SELECT 1 FROM information_schema.columns
@@ -1542,7 +2108,9 @@ async function tableHasColumn(table: string, column: string): Promise<boolean> {
        LIMIT 1`
     )
   );
-  return (res.rows?.length ?? 0) > 0;
+  const ok = (res.rows?.length ?? 0) > 0;
+  columnExistsCache.set(cacheKey, ok);
+  return ok;
 }
 
 /** MapStatisticsController — byc_len 없으면 pip_len */
@@ -1753,116 +2321,86 @@ export async function getWtlNetworkStatusStats(params: {
   const yearMap = new Map<string, number>();
   const saaMap = new Map<string, { label: string; meters: number }>();
 
-  for (const { physicalTable: base, def } of pipeSources) {
-    const lenCol = String(def.lengthCol ?? (await resolvePipeLengthCol(base))).replace(
-      /"/g,
-      '""'
-    );
-    const dipCol = String(
-      def.diameterCol ?? (await resolvePipeDiameterCol(base))
-    ).replace(/"/g, '""');
-    const tbl = base.replace(/"/g, '""');
-    const sumExpr = `SUM(COALESCE(NULLIF(TRIM(t."${lenCol}"::text), '')::numeric, 0))`;
-    const hasSaa = await tableHasColumn(base, 'saa_cde');
-    const whereSql = (await collectListWheres(def, listOpts, base)).join(' AND ');
-
-    try {
-      const dipRes = await db.execute(
-        sql.raw(
-          `SELECT ${sumExpr} AS byc_len, t."${dipCol}" AS code
-           FROM layer."${tbl}" t
-           WHERE ${whereSql} AND t."${dipCol}" IS NOT NULL
-           GROUP BY t."${dipCol}"`
-        )
+  await Promise.all(
+    pipeSources.map(async ({ physicalTable: base, def }) => {
+      const lenCol = String(def.lengthCol ?? (await resolvePipeLengthCol(base))).replace(
+        /"/g,
+        '""'
       );
-      for (const row of dipRes.rows ?? []) {
-        const r = row as { code?: unknown; byc_len?: number };
-        const meters = Number(r.byc_len) || 0;
-        const label = diameterStatLabel(r.code);
-        dipMap.set(label, (dipMap.get(label) ?? 0) + meters);
-      }
-    } catch (e) {
-      console.error('[getWtlNetworkStatusStats] diameter', def.key, base, e);
-    }
-
-    try {
-      const mopRes = await db.execute(
-        sql.raw(
-          `SELECT ${sumExpr} AS byc_len, t.mop_cde AS code
-           FROM layer."${tbl}" t
-           WHERE ${whereSql} AND t.mop_cde IS NOT NULL
-           GROUP BY t.mop_cde
-           ORDER BY t.mop_cde`
-        )
-      );
-      for (const row of mopRes.rows ?? []) {
-        const r = row as { code?: unknown; byc_len?: number };
-        const meters = Number(r.byc_len) || 0;
-        const code = asStr(r.code);
-        if (!code) continue;
-        const label = mopLabel(code);
-        const display = label === '—' ? code : label;
-        const prev = mopMap.get(code);
-        mopMap.set(code, {
-          label: display,
-          meters: (prev?.meters ?? 0) + meters,
-        });
-      }
-    } catch (e) {
-      console.error('[getWtlNetworkStatusStats] material', def.key, base, e);
-    }
-
-    try {
-      // MapStatisticsController: SUBSTRING(ist_ymd,0,5)::INTEGER
-      const yearRes = await db.execute(
-        sql.raw(
-          `SELECT ${sumExpr} AS byc_len,
-                  NULLIF(SUBSTRING(TRIM(t.ist_ymd::text), 1, 4), '') AS code
-           FROM layer."${tbl}" t
-           WHERE ${whereSql} AND t.ist_ymd IS NOT NULL AND TRIM(t.ist_ymd::text) <> ''
-           GROUP BY 2`
-        )
-      );
-      for (const row of yearRes.rows ?? []) {
-        const r = row as { code?: unknown; byc_len?: number };
-        const meters = Number(r.byc_len) || 0;
-        const y = asStr(r.code);
-        if (!y || !/^\d{4}$/.test(y)) continue;
-        yearMap.set(y, (yearMap.get(y) ?? 0) + meters);
-      }
-    } catch (e) {
-      console.error('[getWtlNetworkStatusStats] year', def.key, base, e);
-    }
-
-    if (hasSaa) {
+      const dipCol = String(
+        def.diameterCol ?? (await resolvePipeDiameterCol(base))
+      ).replace(/"/g, '""');
+      const tbl = base.replace(/"/g, '""');
+      const whereParts = await collectListWheres(def, listOpts, base);
+      const whereSql = whereParts.length > 0 ? whereParts.join(' AND ') : 'TRUE';
+      const [hasDip, hasMop, hasYear, hasSaa] = await Promise.all([
+        dipCol ? tableHasColumn(base, dipCol) : Promise.resolve(false),
+        tableHasColumn(base, 'mop_cde'),
+        tableHasColumn(base, 'ist_ymd'),
+        tableHasColumn(base, 'saa_cde'),
+      ]);
+      const dipExpr = hasDip ? `t."${dipCol}"::text` : `NULL::text`;
+      const mopExpr = hasMop ? `t.mop_cde::text` : `NULL::text`;
+      const yearExpr = hasYear
+        ? `NULLIF(SUBSTRING(TRIM(t.ist_ymd::text), 1, 4), '')`
+        : `NULL::text`;
+      const saaExpr = hasSaa
+        ? `CASE WHEN t.saa_cde IS NULL OR TRIM(t.saa_cde::text) = '' THEN '미분류' ELSE TRIM(t.saa_cde::text) END`
+        : `NULL::text`;
       try {
-        const saaRes = await db.execute(
+        const res = await db.execute(
           sql.raw(
-            `SELECT ${sumExpr} AS byc_len,
-                    CASE WHEN t.saa_cde IS NULL OR TRIM(t.saa_cde::text) = '' THEN '미분류'
-                         ELSE TRIM(t.saa_cde::text) END AS code
-             FROM layer."${tbl}" t
-             WHERE ${whereSql}
-             GROUP BY 2`
+            `SELECT
+               CASE
+                 WHEN GROUPING(dip_code) = 0 AND GROUPING(mop_code) = 1 AND GROUPING(yr) = 1 AND GROUPING(saa) = 1 THEN 'dip'
+                 WHEN GROUPING(mop_code) = 0 AND GROUPING(dip_code) = 1 AND GROUPING(yr) = 1 AND GROUPING(saa) = 1 THEN 'mop'
+                 WHEN GROUPING(yr) = 0 AND GROUPING(dip_code) = 1 AND GROUPING(mop_code) = 1 AND GROUPING(saa) = 1 THEN 'year'
+                 WHEN GROUPING(saa) = 0 AND GROUPING(dip_code) = 1 AND GROUPING(mop_code) = 1 AND GROUPING(yr) = 1 THEN 'saa'
+               END AS kind,
+               COALESCE(dip_code, mop_code, yr, saa) AS code,
+               SUM(len) AS byc_len
+             FROM (
+               SELECT
+                 ${dipExpr} AS dip_code,
+                 ${mopExpr} AS mop_code,
+                 ${yearExpr} AS yr,
+                 ${saaExpr} AS saa,
+                 COALESCE(NULLIF(TRIM(t."${lenCol}"::text), '')::numeric, 0) AS len
+               FROM layer."${tbl}" t
+               WHERE ${whereSql}
+             ) s
+             GROUP BY GROUPING SETS ((dip_code), (mop_code), (yr), (saa))`
           )
         );
-        for (const row of saaRes.rows ?? []) {
-          const r = row as { code?: unknown; byc_len?: number };
+        for (const row of res.rows ?? []) {
+          const r = row as { kind?: unknown; code?: unknown; byc_len?: number };
+          const kind = asStr(r.kind);
           const meters = Number(r.byc_len) || 0;
-          const code = asStr(r.code) || '미분류';
-          const kor = code === '미분류' ? '미분류' : saaLabel(code);
-          const display = kor === '—' ? code : kor;
-          const prev = saaMap.get(code);
-          saaMap.set(code, {
-            label: display,
-            meters: (prev?.meters ?? 0) + meters,
-          });
+          const code = asStr(r.code);
+          if (!kind || !code) continue;
+          if (kind === 'dip') {
+            const label = diameterStatLabel(code);
+            dipMap.set(label, (dipMap.get(label) ?? 0) + meters);
+          } else if (kind === 'mop') {
+            const label = mopLabel(code);
+            const display = label === '—' ? code : label;
+            const prev = mopMap.get(code);
+            mopMap.set(code, { label: display, meters: (prev?.meters ?? 0) + meters });
+          } else if (kind === 'year') {
+            if (!/^\d{4}$/.test(code)) continue;
+            yearMap.set(code, (yearMap.get(code) ?? 0) + meters);
+          } else if (kind === 'saa') {
+            const kor = code === '미분류' ? '미분류' : saaLabel(code);
+            const display = kor === '—' ? code : kor;
+            const prev = saaMap.get(code);
+            saaMap.set(code, { label: display, meters: (prev?.meters ?? 0) + meters });
+          }
         }
       } catch (e) {
-        console.error('[getWtlNetworkStatusStats] saa', def.key, base, e);
+        console.error('[getWtlNetworkStatusStats]', def.key, base, e);
       }
-    }
-  }
+    })
+  );
 
   const byDiameter = [...dipMap.entries()].map(([label, meters]) => {
     const n = Number(String(label).replace(/[^\d.]/g, ''));
@@ -1890,36 +2428,43 @@ export async function getWtlNetworkStatusStats(params: {
 
   const enabledKeySet =
     listOpts.layerKeys == null ? null : new Set(listOpts.layerKeys.map((k) => k.toLowerCase()));
-  const facilityCounts: WtlNetworkStatusStats['facilityCounts'] = [];
-  for (const fac of STATUS_FACILITY_LAYERS) {
-    if (enabledKeySet && !enabledKeySet.has(fac.key.toLowerCase())) continue;
-    const def = getWtlNetLayerDef(fac.key);
-    let count = 0;
-    if (def?.table) {
-      const seen = new Set<string>();
-      for (const source of selectedSources) {
-        const physicalTable = source.remapTable(def.table).toLowerCase();
-        if (seen.has(physicalTable)) continue;
-        seen.add(physicalTable);
-        if (!(await tableExists(physicalTable))) continue;
-        const tbl = physicalTable.replace(/"/g, '""');
-        const whereSql = (await collectListWheres(def, listOpts, physicalTable)).join(
-          ' AND '
-        );
-        try {
-          const res = await db.execute(
-            sql.raw(
-              `SELECT COUNT(*)::int AS n FROM layer."${tbl}" t WHERE ${whereSql}`
-            )
+  const facilityCounts = await Promise.all(
+    STATUS_FACILITY_LAYERS.filter(
+      (fac) => !enabledKeySet || enabledKeySet.has(fac.key.toLowerCase())
+    ).map(async (fac) => {
+      const def = getWtlNetLayerDef(fac.key);
+      let count = 0;
+      if (def?.table) {
+        const seen = new Set<string>();
+        const jobs: Promise<number>[] = [];
+        for (const source of selectedSources) {
+          const physicalTable = await resolvePhysicalTableInSource(source, def.table);
+          if (!physicalTable || seen.has(physicalTable)) continue;
+          seen.add(physicalTable);
+          jobs.push(
+            (async () => {
+              const tbl = physicalTable.replace(/"/g, '""');
+              const whereParts = await collectListWheres(def, listOpts, physicalTable);
+              const whereSql = whereParts.length > 0 ? whereParts.join(' AND ') : 'TRUE';
+              try {
+                const res = await db.execute(
+                  sql.raw(
+                    `SELECT COUNT(*)::int AS n FROM layer."${tbl}" t WHERE ${whereSql}`
+                  )
+                );
+                return Number((res.rows?.[0] as { n?: number } | undefined)?.n) || 0;
+              } catch {
+                return 0;
+              }
+            })()
           );
-          count += Number((res.rows?.[0] as { n?: number } | undefined)?.n) || 0;
-        } catch {
-          /* ignore */
         }
+        const parts = await Promise.all(jobs);
+        count = parts.reduce((sum, n) => sum + n, 0);
       }
-    }
-    facilityCounts.push({ label: fac.label, count });
-  }
+      return { label: fac.label, count };
+    })
+  );
 
   const roundMeters = (m: number) => Math.round(m * 1000) / 1000;
 
@@ -2936,6 +3481,23 @@ export type ExportWtlNetworkShpParams = {
   riCode?: string | null;
   supplyBlock?: string | null;
   areaWkts5181?: string[] | null;
+  /**
+   * 부가자료(수치지형도·배경)용 화면 범위 EPSG:3857.
+   * 시설 필터 bbox와 별도 — «화면 내 시설만» 해제여도 전달 가능.
+   */
+  extrasBbox?: number[] | null;
+  /** ogr2ogr -t_srs (EPSG:xxxx). 미지정·비허용이면 5179 */
+  targetSrs?: string | null;
+  /** 구역·화면 범위와 겹치는 수치지형도 DXF 동봉 (검색 조건만) */
+  includeDigitalMap?: boolean | null;
+  /** 선택할 수치지형도 폴더명 — 없으면 기존(최소 축척 폴더) */
+  digitalMapFolders?: string[] | null;
+  /** 수치지형도 형식 — original=DXF, png=범위 래스터 */
+  digitalMapFormat?: 'original' | 'png' | string | null;
+  /** 구역·화면 범위 자체항공영상 PNG 동봉 (검색 조건만) */
+  includeBackgroundImage?: boolean | null;
+  /** 선택할 자체항공영상 id(tiles_jpg) */
+  backgroundAerialIds?: string[] | null;
 };
 
 function safeShpEntryName(raw: string): string {
@@ -2949,22 +3511,272 @@ function safeShpEntryName(raw: string): string {
   );
 }
 
+/** ZIP 폴더명 — 경로 금지문자만 제거(한글 출처명 유지) */
+function safeZipFolderName(raw: string): string {
+  return safeShpEntryName(raw) || 'source';
+}
+
+/** WKT 좌표열에서 envelope (EPSG:5181 가정) */
+function envelopeFromWkt5181(wkt: string): [number, number, number, number] | null {
+  const nums = String(wkt ?? '')
+    .match(/[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?/g)
+    ?.map(Number)
+    .filter((n) => Number.isFinite(n));
+  if (!nums || nums.length < 4) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i + 1 < nums.length; i += 2) {
+    const x = nums[i]!;
+    const y = nums[i + 1]!;
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  }
+  if (!(maxX > minX) || !(maxY > minY)) return null;
+  return [minX, minY, maxX, maxY];
+}
+
+async function bbox3857To5181(
+  bbox: number[]
+): Promise<[number, number, number, number] | null> {
+  if (bbox.length !== 4 || !bbox.every((n) => Number.isFinite(n))) return null;
+  const { default: proj4 } = await import('proj4');
+  proj4.defs(
+    'EPSG:3857',
+    '+proj=merc +a=6378137 +b=6378137 +lat_ts=0.0 +lon_0=0.0 +x_0=0.0 +y_0=0 +k=1.0 +units=m +nadgrids=@null +no_defs'
+  );
+  proj4.defs(
+    'EPSG:5181',
+    '+proj=tmerc +lat_0=38 +lon_0=127 +k=1 +x_0=200000 +y_0=500000 +ellps=GRS80 +units=m +no_defs'
+  );
+  const corners: Array<[number, number]> = [
+    [bbox[0]!, bbox[1]!],
+    [bbox[0]!, bbox[3]!],
+    [bbox[2]!, bbox[1]!],
+    [bbox[2]!, bbox[3]!],
+  ];
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const c of corners) {
+    const p = proj4('EPSG:3857', 'EPSG:5181', c) as [number, number];
+    minX = Math.min(minX, p[0]);
+    minY = Math.min(minY, p[1]);
+    maxX = Math.max(maxX, p[0]);
+    maxY = Math.max(maxY, p[1]);
+  }
+  if (!(maxX > minX) || !(maxY > minY)) return null;
+  return [minX, minY, maxX, maxY];
+}
+
+function intersectExtent5181(
+  a: [number, number, number, number],
+  b: [number, number, number, number]
+): [number, number, number, number] | null {
+  const minX = Math.max(a[0], b[0]);
+  const minY = Math.max(a[1], b[1]);
+  const maxX = Math.min(a[2], b[2]);
+  const maxY = Math.min(a[3], b[3]);
+  if (!(maxX > minX) || !(maxY > minY)) return null;
+  return [minX, minY, maxX, maxY];
+}
+
+async function resolveExportExtent5181(
+  params: ExportWtlNetworkShpParams
+): Promise<[number, number, number, number] | null> {
+  const wkts = (params.areaWkts5181 ?? [])
+    .map((w) => String(w ?? '').trim())
+    .filter(Boolean);
+  let fromArea: [number, number, number, number] | null = null;
+  if (wkts.length > 0) {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const w of wkts) {
+      const box = envelopeFromWkt5181(w);
+      if (!box) continue;
+      minX = Math.min(minX, box[0]);
+      minY = Math.min(minY, box[1]);
+      maxX = Math.max(maxX, box[2]);
+      maxY = Math.max(maxY, box[3]);
+    }
+    if (Number.isFinite(minX) && maxX > minX && maxY > minY) {
+      fromArea = [minX, minY, maxX, maxY];
+    }
+  }
+  const extrasRaw = Array.isArray(params.extrasBbox)
+    ? params.extrasBbox.map(Number)
+    : Array.isArray(params.bbox)
+      ? params.bbox.map(Number)
+      : null;
+  const fromBbox =
+    extrasRaw && extrasRaw.length === 4
+      ? await bbox3857To5181(extrasRaw)
+      : null;
+
+  // 구역·화면이 둘 다 있으면 교집합(과다 도엽 방지). 교집합 없으면 화면 우선.
+  if (fromArea && fromBbox) {
+    return intersectExtent5181(fromArea, fromBbox) ?? fromBbox;
+  }
+  return fromArea ?? fromBbox ?? null;
+}
+
+/** 수치지형도 DXF 동봉 상한 — 초과 시 범위 축소 안내 */
+const WTL_SHP_DIGITAL_MAP_MAX_FILES = 40;
+
+/** 선택 범위와 겹치는 수치지형도 없음 — 클라이언트 confirm 후 제외 재시도 */
+export const WTL_SHP_DIGITAL_MAP_EMPTY_CODE = 'DIGITAL_MAP_EMPTY';
+const WTL_SHP_DIGITAL_MAP_EMPTY_MSG =
+  '선택 범위와 겹치는 수치지형도가 없습니다.\n 화면을 해당 도엽 위로 옮기거나 다른 축척 폴더를 선택하세요.';
+
+/** V6 데이터요청과 동일 — GeoServer WMS GetMap PNG (배경영상) */
+async function fetchBackgroundWmsPngs(
+  bbox5181: [number, number, number, number]
+): Promise<Array<{ entryName: string; buffer: Buffer }>> {
+  const { getGeoServerInternalBase } = await import('@/lib/geoserverUrl');
+  const base = getGeoServerInternalBase();
+  let layerNames: string[] = [];
+  try {
+    const res = await fetch(`${base}/rest/workspaces/ggnr/layers.json`, {
+      headers: {
+        Authorization:
+          'Basic ' +
+          Buffer.from(
+            `${process.env.GEOSERVER_USER ?? 'admin'}:${process.env.GEOSERVER_PASSWORD ?? 'geoserver'}`
+          ).toString('base64'),
+      },
+    });
+    if (res.ok) {
+      const json = (await res.json()) as {
+        layers?: { layer?: Array<{ name?: string }> | { name?: string } };
+      };
+      const raw = json.layers?.layer;
+      const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+      layerNames = list
+        .map((l) => String(l.name ?? '').trim())
+        .filter(Boolean)
+        .filter((n) =>
+          /ortho|aerial|satellite|항공|영상|drone|정사/i.test(n)
+        )
+        .slice(0, 8);
+    }
+  } catch (e) {
+    console.warn(
+      '[exportWtlNetworkShpZip] layers.json',
+      e instanceof Error ? e.message : e
+    );
+  }
+
+  if (layerNames.length === 0) {
+    // 폴백 — VWorld 위성 (단일 GetMap 대체로 타일 서비스 JPEG 1장 근사 불가 → 안내용 빈)
+    return [];
+  }
+
+  const [minX, minY, maxX, maxY] = bbox5181;
+  const width = 1024;
+  const height = Math.max(
+    256,
+    Math.round(width * ((maxY - minY) / Math.max(1e-6, maxX - minX)))
+  );
+  const out: Array<{ entryName: string; buffer: Buffer }> = [];
+  for (const name of layerNames) {
+    const layerParam = name.includes(':') ? name : `ggnr:${name}`;
+    const qs = new URLSearchParams({
+      SERVICE: 'WMS',
+      VERSION: '1.1.1',
+      REQUEST: 'GetMap',
+      FORMAT: 'image/png',
+      TRANSPARENT: 'TRUE',
+      SRS: 'EPSG:5181',
+      WIDTH: String(width),
+      HEIGHT: String(Math.min(2048, height)),
+      LAYERS: layerParam,
+      STYLES: '',
+      BBOX: `${minX},${minY},${maxX},${maxY}`,
+    });
+    try {
+      const imgRes = await fetch(`${base}/ggnr/wms?${qs.toString()}`);
+      if (!imgRes.ok) continue;
+      const ct = imgRes.headers.get('content-type') ?? '';
+      if (!ct.includes('image')) continue;
+      const buf = Buffer.from(await imgRes.arrayBuffer());
+      if (buf.length < 800) continue;
+      const safe = safeShpEntryName(name.replace(/:/g, '_'));
+      out.push({ entryName: `배경영상/${safe}.png`, buffer: buf });
+    } catch (e) {
+      console.warn(
+        '[exportWtlNetworkShpZip] GetMap',
+        name,
+        e instanceof Error ? e.message : e
+      );
+    }
+  }
+  return out;
+}
+
 /**
  * 관망조회 SHP — 레이어관리 `/api/download/shp`와 동일 ogr 경로.
- * 레이어가 여러 개면 zip 안에 레이어별 zip을 담아 반환.
+ * - 레이어 1개: 해당 레이어 SHP zip
+ * - 레이어 여러 개: 바깥 zip 안에 레이어별 폴더(SHP 파일)
  */
 export async function exportWtlNetworkShpZip(
   params: ExportWtlNetworkShpParams = {}
-): Promise<{ success: boolean; zipBuffer?: Buffer; fileName?: string; error?: string }> {
+): Promise<{
+  success: boolean;
+  zipBuffer?: Buffer;
+  fileName?: string;
+  error?: string;
+  errorCode?: string;
+  warning?: string;
+}> {
   const scope: WtlNetworkExportScope =
     String(params.scope ?? 'filtered').trim() === 'all' ? 'all' : 'filtered';
   const keys = (params.layerKeys ?? []).map((k) => String(k).trim()).filter(Boolean);
-  if (keys.length === 0) return { success: false, error: '내보낼 레이어가 없습니다.' };
+  const digitalMapFolders = (params.digitalMapFolders ?? [])
+    .map((n) => String(n ?? '').trim())
+    .filter(Boolean);
+  const backgroundAerialIds = (params.backgroundAerialIds ?? [])
+    .map((n) => String(n ?? '').trim())
+    .filter(Boolean);
+  const includeDigitalMap =
+    Boolean(params.includeDigitalMap) || digitalMapFolders.length > 0;
+  const includeBackgroundImage =
+    Boolean(params.includeBackgroundImage) || backgroundAerialIds.length > 0;
+  const wantExtras = includeDigitalMap || includeBackgroundImage;
+
+  if (keys.length === 0 && !wantExtras) {
+    return { success: false, error: '내보낼 레이어가 없습니다.' };
+  }
+
+  let extent5181: [number, number, number, number] | null = null;
+  if (wantExtras) {
+    if (scope !== 'filtered') {
+      return {
+        success: false,
+        error: '수치지형도·배경영상은 «검색 조건 적용 다운로드»에서만 포함할 수 있습니다.',
+      };
+    }
+    extent5181 = await resolveExportExtent5181(params);
+    if (!extent5181) {
+      return {
+        success: false,
+        error:
+          '수치지형도·배경영상은 구역설정 또는 화면 범위(검색 조건)가 필요합니다.',
+      };
+    }
+  }
 
   const sources = parseMapSourceIds(params.mapSources)
     .map((id) => resolveWtlNetMapSource(id))
     .filter((s): s is WtlNetMapSourceDef => Boolean(s));
-  if (sources.length === 0) return { success: false, error: '레이어 그룹이 없습니다.' };
+  if (keys.length > 0 && sources.length === 0) {
+    return { success: false, error: '레이어 그룹이 없습니다.' };
+  }
 
   const materialBundle =
     scope === 'filtered' && (params.materials?.length ?? 0) > 0
@@ -2989,38 +3801,139 @@ export async function exportWtlNetworkShpZip(
           areaWkts5181: params.areaWkts5181,
         };
 
-  const parts: Array<{ entryName: string; zipBuffer: Buffer }> = [];
+  type ShpPart = {
+    folderName: string;
+    zipBuffer?: Buffer;
+    files?: Array<{ name: string; buffer: Buffer }>;
+  };
+  const parts: ShpPart[] = [];
   const errors: string[] = [];
+  const targetSrs = resolveWtlShpTargetSrs(params.targetSrs);
 
+  /** 실제 내보내기 대상 수 — 1개면 zip, 여러 개면 files→폴더 */
+  const exportTargets: Array<{
+    source: WtlNetMapSourceDef;
+    key: string;
+    physicalTable: string;
+    def: NonNullable<ReturnType<typeof getWtlNetLayerDef>>;
+  }> = [];
   for (const source of sources) {
     for (const key of keys) {
       const def = getWtlNetLayerDef(key);
       if (!def?.table) continue;
-      const physicalTable = source.remapTable(def.table);
-      if (!(await tableExists(physicalTable))) continue;
-      const sqlText = await buildShpExportSql(def, physicalTable, filterOpts);
-      const layerName = safeShpEntryName(
-        `${source.id}_${def.defineTable || def.key || physicalTable}`
-      );
-      const result = await exportLayerTableToShp({
-        tableName: physicalTable,
-        schema: 'layer',
-        sql: sqlText,
-        layerName,
-      });
-      if (!result.success || !result.zipBuffer) {
-        errors.push(`${layerName}: ${result.error ?? '실패'}`);
-        continue;
-      }
-      parts.push({ entryName: `${layerName}.zip`, zipBuffer: result.zipBuffer });
+      const physicalTable = await resolvePhysicalTableInSource(source, def.table);
+      if (!physicalTable) continue;
+      exportTargets.push({ source, key, physicalTable, def });
     }
   }
 
-  if (parts.length === 0) {
-    return {
-      success: false,
-      error: errors[0] ?? '내보낼 SHP가 없습니다.',
-    };
+  if (keys.length > 0 && exportTargets.length === 0) {
+    return { success: false, error: '내보낼 SHP가 없습니다.' };
+  }
+
+  const extraFiles: Array<{ name: string; buffer: Buffer }> = [];
+  let warning: string | undefined;
+  const digitalMapFormat =
+    String(params.digitalMapFormat ?? 'original').trim().toLowerCase() === 'png'
+      ? 'png'
+      : 'original';
+
+  /** 수치지형도 — SHP 생성 전에 검사. 없으면 레이어 ZIP을 만들지 않고 중단 */
+  if (extent5181 && includeDigitalMap) {
+    try {
+      if (digitalMapFormat === 'png') {
+        const { renderDigitalMapPngForBbox5181 } = await import(
+          '@/service/digitalMapPngRender'
+        );
+        const pngs = await renderDigitalMapPngForBbox5181(extent5181, {
+          folderNames: digitalMapFolders.length > 0 ? digitalMapFolders : null,
+          width: 2048,
+        });
+        if (pngs.length === 0) {
+          return {
+            success: false,
+            error: WTL_SHP_DIGITAL_MAP_EMPTY_MSG,
+            errorCode: WTL_SHP_DIGITAL_MAP_EMPTY_CODE,
+          };
+        }
+        for (const f of pngs) {
+          extraFiles.push({ name: f.entryName, buffer: f.buffer });
+        }
+      } else {
+        const { collectDigitalMapFilesIntersectingBbox5181 } = await import(
+          '@/service/digitalMapService'
+        );
+        const dxfs = await collectDigitalMapFilesIntersectingBbox5181(
+          extent5181,
+          {
+            folderNames:
+              digitalMapFolders.length > 0 ? digitalMapFolders : null,
+          }
+        );
+        if (dxfs.length === 0) {
+          return {
+            success: false,
+            error: WTL_SHP_DIGITAL_MAP_EMPTY_MSG,
+            errorCode: WTL_SHP_DIGITAL_MAP_EMPTY_CODE,
+          };
+        }
+        if (dxfs.length > WTL_SHP_DIGITAL_MAP_MAX_FILES) {
+          const msg = `범위와 겹치는 수치지형도가 ${dxfs.length}건입니다. ${WTL_SHP_DIGITAL_MAP_MAX_FILES}건 이하가 되도록 화면 범위를 좁히거나 구역을 작게 지정하세요.`;
+          return { success: false, error: msg };
+        }
+        for (const f of dxfs) {
+          extraFiles.push({
+            name: f.entryName,
+            buffer: fs.readFileSync(f.absPath),
+          });
+        }
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      console.warn('[exportWtlNetworkShpZip] digitalMap', msg);
+      return {
+        success: false,
+        error: `수치지형도를 담지 못했습니다. ${msg}`,
+      };
+    }
+  }
+
+  const multi = exportTargets.length > 1 || wantExtras || exportTargets.length === 0;
+  const multiSource =
+    new Set(exportTargets.map((t) => t.source.id)).size > 1;
+
+  for (const { source, physicalTable, def } of exportTargets) {
+    const sqlText = await buildShpExportSql(def, physicalTable, filterOpts);
+    /** SHP 본명 — 레이어 키만 (출처 id를 붙이면 한글 출처가 __레이어명 으로 깨짐) */
+    const shpBaseName = safeShpEntryName(
+      def.defineTable || def.key || physicalTable
+    );
+    const folderName = multiSource
+      ? safeZipFolderName(source.label || source.id)
+      : shpBaseName;
+    const result = await exportLayerTableToShp({
+      tableName: physicalTable,
+      schema: 'layer',
+      sql: sqlText,
+      layerName: shpBaseName,
+      targetSrs,
+      output: multi ? 'files' : 'zip',
+    });
+    if (!result.success) {
+      errors.push(`${shpBaseName}: ${result.error ?? '실패'}`);
+      continue;
+    }
+    if (multi) {
+      if (!result.files?.length) {
+        errors.push(`${shpBaseName}: 파일이 비어 있습니다.`);
+        continue;
+      }
+      parts.push({ folderName, files: result.files });
+    } else if (result.zipBuffer) {
+      parts.push({ folderName: shpBaseName, zipBuffer: result.zipBuffer });
+    } else {
+      errors.push(`${shpBaseName}: ZIP이 비어 있습니다.`);
+    }
   }
 
   const stamp = (() => {
@@ -3032,12 +3945,70 @@ export async function exportWtlNetworkShpZip(
     );
   })();
   const scopeTag = scope === 'all' ? '전체' : '조건';
+  if (extent5181 && includeBackgroundImage) {
+    try {
+      let bgCount = 0;
+      if (backgroundAerialIds.length > 0) {
+        const { renderCustomAerialPngForBbox5181 } = await import(
+          '@/service/orthophotoService'
+        );
+        for (const aerialId of backgroundAerialIds) {
+          const rendered = await renderCustomAerialPngForBbox5181({
+            aerialId,
+            bbox5181: extent5181,
+          });
+          if (!rendered.ok) {
+            console.warn(
+              '[exportWtlNetworkShpZip] background aerial',
+              aerialId,
+              rendered.error
+            );
+            continue;
+          }
+          extraFiles.push({
+            name: rendered.entryName,
+            buffer: rendered.buffer,
+          });
+          bgCount += 1;
+        }
+      } else {
+        const imgs = await fetchBackgroundWmsPngs(extent5181);
+        for (const img of imgs) {
+          extraFiles.push({ name: img.entryName, buffer: img.buffer });
+          bgCount += 1;
+        }
+      }
+      if (bgCount === 0 && backgroundAerialIds.length > 0) {
+        const msg = '선택 범위와 겹치는 배경영상(자체항공)이 없습니다.';
+        if (exportTargets.length === 0 && !includeDigitalMap) {
+          return { success: false, error: msg };
+        }
+        warning = warning ? `${warning}\n${msg}` : msg;
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      console.warn('[exportWtlNetworkShpZip] background', msg);
+      return {
+        success: false,
+        error: `배경영상을 담지 못했습니다. ${msg}`,
+      };
+    }
+  }
 
-  if (parts.length === 1) {
+  if (parts.length === 0 && extraFiles.length === 0) {
+    return {
+      success: false,
+      error: errors[0] ?? warning ?? '내보낼 파일이 없습니다.',
+    };
+  }
+
+  if (!multi && parts.length === 1 && extraFiles.length === 0) {
+    const only = parts[0]!;
     return {
       success: true,
-      zipBuffer: parts[0]!.zipBuffer,
-      fileName: `관망조회_${scopeTag}_${parts[0]!.entryName.replace(/\.zip$/i, '')}_${stamp}.zip`,
+      zipBuffer: only.zipBuffer,
+      fileName: `관망조회_${scopeTag}_${only.folderName}_${stamp}.zip`,
+      warning,
     };
   }
 
@@ -3050,7 +4021,12 @@ export async function exportWtlNetworkShpZip(
   });
   archive.pipe(out);
   for (const part of parts) {
-    archive.append(part.zipBuffer, { name: part.entryName });
+    for (const file of part.files ?? []) {
+      archive.append(file.buffer, { name: `${part.folderName}/${file.name}` });
+    }
+  }
+  for (const file of extraFiles) {
+    archive.append(file.buffer, { name: file.name });
   }
   await archive.finalize();
   await finished(out);
@@ -3058,6 +4034,10 @@ export async function exportWtlNetworkShpZip(
   return {
     success: true,
     zipBuffer: Buffer.concat(chunks),
-    fileName: `관망조회_${scopeTag}_SHP_${stamp}.zip`,
+    fileName:
+      parts.length === 0
+        ? `관망조회_${scopeTag}_부가자료_${stamp}.zip`
+        : `관망조회_${scopeTag}_SHP_${stamp}.zip`,
+    warning,
   };
 }

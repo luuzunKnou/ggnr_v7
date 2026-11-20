@@ -1,13 +1,21 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState, type UIEvent } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  FileSpreadsheet,
+  Loader2,
+  MapPinned,
+} from 'lucide-react'
 import { formatDefineFieldDisplayValue } from '@/lib/defineLayerCodeDisplay'
 import { cn } from '@/lib/utils'
 import {
   getDefineFieldDisplayLabel,
   getRowValueByField,
   selectDefineLayerListFields,
+  uniqueDefineLayerFields,
   type DefineFieldLike,
 } from '../../../_mapComponents/standard/defineLayerRowUtils'
 import {
@@ -52,6 +60,12 @@ type Props = {
   /** 점용허가 목록과 동일 — thead 다중 정렬 */
   sorts?: WtlFacilityListSortSpec[]
   onToggleSort?: (field: string) => void
+  onShpDownload?: () => void
+  onExcelDownload?: () => void
+  shpBusy?: boolean
+  excelBusy?: boolean
+  /** 설비관리 — 관련 시설 레이어별 건수 (footer, 레이어 한글명) */
+  relatedFacilityCounts?: Array<{ label: string; total: number }> | null
 }
 
 function fallbackListFields(record: Record<string, unknown> | null): DefineFieldLike[] {
@@ -90,8 +104,25 @@ export function WtlFacilityListView({
   scrollLoadThresholdPx = 240,
   sorts = [],
   onToggleSort,
+  onShpDownload,
+  onExcelDownload,
+  shpBusy = false,
+  relatedFacilityCounts = null,
+  excelBusy = false,
 }: Props) {
-  const [bundle, setBundle] = useState<WtlDefineDisplayBundle | null>(null)
+  const fieldsTableName = String(fieldsTable ?? '').trim()
+  const localizeKey = `${fieldsTableName}\0${String(fieldsTableFallback ?? '').trim()}`
+  const syncBundle = fieldsTableName
+    ? peekWtlDefineDisplayBundle(fieldsTableName, fieldsTableFallback)
+    : null
+  const [asyncBundle, setAsyncBundle] = useState<{
+    key: string
+    bundle: WtlDefineDisplayBundle
+  } | null>(null)
+  const bundle =
+    syncBundle ?? (asyncBundle?.key === localizeKey ? asyncBundle.bundle : null)
+  /** 필드 한글명·코드 한글이 오기 전에 영문 목록이 먼저 보이지 않게 */
+  const waitingLocalize = fieldsTableName.length > 0 && bundle == null
   const listScrollRef = useRef<HTMLDivElement>(null)
   /** 지도 선택 후 페이징으로 아직 안 온 행 — 이어서 받다가 스크롤 */
   const scrollTargetIdRef = useRef<string | null>(null)
@@ -136,36 +167,33 @@ export function WtlFacilityListView({
       })
       return () => cancelAnimationFrame(raf)
     }
-    if (loading || loadingMore) return
+    if (loading || loadingMore || waitingLocalize) return
     if (rows.length < total) onScrollNearEnd?.()
-  }, [selectedId, rows, total, loading, loadingMore, onScrollNearEnd])
+  }, [selectedId, rows, total, loading, loadingMore, onScrollNearEnd, waitingLocalize])
 
   useEffect(() => {
-    const table = String(fieldsTable ?? '').trim()
-    if (!table) {
-      setBundle(null)
-      return
-    }
-    const peeked = peekWtlDefineDisplayBundle(table, fieldsTableFallback)
-    if (peeked) {
-      setBundle(peeked)
-      return
-    }
+    if (!fieldsTableName) return
     let cancelled = false
-    void loadWtlDefineDisplayBundle(table, fieldsTableFallback).then((b) => {
-      if (!cancelled) setBundle(b)
+    void loadWtlDefineDisplayBundle(fieldsTableName, fieldsTableFallback).then((b) => {
+      if (cancelled) return
+      setAsyncBundle((prev) =>
+        prev?.key === localizeKey && prev.bundle === b
+          ? prev
+          : { key: localizeKey, bundle: b }
+      )
     })
     return () => {
       cancelled = true
     }
-  }, [fieldsTable, fieldsTableFallback])
+  }, [fieldsTableName, fieldsTableFallback, localizeKey])
 
   const listFields = useMemo(() => {
+    if (waitingLocalize) return []
     const all = bundle?.fields ?? []
     const selectedFields = selectDefineLayerListFields(all)
     if (selectedFields.length > 0) return selectedFields
     if (all.length > 0) {
-      return all
+      return uniqueDefineLayerFields(all)
         .filter((f) => {
           const name = String(f.define_field_name ?? '')
             .trim()
@@ -175,16 +203,21 @@ export function WtlFacilityListView({
         .slice(0, 6)
     }
     return fallbackListFields(rows[0]?.record ?? null)
-  }, [bundle, rows])
+  }, [bundle, rows, waitingLocalize])
 
   const codesByField = bundle?.codesByField ?? {}
   const colCount = Math.max(1, listFields.length)
-  const showInitialLoading = loading && rows.length === 0
+  const showLocalizeLoading = waitingLocalize && error == null
+  const showInitialLoading = !showLocalizeLoading && loading && rows.length === 0
   const showTable =
-    showInitialLoading || error != null || listFields.length > 0 || rows.length > 0
+    showLocalizeLoading ||
+    showInitialLoading ||
+    error != null ||
+    listFields.length > 0 ||
+    rows.length > 0
   const sortEnabled = typeof onToggleSort === 'function'
 
-  const footerText = showInitialLoading
+  const listCountText = showLocalizeLoading || showInitialLoading
     ? '조회 중…'
     : loading && rows.length > 0
       ? `${rows.length} / ${total}건 · 조회 중…`
@@ -193,11 +226,27 @@ export function WtlFacilityListView({
         : rows.length < total
           ? `${rows.length} / ${total}건`
           : `${total}건`
+  const relatedFacilityText =
+    Array.isArray(relatedFacilityCounts) && relatedFacilityCounts.length > 0
+      ? relatedFacilityCounts
+          .map((c) => `${c.label} ${c.total}건`)
+          .join(' · ')
+      : ''
+  const footerText = relatedFacilityText
+    ? `${listCountText} · ${relatedFacilityText}`
+    : listCountText
 
   return (
     <div className="standard-list-body">
       <div ref={listScrollRef} className="standard-list-scroll" onScroll={onListScroll}>
-        {!showTable ? (
+        {showLocalizeLoading ? (
+          <div className="standard-table-loading-cell">
+            <span className="inline-flex items-center justify-center gap-2">
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden />
+              불러오는 중…
+            </span>
+          </div>
+        ) : !showTable ? (
           <p className="standard-table-empty">표시할 필드가 없습니다.</p>
         ) : (
           <table className="standard-list-table">
@@ -312,7 +361,64 @@ export function WtlFacilityListView({
           </table>
         )}
       </div>
-      <div className="standard-list-footer">{footerText}</div>
+      <div className="standard-list-footer flex items-center justify-between gap-2">
+        <span className="shrink-0 tabular-nums">{footerText}</span>
+        <div className="flex min-w-0 items-center gap-1">
+          {onShpDownload ? (
+            <button
+              type="button"
+              title={shpBusy ? 'SHP 다운로드 중…' : 'SHP 다운로드'}
+              aria-label="SHP 다운로드"
+              aria-busy={shpBusy}
+              disabled={shpBusy || total === 0}
+              onClick={onShpDownload}
+              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded border border-border bg-background px-1.5 text-[11px] font-medium text-muted-foreground hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <MapPinned className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className="relative inline-flex items-center justify-center">
+                <span className={cn(shpBusy && 'invisible')} aria-hidden={shpBusy}>
+                  SHP 다운로드
+                </span>
+                {shpBusy ? (
+                  <Loader2
+                    className="absolute h-3.5 w-3.5 animate-spin"
+                    strokeWidth={2}
+                    aria-hidden
+                  />
+                ) : null}
+              </span>
+            </button>
+          ) : null}
+          {onExcelDownload ? (
+            <button
+              type="button"
+              title={excelBusy ? '엑셀 다운로드 중…' : '엑셀 다운로드'}
+              aria-label="엑셀 다운로드"
+              aria-busy={excelBusy}
+              disabled={excelBusy || total === 0}
+              onClick={onExcelDownload}
+              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded border border-border bg-background px-1.5 text-[11px] font-medium text-muted-foreground hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className="relative inline-flex items-center justify-center">
+                <span
+                  className={cn(excelBusy && 'invisible')}
+                  aria-hidden={excelBusy}
+                >
+                  엑셀 다운로드
+                </span>
+                {excelBusy ? (
+                  <Loader2
+                    className="absolute h-3.5 w-3.5 animate-spin"
+                    strokeWidth={2}
+                    aria-hidden
+                  />
+                ) : null}
+              </span>
+            </button>
+          ) : null}
+        </div>
+      </div>
     </div>
   )
 }

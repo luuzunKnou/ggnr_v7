@@ -1,9 +1,9 @@
-// src/app/(pages)/map/map-layout-client.tsx
+﻿// src/app/(pages)/map/map-layout-client.tsx
 "use client"
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, Suspense } from "react"
 import { createPortal } from "react-dom"
-import { useRouter, useSearchParams } from "next/navigation"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { X } from "lucide-react"
 import Map3DDataPanel from "./_mapComponents/Map3DDataPanel"
 import { HangulSearchIme } from "./_mapComponents/hangulIme/HangulSearchIme"
@@ -20,10 +20,7 @@ import {
   RiverBasicPlanDetailPanel,
   type RiverBasicPlanPreferredPlan,
 } from "./_mapContents/river/riverBasicPlan/RiverBasicPlanDetailPanel"
-import {
-  RiverBasicPlanScopeModal,
-  type RiverBasicPlanListAxis,
-} from "./_mapContents/river/riverBasicPlan/RiverBasicPlanScopeModal"
+import type { RiverBasicPlanListAxis } from "./_mapContents/river/riverBasicPlan/RiverBasicPlanScopeModal"
 import { RiverBasicPlanMapDrawingFromMapHandler } from "./_mapContents/river/riverBasicPlan/RiverBasicPlanMapDrawingFromMapHandler"
 import { RoadLedgerListPanel } from "./_mapContents/road/roadLedger/RoadLedgerListPanel"
 import { RoadLedgerDetailPanel } from "./_mapContents/road/roadLedger/RoadLedgerDetailPanel"
@@ -31,6 +28,15 @@ import { RoadLedgerFacilityAttrModal } from "./_mapContents/road/roadLedger/Road
 import { RoadNetworkListPanel } from "./_mapContents/road/roadNetwork/RoadNetworkListPanel"
 import { RoadNetworkDetailPanel } from "./_mapContents/road/roadNetwork/RoadNetworkDetailPanel"
 import { clearRoadNetworkWmsLayers } from "./_mapContents/road/roadNetwork/roadNetworkMapSync"
+import { BikeRoadListPanel } from "./_mapContents/road/bikeRoad/BikeRoadListPanel"
+import { BikeRoadDetailPanel } from "./_mapContents/road/bikeRoad/BikeRoadDetailPanel"
+import { BikeRoadMapOverlay } from "./_mapContents/road/bikeRoad/useBikeRoadMapOverlay"
+import {
+  BIKE_ROAD_MOCK_ROUTES,
+  createEmptyBikeRoadRoute,
+  isNewBikeRoadRouteId,
+  type BikeRoadRoute,
+} from "./_mapContents/road/bikeRoad/bikeRoadMock"
 import { SafetyMapLayerPanel } from "./_mapContents/safty/safetyMap/SafetyMapLayerPanel"
 import { SafetyInfoLayerPanel } from "./_mapContents/safty/safetyInfo/SafetyInfoLayerPanel"
 import { SafetyWaterShell } from "./_mapContents/safty/safetyWater/SafetyWaterShell"
@@ -100,7 +106,7 @@ import { useShootingRequestUiEnabled } from "./_mapContents/shootingRequest/useS
 import {
   isUavAdminSystemKey,
   isUavFamilySystemKey,
-  isUavUlsanProject,
+  isUavUsProject,
 } from "./_mapContents/shootingRequest/shootingRequestUiFlag"
 import {
   aerialKindToOpenedKey,
@@ -123,6 +129,7 @@ import { clearUsageDataAsWmsLayers } from "./_mapContents/river/usageDataAs/usag
 import { RoadRewardListPanel } from "./_mapContents/road/roadReward/RoadRewardListPanel"
 import { RoadRewardDetailPanel } from "./_mapContents/road/roadReward/RoadRewardDetailPanel"
 import { type RoadRewardCase } from "./_mapContents/road/roadReward/roadRewardMock"
+import { UnpaidLandCompensationListPanel } from "./_mapContents/road/unpaidLandCompensation/UnpaidLandCompensationListPanel"
 import { RoadFrontageBuildingListPanel } from "./_mapContents/road/roadFrontageBuilding/RoadFrontageBuildingListPanel"
 import { RoadFrontageBuildingDetailPanel } from "./_mapContents/road/roadFrontageBuilding/RoadFrontageBuildingDetailPanel"
 import { ROAD_FRONTAGE_BUILDING_NEW_ID } from "./_mapContents/road/roadFrontageBuilding/roadFrontageBuildingMock"
@@ -154,6 +161,7 @@ import { WaterAdminShell } from "./_mapContents/waterAdminMemoComplaint/WaterAdm
 import { WaterComplaintFloat } from "./_mapContents/waterAdminMemoComplaint/WaterComplaintFloat"
 import type { WaterPlaceFocus } from "./_mapContents/waterAdminMemoComplaint/waterComplaintMapFly"
 import { findOpenedWaterAdminMenu } from "./_mapContents/waterAdminMemoComplaint/waterAdminMemoComplaint"
+import { complaintMenuLabelForTable } from "@/lib/waterComplaintCategory"
 import { PolicyMapListPanel } from "./_mapContents/policyMap/PolicyMapListPanel"
 import { GcpListPanel } from "./_mapContents/gcp/GcpListPanel"
 import { GcpDetailPanel } from "./_mapContents/gcp/GcpDetailPanel"
@@ -179,6 +187,12 @@ import {
 // } from "./_mapContents/prototypes/UseLedgerProtoPanels"
 import { LAYER_ROW_NEW_ID } from "./_mapComponents/layerRowEdit"
 import { UseFeeListPanel } from "./_mapContents/useFee/UseFeeListPanel"
+import { WtlAdminEmptyShell } from "./_mapContents/wtlAdmin/WtlAdminEmpty.shell"
+import { WtlConstructionLedgerShell } from "./_mapContents/wtlAdmin/constructionLedger/WtlConstructionLedgerShell"
+import {
+  findOpenedWtlAdminEmptySerEng,
+  isWtlAdminEmptyOpenedToken,
+} from "./_mapContents/wtlAdmin/wtlAdminBinding"
 import { UseFeeDetailPanel } from "./_mapContents/useFee/UseFeeDetailPanel"
 import { clearForeignUseFeeWmsLayers } from "./_mapContents/useFee/useFeeMapSync"
 import { GroundwaterPermitListPanel } from "./_mapContents/groundwaterPermit/GroundwaterPermitListPanel"
@@ -195,23 +209,30 @@ import {
 import {
   SMALL_PUBLIC_CANDIDATE_OPENED_KEY,
   SMALL_PUBLIC_INSPECTION_OPENED_KEY,
+  SMALL_PUBLIC_PLAN_OPENED_KEY,
+  SMALL_PUBLIC_BUDGET_OPENED_KEY,
 } from "./_mapContents/smallPublic/smallPublicConfig"
 import { SmallPublicCandidateShell } from "./_mapContents/smallPublic/candidate/SmallPublicCandidate.shell"
 import { SmallPublicInspectionShell } from "./_mapContents/smallPublic/inspection/SmallPublicInspection.shell"
+import { SmallPublicPlanShell } from "./_mapContents/smallPublic/plan/SmallPublicPlan.shell"
+import { SmallPublicBudgetShell } from "./_mapContents/smallPublic/budget/SmallPublicBudget.shell"
 import {
   WORKS_REGISTER_OPENED_KEY,
   WorksRegisterShell,
 } from "./_mapContents/worksRegister/WorksRegister.shell"
-import { WtlAdminEmptyShell } from "./_mapContents/wtlAdmin/WtlAdminEmpty.shell"
 import {
-  findOpenedWtlAdminEmptySerEng,
-  isWtlAdminEmptyOpenedToken,
-} from "./_mapContents/wtlAdmin/wtlAdminBinding"
-import { SwlAdminEmptyShell } from "./_mapContents/swlAdmin/SwlAdminEmpty.shell"
+  ODOR_ALERT_OPENED_KEY,
+} from "./_mapContents/odorAlert/odorAlertConfig"
+import { OdorAlertShell } from "./_mapContents/odorAlert/OdorAlert.shell"
+import { OdorAlertPopupHost } from "./_mapContents/odorAlert/OdorAlertPopupHost"
 import {
-  findOpenedSwlAdminEmptySerEng,
-  isSwlAdminEmptyOpenedToken,
-} from "./_mapContents/swlAdmin/swlAdminBinding"
+  ODOR_DASHBOARD_OPENED_KEY,
+} from "./_mapContents/odorDashboard/odorDashboardConfig"
+import { OdorDashboardShell } from "./_mapContents/odorDashboard/OdorDashboard.shell"
+import {
+  ODOR_ALERT_VIEW2_OPENED_KEY,
+} from "./_mapContents/odorAlertView2/odorAlertView2Config"
+import { OdorAlertView2Shell } from "./_mapContents/odorAlertView2/OdorAlertView2.shell"
 import { FmsLinkageListPanel } from "./_mapContents/fmsLinkage/FmsLinkageListPanel"
 import { FmsLinkageDetailPanel } from "./_mapContents/fmsLinkage/FmsLinkageDetailPanel"
 import { isFmsOpenedToken } from "@/lib/fmsLinkage/fmsBinding"
@@ -225,7 +246,11 @@ import {
   clearServiceMenuLayerState,
   ensureRoadLedgerSummaryLayer,
 } from "@/lib/mapServiceMenuLayers"
-import { normalizeOpenedToken } from "@/lib/mapServiceOpened"
+import { getOpenedKeyForSerEng, normalizeOpenedToken } from "@/lib/mapServiceOpened"
+import {
+  parseConsAlertNotifKey,
+  requestOpenConsFromAlert,
+} from "./_mapContents/wtlAdmin/constructionLedger/wtlConsAlertNotif"
 import {
   isOpenedTokenAllowedForServiceList,
   scrubMapSearchParamsOnSystemSwitch,
@@ -251,12 +276,10 @@ import {
   USER_DATA_UPLOAD_PANEL_MAX_WIDTH,
   USER_DATA_UPLOAD_PANEL_MIN_WIDTH,
 } from "./_mapContents/userDataUpload/userDataUploadConfig"
-import { DrawingDisplayPanel } from "./_mapContents/drawingDisplay/DrawingDisplayPanel"
+import { DrawingDisplayControl } from "./_mapContents/drawingDisplay/DrawingDisplayControl"
 import {
   DRAWING_DISPLAY_OPENED_KEY,
   DRAWING_DISPLAY_PANEL_DEFAULT_WIDTH,
-  DRAWING_DISPLAY_PANEL_MAX_WIDTH,
-  DRAWING_DISPLAY_PANEL_MIN_WIDTH,
 } from "./_mapContents/drawingDisplay/drawingDisplayConfig"
 import { CadastralResurveyListPanel } from "./_mapContents/cadastralResurvey/CadastralResurveyListPanel"
 import { CadastralResurveyDetailPanel } from "./_mapContents/cadastralResurvey/CadastralResurveyDetailPanel"
@@ -269,17 +292,17 @@ import {
   CADASTRAL_RESURVEY_PANEL_MAX_WIDTH,
   CADASTRAL_RESURVEY_PANEL_MIN_WIDTH,
 } from "./_mapContents/cadastralResurvey/cadastralResurveyConfig"
-import { CadastralRecordListPanel } from "./_mapContents/cadastralRecord/CadastralRecordListPanel"
-import { CadastralRecordDetailPanel } from "./_mapContents/cadastralRecord/CadastralRecordDetailPanel"
+import { LandArchiveListPanel } from "./_mapContents/landArchive/LandArchiveListPanel"
+import { LandArchiveDetailPanel } from "./_mapContents/landArchive/LandArchiveDetailPanel"
 import {
-  CADASTRAL_RECORD_DETAIL_DEFAULT_WIDTH,
-  CADASTRAL_RECORD_DETAIL_MAX_WIDTH,
-  CADASTRAL_RECORD_DETAIL_MIN_WIDTH,
-  CADASTRAL_RECORD_OPENED_KEY,
-  CADASTRAL_RECORD_PANEL_DEFAULT_WIDTH,
-  CADASTRAL_RECORD_PANEL_MAX_WIDTH,
-  CADASTRAL_RECORD_PANEL_MIN_WIDTH,
-} from "./_mapContents/cadastralRecord/cadastralRecordConfig"
+  LAND_ARCHIVE_DETAIL_DEFAULT_WIDTH,
+  LAND_ARCHIVE_DETAIL_MAX_WIDTH,
+  LAND_ARCHIVE_DETAIL_MIN_WIDTH,
+  LAND_ARCHIVE_OPENED_KEY,
+  LAND_ARCHIVE_PANEL_DEFAULT_WIDTH,
+  LAND_ARCHIVE_PANEL_MAX_WIDTH,
+  LAND_ARCHIVE_PANEL_MIN_WIDTH,
+} from "./_mapContents/landArchive/landArchiveConfig"
 import { IndividualLandPriceListPanel } from "./_mapContents/individualLandPrice/IndividualLandPriceListPanel"
 import { IndividualLandPriceDetailPanel } from "./_mapContents/individualLandPrice/IndividualLandPriceDetailPanel"
 import {
@@ -291,6 +314,18 @@ import {
   INDIVIDUAL_LAND_PRICE_PANEL_MAX_WIDTH,
   INDIVIDUAL_LAND_PRICE_PANEL_MIN_WIDTH,
 } from "./_mapContents/individualLandPrice/individualLandPriceConfig"
+import { RealTransactionPriceListPanel } from "./_mapContents/realTransactionPrice/RealTransactionPriceListPanel"
+import { RealTransactionPriceDetailPanel } from "./_mapContents/realTransactionPrice/RealTransactionPriceDetailPanel"
+import {
+  REAL_TRANSACTION_PRICE_DETAIL_DEFAULT_WIDTH,
+  REAL_TRANSACTION_PRICE_DETAIL_MAX_WIDTH,
+  REAL_TRANSACTION_PRICE_DETAIL_MIN_WIDTH,
+  REAL_TRANSACTION_PRICE_OPENED_KEY,
+  REAL_TRANSACTION_PRICE_PANEL_DEFAULT_WIDTH,
+  REAL_TRANSACTION_PRICE_PANEL_MAX_WIDTH,
+  REAL_TRANSACTION_PRICE_PANEL_MIN_WIDTH,
+  defaultDealYmd,
+} from "./_mapContents/realTransactionPrice/realTransactionPriceConfig"
 import { DevelopmentChargeListPanel } from "./_mapContents/developmentCharge/DevelopmentChargeListPanel"
 import { DevelopmentChargeDetailPanel } from "./_mapContents/developmentCharge/DevelopmentChargeDetailPanel"
 import {
@@ -302,6 +337,17 @@ import {
   DEVELOPMENT_CHARGE_PANEL_MAX_WIDTH,
   DEVELOPMENT_CHARGE_PANEL_MIN_WIDTH,
 } from "./_mapContents/developmentCharge/developmentChargeConfig"
+import { CadastralControlPointListPanel } from "./_mapContents/cadastralControlPoint/CadastralControlPointListPanel"
+import { CadastralControlPointDetailPanel } from "./_mapContents/cadastralControlPoint/CadastralControlPointDetailPanel"
+import {
+  CADASTRAL_CONTROL_POINT_DETAIL_DEFAULT_WIDTH,
+  CADASTRAL_CONTROL_POINT_DETAIL_MAX_WIDTH,
+  CADASTRAL_CONTROL_POINT_DETAIL_MIN_WIDTH,
+  CADASTRAL_CONTROL_POINT_OPENED_KEY,
+  CADASTRAL_CONTROL_POINT_PANEL_DEFAULT_WIDTH,
+  CADASTRAL_CONTROL_POINT_PANEL_MAX_WIDTH,
+  CADASTRAL_CONTROL_POINT_PANEL_MIN_WIDTH,
+} from "./_mapContents/cadastralControlPoint/cadastralControlPointConfig"
 import { RiverIllegalOccupationListPanel } from "./_mapContents/river/riverIllegalOccupation/RiverIllegalOccupationListPanel"
 import { RiverIllegalOccupationDetailPanel } from "./_mapContents/river/riverIllegalOccupation/RiverIllegalOccupationDetailPanel"
 import {
@@ -362,6 +408,13 @@ const ROAD_NETWORK_LIST_MAX_WIDTH = 680
 const ROAD_NETWORK_DETAIL_DEFAULT_WIDTH = 420
 const ROAD_NETWORK_DETAIL_MIN_WIDTH = 340
 const ROAD_NETWORK_DETAIL_MAX_WIDTH = 720
+
+const BIKE_ROAD_LIST_DEFAULT_WIDTH = STANDARD_LIST_DEFAULT_WIDTH
+const BIKE_ROAD_LIST_MIN_WIDTH = STANDARD_LIST_MIN_WIDTH
+const BIKE_ROAD_LIST_MAX_WIDTH = 680
+const BIKE_ROAD_DETAIL_DEFAULT_WIDTH = 980
+const BIKE_ROAD_DETAIL_MIN_WIDTH = 800
+const BIKE_ROAD_DETAIL_MAX_WIDTH = 1200
 
 const SAFETY_MAP_PANEL_DEFAULT_WIDTH = 360
 const SAFETY_MAP_PANEL_MIN_WIDTH = 280
@@ -458,12 +511,15 @@ const LAYER_DATA_PANEL_MAX_WIDTH = 900
 const STANDARD_LIST_OPENED_KEY = "standardList"
 const LIST_VIEW_OPENED_KEY = "listView"
 const COMPLAINT_OPENED_KEY = "complaintManagement"
+/** 상하수도 통합 민원관리 (구 통합UI) — serviceList ser_eng: complaintCommon */
+const COMPLAINT_COMMON_OPENED_KEY = "complaintCommon"
 const MEMO_OPENED_KEY = "memoManagement"
 const POLICY_MAP_OPENED_KEY = "policyMap"
 const MAP_3D_DATA_OPENED_KEY = "map3dData"
 const RIVER_BASIC_PLAN_OPENED_KEY = "riverBasicPlan"
 const ROAD_LEDGER_OPENED_KEY = "roadLedger"
 const ROAD_NETWORK_OPENED_KEY = "roadNetwork"
+const BIKE_ROAD_OPENED_KEY = "bikeRoad"
 const SAFETY_MAP_OPENED_KEY = "safetyMap"
 const SAFETY_INFO_OPENED_KEY = "safetyInfo"
 const SAFETY_WATER_OPENED_KEY = "safetyWater"
@@ -596,6 +652,12 @@ const ROAD_REWARD_DETAIL_DEFAULT_WIDTH = 480
 const ROAD_REWARD_DETAIL_MIN_WIDTH = 380
 const ROAD_REWARD_DETAIL_MAX_WIDTH = 720
 
+/** serviceList `ser_eng`: unpaidLandCompensation — 미지급용지 보상 지급대장(목업) */
+const UNPAID_LAND_COMPENSATION_OPENED_KEY = "unpaidLandCompensation"
+const UNPAID_LAND_COMPENSATION_PANEL_DEFAULT_WIDTH = 1120
+const UNPAID_LAND_COMPENSATION_PANEL_MIN_WIDTH = 800
+const UNPAID_LAND_COMPENSATION_PANEL_MAX_WIDTH = 1400
+
 /** serviceList `ser_eng`: roadFrontageBuilding — 접도구역 건축물 관리대장(목업) */
 const ROAD_FRONTAGE_BUILDING_OPENED_KEY = "roadFrontageBuilding"
 const ROAD_FRONTAGE_BUILDING_PANEL_DEFAULT_WIDTH = 420
@@ -631,6 +693,7 @@ function MapLayoutContent({
   const mapInstanceRef = mapContext?.mapInstanceRef
   const setMapPaddingLeft = mapContext?.setMapPaddingLeft
   const applyMapViewPaddingRef = mapContext?.applyMapViewPaddingRef
+  const mapPaddingBottomRef = mapContext?.mapPaddingBottomRef
   const mapViewPaddingOverrideRef = mapContext?.mapViewPaddingOverrideRef
   const mapSplitSecondaryKind = mapContext?.mapSplitSecondaryKind
   const setRiverBasicPlanPanelOpen = mapContext?.setRiverBasicPlanPanelOpen
@@ -689,7 +752,6 @@ function MapLayoutContent({
     mapContext.applyRiverBasicPlanMapPickRef.current = (pick) => {
       setRiverPlanTab(pick.tab)
       if (riverBasicPlanListAxis == null) setRiverBasicPlanListAxis("byRiver")
-      setRiverBasicPlanScopeModalOpen(false)
       setRiverBasicPlanPreferredPlan(null)
       setSelectedRiverName(pick.riverName)
     }
@@ -710,7 +772,9 @@ function MapLayoutContent({
   const dataPanelOpened = openedWindows.includes(LIST_VIEW_OPENED_KEY)
   const layerDataPanelOpen = dataPanelOpened && dataTableFromUrl !== ""
 
-  const complaintManagementOpen = openedWindows.includes(COMPLAINT_OPENED_KEY)
+  const complaintCommonUi = openedWindows.includes(COMPLAINT_COMMON_OPENED_KEY)
+  const complaintManagementOpen =
+    openedWindows.includes(COMPLAINT_OPENED_KEY) || complaintCommonUi
   const memoManagementOpen = openedWindows.includes(MEMO_OPENED_KEY)
   const waterAdminMenu = findOpenedWaterAdminMenu(openedWindows)
   const waterAdminOpen = waterAdminMenu != null
@@ -727,6 +791,7 @@ function MapLayoutContent({
     roadNetworkOpen && Boolean(mapContext?.roadNetworkSelectedId)
   const roadNetworkSelectedRow =
     mapContext?.roadNetworkRows?.find((r) => r.id === mapContext?.roadNetworkSelectedId) ?? null
+  const bikeRoadOpen = openedWindows.includes(BIKE_ROAD_OPENED_KEY)
   const safetyMapOpen = openedWindows.includes(SAFETY_MAP_OPENED_KEY)
   const safetyInfoOpen = openedWindows.includes(SAFETY_INFO_OPENED_KEY)
   const safetyWaterOpen = openedWindows.includes(SAFETY_WATER_OPENED_KEY)
@@ -781,9 +846,11 @@ function MapLayoutContent({
     shootingPanelOpen &&
     Boolean(shootingRequestDetailId) &&
     shootingRequestDetailId !== SHOOTING_REQUEST_NEW_ID
-  /** 하천·상수·하수 공사대장 — 같은 패널, 메뉴에 따라 대상 레이어만 다름 */
+  /** 하천 공사대장은 기존 패널. 상·하수 공사대장은 사업목록 화면 */
   const consLedgerKind = consLedgerKindFromOpened(openedWindows)
   const consLedgerSerEng = getConsLedgerVariant(consLedgerKind).serEng
+  const riverLedgerPanelOpen = consLedgerKind === "river"
+  const waterSewerLedgerOpen = consLedgerKind === "wtl" || consLedgerKind === "swl"
   const riverConstructionLedgerOpen = consLedgerKind != null
   const riverConstructionLedgerSelectedId = mapContext?.riverConstructionLedgerSelectedId ?? null
   const riverConstructionLedgerIsCreate =
@@ -794,11 +861,12 @@ function MapLayoutContent({
       (r) => r.id === riverConstructionLedgerSelectedId
     ) ?? (riverConstructionLedgerIsCreate ? createEmptyRiverConstructionLedgerRow() : null)
   const riverConstructionLedgerDetailOpen =
-    riverConstructionLedgerOpen && Boolean(riverConstructionLedgerSelectedRow)
+    riverLedgerPanelOpen && Boolean(riverConstructionLedgerSelectedRow)
   const usageDataAsOpen = openedWindows.includes(USAGE_DATA_AS_OPENED_KEY)
   const occupationLedgerSerEng = findOpenedOccupationLedgerSerEng(openedWindows)
   const occupationLedgerOpen = Boolean(occupationLedgerSerEng)
   const roadRewardOpen = openedWindows.includes(ROAD_REWARD_OPENED_KEY)
+  const unpaidLandCompensationOpen = openedWindows.includes(UNPAID_LAND_COMPENSATION_OPENED_KEY)
   const roadFrontageBuildingOpen = openedWindows.includes(ROAD_FRONTAGE_BUILDING_OPENED_KEY)
   const roadFrontageMarkerOpen = openedWindows.includes(ROAD_FRONTAGE_MARKER_OPENED_KEY)
   const useFeeSerEng = findOpenedUseFeeSerEng(openedWindows)
@@ -809,11 +877,14 @@ function MapLayoutContent({
   const smallPublicFacOpen = openedWindows.includes(SMALL_PUBLIC_FAC_OPENED_KEY)
   const smallPublicCandidateOpen = openedWindows.includes(SMALL_PUBLIC_CANDIDATE_OPENED_KEY)
   const smallPublicInspectionOpen = openedWindows.includes(SMALL_PUBLIC_INSPECTION_OPENED_KEY)
+  const smallPublicPlanOpen = openedWindows.includes(SMALL_PUBLIC_PLAN_OPENED_KEY)
+  const smallPublicBudgetOpen = openedWindows.includes(SMALL_PUBLIC_BUDGET_OPENED_KEY)
+  const odorDashboardOpen = openedWindows.includes(ODOR_DASHBOARD_OPENED_KEY)
+  const odorAlertOpen = openedWindows.includes(ODOR_ALERT_OPENED_KEY)
+  const odorAlertView2Open = openedWindows.includes(ODOR_ALERT_VIEW2_OPENED_KEY)
   const worksRegisterOpen = openedWindows.includes(WORKS_REGISTER_OPENED_KEY)
   const wtlAdminEmptySerEng = findOpenedWtlAdminEmptySerEng(openedWindows)
   const wtlAdminEmptyOpen = Boolean(wtlAdminEmptySerEng)
-  const swlAdminEmptySerEng = findOpenedSwlAdminEmptySerEng(openedWindows)
-  const swlAdminEmptyOpen = Boolean(swlAdminEmptySerEng)
   const fmsLinkageOpen = openedWindows.some((w) => isFmsOpenedToken(w))
   const fmsLinkageDetailOpen = fmsLinkageOpen && Boolean(fmsLinkageDetailId)
   const privateLandAnalysisOpen = openedWindows.includes(PRIVATE_LAND_ANALYSIS_OPENED_KEY)
@@ -838,14 +909,14 @@ function MapLayoutContent({
   const [cadastralResurveyDetailWidth, setCadastralResurveyDetailWidth] = useState(
     CADASTRAL_RESURVEY_DETAIL_DEFAULT_WIDTH
   )
-  const cadastralRecordOpen = openedWindows.includes(CADASTRAL_RECORD_OPENED_KEY)
-  const [cadastralRecordId, setCadastralRecordId] = useState<string | null>(null)
-  const cadastralRecordDetailOpen = cadastralRecordOpen && Boolean(cadastralRecordId)
-  const [cadastralRecordPanelWidth, setCadastralRecordPanelWidth] = useState(
-    CADASTRAL_RECORD_PANEL_DEFAULT_WIDTH
+  const landArchiveOpen = openedWindows.includes(LAND_ARCHIVE_OPENED_KEY)
+  const [landArchiveId, setLandArchiveId] = useState<string | null>(null)
+  const landArchiveDetailOpen = landArchiveOpen && Boolean(landArchiveId)
+  const [landArchivePanelWidth, setLandArchivePanelWidth] = useState(
+    LAND_ARCHIVE_PANEL_DEFAULT_WIDTH
   )
-  const [cadastralRecordDetailWidth, setCadastralRecordDetailWidth] = useState(
-    CADASTRAL_RECORD_DETAIL_DEFAULT_WIDTH
+  const [landArchiveDetailWidth, setLandArchiveDetailWidth] = useState(
+    LAND_ARCHIVE_DETAIL_DEFAULT_WIDTH
   )
   const individualLandPriceOpen = openedWindows.includes(INDIVIDUAL_LAND_PRICE_OPENED_KEY)
   const [individualLandPricePnu, setIndividualLandPricePnu] = useState<string | null>(null)
@@ -856,6 +927,17 @@ function MapLayoutContent({
   const [individualLandPriceDetailWidth, setIndividualLandPriceDetailWidth] = useState(
     INDIVIDUAL_LAND_PRICE_DETAIL_DEFAULT_WIDTH
   )
+  const realTransactionPriceOpen = openedWindows.includes(REAL_TRANSACTION_PRICE_OPENED_KEY)
+  const [realTransactionPriceUmd, setRealTransactionPriceUmd] = useState<string | null>(null)
+  const [realTransactionPriceDealYmd, setRealTransactionPriceDealYmd] = useState(defaultDealYmd)
+  const realTransactionPriceDetailOpen =
+    realTransactionPriceOpen && Boolean(realTransactionPriceUmd)
+  const [realTransactionPricePanelWidth, setRealTransactionPricePanelWidth] = useState(
+    REAL_TRANSACTION_PRICE_PANEL_DEFAULT_WIDTH
+  )
+  const [realTransactionPriceDetailWidth, setRealTransactionPriceDetailWidth] = useState(
+    REAL_TRANSACTION_PRICE_DETAIL_DEFAULT_WIDTH
+  )
   const developmentChargeOpen = openedWindows.includes(DEVELOPMENT_CHARGE_OPENED_KEY)
   const [developmentChargeAreaId, setDevelopmentChargeAreaId] = useState<string | null>(null)
   const developmentChargeDetailOpen = developmentChargeOpen && Boolean(developmentChargeAreaId)
@@ -864,6 +946,16 @@ function MapLayoutContent({
   )
   const [developmentChargeDetailWidth, setDevelopmentChargeDetailWidth] = useState(
     DEVELOPMENT_CHARGE_DETAIL_DEFAULT_WIDTH
+  )
+  const cadastralControlPointOpen = openedWindows.includes(CADASTRAL_CONTROL_POINT_OPENED_KEY)
+  const [cadastralControlPointId, setCadastralControlPointId] = useState<string | null>(null)
+  const cadastralControlPointDetailOpen =
+    cadastralControlPointOpen && Boolean(cadastralControlPointId)
+  const [cadastralControlPointPanelWidth, setCadastralControlPointPanelWidth] = useState(
+    CADASTRAL_CONTROL_POINT_PANEL_DEFAULT_WIDTH
+  )
+  const [cadastralControlPointDetailWidth, setCadastralControlPointDetailWidth] = useState(
+    CADASTRAL_CONTROL_POINT_DETAIL_DEFAULT_WIDTH
   )
   const riverIllegalOccupationOpen = openedWindows.includes(RIVER_ILLEGAL_OCCUPATION_OPENED_KEY)
   const [riverIllegalOccupationPanelWidth, setRiverIllegalOccupationPanelWidth] = useState(
@@ -927,9 +1019,13 @@ function MapLayoutContent({
   const [smallPublicFacTotalWidth, setSmallPublicFacTotalWidth] = useState(0)
   const [smallPublicCandidateTotalWidth, setSmallPublicCandidateTotalWidth] = useState(0)
   const [smallPublicInspectionTotalWidth, setSmallPublicInspectionTotalWidth] = useState(0)
+  const [smallPublicPlanTotalWidth, setSmallPublicPlanTotalWidth] = useState(0)
+  const [smallPublicBudgetTotalWidth, setSmallPublicBudgetTotalWidth] = useState(0)
+  const [odorDashboardTotalWidth, setOdorDashboardTotalWidth] = useState(0)
+  const [odorAlertTotalWidth, setOdorAlertTotalWidth] = useState(0)
+  const [odorAlertView2TotalWidth, setOdorAlertView2TotalWidth] = useState(0)
   const [worksRegisterTotalWidth, setWorksRegisterTotalWidth] = useState(0)
   const [wtlAdminEmptyTotalWidth, setWtlAdminEmptyTotalWidth] = useState(0)
-  const [swlAdminEmptyTotalWidth, setSwlAdminEmptyTotalWidth] = useState(0)
   const [protoUserAccountOpen, setProtoUserAccountOpen] = useState(false)
 
   const [memoDetailId, setMemoDetailId] = useState<string | null>(null)
@@ -985,7 +1081,6 @@ function MapLayoutContent({
   const [riverPlanTab, setRiverPlanTab] = useState<"river" | "smallRiver">("river")
   const [riverBasicPlanListAxis, setRiverBasicPlanListAxis] =
     useState<RiverBasicPlanListAxis | null>(null)
-  const [riverBasicPlanScopeModalOpen, setRiverBasicPlanScopeModalOpen] = useState(false)
   const [selectedRiverName, setSelectedRiverName] = useState("")
   const [riverBasicPlanPreferredPlan, setRiverBasicPlanPreferredPlan] =
     useState<RiverBasicPlanPreferredPlan | null>(null)
@@ -998,6 +1093,15 @@ function MapLayoutContent({
   const [roadLedgerDetailWidth, setRoadLedgerDetailWidth] = useState(ROAD_LEDGER_DETAIL_DEFAULT_WIDTH)
   const [roadNetworkListWidth, setRoadNetworkListWidth] = useState(ROAD_NETWORK_LIST_DEFAULT_WIDTH)
   const [roadNetworkDetailWidth, setRoadNetworkDetailWidth] = useState(ROAD_NETWORK_DETAIL_DEFAULT_WIDTH)
+  const [bikeRoadListWidth, setBikeRoadListWidth] = useState(BIKE_ROAD_LIST_DEFAULT_WIDTH)
+  const [bikeRoadDetailWidth, setBikeRoadDetailWidth] = useState(BIKE_ROAD_DETAIL_DEFAULT_WIDTH)
+  const [bikeRoadSelectedId, setBikeRoadSelectedId] = useState<string | null>(null)
+  const [bikeRoadRoutes, setBikeRoadRoutes] = useState<BikeRoadRoute[]>(() => [
+    ...BIKE_ROAD_MOCK_ROUTES,
+  ])
+  const bikeRoadSelectedRoute =
+    bikeRoadRoutes.find((r) => r.id === bikeRoadSelectedId) ?? null
+  const bikeRoadDetailOpen = bikeRoadOpen && Boolean(bikeRoadSelectedRoute)
   const [safetyMapPanelWidth, setSafetyMapPanelWidth] = useState(SAFETY_MAP_PANEL_DEFAULT_WIDTH)
   const [safetyInfoPanelWidth, setSafetyInfoPanelWidth] = useState(SAFETY_INFO_PANEL_DEFAULT_WIDTH)
   const [safetyWaterPanelWidth, setSafetyWaterPanelWidth] = useState(SAFETY_WATER_PANEL_DEFAULT_WIDTH)
@@ -1069,6 +1173,7 @@ function MapLayoutContent({
   const [shootingRequestDetailWidth, setShootingRequestDetailWidth] = useState(
     SHOOTING_REQUEST_DETAIL_DEFAULT_WIDTH
   )
+  const [waterSewerLedgerWidth, setWaterSewerLedgerWidth] = useState(0)
   const [riverConstructionLedgerPanelWidth, setRiverConstructionLedgerPanelWidth] = useState(
     RIVER_CONSTRUCTION_LEDGER_PANEL_DEFAULT_WIDTH
   )
@@ -1085,6 +1190,9 @@ function MapLayoutContent({
   )
   const [roadRewardPanelWidth, setRoadRewardPanelWidth] = useState(ROAD_REWARD_PANEL_DEFAULT_WIDTH)
   const [roadRewardDetailWidth, setRoadRewardDetailWidth] = useState(ROAD_REWARD_DETAIL_DEFAULT_WIDTH)
+  const [unpaidLandCompensationPanelWidth, setUnpaidLandCompensationPanelWidth] = useState(
+    UNPAID_LAND_COMPENSATION_PANEL_DEFAULT_WIDTH
+  )
   const [roadFrontageBuildingPanelWidth, setRoadFrontageBuildingPanelWidth] = useState(
     ROAD_FRONTAGE_BUILDING_PANEL_DEFAULT_WIDTH
   )
@@ -1118,6 +1226,13 @@ function MapLayoutContent({
   const [waterComplaintAdd, setWaterComplaintAdd] = useState(false)
   const [waterComplaintRefreshKey, setWaterComplaintRefreshKey] = useState(0)
   const [waterDetailFocus, setWaterDetailFocus] = useState<WaterPlaceFocus | null>(null)
+  const [complaintCatKey, setComplaintCatKey] = useState<number | null>(null)
+  const [complaintCatTable, setComplaintCatTable] = useState("")
+  const [complaintCatAdd, setComplaintCatAdd] = useState(false)
+  const [complaintCatAddTable, setComplaintCatAddTable] = useState("")
+  const [complaintCatFly, setComplaintCatFly] = useState(false)
+  const [complaintCatDetailFocus, setComplaintCatDetailFocus] =
+    useState<WaterPlaceFocus | null>(null)
   const [policyMapPanelWidth, setPolicyMapPanelWidth] = useState(POLICY_MAP_PANEL_DEFAULT_WIDTH)
   const [gcpPanelWidth, setGcpPanelWidth] = useState(GCP_PANEL_DEFAULT_WIDTH)
   const [gcpDetailWidth, setGcpDetailWidth] = useState(GCP_DETAIL_DEFAULT_WIDTH)
@@ -1147,6 +1262,8 @@ function MapLayoutContent({
     (roadLedgerDetailOpen ? roadLedgerDetailWidth : 0) +
     (roadNetworkOpen ? roadNetworkListWidth : 0) +
     (roadNetworkDetailOpen ? roadNetworkDetailWidth : 0) +
+    (bikeRoadOpen ? bikeRoadListWidth : 0) +
+    (bikeRoadDetailOpen ? bikeRoadDetailWidth : 0) +
     (buildPublicLandOpen ? buildPublicLandPanelWidth : 0) +
     (buildPublicLandDetailOpen ? buildPublicLandDetailWidth : 0) +
     (roadUseLedgerOpen ? roadUseLedgerPanelWidth : 0) +
@@ -1158,14 +1275,16 @@ function MapLayoutContent({
     (shootingRequestDetailOpen ? shootingRequestDetailWidth : 0) +
     (gcpOpen ? gcpPanelWidth : 0) +
     (gcpOpen && gcpDetailId ? gcpDetailWidth : 0) +
-    (riverConstructionLedgerOpen ? riverConstructionLedgerPanelWidth : 0) +
+    (riverLedgerPanelOpen ? riverConstructionLedgerPanelWidth : 0) +
     (riverConstructionLedgerDetailOpen ? riverConstructionLedgerDetailWidth : 0) +
+    (waterSewerLedgerOpen ? waterSewerLedgerWidth : 0) +
     (usageDataAsOpen ? usageDataAsPanelWidth : 0) +
     (usageDataAsDetailOpen ? usageDataAsDetailWidth : 0) +
     (occupationLedgerOpen ? occupationLedgerPanelWidth : 0) +
     (occupationLedgerDetailOpen ? occupationLedgerDetailWidth : 0) +
     (roadRewardOpen ? roadRewardPanelWidth : 0) +
     (roadRewardDetailOpen ? roadRewardDetailWidth : 0) +
+    (unpaidLandCompensationOpen ? unpaidLandCompensationPanelWidth : 0) +
     (roadFrontageBuildingOpen ? roadFrontageBuildingPanelWidth : 0) +
     (roadFrontageBuildingDetailOpen ? roadFrontageBuildingDetailWidth : 0) +
     (roadFrontageMarkerOpen ? roadFrontageMarkerPanelWidth : 0) +
@@ -1202,9 +1321,10 @@ function MapLayoutContent({
     (smallPublicFacOpen ? smallPublicFacTotalWidth : 0) +
     (smallPublicCandidateOpen ? smallPublicCandidateTotalWidth : 0) +
     (smallPublicInspectionOpen ? smallPublicInspectionTotalWidth : 0) +
+    (smallPublicPlanOpen ? smallPublicPlanTotalWidth : 0) +
+    (smallPublicBudgetOpen ? smallPublicBudgetTotalWidth : 0) +
     (worksRegisterOpen ? worksRegisterTotalWidth : 0) +
     (wtlAdminEmptyOpen ? wtlAdminEmptyTotalWidth : 0) +
-    (swlAdminEmptyOpen ? swlAdminEmptyTotalWidth : 0) +
     (fmsLinkageOpen ? fmsLinkagePanelWidth : 0) +
     (fmsLinkageDetailOpen ? fmsLinkageDetailWidth : 0) +
     (privateLandAnalysisOpen ? privateLandAnalysisPanelWidth : 0) +
@@ -1213,14 +1333,21 @@ function MapLayoutContent({
     (drawingDisplayOpen ? drawingDisplayPanelWidth : 0) +
     (cadastralResurveyOpen ? cadastralResurveyPanelWidth : 0) +
     (cadastralResurveyDetailOpen ? cadastralResurveyDetailWidth : 0) +
-    (cadastralRecordOpen ? cadastralRecordPanelWidth : 0) +
-    (cadastralRecordDetailOpen ? cadastralRecordDetailWidth : 0) +
+    (landArchiveOpen ? landArchivePanelWidth : 0) +
+    (landArchiveDetailOpen ? landArchiveDetailWidth : 0) +
     (individualLandPriceOpen ? individualLandPricePanelWidth : 0) +
     (individualLandPriceDetailOpen ? individualLandPriceDetailWidth : 0) +
+    (realTransactionPriceOpen ? realTransactionPricePanelWidth : 0) +
+    (realTransactionPriceDetailOpen ? realTransactionPriceDetailWidth : 0) +
     (developmentChargeOpen ? developmentChargePanelWidth : 0) +
     (developmentChargeDetailOpen ? developmentChargeDetailWidth : 0) +
+    (cadastralControlPointOpen ? cadastralControlPointPanelWidth : 0) +
+    (cadastralControlPointDetailOpen ? cadastralControlPointDetailWidth : 0) +
     (riverIllegalOccupationOpen ? riverIllegalOccupationPanelWidth : 0) +
-    (riverIllegalOccupationDetailOpen ? riverIllegalOccupationDetailWidth : 0)
+    (riverIllegalOccupationDetailOpen ? riverIllegalOccupationDetailWidth : 0) +
+    (odorDashboardOpen ? odorDashboardTotalWidth : 0) +
+    (odorAlertOpen ? odorAlertTotalWidth : 0) +
+    (odorAlertView2Open ? odorAlertView2TotalWidth : 0)
   const searchBarOffset = {
     leftPx: SIDEBAR_WIDTH + totalListPanelWidth + SEARCH_BAR_MARGIN,
     topPx: 16,
@@ -1250,8 +1377,12 @@ function MapLayoutContent({
   const roadNetworkListLeftPx = afterRoadLedgerPanelsLeftPx
   const roadNetworkDetailLeftPx =
     roadNetworkListLeftPx + (roadNetworkOpen ? roadNetworkListWidth : 0)
-  const buildPublicLandPanelLeftPx =
+  const bikeRoadListLeftPx =
     roadNetworkDetailLeftPx + (roadNetworkDetailOpen ? roadNetworkDetailWidth : 0)
+  const bikeRoadDetailLeftPx =
+    bikeRoadListLeftPx + (bikeRoadOpen ? bikeRoadListWidth : 0)
+  const buildPublicLandPanelLeftPx =
+    bikeRoadDetailLeftPx + (bikeRoadDetailOpen ? bikeRoadDetailWidth : 0)
   const buildPublicLandDetailLeftPx =
     buildPublicLandPanelLeftPx + (buildPublicLandOpen ? buildPublicLandPanelWidth : 0)
   const roadUseLedgerPanelLeftPx =
@@ -1277,7 +1408,8 @@ function MapLayoutContent({
   const riverConstructionLedgerPanelLeftPx = qgisLayerControlPanelLeftPx
   const riverConstructionLedgerDetailLeftPx =
     riverConstructionLedgerPanelLeftPx +
-    (riverConstructionLedgerOpen ? riverConstructionLedgerPanelWidth : 0)
+    (riverLedgerPanelOpen ? riverConstructionLedgerPanelWidth : 0) +
+    (waterSewerLedgerOpen ? waterSewerLedgerWidth : 0)
   const usageDataAsPanelLeftPx =
     riverConstructionLedgerDetailLeftPx +
     (riverConstructionLedgerDetailOpen ? riverConstructionLedgerDetailWidth : 0)
@@ -1292,8 +1424,11 @@ function MapLayoutContent({
     (occupationLedgerDetailOpen ? occupationLedgerDetailWidth : 0)
   const roadRewardDetailLeftPx =
     roadRewardPanelLeftPx + (roadRewardOpen ? roadRewardPanelWidth : 0)
-  const roadFrontageBuildingPanelLeftPx =
+  const unpaidLandCompensationPanelLeftPx =
     roadRewardDetailLeftPx + (roadRewardDetailOpen ? roadRewardDetailWidth : 0)
+  const roadFrontageBuildingPanelLeftPx =
+    unpaidLandCompensationPanelLeftPx +
+    (unpaidLandCompensationOpen ? unpaidLandCompensationPanelWidth : 0)
   const roadFrontageBuildingDetailLeftPx =
     roadFrontageBuildingPanelLeftPx +
     (roadFrontageBuildingOpen ? roadFrontageBuildingPanelWidth : 0)
@@ -1371,15 +1506,17 @@ function MapLayoutContent({
   const smallPublicInspectionPanelLeftPx =
     smallPublicCandidatePanelLeftPx +
     (smallPublicCandidateOpen ? smallPublicCandidateTotalWidth : 0)
-  const worksRegisterPanelLeftPx =
+  const smallPublicPlanPanelLeftPx =
     smallPublicInspectionPanelLeftPx +
     (smallPublicInspectionOpen ? smallPublicInspectionTotalWidth : 0)
+  const smallPublicBudgetPanelLeftPx =
+    smallPublicPlanPanelLeftPx + (smallPublicPlanOpen ? smallPublicPlanTotalWidth : 0)
+  const worksRegisterPanelLeftPx =
+    smallPublicBudgetPanelLeftPx + (smallPublicBudgetOpen ? smallPublicBudgetTotalWidth : 0)
   const wtlAdminEmptyPanelLeftPx =
     worksRegisterPanelLeftPx + (worksRegisterOpen ? worksRegisterTotalWidth : 0)
-  const swlAdminEmptyPanelLeftPx =
-    wtlAdminEmptyPanelLeftPx + (wtlAdminEmptyOpen ? wtlAdminEmptyTotalWidth : 0)
   const fmsLinkagePanelLeftPx =
-    swlAdminEmptyPanelLeftPx + (swlAdminEmptyOpen ? swlAdminEmptyTotalWidth : 0)
+    wtlAdminEmptyPanelLeftPx + (wtlAdminEmptyOpen ? wtlAdminEmptyTotalWidth : 0)
   const fmsLinkageDetailLeftPx =
     fmsLinkagePanelLeftPx + (fmsLinkageOpen ? fmsLinkagePanelWidth : 0)
   const privateLandAnalysisPanelLeftPx =
@@ -1394,42 +1531,62 @@ function MapLayoutContent({
     drawingDisplayPanelLeftPx + (drawingDisplayOpen ? drawingDisplayPanelWidth : 0)
   const cadastralResurveyDetailLeftPx =
     cadastralResurveyPanelLeftPx + (cadastralResurveyOpen ? cadastralResurveyPanelWidth : 0)
-  const cadastralRecordPanelLeftPx =
+  const landArchivePanelLeftPx =
     cadastralResurveyDetailLeftPx + (cadastralResurveyDetailOpen ? cadastralResurveyDetailWidth : 0)
-  const cadastralRecordDetailLeftPx =
-    cadastralRecordPanelLeftPx + (cadastralRecordOpen ? cadastralRecordPanelWidth : 0)
+  const landArchiveDetailLeftPx =
+    landArchivePanelLeftPx + (landArchiveOpen ? landArchivePanelWidth : 0)
   const individualLandPricePanelLeftPx =
-    cadastralRecordDetailLeftPx + (cadastralRecordDetailOpen ? cadastralRecordDetailWidth : 0)
+    landArchiveDetailLeftPx + (landArchiveDetailOpen ? landArchiveDetailWidth : 0)
   const individualLandPriceDetailLeftPx =
     individualLandPricePanelLeftPx + (individualLandPriceOpen ? individualLandPricePanelWidth : 0)
-  const developmentChargePanelLeftPx =
+  const realTransactionPricePanelLeftPx =
     individualLandPriceDetailLeftPx +
     (individualLandPriceDetailOpen ? individualLandPriceDetailWidth : 0)
+  const realTransactionPriceDetailLeftPx =
+    realTransactionPricePanelLeftPx +
+    (realTransactionPriceOpen ? realTransactionPricePanelWidth : 0)
+  const developmentChargePanelLeftPx =
+    realTransactionPriceDetailLeftPx +
+    (realTransactionPriceDetailOpen ? realTransactionPriceDetailWidth : 0)
   const developmentChargeDetailLeftPx =
     developmentChargePanelLeftPx + (developmentChargeOpen ? developmentChargePanelWidth : 0)
-  const riverIllegalOccupationPanelLeftPx =
+  const cadastralControlPointPanelLeftPx =
     developmentChargeDetailLeftPx +
     (developmentChargeDetailOpen ? developmentChargeDetailWidth : 0)
+  const cadastralControlPointDetailLeftPx =
+    cadastralControlPointPanelLeftPx +
+    (cadastralControlPointOpen ? cadastralControlPointPanelWidth : 0)
+  const riverIllegalOccupationPanelLeftPx =
+    cadastralControlPointDetailLeftPx +
+    (cadastralControlPointDetailOpen ? cadastralControlPointDetailWidth : 0)
   const riverIllegalOccupationDetailLeftPx =
     riverIllegalOccupationPanelLeftPx +
     (riverIllegalOccupationOpen ? riverIllegalOccupationPanelWidth : 0)
+  const odorDashboardPanelLeftPx =
+    riverIllegalOccupationDetailLeftPx +
+    (riverIllegalOccupationDetailOpen ? riverIllegalOccupationDetailWidth : 0)
+  const odorAlertPanelLeftPx =
+    odorDashboardPanelLeftPx + (odorDashboardOpen ? odorDashboardTotalWidth : 0)
+  const odorAlertView2PanelLeftPx =
+    odorAlertPanelLeftPx + (odorAlertOpen ? odorAlertTotalWidth : 0)
   const mapPaddingLeft = SIDEBAR_WIDTH + totalListPanelWidth
   /** 패딩은 useLayoutEffect — 자식 useEffect(도로대장 fit 등)보다 먼저 적용되어야 함.
    * 거리뷰 ON일 때만 맵 중심(A)을 새 센터마크 위치에 맞춤.
    * 상하 분할 override([0,0,0,0])가 있으면 왼쪽 패딩을 넣지 않음(스페이서와 이중 패딩 방지). */
   useLayoutEffect(() => {
     const apply = () => {
+      // 맵 미준비여도 최소화 독·축척 등 플로팅이 리스트/상세 폭을 따라가도록 먼저 반영
+      setMapPaddingLeft?.((prev) => (prev === mapPaddingLeft ? prev : mapPaddingLeft))
       const map = mapInstanceRef?.current
       if (!map) return
       const override = mapViewPaddingOverrideRef?.current
       const padding: [number, number, number, number] =
-        override ?? [0, 0, 0, mapPaddingLeft]
+        override ?? [0, 0, mapPaddingBottomRef?.current ?? 0, mapPaddingLeft]
       if (mapSplitSecondaryKind === "streetView") {
         applyViewPaddingPreservingVisualCenter(map, padding)
       } else {
         map.getView().padding = padding
       }
-      setMapPaddingLeft?.((prev) => (prev === mapPaddingLeft ? prev : mapPaddingLeft))
     }
     if (applyMapViewPaddingRef) {
       applyMapViewPaddingRef.current = apply
@@ -1440,6 +1597,7 @@ function MapLayoutContent({
     }
   }, [
     applyMapViewPaddingRef,
+    mapPaddingBottomRef,
     mapViewPaddingOverrideRef,
     mapPaddingLeft,
     mapInstanceRef,
@@ -1452,12 +1610,11 @@ function MapLayoutContent({
     setRiverBasicPlanSelectedRiver?.(selectedRiverName)
   }, [setRiverBasicPlanPanelOpen, setRiverBasicPlanSelectedRiver, riverBasicPlanOpen, selectedRiverName])
 
-  /** 기본계획 열릴 때 보기(보고서별·하천별) 미선택이면 모달. 닫히면 초기화 */
+  /** 기본계획 열릴 때 보고서 기준. 닫히면 초기화 */
   useEffect(() => {
     if (riverBasicPlanOpen) {
-      if (riverBasicPlanListAxis == null) setRiverBasicPlanScopeModalOpen(true)
+      if (riverBasicPlanListAxis == null) setRiverBasicPlanListAxis("byPlan")
     } else {
-      setRiverBasicPlanScopeModalOpen(false)
       setRiverBasicPlanListAxis(null)
       setRiverPlanTab("river")
       setRiverBasicPlanPreferredPlan(null)
@@ -1553,7 +1710,7 @@ function MapLayoutContent({
   ])
 
   useEffect(() => {
-    setRiverConstructionLedgerPanelOpen?.(riverConstructionLedgerOpen)
+    setRiverConstructionLedgerPanelOpen?.(riverLedgerPanelOpen)
     if (!riverConstructionLedgerOpen) {
       setRiverConstructionLedgerSelectedId?.(null)
       setRiverConstructionLedgerOverlayRows?.([])
@@ -1564,6 +1721,7 @@ function MapLayoutContent({
       setSpatialFilterWkt?.(null)
     }
   }, [
+    riverLedgerPanelOpen,
     riverConstructionLedgerOpen,
     setRiverConstructionLedgerPanelOpen,
     setRiverConstructionLedgerSelectedId,
@@ -1825,7 +1983,6 @@ function MapLayoutContent({
   const handleHideRiverBasicPlan = () => {
     const next = openedWindows.filter((w) => w !== RIVER_BASIC_PLAN_OPENED_KEY)
     setOpened(next)
-    setRiverBasicPlanScopeModalOpen(false)
     setRiverBasicPlanListAxis(null)
     setRiverPlanTab("river")
     setRiverBasicPlanPreferredPlan(null)
@@ -1836,7 +1993,6 @@ function MapLayoutContent({
     setRiverBasicPlanListAxis(axis)
     setRiverBasicPlanPreferredPlan(null)
     setSelectedRiverName("")
-    setRiverBasicPlanScopeModalOpen(false)
   }
 
   const handleHideRoadLedger = () => {
@@ -1853,6 +2009,45 @@ function MapLayoutContent({
     setSpatialFilterWkt?.(null)
     const next = openedWindows.filter((w) => w !== ROAD_NETWORK_OPENED_KEY)
     setOpened(next)
+  }
+
+  const handleHideBikeRoad = () => {
+    setBikeRoadRoutes((prev) => prev.filter((r) => !isNewBikeRoadRouteId(r.id)))
+    setBikeRoadSelectedId(null)
+    const next = openedWindows.filter((w) => w !== BIKE_ROAD_OPENED_KEY)
+    setOpened(next)
+  }
+
+  useEffect(() => {
+    if (!bikeRoadOpen) {
+      setBikeRoadRoutes((prev) => prev.filter((r) => !isNewBikeRoadRouteId(r.id)))
+      setBikeRoadSelectedId(null)
+    }
+  }, [bikeRoadOpen])
+
+  const handleAddBikeRoad = () => {
+    const draft = createEmptyBikeRoadRoute()
+    setBikeRoadRoutes((prev) => [
+      draft,
+      ...prev.filter((r) => !isNewBikeRoadRouteId(r.id)),
+    ])
+    setBikeRoadSelectedId(draft.id)
+  }
+
+  const handleSaveBikeRoad = (next: BikeRoadRoute) => {
+    setBikeRoadRoutes((prev) => {
+      // 임시 신규·동일 id 제거 후 저장본을 맨 앞에
+      const rest = prev.filter(
+        (r) => !isNewBikeRoadRouteId(r.id) && r.id !== next.id
+      )
+      return [next, ...rest]
+    })
+    setBikeRoadSelectedId(next.id)
+  }
+
+  const handleDeleteBikeRoad = (id: string) => {
+    setBikeRoadRoutes((prev) => prev.filter((r) => r.id !== id))
+    setBikeRoadSelectedId((cur) => (cur === id ? null : cur))
   }
 
   const handleCloseRoadUseLedger = () => {
@@ -1917,6 +2112,11 @@ function MapLayoutContent({
     setOpened(next)
   }
 
+  const handleCloseUnpaidLandCompensation = () => {
+    const next = openedWindows.filter((w) => w !== UNPAID_LAND_COMPENSATION_OPENED_KEY)
+    setOpened(next)
+  }
+
   const handleCloseRoadFrontageBuilding = () => {
     setRoadFrontageBuildingSelectedId(null)
     const next = openedWindows.filter((w) => w !== ROAD_FRONTAGE_BUILDING_OPENED_KEY)
@@ -1967,7 +2167,15 @@ function MapLayoutContent({
   const handleCloseComplaintManagement = () => {
     setComplaintAddOpen(false)
     mapContext?.setComplaintDetail?.(null)
-    const next = openedWindows.filter((w) => w !== COMPLAINT_OPENED_KEY)
+    setComplaintCatKey(null)
+    setComplaintCatTable("")
+    setComplaintCatAdd(false)
+    setComplaintCatAddTable("")
+    setComplaintCatFly(false)
+    setComplaintCatDetailFocus(null)
+    const next = openedWindows.filter(
+      (w) => w !== COMPLAINT_OPENED_KEY && w !== COMPLAINT_COMMON_OPENED_KEY
+    )
     setOpened(next)
   }
 
@@ -1982,6 +2190,12 @@ function MapLayoutContent({
   const handleCloseUseFee = () => {
     setUseFeeDetailId(null)
     const next = openedWindows.filter((w) => !isUseFeeOpenedToken(w))
+    setOpened(next)
+  }
+
+  const handleCloseWtlAdminEmpty = () => {
+    setWtlAdminEmptyTotalWidth(0)
+    const next = openedWindows.filter((w) => !isWtlAdminEmptyOpenedToken(w))
     setOpened(next)
   }
 
@@ -2013,22 +2227,40 @@ function MapLayoutContent({
     setOpened(openedWindows.filter((w) => w !== SMALL_PUBLIC_INSPECTION_OPENED_KEY))
   }
 
+  const handleCloseSmallPublicPlan = () => {
+    setSmallPublicPlanTotalWidth(0)
+    setOpened(openedWindows.filter((w) => w !== SMALL_PUBLIC_PLAN_OPENED_KEY))
+  }
+
+  const handleCloseSmallPublicBudget = () => {
+    setSmallPublicBudgetTotalWidth(0)
+    setOpened(openedWindows.filter((w) => w !== SMALL_PUBLIC_BUDGET_OPENED_KEY))
+  }
+
   const handleCloseWorksRegister = () => {
     setWorksRegisterTotalWidth(0)
     const next = openedWindows.filter((w) => w !== WORKS_REGISTER_OPENED_KEY)
     setOpened(next)
   }
 
-  const handleCloseWtlAdminEmpty = () => {
-    setWtlAdminEmptyTotalWidth(0)
-    const next = openedWindows.filter((w) => !isWtlAdminEmptyOpenedToken(w))
-    setOpened(next)
+  const handleCloseOdorDashboard = () => {
+    setOdorDashboardTotalWidth(0)
+    setOpened(openedWindows.filter((w) => w !== ODOR_DASHBOARD_OPENED_KEY))
   }
 
-  const handleCloseSwlAdminEmpty = () => {
-    setSwlAdminEmptyTotalWidth(0)
-    const next = openedWindows.filter((w) => !isSwlAdminEmptyOpenedToken(w))
-    setOpened(next)
+  const handleCloseOdorAlert = () => {
+    setOdorAlertTotalWidth(0)
+    setOpened(openedWindows.filter((w) => w !== ODOR_ALERT_OPENED_KEY))
+  }
+
+  const handleCloseOdorAlertView2 = () => {
+    setOdorAlertView2TotalWidth(0)
+    setOpened(openedWindows.filter((w) => w !== ODOR_ALERT_VIEW2_OPENED_KEY))
+  }
+
+  const handleOpenOdorAlertFromDashboard = () => {
+    setOdorDashboardTotalWidth(0)
+    setOpened([ODOR_ALERT_OPENED_KEY])
   }
 
   const handleCloseFmsLinkage = () => {
@@ -2056,9 +2288,9 @@ function MapLayoutContent({
     setOpened(openedWindows.filter((w) => w !== CADASTRAL_RESURVEY_OPENED_KEY))
   }
 
-  const handleCloseCadastralRecord = () => {
-    setCadastralRecordId(null)
-    setOpened(openedWindows.filter((w) => w !== CADASTRAL_RECORD_OPENED_KEY))
+  const handleCloseLandArchive = () => {
+    setLandArchiveId(null)
+    setOpened(openedWindows.filter((w) => w !== LAND_ARCHIVE_OPENED_KEY))
   }
 
   const handleCloseIndividualLandPrice = () => {
@@ -2066,9 +2298,19 @@ function MapLayoutContent({
     setOpened(openedWindows.filter((w) => w !== INDIVIDUAL_LAND_PRICE_OPENED_KEY))
   }
 
+  const handleCloseRealTransactionPrice = () => {
+    setRealTransactionPriceUmd(null)
+    setOpened(openedWindows.filter((w) => w !== REAL_TRANSACTION_PRICE_OPENED_KEY))
+  }
+
   const handleCloseDevelopmentCharge = () => {
     setDevelopmentChargeAreaId(null)
     setOpened(openedWindows.filter((w) => w !== DEVELOPMENT_CHARGE_OPENED_KEY))
+  }
+
+  const handleCloseCadastralControlPoint = () => {
+    setCadastralControlPointId(null)
+    setOpened(openedWindows.filter((w) => w !== CADASTRAL_CONTROL_POINT_OPENED_KEY))
   }
 
   const handleCloseRiverIllegalOccupation = () => {
@@ -2200,6 +2442,10 @@ function MapLayoutContent({
   }, [useFeeOpen])
 
   useEffect(() => {
+    if (!wtlAdminEmptyOpen) setWtlAdminEmptyTotalWidth(0)
+  }, [wtlAdminEmptyOpen])
+
+  useEffect(() => {
     if (useFeeDetailOpen) {
       setUseFeeDetailWidth(USE_FEE_DETAIL_DEFAULT_WIDTH)
     }
@@ -2226,24 +2472,36 @@ function MapLayoutContent({
   }, [smallPublicInspectionOpen])
 
   useEffect(() => {
+    if (!smallPublicPlanOpen) setSmallPublicPlanTotalWidth(0)
+  }, [smallPublicPlanOpen])
+
+  useEffect(() => {
+    if (!smallPublicBudgetOpen) setSmallPublicBudgetTotalWidth(0)
+  }, [smallPublicBudgetOpen])
+
+  useEffect(() => {
     if (!worksRegisterOpen) setWorksRegisterTotalWidth(0)
   }, [worksRegisterOpen])
 
   useEffect(() => {
-    if (!wtlAdminEmptyOpen) setWtlAdminEmptyTotalWidth(0)
-  }, [wtlAdminEmptyOpen])
+    if (!odorDashboardOpen) setOdorDashboardTotalWidth(0)
+  }, [odorDashboardOpen])
 
   useEffect(() => {
-    if (!swlAdminEmptyOpen) setSwlAdminEmptyTotalWidth(0)
-  }, [swlAdminEmptyOpen])
+    if (!odorAlertOpen) setOdorAlertTotalWidth(0)
+  }, [odorAlertOpen])
+
+  useEffect(() => {
+    if (!odorAlertView2Open) setOdorAlertView2TotalWidth(0)
+  }, [odorAlertView2Open])
 
   useEffect(() => {
     if (!cadastralResurveyOpen) setCadastralResurveyDistrictId(null)
   }, [cadastralResurveyOpen])
 
   useEffect(() => {
-    if (!cadastralRecordOpen) setCadastralRecordId(null)
-  }, [cadastralRecordOpen])
+    if (!landArchiveOpen) setLandArchiveId(null)
+  }, [landArchiveOpen])
 
   useEffect(() => {
     if (!individualLandPriceOpen) {
@@ -2254,8 +2512,20 @@ function MapLayoutContent({
   }, [individualLandPriceOpen])
 
   useEffect(() => {
+    if (!realTransactionPriceOpen) {
+      setRealTransactionPriceUmd(null)
+      return
+    }
+    setRealTransactionPricePanelWidth(REAL_TRANSACTION_PRICE_PANEL_DEFAULT_WIDTH)
+  }, [realTransactionPriceOpen])
+
+  useEffect(() => {
     if (!developmentChargeOpen) setDevelopmentChargeAreaId(null)
   }, [developmentChargeOpen])
+
+  useEffect(() => {
+    if (!cadastralControlPointOpen) setCadastralControlPointId(null)
+  }, [cadastralControlPointOpen])
 
   useEffect(() => {
     if (!riverIllegalOccupationOpen) setRiverIllegalOccupationSelectedId(null)
@@ -2388,7 +2658,7 @@ function MapLayoutContent({
   }, [shootingPanelOpen, shootingApprovalOpen, shootingRequestOpen])
 
   useEffect(() => {
-    if (!isUavFamilySystemKey(systemKeyFromUrl) && !isUavUlsanProject(projectName)) return
+    if (!isUavFamilySystemKey(systemKeyFromUrl) && !isUavUsProject(projectName)) return
     if (searchParams.get('shotForm') !== 'new') return
     const current = new URLSearchParams(Array.from(searchParams.entries()))
     current.delete('shotForm')
@@ -2740,16 +3010,6 @@ function MapLayoutContent({
               </MapSideListPanel>
             </div>
           )}
-          <RiverBasicPlanScopeModal
-            open={riverBasicPlanOpen && riverBasicPlanScopeModalOpen}
-            selectedAxis={riverBasicPlanListAxis}
-            onSelect={handleRiverBasicPlanSelectAxis}
-            onClose={() => {
-              setRiverBasicPlanScopeModalOpen(false)
-              /** 보기를 한 번도 고르지 않은 채 닫으면 패널도 닫음 */
-              if (riverBasicPlanListAxis == null) handleHideRiverBasicPlan()
-            }}
-          />
           {roadLedgerOpen && (
             <div className="pointer-events-auto shrink-0">
               <MapSideListPanel
@@ -2809,6 +3069,57 @@ function MapLayoutContent({
                     roadNetworkListWidth +
                     (roadNetworkDetailOpen ? roadNetworkDetailWidth : 0)
                   }
+                />
+              </MapSideListPanel>
+            </div>
+          )}
+          <BikeRoadMapOverlay
+            open={bikeRoadOpen}
+            selectedId={bikeRoadSelectedId}
+            routes={bikeRoadRoutes}
+          />
+          {bikeRoadOpen && (
+            <div className="pointer-events-auto flex h-full shrink-0 flex-col">
+              <MapSideListPanel
+                width={bikeRoadListWidth}
+                minWidth={BIKE_ROAD_LIST_MIN_WIDTH}
+                maxWidth={BIKE_ROAD_LIST_MAX_WIDTH}
+                leftOffsetPx={bikeRoadListLeftPx}
+                onWidthChange={setBikeRoadListWidth}
+                contentClassName="overflow-hidden"
+                serEng="bikeRoad"
+              >
+                <BikeRoadListPanel
+                  onClose={handleHideBikeRoad}
+                  selectedId={bikeRoadSelectedId}
+                  onSelect={(id) => {
+                    setBikeRoadRoutes((prev) =>
+                      prev.filter((r) => !isNewBikeRoadRouteId(r.id) || r.id === id)
+                    )
+                    setBikeRoadSelectedId(id)
+                  }}
+                  onAdd={handleAddBikeRoad}
+                  routes={bikeRoadRoutes}
+                />
+              </MapSideListPanel>
+            </div>
+          )}
+          {bikeRoadOpen && bikeRoadSelectedRoute && (
+            <div className="pointer-events-auto flex h-full shrink-0 flex-col">
+              <MapSideListPanel
+                width={bikeRoadDetailWidth}
+                minWidth={BIKE_ROAD_DETAIL_MIN_WIDTH}
+                maxWidth={BIKE_ROAD_DETAIL_MAX_WIDTH}
+                leftOffsetPx={bikeRoadDetailLeftPx}
+                onWidthChange={setBikeRoadDetailWidth}
+                contentClassName="overflow-hidden"
+                serEng="bikeRoad"
+              >
+                <BikeRoadDetailPanel
+                  route={bikeRoadSelectedRoute}
+                  onClose={() => setBikeRoadSelectedId(null)}
+                  onSave={handleSaveBikeRoad}
+                  onDelete={handleDeleteBikeRoad}
                 />
               </MapSideListPanel>
             </div>
@@ -3083,7 +3394,7 @@ function MapLayoutContent({
               </MapSideListPanel>
             </div>
           )}
-          {riverConstructionLedgerOpen && (
+          {riverLedgerPanelOpen && (
             <div className="pointer-events-auto shrink-0">
               <MapSideListPanel
                 width={riverConstructionLedgerPanelWidth}
@@ -3093,13 +3404,22 @@ function MapLayoutContent({
                 onWidthChange={setRiverConstructionLedgerPanelWidth} serEng={consLedgerSerEng}>
                 <RiverConstructionLedgerListPanel
                   key={consLedgerKind ?? "river"}
-                  kind={consLedgerKind ?? "river"}
+                  kind="river"
                   onClose={handleCloseRiverConstructionLedger}
                 />
               </MapSideListPanel>
             </div>
           )}
-          {riverConstructionLedgerOpen && riverConstructionLedgerSelectedRow && (
+          {waterSewerLedgerOpen && (consLedgerKind === "wtl" || consLedgerKind === "swl") && (
+            <WtlConstructionLedgerShell
+              key={consLedgerKind}
+              kind={consLedgerKind}
+              leftOffsetPx={riverConstructionLedgerPanelLeftPx}
+              onTotalWidthChange={setWaterSewerLedgerWidth}
+              onClose={handleCloseRiverConstructionLedger}
+            />
+          )}
+          {riverLedgerPanelOpen && riverConstructionLedgerSelectedRow && (
             <div className="pointer-events-auto shrink-0">
               <MapSideListPanel
                 width={riverConstructionLedgerDetailWidth}
@@ -3262,6 +3582,22 @@ function MapLayoutContent({
                     roadRewardPanelWidth +
                     (roadRewardDetailOpen ? roadRewardDetailWidth : 0)
                   }
+                />
+              </MapSideListPanel>
+            </div>
+          )}
+          {unpaidLandCompensationOpen && (
+            <div className="pointer-events-auto shrink-0">
+              <MapSideListPanel
+                width={unpaidLandCompensationPanelWidth}
+                minWidth={UNPAID_LAND_COMPENSATION_PANEL_MIN_WIDTH}
+                maxWidth={UNPAID_LAND_COMPENSATION_PANEL_MAX_WIDTH}
+                leftOffsetPx={unpaidLandCompensationPanelLeftPx}
+                onWidthChange={setUnpaidLandCompensationPanelWidth}
+                serEng="unpaidLandCompensation"
+              >
+                <UnpaidLandCompensationListPanel
+                  onClose={handleCloseUnpaidLandCompensation}
                 />
               </MapSideListPanel>
             </div>
@@ -3496,12 +3832,46 @@ function MapLayoutContent({
                 leftOffsetPx={complaintPanelLeftPx}
                 onWidthChange={setComplaintPanelWidth} serEng="complaint">
                 <ComplaintListPanel
+                  commonUi={complaintCommonUi}
                   refreshKey={complaintListRefreshKey}
                   onClose={handleCloseComplaintManagement}
+                  categorySelected={
+                    complaintCatKey != null && complaintCatTable
+                      ? { tableName: complaintCatTable, compKey: complaintCatKey }
+                      : null
+                  }
+                  onSelectCategoryRow={(tableName, compKey, fly, focus) => {
+                    setComplaintDetail?.(null)
+                    setComplaintAddOpen(false)
+                    if (compKey == null) {
+                      setComplaintCatKey(null)
+                      setComplaintCatTable("")
+                      setComplaintCatFly(false)
+                      setComplaintCatDetailFocus(null)
+                      return
+                    }
+                    setComplaintCatAdd(false)
+                    setComplaintCatTable(tableName)
+                    setComplaintCatFly(fly)
+                    setComplaintCatDetailFocus(focus ?? null)
+                    setComplaintCatKey(compKey)
+                  }}
+                  onRequestAddCategory={(tableName) => {
+                    setComplaintDetail?.(null)
+                    setComplaintAddOpen(false)
+                    setComplaintCatKey(null)
+                    setComplaintCatTable("")
+                    setComplaintCatFly(false)
+                    setComplaintCatDetailFocus(null)
+                    setComplaintCatAddTable(tableName)
+                    setComplaintCatAdd(true)
+                  }}
                   onRequestAdd={() => {
                     setComplaintDetail?.(null)
                     setMemoDetailId(null)
                     setMemoAddTable(null)
+                    setComplaintCatAdd(false)
+                    setComplaintCatKey(null)
                     setComplaintAddOpen(true)
                   }}
                 />
@@ -3885,6 +4255,28 @@ function MapLayoutContent({
               leftOffsetPx={smallPublicInspectionPanelLeftPx}
               onTotalWidthChange={setSmallPublicInspectionTotalWidth}
               onClose={handleCloseSmallPublicInspection}
+              onOpenPlan={() => {
+                setSmallPublicInspectionTotalWidth(0)
+                setOpened([SMALL_PUBLIC_PLAN_OPENED_KEY])
+              }}
+            />
+          )}
+          {smallPublicPlanOpen && (
+            <SmallPublicPlanShell
+              leftOffsetPx={smallPublicPlanPanelLeftPx}
+              onTotalWidthChange={setSmallPublicPlanTotalWidth}
+              onClose={handleCloseSmallPublicPlan}
+              onOpenBudget={() => {
+                setSmallPublicPlanTotalWidth(0)
+                setOpened([SMALL_PUBLIC_BUDGET_OPENED_KEY])
+              }}
+            />
+          )}
+          {smallPublicBudgetOpen && (
+            <SmallPublicBudgetShell
+              leftOffsetPx={smallPublicBudgetPanelLeftPx}
+              onTotalWidthChange={setSmallPublicBudgetTotalWidth}
+              onClose={handleCloseSmallPublicBudget}
             />
           )}
           {worksRegisterOpen && (
@@ -3896,18 +4288,11 @@ function MapLayoutContent({
           )}
           {wtlAdminEmptyOpen && wtlAdminEmptySerEng && (
             <WtlAdminEmptyShell
+              key={wtlAdminEmptySerEng}
               serEng={wtlAdminEmptySerEng}
               leftOffsetPx={wtlAdminEmptyPanelLeftPx}
               onTotalWidthChange={setWtlAdminEmptyTotalWidth}
               onClose={handleCloseWtlAdminEmpty}
-            />
-          )}
-          {swlAdminEmptyOpen && swlAdminEmptySerEng && (
-            <SwlAdminEmptyShell
-              serEng={swlAdminEmptySerEng}
-              leftOffsetPx={swlAdminEmptyPanelLeftPx}
-              onTotalWidthChange={setSwlAdminEmptyTotalWidth}
-              onClose={handleCloseSwlAdminEmpty}
             />
           )}
           {fmsLinkageOpen && (
@@ -3996,17 +4381,12 @@ function MapLayoutContent({
             </div>
           )}
           {drawingDisplayOpen && (
-            <div className="pointer-events-auto shrink-0">
-              <MapSideListPanel
-                width={drawingDisplayPanelWidth}
-                minWidth={DRAWING_DISPLAY_PANEL_MIN_WIDTH}
-                maxWidth={DRAWING_DISPLAY_PANEL_MAX_WIDTH}
-                leftOffsetPx={drawingDisplayPanelLeftPx}
-                onWidthChange={setDrawingDisplayPanelWidth}
-              >
-                <DrawingDisplayPanel onClose={handleCloseDrawingDisplay} />
-              </MapSideListPanel>
-            </div>
+            <DrawingDisplayControl
+              width={drawingDisplayPanelWidth}
+              leftOffsetPx={drawingDisplayPanelLeftPx}
+              onWidthChange={setDrawingDisplayPanelWidth}
+              onClose={handleCloseDrawingDisplay}
+            />
           )}
           {cadastralResurveyOpen && (
             <div className="pointer-events-auto shrink-0">
@@ -4045,39 +4425,39 @@ function MapLayoutContent({
               </MapSideListPanel>
             </div>
           )}
-          {cadastralRecordOpen && (
+          {landArchiveOpen && (
             <div className="pointer-events-auto shrink-0">
               <MapSideListPanel
-                width={cadastralRecordPanelWidth}
-                minWidth={CADASTRAL_RECORD_PANEL_MIN_WIDTH}
-                maxWidth={CADASTRAL_RECORD_PANEL_MAX_WIDTH}
-                leftOffsetPx={cadastralRecordPanelLeftPx}
-                onWidthChange={setCadastralRecordPanelWidth}
-                serEng={CADASTRAL_RECORD_OPENED_KEY}
+                width={landArchivePanelWidth}
+                minWidth={LAND_ARCHIVE_PANEL_MIN_WIDTH}
+                maxWidth={LAND_ARCHIVE_PANEL_MAX_WIDTH}
+                leftOffsetPx={landArchivePanelLeftPx}
+                onWidthChange={setLandArchivePanelWidth}
+                serEng={LAND_ARCHIVE_OPENED_KEY}
               >
-                <CadastralRecordListPanel
-                  onClose={handleCloseCadastralRecord}
-                  selectedId={cadastralRecordId}
-                  onSelect={setCadastralRecordId}
+                <LandArchiveListPanel
+                  onClose={handleCloseLandArchive}
+                  selectedId={landArchiveId}
+                  onSelect={setLandArchiveId}
                 />
               </MapSideListPanel>
             </div>
           )}
-          {cadastralRecordDetailOpen && cadastralRecordId && (
+          {landArchiveDetailOpen && landArchiveId && (
             <div className="pointer-events-auto shrink-0">
               <MapSideListPanel
-                width={cadastralRecordDetailWidth}
-                minWidth={CADASTRAL_RECORD_DETAIL_MIN_WIDTH}
-                maxWidth={CADASTRAL_RECORD_DETAIL_MAX_WIDTH}
-                leftOffsetPx={cadastralRecordDetailLeftPx}
-                onWidthChange={setCadastralRecordDetailWidth}
+                width={landArchiveDetailWidth}
+                minWidth={LAND_ARCHIVE_DETAIL_MIN_WIDTH}
+                maxWidth={LAND_ARCHIVE_DETAIL_MAX_WIDTH}
+                leftOffsetPx={landArchiveDetailLeftPx}
+                onWidthChange={setLandArchiveDetailWidth}
                 contentClassName="overflow-hidden"
-                serEng={CADASTRAL_RECORD_OPENED_KEY}
+                serEng={LAND_ARCHIVE_OPENED_KEY}
               >
-                <CadastralRecordDetailPanel
-                  key={cadastralRecordId}
-                  recordId={cadastralRecordId}
-                  onClose={() => setCadastralRecordId(null)}
+                <LandArchiveDetailPanel
+                  key={landArchiveId}
+                  recordId={landArchiveId}
+                  onClose={() => setLandArchiveId(null)}
                 />
               </MapSideListPanel>
             </div>
@@ -4120,6 +4500,47 @@ function MapLayoutContent({
               </MapSideListPanel>
             </div>
           )}
+          {realTransactionPriceOpen && (
+            <div className="pointer-events-auto shrink-0">
+              <MapSideListPanel
+                width={realTransactionPricePanelWidth}
+                minWidth={REAL_TRANSACTION_PRICE_PANEL_MIN_WIDTH}
+                maxWidth={REAL_TRANSACTION_PRICE_PANEL_MAX_WIDTH}
+                leftOffsetPx={realTransactionPricePanelLeftPx}
+                onWidthChange={setRealTransactionPricePanelWidth}
+                contentClassName="overflow-hidden"
+                serEng={REAL_TRANSACTION_PRICE_OPENED_KEY}
+              >
+                <RealTransactionPriceListPanel
+                  onClose={handleCloseRealTransactionPrice}
+                  selectedUmd={realTransactionPriceUmd}
+                  dealYmd={realTransactionPriceDealYmd}
+                  onDealYmdChange={setRealTransactionPriceDealYmd}
+                  onSelect={setRealTransactionPriceUmd}
+                />
+              </MapSideListPanel>
+            </div>
+          )}
+          {realTransactionPriceDetailOpen && realTransactionPriceUmd && (
+            <div className="pointer-events-auto shrink-0">
+              <MapSideListPanel
+                width={realTransactionPriceDetailWidth}
+                minWidth={REAL_TRANSACTION_PRICE_DETAIL_MIN_WIDTH}
+                maxWidth={REAL_TRANSACTION_PRICE_DETAIL_MAX_WIDTH}
+                leftOffsetPx={realTransactionPriceDetailLeftPx}
+                onWidthChange={setRealTransactionPriceDetailWidth}
+                contentClassName="overflow-hidden"
+                serEng={REAL_TRANSACTION_PRICE_OPENED_KEY}
+              >
+                <RealTransactionPriceDetailPanel
+                  key={`${realTransactionPriceDealYmd}:${realTransactionPriceUmd}`}
+                  umdNm={realTransactionPriceUmd}
+                  dealYmd={realTransactionPriceDealYmd}
+                  onClose={() => setRealTransactionPriceUmd(null)}
+                />
+              </MapSideListPanel>
+            </div>
+          )}
           {developmentChargeOpen && (
             <div className="pointer-events-auto shrink-0">
               <MapSideListPanel
@@ -4153,6 +4574,43 @@ function MapLayoutContent({
                   key={developmentChargeAreaId}
                   areaId={developmentChargeAreaId}
                   onClose={() => setDevelopmentChargeAreaId(null)}
+                />
+              </MapSideListPanel>
+            </div>
+          )}
+          {cadastralControlPointOpen && (
+            <div className="pointer-events-auto shrink-0">
+              <MapSideListPanel
+                width={cadastralControlPointPanelWidth}
+                minWidth={CADASTRAL_CONTROL_POINT_PANEL_MIN_WIDTH}
+                maxWidth={CADASTRAL_CONTROL_POINT_PANEL_MAX_WIDTH}
+                leftOffsetPx={cadastralControlPointPanelLeftPx}
+                onWidthChange={setCadastralControlPointPanelWidth}
+                serEng={CADASTRAL_CONTROL_POINT_OPENED_KEY}
+              >
+                <CadastralControlPointListPanel
+                  onClose={handleCloseCadastralControlPoint}
+                  selectedId={cadastralControlPointId}
+                  onSelect={setCadastralControlPointId}
+                />
+              </MapSideListPanel>
+            </div>
+          )}
+          {cadastralControlPointDetailOpen && cadastralControlPointId && (
+            <div className="pointer-events-auto shrink-0">
+              <MapSideListPanel
+                width={cadastralControlPointDetailWidth}
+                minWidth={CADASTRAL_CONTROL_POINT_DETAIL_MIN_WIDTH}
+                maxWidth={CADASTRAL_CONTROL_POINT_DETAIL_MAX_WIDTH}
+                leftOffsetPx={cadastralControlPointDetailLeftPx}
+                onWidthChange={setCadastralControlPointDetailWidth}
+                contentClassName="overflow-hidden"
+                serEng={CADASTRAL_CONTROL_POINT_OPENED_KEY}
+              >
+                <CadastralControlPointDetailPanel
+                  key={cadastralControlPointId}
+                  pointId={cadastralControlPointId}
+                  onClose={() => setCadastralControlPointId(null)}
                 />
               </MapSideListPanel>
             </div>
@@ -4197,6 +4655,29 @@ function MapLayoutContent({
               </MapSideListPanel>
             </div>
           )}
+          {odorDashboardOpen && (
+            <OdorDashboardShell
+              leftOffsetPx={odorDashboardPanelLeftPx}
+              onTotalWidthChange={setOdorDashboardTotalWidth}
+              onClose={handleCloseOdorDashboard}
+              onOpenAlertList={handleOpenOdorAlertFromDashboard}
+            />
+          )}
+          {odorAlertOpen && (
+            <OdorAlertShell
+              leftOffsetPx={odorAlertPanelLeftPx}
+              onTotalWidthChange={setOdorAlertTotalWidth}
+              onClose={handleCloseOdorAlert}
+            />
+          )}
+          {odorAlertView2Open && (
+            <OdorAlertView2Shell
+              leftOffsetPx={odorAlertView2PanelLeftPx}
+              onTotalWidthChange={setOdorAlertView2TotalWidth}
+              onClose={handleCloseOdorAlertView2}
+            />
+          )}
+          <OdorAlertPopupHost enabled={systemKeyFromUrl === "odorAdmin"} />
           <div className="flex-1 min-w-0 relative">
             <div className="pointer-events-auto">
               <MapSearchBar
@@ -4278,6 +4759,51 @@ function MapLayoutContent({
                   />
                 </SerWriteAccessProvider>
               )}
+              {complaintManagementOpen && complaintCatAdd && complaintCatAddTable ? (
+                <SerWriteAccessProvider serEng="complaint">
+                  <WaterComplaintFloat
+                    mode="add"
+                    tableName={complaintCatAddTable}
+                    menuLabel={complaintMenuLabelForTable(complaintCatAddTable)}
+                    serEng="complaint"
+                    useDefineFields={complaintCommonUi}
+                    onClose={() => setComplaintCatAdd(false)}
+                    onListRefresh={() => setComplaintListRefreshKey((k) => k + 1)}
+                    onCreated={(key) => {
+                      setComplaintCatAdd(false)
+                      setComplaintCatTable(complaintCatAddTable)
+                      setComplaintCatFly(true)
+                      setComplaintCatKey(key)
+                      setComplaintListRefreshKey((k) => k + 1)
+                    }}
+                  />
+                </SerWriteAccessProvider>
+              ) : null}
+              {complaintManagementOpen &&
+              complaintCatKey != null &&
+              complaintCatTable &&
+              !complaintCatAdd ? (
+                <SerWriteAccessProvider serEng="complaint">
+                  <WaterComplaintFloat
+                    key={`${complaintCatTable}:${complaintCatKey}:${complaintCommonUi}`}
+                    mode="edit"
+                    tableName={complaintCatTable}
+                    menuLabel={complaintMenuLabelForTable(complaintCatTable)}
+                    serEng="complaint"
+                    useDefineFields={complaintCommonUi}
+                    compKey={complaintCatKey}
+                    fly={complaintCatFly}
+                    detailFocus={complaintCatDetailFocus}
+                    onClose={() => {
+                      setComplaintCatKey(null)
+                      setComplaintCatTable("")
+                      setComplaintCatFly(false)
+                      setComplaintCatDetailFocus(null)
+                    }}
+                    onListRefresh={() => setComplaintListRefreshKey((k) => k + 1)}
+                  />
+                </SerWriteAccessProvider>
+              ) : null}
               {complaintAddOpen && (
                 <SerWriteAccessProvider serEng="complaint">
                   <ComplaintAdd
@@ -4288,6 +4814,7 @@ function MapLayoutContent({
               )}
               <SerWriteAccessProvider serEng="complaint">
                 <ComplaintDetail
+                  commonUi={complaintCommonUi}
                   onListRefresh={() => setComplaintListRefreshKey((k) => k + 1)}
                 />
               </SerWriteAccessProvider>
@@ -4301,6 +4828,30 @@ function MapLayoutContent({
                 onSelectShootingRequest={(id) => setMyInfoShootingModalId(id)}
                 onOpenLedger={(item) => {
                   const key = String(item.notifKey ?? "")
+                  if (key.startsWith("cons-alert:")) {
+                    const parsed = parseConsAlertNotifKey(key)
+                    if (!parsed) return
+                    const serEng = String(item.serEng ?? "").trim() || (
+                      parsed.kind === "swl" ? "sewerConstructionLedger" : "wtlConstructionLedger"
+                    )
+                    const current = new URLSearchParams(
+                      Array.from(searchParams.entries())
+                    )
+                    const curList =
+                      systemListForOpened.find((s) => s.sys_key === systemKeyFromUrl)
+                        ?.serviceList ?? []
+                    if (!isOpenedTokenAllowedForServiceList(serEng, curList)) {
+                      const found = systemListForOpened.find((s) =>
+                        isOpenedTokenAllowedForServiceList(serEng, s.serviceList ?? [])
+                      )
+                      if (found?.sys_key) current.set("system", found.sys_key)
+                    }
+                    current.set("opened", getOpenedKeyForSerEng(serEng))
+                    pushMapQuery(current)
+                    requestOpenConsFromAlert(parsed.kind, parsed.consCode)
+                    setProtoUserAccountOpen(false)
+                    return
+                  }
                   if (key.startsWith("occup-expiry:")) {
                     const prefix = key.split(":")[1] ?? ""
                     const serEng =
@@ -4380,6 +4931,10 @@ function MapLayoutContent({
   )
 }
 
+function isLayerClickDetailBlankPath(pathname: string | null | undefined): boolean {
+  return String(pathname ?? "").includes("/map/layer-click-detail")
+}
+
 export default function MapLayoutClient({
   children,
   indexLogoSrc,
@@ -4389,6 +4944,11 @@ export default function MapLayoutClient({
   indexLogoSrc: string
   projectName?: string
 }) {
+  const pathname = usePathname()
+  if (isLayerClickDetailBlankPath(pathname)) {
+    return <>{children}</>
+  }
+
   return (
     <MapContextProvider>
       <ParcelAnalysisProvider>

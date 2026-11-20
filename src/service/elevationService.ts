@@ -3,6 +3,8 @@
  */
 import { db } from '@/database/db';
 import { sql } from 'drizzle-orm';
+import { getSessionUsrId } from '@/lib/auth/guard';
+import { isSuperUser } from '@/lib/auth/superUser';
 import {
   readWtlLayerLineColor,
   readWtlLayerPointColor,
@@ -13,14 +15,18 @@ import {
   getWtlLayerShapeDef,
   type WtlLayerShapeDef,
 } from '@/lib/wtlLayerShapeDefs';
+import {
+  interpolateElevationFromCandidates,
+  type ElevCandidate,
+} from '@/service/elevationInterpolate';
+
+export { interpolateElevationFromCandidates } from '@/service/elevationInterpolate';
 
 const ELEVATION_SCHEMA = 'public_layer';
 const ELEVATION_TABLE = 'elevation';
 const SGG_SCHEMA = 'public_layer';
 const SGG_TABLE = 'sgg';
 
-/** 등고선 위에 있다고 볼 거리(m) — 이내면 보간 없이 cont 그대로 */
-const ON_LINE_EPS_M = 0.5;
 /** 점 주변에서만 등고 후보를 모을 반경(m) */
 const SEARCH_RADIUS_M = 300;
 /** 보간에 쓸 서로 다른 높이 후보 개수 */
@@ -37,9 +43,9 @@ export type ElevationAtPointResult = {
   distanceM?: number;
   /** nearest=한 선만, idw=상·하 등고 거리가중 보간 */
   method?: 'nearest' | 'idw';
+  /** 슈퍼유저·digital_map 있을 때 DXF 등고 고도(m) */
+  digitalMapElevation?: number;
 };
-
-type ElevCandidate = { elevation: number; distanceM: number };
 
 function esc(value: string): string {
   return value.replace(/'/g, "''");
@@ -98,54 +104,6 @@ async function tableExists(schema: string, table: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-/**
- * 상·하 인접 등고선으로만 높이 보간 (역거리 가중).
- * - low·high 둘 다 있을 때만 보간 → 결과는 항상 [low, high] 안
- * - 한쪽만 있으면 최근접 cont만 사용 (외삽 금지)
- * - 선 위(0.5m 이내)면 해당 cont 그대로
- */
-export function interpolateElevationFromCandidates(
-  candidates: ElevCandidate[]
-): { elevation: number; method: 'nearest' | 'idw'; distanceM: number } {
-  if (!candidates.length) {
-    return { elevation: NaN, method: 'nearest', distanceM: NaN };
-  }
-  const sorted = [...candidates]
-    .filter((c) => Number.isFinite(c.elevation) && Number.isFinite(c.distanceM) && c.distanceM >= 0)
-    .sort((a, b) => a.distanceM - b.distanceM);
-  if (!sorted.length) {
-    return { elevation: NaN, method: 'nearest', distanceM: NaN };
-  }
-
-  const a = sorted[0];
-  if (a.distanceM <= ON_LINE_EPS_M) {
-    return { elevation: a.elevation, method: 'nearest', distanceM: a.distanceM };
-  }
-
-  let low: ElevCandidate | null = null;
-  let high: ElevCandidate | null = null;
-  for (const c of sorted) {
-    if (c.elevation < a.elevation - 0.05) {
-      if (!low || c.distanceM < low.distanceM) low = c;
-    } else if (c.elevation > a.elevation + 0.05) {
-      if (!high || c.distanceM < high.distanceM) high = c;
-    }
-  }
-
-  if (low && high) {
-    const d0 = Math.max(low.distanceM, 1e-6);
-    const d1 = Math.max(high.distanceM, 1e-6);
-    const elevation = (low.elevation * d1 + high.elevation * d0) / (d0 + d1);
-    return {
-      elevation,
-      method: 'idw',
-      distanceM: a.distanceM,
-    };
-  }
-
-  return { elevation: a.elevation, method: 'nearest', distanceM: a.distanceM };
 }
 
 /**
@@ -290,7 +248,7 @@ export async function getElevationAtPoint(params: {
       };
     }
 
-    return {
+    const base: ElevationAtPointResult = {
       success: true,
       code: 'OK',
       message: `고도 : ${formatElevationM(elevation)}`,
@@ -298,12 +256,39 @@ export async function getElevationAtPoint(params: {
       distanceM: Number.isFinite(distanceM) ? distanceM : undefined,
       method,
     };
+    return appendDigitalMapElevation(base, x, y, inputSrid);
   } catch {
     return {
       success: false,
       code: 'NO_ELEVATION_DATA',
       message: '고도 관련 데이터가 없습니다',
     };
+  }
+}
+
+/** 슈퍼유저·digital_map 폴더 있을 때만 수치지형도 고도 줄 추가 */
+async function appendDigitalMapElevation(
+  base: ElevationAtPointResult,
+  x: number,
+  y: number,
+  srid: number
+): Promise<ElevationAtPointResult> {
+  try {
+    const usrId = await getSessionUsrId();
+    if (!isSuperUser(usrId)) return base;
+    const { hasDigitalMapFolders, getDigitalMapElevationAtPoint } = await import(
+      '@/service/digitalMapElevation'
+    );
+    if (!(await hasDigitalMapFolders())) return base;
+    const dm = await getDigitalMapElevationAtPoint({ x, y, srid });
+    if (!dm || !Number.isFinite(dm.elevation)) return base;
+    return {
+      ...base,
+      digitalMapElevation: dm.elevation,
+      message: `${base.message}\n수치지형도 고도 : ${formatElevationM(dm.elevation)}`,
+    };
+  } catch {
+    return base;
   }
 }
 
@@ -942,27 +927,84 @@ export type WtlPipeInExtent = {
   depthsM?: number[];
   /** 지표 해발(m) — 관 중점 등고 상·하 보간(고도 측정과 동일) */
   surfaceElevM?: number;
+  /** define 목록 표시용 원본 속성(geom 제외) */
+  props?: Record<string, unknown>;
+  /** define_field 테이블명 */
+  fieldsTable?: string;
+  /** 관망 시설목록·상세와 동일 식별 (layer.ogc_fid) */
+  ogcFid?: number;
 };
 
 type PipeDepthSample = { x: number; y: number; depthM: number };
 
-function parseStdDipToMeters(raw: unknown): number {
-  const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0) return 0.1; // 기본 100mm
+/** 관경 숫자 → m. 10 초과는 mm. 실패 시 null */
+function parseStdDipNumberToMeters(n: number): number | null {
+  if (!Number.isFinite(n) || n <= 0) return null;
   // 관경 정의: 통상 mm (100, 150, 200…) — 10 초과면 mm로 간주
   if (n > 10) return n / 1000;
   return n;
 }
 
+/**
+ * 관경(std_dip 등) → m.
+ * 숫자·「200」「D200」「200mm」 등 문자열에서 첫 숫자를 추출.
+ */
+function parseStdDipToMeters(raw: unknown, fallbackM = 0.1): number {
+  const parsed = parseStdDipToMetersOrNull(raw);
+  return parsed ?? fallbackM;
+}
+
+function parseStdDipToMetersOrNull(raw: unknown): number | null {
+  if (raw == null || raw === '') return null;
+  if (typeof raw === 'string') {
+    const m = raw.replace(/,/g, '').match(/(\d+(?:\.\d+)?)/);
+    if (!m) return null;
+    return parseStdDipNumberToMeters(Number(m[1]));
+  }
+  return parseStdDipNumberToMeters(Number(raw));
+}
+
+/** 행·props에서 관경(m) 해석. 없으면 fallbackM */
+function resolvePipeDiameterM(
+  row: { std_dip?: unknown },
+  props: Record<string, unknown> | undefined,
+  fallbackM: number
+): number {
+  const direct = parseStdDipToMetersOrNull(row.std_dip);
+  if (direct != null) return Math.max(0.02, direct);
+  if (props) {
+    const prefer = [
+      'std_dip',
+      'STD_DIP',
+      'pip_dip',
+      'PIP_DIP',
+      'dip',
+      'DIP',
+    ];
+    for (const k of prefer) {
+      const v = parseStdDipToMetersOrNull(props[k]);
+      if (v != null) return Math.max(0.02, v);
+    }
+    for (const [k, v] of Object.entries(props)) {
+      if (!/(dip|관경)/i.test(k)) continue;
+      const parsed = parseStdDipToMetersOrNull(v);
+      if (parsed != null) return Math.max(0.02, parsed);
+    }
+  }
+  return Math.max(0.02, fallbackM);
+}
+
 function parseDepthMeters(raw: unknown): number | null {
   const n = Number(raw);
-  if (!Number.isFinite(n) || n < 0) return null;
+  // 0·음수는 심도 미기재로 본다(지면 위·지표 붙음 방지)
+  if (!Number.isFinite(n) || n <= 0) return null;
   return n;
 }
 
 /**
  * 레거시 CrossSectionController 심도 폴백.
  * low_dep 있으면 (low+hgh)/2, beg_dep 있으면 (beg+end)/2.
+ * 값이 없거나 0이면 fallbackDefault(관은 지면 아래).
  */
 function resolveLegacyPipeDepthM(
   row: {
@@ -998,7 +1040,7 @@ function resolveLegacyPipeDepthM(
   if (avg != null) return avg;
   const lay = parseDepthMeters(row.lay_dep);
   if (lay != null) return lay;
-  return fallbackDefault;
+  return Math.max(0.05, fallbackDefault);
 }
 
 /** 범위(+여유) 안 심도점 — 꼭짓점별 최근접 pip_dep 용 */
@@ -1045,7 +1087,10 @@ async function fetchPipeDepthSamplesInEnv(
   }
 }
 
-/** 꼭짓점마다 10m(투영) 안 최근접 심도점. 없으면 fallback */
+/**
+ * 꼭짓점마다 10m(투영) 안 최근접 심도점. 없으면 fallback.
+ * 인접 꼭짓점 심도 급변은 완화해 3D·종단에서 관이 뚝 끊겨 보이지 않게 한다.
+ */
 function depthsAlongCoords(
   coords: [number, number][],
   samples: PipeDepthSample[],
@@ -1053,48 +1098,68 @@ function depthsAlongCoords(
   fallback: number
 ): number[] {
   if (!coords.length) return [];
-  if (!samples.length) return coords.map(() => fallback);
   const r2 = searchProj * searchProj;
-  return coords.map(([x, y]) => {
-    let bestD = Infinity;
-    let bestDep = fallback;
-    for (const s of samples) {
-      const dx = s.x - x;
-      const dy = s.y - y;
-      const d2 = dx * dx + dy * dy;
-      if (d2 <= r2 && d2 < bestD) {
-        bestD = d2;
-        bestDep = s.depthM;
+  const raw = !samples.length
+    ? coords.map(() => fallback)
+    : coords.map(([x, y]) => {
+        let bestD = Infinity;
+        let bestDep = fallback;
+        for (const s of samples) {
+          const dx = s.x - x;
+          const dy = s.y - y;
+          const d2 = dx * dx + dy * dy;
+          if (d2 <= r2 && d2 < bestD) {
+            bestD = d2;
+            bestDep = s.depthM;
+          }
+        }
+        return bestDep;
+      });
+  if (raw.length < 3) return raw;
+
+  const dist: number[] = [0];
+  for (let i = 1; i < coords.length; i++) {
+    const [x0, y0] = coords[i - 1]!;
+    const [x1, y1] = coords[i]!;
+    dist.push(dist[i - 1]! + Math.hypot(x1 - x0, y1 - y0));
+  }
+  // m 심도 / m 수평 + 절대 여유 — 최근접 pip_dep 전환 시 급강하 완화
+  const MAX_GRAD = 0.08;
+  const FLOOR = 0.08;
+  const out = raw.slice();
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 1; i < out.length; i++) {
+      const seg = Math.max(0.05, dist[i]! - dist[i - 1]!);
+      const maxDelta = MAX_GRAD * seg + FLOOR;
+      const d = out[i]! - out[i - 1]!;
+      if (Math.abs(d) > maxDelta) {
+        out[i] = out[i - 1]! + Math.sign(d) * maxDelta;
       }
     }
-    return bestDep;
-  });
+    for (let i = out.length - 2; i >= 0; i--) {
+      const seg = Math.max(0.05, dist[i + 1]! - dist[i]!);
+      const maxDelta = MAX_GRAD * seg + FLOOR;
+      const d = out[i]! - out[i + 1]!;
+      if (Math.abs(d) > maxDelta) {
+        out[i] = out[i + 1]! + Math.sign(d) * maxDelta;
+      }
+    }
+  }
+  return out;
 }
 
+/**
+ * LineString/MultiLineString → 단일 좌표열.
+ * Multi는 이어붙이지 않고 최장 파트만(하위 호환). 관로는 parts API 사용.
+ */
 function parseLineCoords3857(geojson: string): [number, number][] {
-  try {
-    const g = JSON.parse(geojson) as {
-      type?: string;
-      coordinates?: unknown;
-    };
-    const out: [number, number][] = [];
-    const pushRing = (ring: unknown) => {
-      if (!Array.isArray(ring)) return;
-      for (const c of ring) {
-        if (!Array.isArray(c) || c.length < 2) continue;
-        const x = Number(c[0]);
-        const y = Number(c[1]);
-        if (Number.isFinite(x) && Number.isFinite(y)) out.push([x, y]);
-      }
-    };
-    if (g.type === 'LineString') pushRing(g.coordinates);
-    else if (g.type === 'MultiLineString' && Array.isArray(g.coordinates)) {
-      for (const line of g.coordinates) pushRing(line);
-    }
-    return out;
-  } catch {
-    return [];
+  const parts = parseLineCoordsParts3857(geojson);
+  if (!parts.length) return [];
+  let best = parts[0]!;
+  for (let i = 1; i < parts.length; i++) {
+    if (parts[i]!.length > best.length) best = parts[i]!;
   }
+  return best;
 }
 
 /**
@@ -1210,28 +1275,32 @@ export async function getWtlPipesInExtent(params: {
     depAvgCol ? `${quoteIdent(depAvgCol)} AS dep_avg` : `NULL::double precision AS dep_avg`,
     layCol ? `${quoteIdent(layCol)} AS lay_dep` : `NULL::double precision AS lay_dep`,
   ];
+  const lmGeomName = lmMeta.geomCol.replace(/"/g, '');
 
   try {
     const res = await db.execute(
       sql.raw(
         `WITH hits AS (
            SELECT
-             pip_lbl,
-             saa_cde,
-             std_dip,
-             hgh_dep,
-             low_dep,
+             t.ogc_fid,
+             t.pip_lbl,
+             t.saa_cde,
+             t.std_dip,
+             t.hgh_dep,
+             t.low_dep,
              ${hitExtra.join(',\n             ')},
+             ${propsJsonSql('t', lmGeomName)},
              ST_CollectionExtract(
                ST_MakeValid(ST_Intersection(${lmIn3857}, ${env3857})),
                2
              ) AS clip
-           FROM ${lmFrom}
+           FROM ${lmFrom} t
            WHERE ${lmGeomCol} IS NOT NULL
              AND ST_Intersects(${lmIn3857}, ${env3857})
            LIMIT 300
          )
          SELECT
+           h.ogc_fid,
            h.pip_lbl,
            h.saa_cde,
            h.std_dip,
@@ -1242,6 +1311,7 @@ export async function getWtlPipesInExtent(params: {
            h.std_dep,
            h.dep_avg,
            h.lay_dep,
+           h.props,
            ST_AsGeoJSON(h.clip) AS geojson,
            ${nearestPipDepSql}
          FROM hits h
@@ -1255,6 +1325,7 @@ export async function getWtlPipesInExtent(params: {
     const midPoints: [number, number][] = [];
     for (const raw of res.rows ?? []) {
       const row = raw as {
+        ogc_fid?: unknown;
         pip_lbl?: unknown;
         saa_cde?: unknown;
         std_dip?: unknown;
@@ -1266,29 +1337,50 @@ export async function getWtlPipesInExtent(params: {
         dep_avg?: unknown;
         lay_dep?: unknown;
         nearest_pip_dep?: unknown;
+        props?: unknown;
         geojson?: string;
       };
-      const coords = parseLineCoords3857(String(row.geojson ?? ''));
-      if (coords.length < 2) continue;
+      // ST_Intersection MultiLineString — 파트별 관으로 분리(이어붙이면 중간이 끊기거나 가짜 연결)
+      const parts = parseLineCoordsParts3857(String(row.geojson ?? ''));
+      if (!parts.length) continue;
 
       const depthM = resolveLegacyPipeDepthM(row, 1.2);
-      const depthsM = depthsAlongCoords(coords, depthSamples, depSearchProj, depthM);
-
       const labelRaw = row.pip_lbl != null ? String(row.pip_lbl).trim() : '';
       const saaCde =
         row.saa_cde != null ? String(row.saa_cde).trim().toUpperCase() : '';
-      const mid = coords[Math.floor(coords.length / 2)]!;
-      midPoints.push(mid);
-      pipes.push({
-        id: `pipe-${pipes.length}`,
-        label: labelRaw || undefined,
-        saaCde: saaCde || undefined,
-        color: readWtlPipeLmStrokeColor(saaCde || null),
-        coords3857: coords,
-        diameterM: parseStdDipToMeters(row.std_dip),
-        depthM,
-        depthsM,
-      });
+      const props = parseRowProps(row.props);
+      const ogcFid = ogcFidFromRow(row, props);
+      const diameterM = resolvePipeDiameterM(row, props, 0.1);
+      const color = readWtlPipeLmStrokeColor(saaCde || null);
+
+      for (let pi = 0; pi < parts.length; pi++) {
+        const coords = parts[pi]!;
+        if (coords.length < 2) continue;
+        const depthsM = depthsAlongCoords(
+          coords,
+          depthSamples,
+          depSearchProj,
+          depthM
+        );
+        const mid = coords[Math.floor(coords.length / 2)]!;
+        midPoints.push(mid);
+        pipes.push({
+          id:
+            parts.length > 1
+              ? `pipe-${pipes.length}#${pi}`
+              : `pipe-${pipes.length}`,
+          label: labelRaw || undefined,
+          saaCde: saaCde || undefined,
+          color,
+          coords3857: coords,
+          diameterM,
+          depthM,
+          depthsM,
+          props,
+          fieldsTable: PIPE_LM_TABLE,
+          ogcFid,
+        });
+      }
     }
 
     // 지표: 관 중점 등고 상·하 보간 (지도 고도 측정과 동일)
@@ -1312,6 +1404,94 @@ export async function getWtlPipesInExtent(params: {
   }
 }
 
+/**
+ * 단면도 적용 전 — 선택 구역(EPSG:3857 폴리곤)에
+ * 상수관로(wtl_pipe_lm)·하수관로(swl_pipe_lm)가 있는지 건수만 조회.
+ */
+export async function countSectionPipesInPolygon(params: {
+  polygon3857?: [number, number][] | number[][];
+} = {}): Promise<{
+  success: boolean;
+  wtlCount: number;
+  swlCount: number;
+  total: number;
+  error?: string;
+}> {
+  const polyRaw = Array.isArray(params?.polygon3857) ? params.polygon3857 : null;
+  const polyPts: [number, number][] = [];
+  if (polyRaw) {
+    for (const p of polyRaw) {
+      if (!Array.isArray(p) || p.length < 2) continue;
+      const px = Number(p[0]);
+      const py = Number(p[1]);
+      if (!Number.isFinite(px) || !Number.isFinite(py)) continue;
+      polyPts.push([px, py]);
+    }
+  }
+  if (polyPts.length < 3) {
+    return {
+      success: false,
+      wtlCount: 0,
+      swlCount: 0,
+      total: 0,
+      error: '선택 구역 좌표가 올바르지 않습니다',
+    };
+  }
+  const ring = [...polyPts];
+  const first = ring[0]!;
+  const last = ring[ring.length - 1]!;
+  if (first[0] !== last[0] || first[1] !== last[1]) {
+    ring.push([first[0], first[1]]);
+  }
+  const wkt = `POLYGON((${ring.map(([px, py]) => `${px} ${py}`).join(',')}))`;
+  const env3857 = `ST_MakeValid(ST_GeomFromText('${wkt}', 3857))`;
+
+  async function countOne(table: string): Promise<number> {
+    const exists = await tableExists('layer', table);
+    if (!exists) return 0;
+    const meta = await getGeomMeta('layer', table);
+    if (!meta) return 0;
+    const geomCol = `"${meta.geomCol.replace(/"/g, '""')}"`;
+    const geom = geomStamped(geomCol, meta.srid);
+    const from = `"layer"."${table.replace(/"/g, '""')}"`;
+    const in3857 = `ST_Transform(${geom}, 3857)`;
+    try {
+      const res = await db.execute(
+        sql.raw(
+          `SELECT count(*)::int AS c
+           FROM ${from} t
+           WHERE t.${geomCol} IS NOT NULL
+             AND ST_Intersects(${in3857}, ${env3857})`
+        )
+      );
+      return Number((res.rows?.[0] as { c?: number } | undefined)?.c ?? 0) || 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  try {
+    const [wtlCount, swlCount] = await Promise.all([
+      countOne('wtl_pipe_lm'),
+      countOne('swl_pipe_lm'),
+    ]);
+    return {
+      success: true,
+      wtlCount,
+      swlCount,
+      total: wtlCount + swlCount,
+    };
+  } catch (e) {
+    return {
+      success: false,
+      wtlCount: 0,
+      swlCount: 0,
+      total: 0,
+      error: e instanceof Error ? e.message : '관로 존재 조회 오류',
+    };
+  }
+}
+
 const MANH_SCHEMA = 'layer';
 const MANH_TABLE = 'wtl_manh_ps';
 
@@ -1329,17 +1509,72 @@ export type WtlManholeInExtent = {
    */
   depthM: number;
   surfaceElevM?: number;
+  /** SLD 조건 심볼용 (ftr_cde 등) */
+  styleCode?: string;
+  /** define 목록 표시용 원본 속성(geom 제외) */
+  props?: Record<string, unknown>;
+  /** define_field 테이블명 */
+  fieldsTable?: string;
+  /** 관망 시설목록·상세와 동일 식별 (layer.ogc_fid) */
+  ogcFid?: number;
 };
+
+const GEOM_PROP_KEYS = new Set([
+  'geom',
+  'geometry',
+  'the_geom',
+  'wkb_geometry',
+  'shape',
+  'geojson',
+  'clip',
+]);
+
+/** SQL: 행 JSON에서 geom 컬럼 제거 */
+function propsJsonSql(alias: string, geomColRaw: string): string {
+  const g = String(geomColRaw ?? 'geom').replace(/"/g, '').replace(/'/g, "''");
+  return `(to_jsonb(${alias}) - '${g}') AS props`;
+}
+
+function parseRowProps(raw: unknown): Record<string, unknown> | undefined {
+  let obj: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      obj = JSON.parse(raw);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+    if (GEOM_PROP_KEYS.has(k.toLowerCase())) continue;
+    if (v != null && typeof v === 'object') continue;
+    out[k] = v;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** props·행에서 ogc_fid 추출 — 관망 시설목록 id(`layerKey:ogcFid`)용 */
+function ogcFidFromRow(
+  row: { ogc_fid?: unknown; ogcFid?: unknown; props?: unknown },
+  props?: Record<string, unknown>
+): number | undefined {
+  const direct = Number(row.ogc_fid ?? row.ogcFid);
+  if (Number.isFinite(direct)) return Math.trunc(direct);
+  const p = props ?? parseRowProps(row.props);
+  if (!p) return undefined;
+  for (const key of ['ogc_fid', 'ogcFid', 'OGC_FID']) {
+    const n = Number(p[key]);
+    if (Number.isFinite(n)) return Math.trunc(n);
+  }
+  return undefined;
+}
 
 /** 상수맨홀 3D 표시용 기본 높이(심도 컬럼 없음) */
 const MANHOLE_DISPLAY_DEPTH_M = 0.4;
 
 function parseManStdToMeters(raw: unknown): number {
-  if (typeof raw === 'string') {
-    const m = raw.replace(/,/g, '').match(/(\d+(?:\.\d+)?)/);
-    if (m) return parseStdDipToMeters(m[1]);
-  }
-  return parseStdDipToMeters(raw);
+  return parseStdDipToMeters(raw, 0.6);
 }
 
 /** layer 스키마 실제 컬럼명(대소문자 유지). 없으면 null */
@@ -1473,9 +1708,12 @@ export async function getWtlManholesInExtent(params: {
     env3857 = `ST_MakeEnvelope(${x - half}, ${y - half}, ${x + half}, ${y + half}, 3857)`;
   }
 
+  const manhGeomName = meta.geomCol.replace(/"/g, '');
   const selectParts = [
+    `t.ogc_fid AS ogc_fid`,
     idCol ? `${quoteIdent(idCol)} AS ftr_idn` : `NULL::text AS ftr_idn`,
     stdCol ? `${quoteIdent(stdCol)} AS man_std` : `NULL::text AS man_std`,
+    propsJsonSql('t', manhGeomName),
     `ST_AsGeoJSON(${in3857}) AS geojson`,
   ];
 
@@ -1484,7 +1722,7 @@ export async function getWtlManholesInExtent(params: {
       sql.raw(
         `SELECT
            ${selectParts.join(',\n           ')}
-         FROM ${from}
+         FROM ${from} t
          WHERE ${geomCol} IS NOT NULL
            AND ST_Intersects(${in3857}, ${env3857})
          LIMIT 500`
@@ -1495,22 +1733,28 @@ export async function getWtlManholesInExtent(params: {
     const pts: [number, number][] = [];
     for (const raw of res.rows ?? []) {
       const row = raw as {
+        ogc_fid?: unknown;
         ftr_idn?: unknown;
         man_std?: unknown;
+        props?: unknown;
         geojson?: string;
       };
       const xy = parsePointCoords3857(String(row.geojson ?? ''));
       if (!xy) continue;
       const labelRaw = row.ftr_idn != null ? String(row.ftr_idn).trim() : '';
       pts.push(xy);
+      const props = parseRowProps(row.props);
       manholes.push({
-        id: `manh-${manholes.length}`,
+        id: `${MANH_TABLE}-${manholes.length}`,
         label: labelRaw || undefined,
         color: readWtlManhPsSymbolColor(),
         x3857: xy[0],
         y3857: xy[1],
         diameterM: Math.max(0.2, parseManStdToMeters(row.man_std)),
         depthM: MANHOLE_DISPLAY_DEPTH_M,
+        props,
+        fieldsTable: MANH_TABLE,
+        ogcFid: ogcFidFromRow(row, props),
       });
     }
 
@@ -1792,9 +2036,11 @@ export async function getWtlLineLayerInExtent(
        ) AS nearest_pip_dep`;
   }
 
+  const lineGeomName = meta.geomCol.replace(/"/g, '');
   const hitSelect = [
+    `t.ogc_fid AS ogc_fid`,
     labelCol ? `${quoteIdent(labelCol)} AS pip_lbl` : `NULL::text AS pip_lbl`,
-    dipCol ? `${quoteIdent(dipCol)} AS std_dip` : `NULL::double precision AS std_dip`,
+    dipCol ? `${quoteIdent(dipCol)}::text AS std_dip` : `NULL::text AS std_dip`,
     highCol ? `${quoteIdent(highCol)} AS hgh_dep` : `NULL::double precision AS hgh_dep`,
     lowCol ? `${quoteIdent(lowCol)} AS low_dep` : `NULL::double precision AS low_dep`,
     begCol ? `${quoteIdent(begCol)} AS beg_dep` : `NULL::double precision AS beg_dep`,
@@ -1802,6 +2048,7 @@ export async function getWtlLineLayerInExtent(
     stdDepCol ? `${quoteIdent(stdDepCol)} AS std_dep` : `NULL::double precision AS std_dep`,
     depAvgCol ? `${quoteIdent(depAvgCol)} AS dep_avg` : `NULL::double precision AS dep_avg`,
     depthCol ? `${quoteIdent(depthCol)} AS lay_dep` : `NULL::double precision AS lay_dep`,
+    propsJsonSql('t', lineGeomName),
     `ST_CollectionExtract(
        ST_MakeValid(ST_Intersection(${in3857}, ${extent.env3857})),
        2
@@ -1814,12 +2061,13 @@ export async function getWtlLineLayerInExtent(
         `WITH hits AS (
            SELECT
              ${hitSelect.join(',\n             ')}
-           FROM ${from}
+           FROM ${from} t
            WHERE ${geomCol} IS NOT NULL
              AND ST_Intersects(${in3857}, ${extent.env3857})
            LIMIT 300
          )
          SELECT
+           h.ogc_fid,
            h.pip_lbl,
            h.std_dip,
            h.hgh_dep,
@@ -1829,6 +2077,7 @@ export async function getWtlLineLayerInExtent(
            h.std_dep,
            h.dep_avg,
            h.lay_dep,
+           h.props,
            ST_AsGeoJSON(h.clip) AS geojson,
            ${nearestPipDepSql}
          FROM hits h
@@ -1846,6 +2095,7 @@ export async function getWtlLineLayerInExtent(
     const layerColor = resolveLayerColor(def);
     for (const raw of res.rows ?? []) {
       const row = raw as {
+        ogc_fid?: unknown;
         pip_lbl?: unknown;
         std_dip?: unknown;
         hgh_dep?: unknown;
@@ -1856,26 +2106,46 @@ export async function getWtlLineLayerInExtent(
         dep_avg?: unknown;
         lay_dep?: unknown;
         nearest_pip_dep?: unknown;
+        props?: unknown;
         geojson?: string;
       };
-      const coords = parseLineCoords3857(String(row.geojson ?? ''));
-      if (coords.length < 2) continue;
+      // ST_Intersection MultiLineString — 파트별 관으로 분리(이어붙이면 중간이 끊기거나 가짜 연결)
+      const parts = parseLineCoordsParts3857(String(row.geojson ?? ''));
+      if (!parts.length) continue;
 
       const depthM = resolveLegacyPipeDepthM(row, def.defaultDisplayDepthM);
-      const depthsM = depthsAlongCoords(coords, depthSamples, depSearchProj, depthM);
-
       const labelRaw = row.pip_lbl != null ? String(row.pip_lbl).trim() : '';
-      const mid = coords[Math.floor(coords.length / 2)]!;
-      midPoints.push(mid);
-      pipes.push({
-        id: `${def.table}-${pipes.length}`,
-        label: labelRaw || undefined,
-        color: layerColor,
-        coords3857: coords,
-        diameterM: Math.max(0.02, parseStdDipToMeters(row.std_dip)),
-        depthM,
-        depthsM,
-      });
+      const props = parseRowProps(row.props);
+      const ogcFid = ogcFidFromRow(row, props);
+      const diameterM = resolvePipeDiameterM(row, props, def.defaultDiameterM);
+
+      for (let pi = 0; pi < parts.length; pi++) {
+        const coords = parts[pi]!;
+        if (coords.length < 2) continue;
+        const depthsM = depthsAlongCoords(
+          coords,
+          depthSamples,
+          depSearchProj,
+          depthM
+        );
+        const mid = coords[Math.floor(coords.length / 2)]!;
+        midPoints.push(mid);
+        pipes.push({
+          id:
+            parts.length > 1
+              ? `${def.table}-${pipes.length}#${pi}`
+              : `${def.table}-${pipes.length}`,
+          label: labelRaw || undefined,
+          color: layerColor,
+          coords3857: coords,
+          diameterM,
+          depthM,
+          depthsM,
+          props,
+          fieldsTable: def.table,
+          ogcFid,
+        });
+      }
     }
 
     try {
@@ -1934,18 +2204,30 @@ export async function getWtlPointLayerInExtent(
   const labelCol = await resolveLayerColumnName(def.table, def.labelCols);
   const dipCol = await resolveLayerColumnName(def.table, def.diameterCols);
   const depthCol = await resolveLayerColumnName(def.table, def.depthCols);
+  const styleCodeCol = await resolveLayerColumnName(def.table, [
+    'FTR_CDE',
+    'ftr_cde',
+    'HOM_CDE',
+    'hom_cde',
+  ]);
 
   const geomCol = `"${meta.geomCol.replace(/"/g, '""')}"`;
   const geom = geomStamped(geomCol, meta.srid);
   const from = `"layer"."${def.table.replace(/"/g, '""')}"`;
   const in3857 = `ST_Transform(${geom}, 3857)`;
 
+  const pointGeomName = meta.geomCol.replace(/"/g, '');
   const selectParts = [
+    `t.ogc_fid AS ogc_fid`,
     labelCol ? `${quoteIdent(labelCol)} AS ftr_idn` : `NULL::text AS ftr_idn`,
     dipCol ? `${quoteIdent(dipCol)} AS man_std` : `NULL::text AS man_std`,
     depthCol
       ? `${quoteIdent(depthCol)} AS pip_dep`
       : `NULL::double precision AS pip_dep`,
+    styleCodeCol
+      ? `${quoteIdent(styleCodeCol)} AS style_code`
+      : `NULL::text AS style_code`,
+    propsJsonSql('t', pointGeomName),
     `ST_AsGeoJSON(${in3857}) AS geojson`,
   ];
 
@@ -1953,7 +2235,7 @@ export async function getWtlPointLayerInExtent(
     const res = await db.execute(
       sql.raw(
         `SELECT ${selectParts.join(',\n           ')}
-         FROM ${from}
+         FROM ${from} t
          WHERE ${geomCol} IS NOT NULL
            AND ST_Intersects(${in3857}, ${extent.env3857})
          LIMIT 500`
@@ -1965,9 +2247,12 @@ export async function getWtlPointLayerInExtent(
     const layerColor = resolveLayerColor(def);
     for (const raw of res.rows ?? []) {
       const row = raw as {
+        ogc_fid?: unknown;
         ftr_idn?: unknown;
         man_std?: unknown;
         pip_dep?: unknown;
+        style_code?: unknown;
+        props?: unknown;
         geojson?: string;
       };
       const xy = parsePointCoords3857(String(row.geojson ?? ''));
@@ -1986,8 +2271,11 @@ export async function getWtlPointLayerInExtent(
       }
 
       const labelRaw = row.ftr_idn != null ? String(row.ftr_idn).trim() : '';
+      const styleCode =
+        row.style_code != null ? String(row.style_code).trim().toUpperCase() : '';
 
       pts.push(xy);
+      const props = parseRowProps(row.props);
       manholes.push({
         id: `${def.table}-${manholes.length}`,
         label: labelRaw || undefined,
@@ -1996,6 +2284,10 @@ export async function getWtlPointLayerInExtent(
         y3857: xy[1],
         diameterM,
         depthM,
+        styleCode: styleCode || undefined,
+        props,
+        fieldsTable: def.table,
+        ogcFid: ogcFidFromRow(row, props),
       });
     }
 
@@ -2172,6 +2464,153 @@ export type WtlSectionSupplyBandSegment = {
   /** 레이어 stroke 색 */
   color: string;
 };
+
+/** 종단 — 표고별 구역·분구·블록 구성 비율(띠 격자 2D 집계) */
+export type WtlSectionSupplyElevSeg = {
+  name: string;
+  color: string;
+  pct: number;
+};
+export type WtlSectionSupplyElevRow = {
+  elevM: number;
+  role: SupplyAreaRole;
+  segs: WtlSectionSupplyElevSeg[];
+};
+
+function supplyElevStepsOf(ymin: number, ymax: number): number[] {
+  const lo = Math.min(ymin, ymax);
+  const hi = Math.max(ymin, ymax);
+  const span = Math.max(hi - lo, 1);
+  const step = span > 40 ? 10 : span > 20 ? 5 : span > 10 ? 2 : 1;
+  const start = Math.ceil(lo / step) * step;
+  const out: number[] = [];
+  for (let e = start; e <= hi + 1e-6; e += step) out.push(Number(e.toFixed(4)));
+  if (!out.length) {
+    out.push(Number(lo.toFixed(2)), Number(hi.toFixed(2)));
+  }
+  return out;
+}
+
+/** 격자 점마다 급수 폴리곤 명칭 1건 */
+async function lookupSupplyNamesAtPoints3857(
+  pts: [number, number][],
+  table: string,
+  nameCol: string,
+  geomCol: string,
+  srid: number
+): Promise<(string | null)[]> {
+  const out: (string | null)[] = pts.map(() => null);
+  if (!pts.length) return out;
+  const valuesSql = pts
+    .map(
+      (p, idx) =>
+        `(${idx}::integer, ${p[0]}::double precision, ${p[1]}::double precision)`
+    )
+    .join(',\n');
+  const safeTable = table.replace(/"/g, '""');
+  const safeGeom = geomCol.replace(/"/g, '""');
+  const safeName = nameCol.replace(/"/g, '""');
+  try {
+    const res = await db.execute(
+      sql.raw(
+        `WITH pts AS (
+           SELECT * FROM (VALUES ${valuesSql}) AS t(idx, x, y)
+         )
+         SELECT p.idx,
+                NULLIF(trim(hit.nam::text), '') AS nam
+         FROM pts p
+         LEFT JOIN LATERAL (
+           SELECT t."${safeName}" AS nam
+           FROM layer."${safeTable}" t
+           WHERE t."${safeGeom}" IS NOT NULL
+             AND ST_Intersects(
+               ${geomStamped(`t."${safeGeom}"`, srid)},
+               ST_Transform(ST_SetSRID(ST_MakePoint(p.x, p.y), 3857), ${srid})
+             )
+           ORDER BY ST_Distance(
+             ${geomStamped(`t."${safeGeom}"`, srid)},
+             ST_Transform(ST_SetSRID(ST_MakePoint(p.x, p.y), 3857), ${srid})
+           )
+           LIMIT 1
+         ) hit ON true
+         ORDER BY p.idx`
+      )
+    );
+    for (const raw of res.rows ?? []) {
+      const row = raw as { idx?: number; nam?: string | null };
+      const idx = Number(row.idx);
+      if (!Number.isFinite(idx) || idx < 0 || idx >= out.length) continue;
+      const nam = String(row.nam ?? '').trim();
+      out[idx] = nam || null;
+    }
+  } catch {
+    /* keep nulls */
+  }
+  return out;
+}
+
+/**
+ * 종단 띠(깊이×절단방향) 격자에서 표고 e 이상인 칸만 모아
+ * 구역·분구·블록 명칭 비율을 계산.
+ */
+async function buildSupplyElevCompositionFromGrid(params: {
+  queryPts: [number, number][];
+  elevs: (number | null)[];
+  elevMin: number;
+  elevMax: number;
+  supplyAreaTables: string[];
+}): Promise<WtlSectionSupplyElevRow[]> {
+  const { queryPts, elevs, supplyAreaTables } = params;
+  if (!queryPts.length || queryPts.length !== elevs.length) return [];
+  const elevSteps = supplyElevStepsOf(params.elevMin, params.elevMax);
+  if (!elevSteps.length) return [];
+
+  const out: WtlSectionSupplyElevRow[] = [];
+  const seenRole = new Set<SupplyAreaRole>();
+  for (const rawTable of supplyAreaTables) {
+    const table = String(rawTable ?? '')
+      .trim()
+      .toLowerCase();
+    const role = supplyAreaRoleOfTable(table);
+    if (!role || seenRole.has(role)) continue;
+    seenRole.add(role);
+    if (!(await tableExists('layer', table))) continue;
+    const meta = await getGeomMeta('layer', table);
+    if (!meta) continue;
+    const names = await lookupSupplyNamesAtPoints3857(
+      queryPts,
+      table,
+      supplyAreaNameColumn(role),
+      meta.geomCol,
+      meta.srid
+    );
+    const color = readWtlLayerLineColor(table, '#888888');
+    for (const elevM of elevSteps) {
+      const acc = new Map<string, number>();
+      let total = 0;
+      for (let i = 0; i < elevs.length; i++) {
+        const e = elevs[i];
+        if (e == null || !Number.isFinite(e) || e < elevM - 1e-6) continue;
+        const nam = names[i];
+        if (!nam) continue;
+        total += 1;
+        acc.set(nam, (acc.get(nam) ?? 0) + 1);
+      }
+      if (total < 1) continue;
+      const segs = [...acc.entries()]
+        .map(([name, n]) => ({
+          name,
+          color,
+          pct: (n / total) * 100,
+        }))
+        .sort((a, b) => b.pct - a.pct || a.name.localeCompare(b.name, 'ko'));
+      if (!segs.length) continue;
+      out.push({ elevM, role, segs });
+    }
+  }
+  out.sort((a, b) => a.elevM - b.elevM || a.role.localeCompare(b.role));
+  return out;
+}
 
 /**
  * 샘플 점열을 따라 급수구역·분구·블록 연속 구간 조회.
@@ -2374,6 +2813,9 @@ async function sampleElevationAlongDepthAxis(params: {
   groundMin: ElevationAlongPoint[];
   groundMax: ElevationAlongPoint[];
   totalLengthM: number;
+  /** 표고·급수 2D 집계용 격자 */
+  gridPts?: [number, number][];
+  gridElevs?: (number | null)[];
   error?: string;
 }> {
   const coords = params.coords;
@@ -2401,6 +2843,8 @@ async function sampleElevationAlongDepthAxis(params: {
       groundMin: [],
       groundMax: [],
       totalLengthM: 0,
+      gridPts: [],
+      gridElevs: [],
       error: '라인이 올바르지 않습니다',
     };
   }
@@ -2439,6 +2883,8 @@ async function sampleElevationAlongDepthAxis(params: {
       groundMin: [],
       groundMax: [],
       totalLengthM: depthSpanM,
+      gridPts: [],
+      gridElevs: [],
       error: '고도 관련 데이터가 없습니다',
     };
   }
@@ -2449,6 +2895,9 @@ async function sampleElevationAlongDepthAxis(params: {
     const groundMin: ElevationAlongPoint[] = [];
     const groundMax: ElevationAlongPoint[] = [];
     const midAlong = Math.floor((alongN - 1) / 2);
+    const gridElevs: (number | null)[] = elevs.map((e) =>
+      e != null && Number.isFinite(e) ? e : null
+    );
 
     for (let di = 0; di < depthN; di++) {
       const distM = (depthSpanM * di) / (depthN - 1);
@@ -2495,6 +2944,8 @@ async function sampleElevationAlongDepthAxis(params: {
         groundMin: [],
         groundMax: [],
         totalLengthM: depthSpanM,
+        gridPts: queryPts,
+        gridElevs,
         error: '깊이축 고도를 읽지 못했습니다',
       };
     }
@@ -2504,6 +2955,8 @@ async function sampleElevationAlongDepthAxis(params: {
       groundMin,
       groundMax,
       totalLengthM: depthSpanM,
+      gridPts: queryPts,
+      gridElevs,
     };
   } catch (e) {
     return {
@@ -2512,6 +2965,8 @@ async function sampleElevationAlongDepthAxis(params: {
       groundMin: [],
       groundMax: [],
       totalLengthM: depthSpanM,
+      gridPts: [],
+      gridElevs: [],
       error: e instanceof Error ? e.message : '깊이축 고도 조회 오류',
     };
   }
@@ -2545,6 +3000,8 @@ export async function getWtlNetworkSectionData(params: {
   supplyAreas: WtlSectionSupplyAreas;
   /** X축 하단 밴드 — 구역·분구·블록 구간(켜진 테이블만) */
   supplyAreaBands?: WtlSectionSupplyBandSegment[];
+  /** 종단(depth) — 표고별 구역·분구·블록 구성 비율(띠 격자 2D) */
+  supplyElevComposition?: WtlSectionSupplyElevRow[];
   error?: string;
 }> {
   const raw = Array.isArray(params?.coords3857) ? params.coords3857 : [];
@@ -2629,6 +3086,8 @@ export async function getWtlNetworkSectionData(params: {
           groundMin: [] as ElevationAlongPoint[],
           groundMax: [] as ElevationAlongPoint[],
           totalLengthM: r.totalLengthM,
+          gridPts: [] as [number, number][],
+          gridElevs: [] as (number | null)[],
           error: r.error,
         }));
 
@@ -2696,6 +3155,28 @@ export async function getWtlNetworkSectionData(params: {
       ? await lookupSupplyAreaBandsAlongSamples(bandSamples, supplyAreaTables)
       : [];
 
+  let supplyElevComposition: WtlSectionSupplyElevRow[] = [];
+  if (
+    profileAxis === 'depth' &&
+    supplyAreaTables.length > 0 &&
+    (elevRes.gridPts?.length ?? 0) > 0 &&
+    (elevRes.gridElevs?.length ?? 0) > 0
+  ) {
+    const elevPool = [
+      ...(elevRes.groundMin ?? []).map((g) => g.elevM),
+      ...(elevRes.groundMax ?? []).map((g) => g.elevM),
+    ].filter((e) => Number.isFinite(e));
+    const elevMin = elevPool.length ? Math.min(...elevPool) : 0;
+    const elevMax = elevPool.length ? Math.max(...elevPool) : elevMin + 1;
+    supplyElevComposition = await buildSupplyElevCompositionFromGrid({
+      queryPts: elevRes.gridPts ?? [],
+      elevs: elevRes.gridElevs ?? [],
+      elevMin,
+      elevMax,
+      supplyAreaTables,
+    });
+  }
+
   if (!elevRes.success && !pipes.length && !points.length) {
     return {
       success: false,
@@ -2708,6 +3189,7 @@ export async function getWtlNetworkSectionData(params: {
       polygon3857,
       supplyAreas,
       supplyAreaBands,
+      supplyElevComposition,
       error: elevRes.error ?? '단면도 데이터를 만들지 못했습니다',
     };
   }
@@ -2723,6 +3205,8 @@ export async function getWtlNetworkSectionData(params: {
     polygon3857,
     supplyAreas,
     supplyAreaBands,
+    supplyElevComposition:
+      profileAxis === 'depth' ? supplyElevComposition : undefined,
     error: elevRes.success ? undefined : elevRes.error,
   };
 }
