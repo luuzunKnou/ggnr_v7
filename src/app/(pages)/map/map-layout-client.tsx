@@ -237,6 +237,7 @@ import {
   SmallPublicFacShell,
 } from "./_mapContents/rdc/smallPublicFac/SmallPublicFac.shell"
 import {
+  SMALL_PUBLIC_BUDGET_OPENED_KEY,
   SMALL_PUBLIC_CANDIDATE_OPENED_KEY,
   SMALL_PUBLIC_INSPECTION_OPENED_KEY,
   SMALL_PUBLIC_PLAN_OPENED_KEY,
