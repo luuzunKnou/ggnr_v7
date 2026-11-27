@@ -16,10 +16,12 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { call } from '@/lib/api'
-import { getBasePath, withBasePath, withBasePathNav } from '@/lib/basePath'
+import { dataRequestNavHref, getBasePath, withBasePath, withBasePathNav } from '@/lib/basePath'
 import { getOpenedKeyForSerEng } from '@/lib/mapServiceOpened'
 import { scrubMapSearchParamsOnSystemSwitch } from '@/lib/mapSystemSwitch'
 import { openShapeEditorMapWindow } from '@/lib/shapeEditorWindow'
+import { useSystemAccessGate } from '@/hooks/useSystemAccessGate'
+import { ResourceAccessDeniedDialog } from '@/app/(pages)/_components/AccessRequest'
 
 type Props = {
   onClosePanel: () => void
@@ -47,6 +49,7 @@ type SystemItem = {
   sys_key: string
   sys_kor: string
   serviceList: string[]
+  sys_is_private?: boolean | null
 }
 
 const FAVORITES_STORAGE_KEY = 'ggnr.proto.moreFavorites'
@@ -335,6 +338,8 @@ export function UserAccountMoreTab({
   const [menuReady, setMenuReady] = useState(false)
   const [settingOpen, setSettingOpen] = useState(false)
   const [draft, setDraft] = useState<string[]>([])
+  const { ensureSystemAccess, deniedOpen, setDeniedOpen, deniedSysKey } =
+    useSystemAccessGate(systems)
 
   const alwaysShowEngs = useMemo(() => [...ALWAYS_SHOW_ENGS_BASE], [])
 
@@ -375,11 +380,21 @@ export function UserAccountMoreTab({
         const sysData = sysRes?.data ?? sysRes
         const rows = Array.isArray(sysData?.systems) ? sysData.systems : []
         setSystems(
-          rows.map((s: { sys_key?: string; sys_kor?: string; serviceList?: string[] }) => ({
-            sys_key: String(s.sys_key ?? '').trim(),
-            sys_kor: String(s.sys_kor ?? '').trim() || String(s.sys_key ?? '').trim(),
-            serviceList: Array.isArray(s.serviceList) ? s.serviceList.map((k) => String(k).trim()) : [],
-          }))
+          rows.map(
+            (s: {
+              sys_key?: string
+              sys_kor?: string
+              serviceList?: string[]
+              sys_is_private?: boolean | null
+            }) => ({
+              sys_key: String(s.sys_key ?? '').trim(),
+              sys_kor: String(s.sys_kor ?? '').trim() || String(s.sys_key ?? '').trim(),
+              serviceList: Array.isArray(s.serviceList)
+                ? s.serviceList.map((k) => String(k).trim())
+                : [],
+              sys_is_private: s.sys_is_private === true ? true : s.sys_is_private === false ? false : null,
+            })
+          )
         )
         const boot = bootRes?.data ?? bootRes
         setBootProject(String(boot?.project ?? '').trim())
@@ -415,7 +430,7 @@ export function UserAccountMoreTab({
     const dataReqExisting = map.get(DATA_REQUEST_ENG)
     map.set(DATA_REQUEST_ENG, {
       ser_eng: DATA_REQUEST_ENG,
-      ser_kor: '데이터 요청',
+      ser_kor: '데이터 요청/승인',
       ser_svg: dataReqExisting?.ser_svg ?? null,
     })
     return map
@@ -498,41 +513,40 @@ export function UserAccountMoreTab({
   }
 
   const openService = (token: string) => {
-    const { sysKey, eng } = parseFavToken(token)
-    if (eng === SYSTEM_FEEDBACK_ENG) {
+    void (async () => {
+      const { sysKey, eng } = parseFavToken(token)
+      if (eng === SYSTEM_FEEDBACK_ENG) {
+        onClosePanel()
+        onOpenSystemFeedback?.()
+        return
+      }
+      const portal = PORTAL_LINKS[eng]
+      if (portal) {
+        onClosePanel()
+        if (eng === 'dataRequest' || eng === 'dataRequestApprove') {
+          window.location.assign(dataRequestNavHref())
+          return
+        }
+        window.location.assign(withBasePathNav(portal))
+        return
+      }
+      const home = sysKey || homeSysByEng.get(eng) || systemKey
+      if (!(await ensureSystemAccess(home))) return
+      if (eng === 'shapeEditor') {
+        onClosePanel()
+        openShapeEditorMapWindow(home || null)
+        return
+      }
+      const current = new URLSearchParams(Array.from(searchParams.entries()))
+      const target = systems.find((s) => s.sys_key === home)
+      if (home && home !== systemKey) {
+        current.set('system', home)
+        scrubMapSearchParamsOnSystemSwitch(current, home, target?.serviceList ?? [])
+      }
+      current.set('opened', getOpenedKeyForSerEng(eng))
       onClosePanel()
-      onOpenSystemFeedback?.()
-      return
-    }
-    const portal = PORTAL_LINKS[eng]
-    if (portal) {
-      onClosePanel()
-      const fromPath =
-        typeof window !== 'undefined'
-          ? `${window.location.pathname}${window.location.search}`
-          : ''
-      const href =
-        eng === 'dataRequest' && fromPath
-          ? `${portal}?from=${encodeURIComponent(fromPath)}`
-          : portal
-      window.location.assign(withBasePathNav(href))
-      return
-    }
-    if (eng === 'shapeEditor') {
-      onClosePanel()
-      openShapeEditorMapWindow(sysKey || homeSysByEng.get(eng) || systemKey || null)
-      return
-    }
-    const current = new URLSearchParams(Array.from(searchParams.entries()))
-    const home = sysKey || homeSysByEng.get(eng) || systemKey
-    const target = systems.find((s) => s.sys_key === home)
-    if (home && home !== systemKey) {
-      current.set('system', home)
-      scrubMapSearchParamsOnSystemSwitch(current, home, target?.serviceList ?? [])
-    }
-    current.set('opened', getOpenedKeyForSerEng(eng))
-    onClosePanel()
-    router.push(`/map?${current.toString()}`)
+      router.push(`/map?${current.toString()}`)
+    })()
   }
 
   const favoriteItems = favorites.flatMap((token) => {
@@ -629,6 +643,12 @@ export function UserAccountMoreTab({
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
       {settingsModal}
+      <ResourceAccessDeniedDialog
+        open={deniedOpen}
+        onOpenChange={setDeniedOpen}
+        resource="system"
+        sysKey={deniedSysKey}
+      />
       {pendingApproveCount > 0 ? (
         <div className="shrink-0 border-b border-border p-[10px]">
           <button
@@ -656,12 +676,17 @@ export function UserAccountMoreTab({
             <Settings2 className="h-4 w-4" />
           </button>
         </div>
-        {!menuReady && favorites.length > 0 ? (
-          <div className={`${FAVORITE_ROW_H} flex w-full items-stretch gap-0`} aria-hidden>
+        {!menuReady ? (
+          <div
+            className={`${FAVORITE_ROW_H} flex w-full items-stretch gap-0`}
+            aria-busy
+            aria-label="즐겨찾기 불러오는 중"
+          >
             {Array.from({ length: 4 }).map((_, i) => (
               <div
                 key={i}
-                className="flex w-[25%] flex-col items-center justify-center gap-1.5 px-0.5"
+                className={`${FAVORITE_SLOT} w-[25%] min-w-[25%] shrink-0 border-transparent`}
+                aria-hidden
               >
                 <span className="h-8 w-8 animate-pulse rounded bg-muted" />
                 <span className="h-2.5 w-10 animate-pulse rounded bg-muted" />

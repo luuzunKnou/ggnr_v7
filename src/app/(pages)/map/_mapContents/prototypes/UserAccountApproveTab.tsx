@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Inbox } from 'lucide-react'
 import { call } from '@/lib/api'
-import { withBasePathNav } from '@/lib/basePath'
+import { dataRequestNavHref, withBasePathNav } from '@/lib/basePath'
 import { cn } from '@/lib/utils'
 import {
   getShootingRequests,
@@ -255,7 +255,7 @@ export function UserAccountApproveTab({ open, onSelectShooting, onCountChange }:
       return
     }
     if (item.kind === 'data') {
-      window.location.assign(withBasePathNav('/data-request'))
+      window.location.assign(dataRequestNavHref())
       return
     }
     try {

@@ -121,6 +121,9 @@ type Props = {
   embedded?: boolean
 }
 
+/** 승인상태 필터 — 빈 문자열 = «전체». 구 승인 화면의 «대기중(P)» 기본값 사용 금지 */
+const DEFAULT_FILE_ACCEPT = ''
+
 export function DataRequestApproveClient({ embedded = false }: Props) {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -136,7 +139,7 @@ export function DataRequestApproveClient({ embedded = false }: Props) {
   const [keyword, setKeyword] = useState('')
   const [fileType, setFileType] = useState('')
   const [userName, setUserName] = useState('')
-  const [fileAccept, setFileAccept] = useState('')
+  const [fileAccept, setFileAccept] = useState(DEFAULT_FILE_ACCEPT)
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
   const [page, setPage] = useState(1)
@@ -279,14 +282,14 @@ export function DataRequestApproveClient({ embedded = false }: Props) {
     setKeyword('')
     setFileType('')
     setUserName('')
-    setFileAccept('')
+    setFileAccept(DEFAULT_FILE_ACCEPT)
     setStartDate('')
     setEndDate('')
     void load(1, {
       keyword: '',
       fileType: '',
       userName: '',
-      fileAccept: '',
+      fileAccept: DEFAULT_FILE_ACCEPT,
       startDate: '',
       endDate: '',
     })

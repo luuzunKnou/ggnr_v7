@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Ellipsis, User } from 'lucide-react'
 import { useSession } from 'next-auth/react'
-import { withBasePathNav } from '@/lib/basePath'
+import { dataRequestNavHref } from '@/lib/basePath'
 import { cn } from '@/lib/utils'
 import {
   hasProtoUnreadNotifications,
@@ -127,7 +127,7 @@ export function OdorSidebarUserAccount({ collapsed, onOpenAlertNotif }: Props) {
         onOpenFee={() => undefined}
         onOpenDataRequest={() => {
           setOpen(false)
-          window.location.assign(withBasePathNav('/data-request'))
+          window.location.assign(dataRequestNavHref())
         }}
         panelClassName={panelClassName}
         sideModalClassName={sideModalClassName}

@@ -241,7 +241,6 @@ import {
   SMALL_PUBLIC_CANDIDATE_OPENED_KEY,
   SMALL_PUBLIC_INSPECTION_OPENED_KEY,
   SMALL_PUBLIC_PLAN_OPENED_KEY,
-  SMALL_PUBLIC_BUDGET_OPENED_KEY,
 } from "./_mapContents/smallPublic/smallPublicConfig"
 import { SmallPublicCandidateShell } from "./_mapContents/smallPublic/candidate/SmallPublicCandidate.shell"
 import { SmallPublicInspectionShell } from "./_mapContents/smallPublic/inspection/SmallPublicInspection.shell"
@@ -305,7 +304,9 @@ import {
   writeLastMapSystemKey,
 } from "./_mapComponents/hooks/useMapStatePersist"
 import { call } from "@/lib/api"
-import { withBasePathNav } from "@/lib/basePath"
+import { dataRequestNavHref, withBasePathNav } from "@/lib/basePath"
+import { useSystemAccessGate } from "@/hooks/useSystemAccessGate"
+import { ResourceAccessDeniedDialog } from "@/app/(pages)/_components/AccessRequest"
 import { MapSidebar } from "./_mapComponents/map-sidebar"
 import { MapSearchBar } from "./_mapComponents/map-search-bar"
 import { MapContextProvider, useMapContext } from "./_mapComponents/MapContext"
@@ -2040,20 +2041,34 @@ function MapLayoutContent({
     pushMapQuery(current)
   }
 
-  /** 현재 시스템 serviceList — opened 유효성·전환 scrub 용 */
+  /** 현재 시스템 serviceList — opened 유효성·전환 scrub·접속권한 용 */
   const [systemListForOpened, setSystemListForOpened] = useState<
-    { sys_key: string; serviceList?: string[] }[]
+    { sys_key: string; serviceList?: string[]; sys_is_private?: boolean | null }[]
   >([])
+  const {
+    ensureSystemAccess,
+    deniedOpen: notifAccessDeniedOpen,
+    setDeniedOpen: setNotifAccessDeniedOpen,
+    deniedSysKey: notifAccessDeniedSysKey,
+  } = useSystemAccessGate(systemListForOpened)
   useEffect(() => {
     call("", "POST", { service: "configService", action: "getSystemList", params: {} })
       .then((res) => {
         const data = res?.data ?? res
         const systems = Array.isArray(data?.systems) ? data.systems : []
         setSystemListForOpened(
-          systems.map((s: { sys_key?: string; serviceList?: string[] }) => ({
-            sys_key: String(s?.sys_key ?? "").trim(),
-            serviceList: Array.isArray(s?.serviceList) ? s.serviceList : [],
-          }))
+          systems.map(
+            (s: {
+              sys_key?: string
+              serviceList?: string[]
+              sys_is_private?: boolean | null
+            }) => ({
+              sys_key: String(s?.sys_key ?? "").trim(),
+              serviceList: Array.isArray(s?.serviceList) ? s.serviceList : [],
+              sys_is_private:
+                s?.sys_is_private === true ? true : s?.sys_is_private === false ? false : null,
+            })
+          )
         )
       })
       .catch(() => setSystemListForOpened([]))
@@ -5317,105 +5332,179 @@ function MapLayoutContent({
                 onSelectShootingRequest={(id) => setMyInfoShootingModalId(id)}
                 onOpenSystemFeedback={() => setSystemFeedbackOpen(true)}
                 onOpenLedger={(item) => {
-                  const key = String(item.notifKey ?? "")
-                  if (key.startsWith("cons-alert:")) {
-                    const parsed = parseConsAlertNotifKey(key)
-                    if (!parsed) return
-                    const serEng = String(item.serEng ?? "").trim() || (
-                      parsed.kind === "swl" ? "sewerConstructionLedger" : "wtlConstructionLedger"
-                    )
+                  void (async () => {
+                    const key = String(item.notifKey ?? "")
+                    const scope = String(item.systemScope ?? "").trim()
+                    if (key.startsWith("cons-alert:")) {
+                      const parsed = parseConsAlertNotifKey(key)
+                      if (!parsed) return
+                      const serEng = String(item.serEng ?? "").trim() || (
+                        parsed.kind === "swl" ? "sewerConstructionLedger" : "wtlConstructionLedger"
+                      )
+                      const current = new URLSearchParams(
+                        Array.from(searchParams.entries())
+                      )
+                      const curList =
+                        systemListForOpened.find((s) => s.sys_key === systemKeyFromUrl)
+                          ?.serviceList ?? []
+                      let targetSys = systemKeyFromUrl
+                      if (!isOpenedTokenAllowedForServiceList(serEng, curList)) {
+                        const found = systemListForOpened.find((s) =>
+                          isOpenedTokenAllowedForServiceList(serEng, s.serviceList ?? [])
+                        )
+                        if (found?.sys_key) {
+                          targetSys = found.sys_key
+                          current.set("system", found.sys_key)
+                        }
+                      } else if (scope && systemListForOpened.some((s) => s.sys_key === scope)) {
+                        targetSys = scope
+                      }
+                      if (!(await ensureSystemAccess(targetSys))) return
+                      current.set("opened", getOpenedKeyForSerEng(serEng))
+                      pushMapQuery(current)
+                      requestOpenConsFromAlert(parsed.kind, parsed.consCode)
+                      setProtoUserAccountOpen(false)
+                      return
+                    }
+                    if (key.startsWith("occup-expiry:")) {
+                      const prefix = key.split(":")[1] ?? ""
+                      const serEng =
+                        String(item.serEng ?? "").trim() ||
+                        getOccupationLedgerBinding({ prefix })?.serEng ||
+                        getOccupationLedgerBinding({ system: item.systemScope })?.serEng
+                      if (!serEng) return
+                      const current = new URLSearchParams(
+                        Array.from(searchParams.entries())
+                      )
+                      const curList =
+                        systemListForOpened.find((s) => s.sys_key === systemKeyFromUrl)
+                          ?.serviceList ?? []
+                      let targetSys = systemKeyFromUrl
+                      if (!isOpenedTokenAllowedForServiceList(serEng, curList)) {
+                        const found = systemListForOpened.find((s) =>
+                          isOpenedTokenAllowedForServiceList(serEng, s.serviceList ?? [])
+                        )
+                        if (found?.sys_key) {
+                          targetSys = found.sys_key
+                          current.set("system", found.sys_key)
+                        }
+                      } else if (scope && systemListForOpened.some((s) => s.sys_key === scope)) {
+                        targetSys = scope
+                      }
+                      if (!(await ensureSystemAccess(targetSys))) return
+                      current.set("opened", serEng)
+                      pushMapQuery(current)
+                      setOccupationLedgerDetailId(item.targetId)
+                      setProtoUserAccountOpen(false)
+                      return
+                    }
+                    const usageSys =
+                      (scope && systemListForOpened.some((s) => s.sys_key === scope)
+                        ? scope
+                        : "") ||
+                      systemListForOpened.find((s) =>
+                        isOpenedTokenAllowedForServiceList(
+                          USAGE_DATA_AS_OPENED_KEY,
+                          s.serviceList ?? []
+                        )
+                      )?.sys_key ||
+                      systemKeyFromUrl
+                    if (!(await ensureSystemAccess(usageSys))) return
                     const current = new URLSearchParams(
                       Array.from(searchParams.entries())
                     )
-                    const curList =
-                      systemListForOpened.find((s) => s.sys_key === systemKeyFromUrl)
-                        ?.serviceList ?? []
-                    if (!isOpenedTokenAllowedForServiceList(serEng, curList)) {
-                      const found = systemListForOpened.find((s) =>
-                        isOpenedTokenAllowedForServiceList(serEng, s.serviceList ?? [])
-                      )
-                      if (found?.sys_key) current.set("system", found.sys_key)
+                    if (usageSys && usageSys !== systemKeyFromUrl) {
+                      current.set("system", usageSys)
                     }
-                    current.set("opened", getOpenedKeyForSerEng(serEng))
+                    current.set("opened", USAGE_DATA_AS_OPENED_KEY)
                     pushMapQuery(current)
-                    requestOpenConsFromAlert(parsed.kind, parsed.consCode)
+                    setUsageDataAsDetailId(item.targetId)
                     setProtoUserAccountOpen(false)
-                    return
-                  }
-                  if (key.startsWith("occup-expiry:")) {
-                    const prefix = key.split(":")[1] ?? ""
-                    const serEng =
-                      String(item.serEng ?? "").trim() ||
-                      getOccupationLedgerBinding({ prefix })?.serEng ||
-                      getOccupationLedgerBinding({ system: item.systemScope })?.serEng
-                    if (!serEng) return
-                    const current = new URLSearchParams(
-                      Array.from(searchParams.entries())
-                    )
-                    const curList =
-                      systemListForOpened.find((s) => s.sys_key === systemKeyFromUrl)
-                        ?.serviceList ?? []
-                    if (!isOpenedTokenAllowedForServiceList(serEng, curList)) {
-                      const found = systemListForOpened.find((s) =>
-                        isOpenedTokenAllowedForServiceList(serEng, s.serviceList ?? [])
-                      )
-                      if (found?.sys_key) current.set("system", found.sys_key)
-                    }
-                    current.set("opened", serEng)
-                    pushMapQuery(current)
-                    setOccupationLedgerDetailId(item.targetId)
-                    setProtoUserAccountOpen(false)
-                    return
-                  }
-                  const current = new URLSearchParams(
-                    Array.from(searchParams.entries())
-                  )
-                  current.set("opened", USAGE_DATA_AS_OPENED_KEY)
-                  pushMapQuery(current)
-                  setUsageDataAsDetailId(item.targetId)
-                  setProtoUserAccountOpen(false)
+                  })()
                 }}
                 onOpenFee={(item) => {
-                  const key = String(item.notifKey ?? "")
-                  const prefixFromKey = key.match(/^use-fee-due:(water|road|public):/)?.[1]
-                  const feeSerEng =
-                    String(item.serEng ?? "").trim() ||
-                    getUseFeeBinding({
-                      prefix: prefixFromKey,
-                      system: item.systemScope || systemKeyFromUrl,
-                    }).serEng
-                  const current = new URLSearchParams(
-                    Array.from(searchParams.entries())
-                  )
-                  const curList =
-                    systemListForOpened.find((s) => s.sys_key === systemKeyFromUrl)
-                      ?.serviceList ?? []
-                  if (!isOpenedTokenAllowedForServiceList(feeSerEng, curList)) {
-                    const found = systemListForOpened.find((s) =>
-                      isOpenedTokenAllowedForServiceList(feeSerEng, s.serviceList ?? [])
+                  void (async () => {
+                    const key = String(item.notifKey ?? "")
+                    const prefixFromKey = key.match(/^use-fee-due:(water|road|public):/)?.[1]
+                    const feeSerEng =
+                      String(item.serEng ?? "").trim() ||
+                      getUseFeeBinding({
+                        prefix: prefixFromKey,
+                        system: item.systemScope || systemKeyFromUrl,
+                      }).serEng
+                    const current = new URLSearchParams(
+                      Array.from(searchParams.entries())
                     )
-                    if (found?.sys_key) current.set("system", found.sys_key)
-                  }
-                  current.set("opened", feeSerEng)
-                  pushMapQuery(current)
-                  setUseFeeDetailId(item.targetId)
-                  setProtoUserAccountOpen(false)
+                    const curList =
+                      systemListForOpened.find((s) => s.sys_key === systemKeyFromUrl)
+                        ?.serviceList ?? []
+                    let targetSys = systemKeyFromUrl
+                    if (!isOpenedTokenAllowedForServiceList(feeSerEng, curList)) {
+                      const found = systemListForOpened.find((s) =>
+                        isOpenedTokenAllowedForServiceList(feeSerEng, s.serviceList ?? [])
+                      )
+                      if (found?.sys_key) {
+                        targetSys = found.sys_key
+                        current.set("system", found.sys_key)
+                      }
+                    } else {
+                      const scope = String(item.systemScope ?? "").trim()
+                      if (scope && systemListForOpened.some((s) => s.sys_key === scope)) {
+                        targetSys = scope
+                      }
+                    }
+                    if (!(await ensureSystemAccess(targetSys))) return
+                    current.set("opened", feeSerEng)
+                    pushMapQuery(current)
+                    setUseFeeDetailId(item.targetId)
+                    setProtoUserAccountOpen(false)
+                  })()
                 }}
                 onOpenMissingGeom={(item) => {
-                  const matched = /^wu-(\d+):fu-(\d+)$/.exec(String(item.targetId ?? ""))
-                  if (!matched) return
-                  setAerialGeomFocus({
-                    unitId: `wu-${matched[1]}`,
-                    fileId: `fu-${matched[2]}`,
-                    token: Date.now(),
-                  })
-                  setOpened([AERIAL_DRONE_OPENED_KEY])
-                  setProtoUserAccountOpen(false)
+                  void (async () => {
+                    const matched = /^wu-(\d+):fu-(\d+)$/.exec(String(item.targetId ?? ""))
+                    if (!matched) return
+                    const scope = String(item.systemScope ?? "").trim()
+                    const aerialSys =
+                      (scope && systemListForOpened.some((s) => s.sys_key === scope)
+                        ? scope
+                        : "") ||
+                      systemListForOpened.find((s) =>
+                        isOpenedTokenAllowedForServiceList(
+                          AERIAL_DRONE_OPENED_KEY,
+                          s.serviceList ?? []
+                        )
+                      )?.sys_key ||
+                      systemKeyFromUrl
+                    if (!(await ensureSystemAccess(aerialSys))) return
+                    if (aerialSys && aerialSys !== systemKeyFromUrl) {
+                      const current = new URLSearchParams(
+                        Array.from(searchParams.entries())
+                      )
+                      current.set("system", aerialSys)
+                      current.set("opened", AERIAL_DRONE_OPENED_KEY)
+                      pushMapQuery(current)
+                    } else {
+                      setOpened([AERIAL_DRONE_OPENED_KEY])
+                    }
+                    setAerialGeomFocus({
+                      unitId: `wu-${matched[1]}`,
+                      fileId: `fu-${matched[2]}`,
+                      token: Date.now(),
+                    })
+                    setProtoUserAccountOpen(false)
+                  })()
                 }}
                 onOpenDataRequest={() => {
                   setProtoUserAccountOpen(false)
-                  window.location.assign(withBasePathNav("/data-request"))
+                  window.location.assign(dataRequestNavHref())
                 }}
+              />
+              <ResourceAccessDeniedDialog
+                open={notifAccessDeniedOpen}
+                onOpenChange={setNotifAccessDeniedOpen}
+                resource="system"
+                sysKey={notifAccessDeniedSysKey}
               />
             </div>
           </div>

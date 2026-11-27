@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSession } from 'next-auth/react'
 import { Loader2 } from 'lucide-react'
 import { call } from '@/lib/api'
-import { withBasePath, withBasePathNav } from '@/lib/basePath'
+import { dataRequestNavHref, withBasePath } from '@/lib/basePath'
 import { MAP_UI_Z } from '@/lib/mapUiZIndex'
 import {
   Dialog,
@@ -39,10 +39,7 @@ type Props = {
 }
 
 function buildDataRequestHref(fromPath: string): string {
-  const q = new URLSearchParams()
-  if (fromPath) q.set('from', fromPath)
-  const qs = q.toString()
-  return withBasePathNav(`/data-request${qs ? `?${qs}` : ''}`)
+  return dataRequestNavHref(fromPath || null)
 }
 
 /** Asia/Seoul yyyy.MM.dd — 서버 응답 전 즉시 표시 */
