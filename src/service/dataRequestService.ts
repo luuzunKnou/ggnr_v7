@@ -819,7 +819,7 @@ type ListParams = {
   fileType?: string;
   fileUserName?: string;
   fileAccept?: string;
-  /** request=데이터요청 목록, approve=승인 화면 */
+  /** @deprecated 통합 목록 — 무시됨 */
   listMode?: 'request' | 'approve';
   page?: number;
   pageSize?: number;
@@ -848,25 +848,23 @@ function canFilterByUserRole(user: SessionUser): boolean {
   return canApproveRole(user);
 }
 
-/** 데이터 요청 목록: 슈퍼·관리자=전체, 팀장=본인+동일부서, 일반=본인 */
-function visibilityForRequestList(user: SessionUser) {
+/**
+ * 통합 목록 가시성: 요청 목록 ∪ 승인자가 볼 수 있는 건
+ * - 전체 조회자: 제한 없음
+ * - 일반: 본인
+ * - 팀장: 본인 + 동일부서 + 승인주체 team
+ */
+function visibilityForMergedList(user: SessionUser) {
   if (isFullViewer(user)) return null;
-  if (user.isManager && user.ugName) {
-    return or(
-      eq(dataRequestFile.fileUserId, user.usrId),
-      eq(dataRequestFile.fileUgName, user.ugName)
-    );
+  if (!user.isManager) {
+    return eq(dataRequestFile.fileUserId, user.usrId);
   }
-  return eq(dataRequestFile.fileUserId, user.usrId);
-}
-
-/** 승인 목록: 슈퍼·관리자=전체, 팀장=승인주체 team 전체(부서 무관) */
-function visibilityForApproveList(user: SessionUser) {
-  if (isFullViewer(user)) return null;
-  if (user.isManager) {
-    return eq(dataRequestFile.fileAcceptAuthor, DRF_AUTHOR_TEAM);
+  const parts = [eq(dataRequestFile.fileUserId, user.usrId)];
+  if (user.ugName) {
+    parts.push(eq(dataRequestFile.fileUgName, user.ugName));
   }
-  return sql`false`;
+  parts.push(eq(dataRequestFile.fileAcceptAuthor, DRF_AUTHOR_TEAM));
+  return or(...parts);
 }
 
 function canActOnRow(
@@ -1013,18 +1011,12 @@ export async function listDataRequests(params: ListParams = {}) {
   const user = await resolveSessionUser();
   if (!user) return { success: false as const, error: 'Unauthorized' };
 
-  const listMode = params.listMode === 'approve' ? 'approve' : 'request';
-  if (listMode === 'approve' && !canApproveRole(user)) {
-    return { success: false as const, error: '승인 권한이 없습니다.' };
-  }
-
   const page = Math.max(1, Number(params.page) || 1);
   const pageSize = Math.min(100, Math.max(1, Number(params.pageSize) || 20));
 
   const conditions = [eq(dataRequestFile.fileIsDel, false)];
 
-  const vis =
-    listMode === 'approve' ? visibilityForApproveList(user) : visibilityForRequestList(user);
+  const vis = visibilityForMergedList(user);
   if (vis) conditions.push(vis);
 
   const keyword = String(params.keyword ?? '').trim();
@@ -1053,12 +1045,8 @@ export async function listDataRequests(params: ListParams = {}) {
   const fileUserName = String(params.fileUserName ?? '').trim();
   if (fileUserName) conditions.push(eq(dataRequestFile.fileUserName, fileUserName));
 
-  // 승인 화면 기본: 대기(P). 빈 문자열이면 전체.
-  const rawAccept = params.fileAccept;
-  const fileAccept =
-    rawAccept === undefined && listMode === 'approve'
-      ? DRF_ACCEPT_P
-      : String(rawAccept ?? '').trim();
+  // 빈 문자열이면 전체. 클라이언트가 fileAccept를 넘기면 그대로 적용.
+  const fileAccept = String(params.fileAccept ?? '').trim();
   if (fileAccept) conditions.push(eq(dataRequestFile.fileAccept, fileAccept));
 
   const startDate = String(params.startDate ?? '').trim();

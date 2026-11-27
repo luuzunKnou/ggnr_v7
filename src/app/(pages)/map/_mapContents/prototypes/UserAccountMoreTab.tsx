@@ -96,7 +96,7 @@ const PORTAL_LINKS: Record<string, string> = {
   notice: '/notice',
   board: '/library',
   dataRequest: '/data-request',
-  dataRequestApprove: '/data-request-approve',
+  dataRequestApprove: '/data-request',
 }
 
 /** BASE_PATH(/uav_us)로 프로젝트 추정 — API 응답 전에 공통 메뉴가 비지 않게 */

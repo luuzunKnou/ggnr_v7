@@ -125,13 +125,9 @@ export function OdorSidebarUserAccount({ collapsed, onOpenAlertNotif }: Props) {
           }
         }}
         onOpenFee={() => undefined}
-        onOpenDataRequest={(item) => {
-          const href =
-            item.target === 'dataRequestApprove'
-              ? '/data-request-approve'
-              : '/data-request'
+        onOpenDataRequest={() => {
           setOpen(false)
-          window.location.assign(withBasePathNav(href))
+          window.location.assign(withBasePathNav('/data-request'))
         }}
         panelClassName={panelClassName}
         sideModalClassName={sideModalClassName}

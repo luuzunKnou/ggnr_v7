@@ -11,6 +11,18 @@ import { cn } from '@/lib/utils'
 import { Input } from '@/app/shadcnComponents/ui/input'
 import { Button } from '@/app/shadcnComponents/ui/button'
 import { VillagePatrolSuggestInput } from '@/app/(pages)/map/_mapContents/safty/villagePatrol/VillagePatrolSuggestInput'
+import { downloadDataRequestZip } from '@/app/(pages)/_components/securityPledge/downloadDataRequestZip'
+
+/** 목록 표 셀 — 좁은 폭에서 wrap 대신 말줄임 */
+const CELL =
+  'max-w-0 truncate px-2 py-2.5 text-center text-[12px] [&_*]:max-w-full [&_*]:truncate'
+const TH =
+  'max-w-0 truncate px-2 py-2.5 text-center text-[11px] font-semibold text-muted-foreground'
+/** 상세 라벨·값 — 이 화면만 한 줄 말줄임 (전역 break-all 덮어씀) */
+const DETAIL_LABEL =
+  'standard-detail-attr-label standard-detail-attr-cell-border !whitespace-nowrap overflow-hidden text-ellipsis'
+const DETAIL_VALUE =
+  'standard-detail-attr-value standard-detail-attr-cell-border !break-normal overflow-hidden text-ellipsis whitespace-nowrap'
 
 type FileDetail = {
   drfKey: number
@@ -104,35 +116,27 @@ function AcceptStatusChip({
   )
 }
 
-type ListMode = 'request' | 'approve'
-
 type Props = {
   /** 콘솔 임베드 — 뒤로·페이지 제목 숨김 */
   embedded?: boolean
-  /** request=데이터 요청, approve=데이터 승인(기본) */
-  listMode?: ListMode
 }
 
-export function DataRequestApproveClient({
-  embedded = false,
-  listMode = 'approve',
-}: Props) {
+export function DataRequestApproveClient({ embedded = false }: Props) {
   const router = useRouter()
   const searchParams = useSearchParams()
   const { data: session } = useSession()
-  const isApproveMode = listMode === 'approve'
-  const defaultFileAccept = isApproveMode ? 'P' : ''
-  const pageTitle = isApproveMode ? '데이터 승인' : '데이터 요청'
+  const pageTitle = '데이터 요청/승인'
   const fromPath = useMemo(
     () => (embedded ? null : safeFromPath(searchParams.get('from'))),
     [embedded, searchParams]
   )
   const includeSuperAdminName = isSuperUser(session?.user?.id)
+  const sessionUserId = String(session?.user?.id ?? '').trim()
 
   const [keyword, setKeyword] = useState('')
   const [fileType, setFileType] = useState('')
   const [userName, setUserName] = useState('')
-  const [fileAccept, setFileAccept] = useState(defaultFileAccept)
+  const [fileAccept, setFileAccept] = useState('')
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
   const [page, setPage] = useState(1)
@@ -141,18 +145,22 @@ export function DataRequestApproveClient({
   const [totalPages, setTotalPages] = useState(1)
   const [fileTypes, setFileTypes] = useState<string[]>([])
   const [userNames, setUserNames] = useState<string[]>([])
-  const [canApprove, setCanApprove] = useState(isApproveMode)
-  const [canFilterByUser, setCanFilterByUser] = useState(isApproveMode)
+  const [canFilterByUser, setCanFilterByUser] = useState(false)
   const [loading, setLoading] = useState(false)
   const [actingKey, setActingKey] = useState<number | null>(null)
+  const [downloading, setDownloading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [selectedGroupKey, setSelectedGroupKey] = useState<number | null>(null)
-  const showUserFilter = isApproveMode || canFilterByUser
+  const showUserFilter = canFilterByUser
 
   const selected = useMemo(
     () => list.find((g) => g.fileGroupKey === selectedGroupKey) ?? null,
     [list, selectedGroupKey]
   )
+  const isOwner = Boolean(
+    selected && sessionUserId && selected.fileUserId === sessionUserId
+  )
+  const canDownload = isOwner && String(selected?.fileAccept ?? '').trim() === 'Y'
 
   const load = useCallback(
     async (
@@ -179,7 +187,6 @@ export function DataRequestApproveClient({
           service: 'dataRequestService',
           action: 'listDataRequests',
           params: {
-            listMode,
             keyword: kw,
             fileType: ft,
             fileUserName: un,
@@ -193,13 +200,11 @@ export function DataRequestApproveClient({
         const d = res?.data ?? res
         if (!d?.success) {
           setError(d?.error ?? '목록을 불러오지 못했습니다.')
-          if (isApproveMode) setCanApprove(false)
           setList([])
           setSelectedGroupKey(null)
           return
         }
         const nextList: GroupRow[] = Array.isArray(d.data?.list) ? d.data.list : []
-        setCanApprove(Boolean(d.data?.canApprove ?? isApproveMode))
         setCanFilterByUser(Boolean(d.data?.canFilterByUser))
         setList(nextList)
         setTotalCnt(Number(d.data?.totalCnt) || 0)
@@ -218,7 +223,7 @@ export function DataRequestApproveClient({
         setLoading(false)
       }
     },
-    [listMode, isApproveMode, keyword, fileType, userName, fileAccept, startDate, endDate]
+    [keyword, fileType, userName, fileAccept, startDate, endDate]
   )
 
   useEffect(() => {
@@ -226,7 +231,7 @@ export function DataRequestApproveClient({
   }, [])
 
   useEffect(() => {
-    if (!isApproveMode && !canFilterByUser) {
+    if (!canFilterByUser) {
       setUserNames([])
       return
     }
@@ -252,7 +257,7 @@ export function DataRequestApproveClient({
       .catch(() => {
         setUserNames(includeSuperAdminName ? ['슈퍼관리자'] : [])
       })
-  }, [isApproveMode, canFilterByUser, includeSuperAdminName])
+  }, [canFilterByUser, includeSuperAdminName])
 
   const handleBack = () => {
     if (fromPath) {
@@ -274,14 +279,14 @@ export function DataRequestApproveClient({
     setKeyword('')
     setFileType('')
     setUserName('')
-    setFileAccept(defaultFileAccept)
+    setFileAccept('')
     setStartDate('')
     setEndDate('')
     void load(1, {
       keyword: '',
       fileType: '',
       userName: '',
-      fileAccept: defaultFileAccept,
+      fileAccept: '',
       startDate: '',
       endDate: '',
     })
@@ -311,6 +316,18 @@ export function DataRequestApproveClient({
     }
   }
 
+  const handleDownload = async () => {
+    if (!selected || !canDownload || downloading) return
+    setDownloading(true)
+    try {
+      await downloadDataRequestZip(selected.fileGroupKey)
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : '다운로드 실패')
+    } finally {
+      setDownloading(false)
+    }
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[5px] border border-border bg-card">
       {!embedded ? (
@@ -329,11 +346,7 @@ export function DataRequestApproveClient({
         </div>
       ) : null}
 
-      {isApproveMode && !canApprove && error ? (
-        <p className="shrink-0 px-5 py-2 text-[12px] text-destructive">{error}</p>
-      ) : (
-        <>
-          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 px-5 py-3">
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 px-5 py-3">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
               <label className={fieldRowClass}>
                 <span className="shrink-0">검색어</span>
@@ -447,18 +460,47 @@ export function DataRequestApproveClient({
           <div className="flex min-h-0 flex-1">
             <div className="flex min-h-0 min-w-0 flex-[3] flex-col border-r border-border">
               <div className="min-h-0 flex-1 overflow-auto">
-                <table className="w-full border-collapse text-[12px]">
+                <table className="w-full min-w-0 table-fixed border-collapse text-[12px]">
+                  <colgroup>
+                    <col className="w-[6%]" />
+                    <col className="w-[10%]" />
+                    <col className="w-[14%]" />
+                    <col className="w-[16%]" />
+                    <col className="w-[10%]" />
+                    <col className="w-[10%]" />
+                    <col className="w-[10%]" />
+                    <col className="w-[10%]" />
+                    <col className="w-[14%]" />
+                  </colgroup>
                   <thead className="sticky top-0 z-10 border-b bg-muted">
-                    <tr className="text-left text-[11px] text-muted-foreground">
-                      <th className="w-14 px-2 py-2.5 text-center font-semibold">순번</th>
-                      <th className="px-2 py-2.5 text-center font-semibold">사용자명</th>
-                      <th className="px-2 py-2.5 text-center font-semibold">요청일시</th>
-                      <th className="px-2 py-2.5 text-center font-semibold">레이어명</th>
-                      <th className="px-2 py-2.5 text-center font-semibold">파일분류</th>
-                      <th className="px-2 py-2.5 text-center font-semibold">승인상태</th>
-                      <th className="px-2 py-2.5 text-center font-semibold">권한 분류</th>
-                      <th className="px-2 py-2.5 text-center font-semibold">처리자명</th>
-                      <th className="px-2 py-2.5 text-center font-semibold">처리일시</th>
+                    <tr>
+                      <th className={TH} title="순번">
+                        순번
+                      </th>
+                      <th className={TH} title="사용자명">
+                        사용자명
+                      </th>
+                      <th className={TH} title="요청일시">
+                        요청일시
+                      </th>
+                      <th className={TH} title="레이어명">
+                        레이어명
+                      </th>
+                      <th className={TH} title="파일분류">
+                        파일분류
+                      </th>
+                      <th className={TH} title="승인상태">
+                        승인상태
+                      </th>
+                      <th className={TH} title="권한 분류">
+                        권한 분류
+                      </th>
+                      <th className={TH} title="처리자명">
+                        처리자명
+                      </th>
+                      <th className={TH} title="처리일시">
+                        처리일시
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -478,6 +520,13 @@ export function DataRequestApproveClient({
                       list.map((g, idx) => {
                         const seq = (page - 1) * 20 + idx + 1
                         const active = selectedGroupKey === g.fileGroupKey
+                        const userLabel = g.fileUserName || g.fileUserId
+                        const layerLabel = formatLayerDisplayName(
+                          g.fileList[0]?.fileLayerKor ?? null,
+                          g.fileLayer
+                        )
+                        const acceptUser = String(g.fileAcceptUser ?? '').trim() || '-'
+                        const acceptDate = formatAcceptDate(g.fileAcceptDate)
                         return (
                           <tr
                             key={g.fileGroupKey}
@@ -487,32 +536,35 @@ export function DataRequestApproveClient({
                             )}
                             onClick={() => setSelectedGroupKey(g.fileGroupKey)}
                           >
-                            <td className="px-2 py-2.5 text-center text-muted-foreground">{seq}</td>
-                            <td className="px-2 py-2.5 text-center">
-                              {g.fileUserName || g.fileUserId}
+                            <td className={cn(CELL, 'text-muted-foreground')} title={String(seq)}>
+                              {seq}
                             </td>
-                            <td className="whitespace-nowrap px-2 py-2.5 text-center">
+                            <td className={CELL} title={userLabel}>
+                              {userLabel}
+                            </td>
+                            <td className={CELL} title={g.fileDate}>
                               {g.fileDate}
                             </td>
-                            <td className="px-2 py-2.5 text-center text-[11px]">
-                              {formatLayerDisplayName(
-                                g.fileList[0]?.fileLayerKor ?? null,
-                                g.fileLayer
-                              )}
+                            <td className={cn(CELL, 'text-[11px]')} title={layerLabel}>
+                              {layerLabel}
                             </td>
-                            <td className="px-2 py-2.5 text-center">{g.fileType}</td>
-                            <td className="px-2 py-2.5 text-center">
+                            <td className={CELL} title={g.fileType}>
+                              {g.fileType}
+                            </td>
+                            <td className={CELL} title={g.acceptLabel}>
                               <AcceptStatusChip
                                 accept={g.fileAccept}
                                 acceptLabel={g.acceptLabel}
                               />
                             </td>
-                            <td className="px-2 py-2.5 text-center">{g.authorLabel || '-'}</td>
-                            <td className="px-2 py-2.5 text-center">
-                              {String(g.fileAcceptUser ?? '').trim() || '-'}
+                            <td className={CELL} title={g.authorLabel || '-'}>
+                              {g.authorLabel || '-'}
                             </td>
-                            <td className="whitespace-nowrap px-2 py-2.5 text-center">
-                              {formatAcceptDate(g.fileAcceptDate)}
+                            <td className={CELL} title={acceptUser}>
+                              {acceptUser}
+                            </td>
+                            <td className={CELL} title={acceptDate}>
+                              {acceptDate}
                             </td>
                           </tr>
                         )
@@ -552,10 +604,7 @@ export function DataRequestApproveClient({
             <aside className="flex min-h-0 min-w-0 flex-[1] flex-col bg-background">
               <div className="box-content flex h-[37px] shrink-0 items-center justify-between gap-2 border-b border-border bg-muted px-2">
                 <h2 className="text-[11px] font-semibold text-muted-foreground">상세보기</h2>
-                {isApproveMode &&
-                selected &&
-                selected.fileAccept === 'P' &&
-                selected.canAct ? (
+                {selected && selected.fileAccept === 'P' && selected.canAct ? (
                   <div className="inline-flex items-center gap-1">
                     <button
                       type="button"
@@ -586,42 +635,48 @@ export function DataRequestApproveClient({
                     <table className="standard-detail-attr-table">
                       <tbody>
                         <tr>
-                          <th className="standard-detail-attr-label standard-detail-attr-cell-border">
+                          <th className={DETAIL_LABEL}>
                             사용자
                           </th>
-                          <td className="standard-detail-attr-value standard-detail-attr-cell-border">
+                          <td
+                            className={DETAIL_VALUE}
+                            title={selected.fileUserName || selected.fileUserId}
+                          >
                             {selected.fileUserName || selected.fileUserId}
                           </td>
                         </tr>
                         <tr>
-                          <th className="standard-detail-attr-label standard-detail-attr-cell-border">
+                          <th className={DETAIL_LABEL}>
                             요청 IP
                           </th>
-                          <td className="standard-detail-attr-value standard-detail-attr-cell-border">
+                          <td className={DETAIL_VALUE} title={selected.userIp || '-'}>
                             {selected.userIp || '-'}
                           </td>
                         </tr>
                         <tr>
-                          <th className="standard-detail-attr-label standard-detail-attr-cell-border">
+                          <th className={DETAIL_LABEL}>
                             요청일시
                           </th>
-                          <td className="standard-detail-attr-value standard-detail-attr-cell-border">
+                          <td className={DETAIL_VALUE} title={selected.fileDate}>
                             {selected.fileDate}
                           </td>
                         </tr>
                         <tr>
-                          <th className="standard-detail-attr-label standard-detail-attr-cell-border">
+                          <th className={DETAIL_LABEL}>
                             파일 분류
                           </th>
-                          <td className="standard-detail-attr-value standard-detail-attr-cell-border">
+                          <td className={DETAIL_VALUE} title={selected.fileType}>
                             {selected.fileType}
                           </td>
                         </tr>
                         <tr>
-                          <th className="standard-detail-attr-label standard-detail-attr-cell-border">
+                          <th className={DETAIL_LABEL}>
                             승인상태
                           </th>
-                          <td className="standard-detail-attr-value standard-detail-attr-value-title standard-detail-attr-cell-border">
+                          <td
+                            className={cn(DETAIL_VALUE, 'standard-detail-attr-value-title')}
+                            title={selected.acceptLabel}
+                          >
                             <AcceptStatusChip
                               accept={selected.fileAccept}
                               acceptLabel={selected.acceptLabel}
@@ -629,26 +684,32 @@ export function DataRequestApproveClient({
                           </td>
                         </tr>
                         <tr>
-                          <th className="standard-detail-attr-label standard-detail-attr-cell-border">
+                          <th className={DETAIL_LABEL}>
                             권한 분류
                           </th>
-                          <td className="standard-detail-attr-value standard-detail-attr-cell-border">
+                          <td className={DETAIL_VALUE} title={selected.authorLabel || '-'}>
                             {selected.authorLabel || '-'}
                           </td>
                         </tr>
                         <tr>
-                          <th className="standard-detail-attr-label standard-detail-attr-cell-border">
+                          <th className={DETAIL_LABEL}>
                             처리자명
                           </th>
-                          <td className="standard-detail-attr-value standard-detail-attr-cell-border">
+                          <td
+                            className={DETAIL_VALUE}
+                            title={String(selected.fileAcceptUser ?? '').trim() || '-'}
+                          >
                             {String(selected.fileAcceptUser ?? '').trim() || '-'}
                           </td>
                         </tr>
                         <tr>
-                          <th className="standard-detail-attr-label standard-detail-attr-cell-border">
+                          <th className={DETAIL_LABEL}>
                             처리일시
                           </th>
-                          <td className="standard-detail-attr-value standard-detail-attr-cell-border">
+                          <td
+                            className={DETAIL_VALUE}
+                            title={formatAcceptDate(selected.fileAcceptDate)}
+                          >
                             {formatAcceptDate(selected.fileAcceptDate)}
                           </td>
                         </tr>
@@ -660,34 +721,55 @@ export function DataRequestApproveClient({
                     ) : (
                       <table className="standard-detail-attr-table">
                         <tbody>
-                          {selected.fileList.flatMap((f) => [
-                            <tr key={`${f.drfKey}-layer`}>
-                              <th className="standard-detail-attr-label standard-detail-attr-cell-border">
-                                레이어명
-                              </th>
-                              <td className="standard-detail-attr-value standard-detail-attr-cell-border">
-                                {formatLayerDisplayName(f.fileLayerKor, f.fileLayer)}
-                              </td>
-                            </tr>,
-                            <tr key={`${f.drfKey}-folder`}>
-                              <th className="standard-detail-attr-label standard-detail-attr-cell-border">
-                                폴더
-                              </th>
-                              <td className="standard-detail-attr-value standard-detail-attr-cell-border">
-                                {f.fileLayerKey || '-'}
-                              </td>
-                            </tr>,
-                          ])}
+                          {selected.fileList.flatMap((f) => {
+                            const layer = formatLayerDisplayName(f.fileLayerKor, f.fileLayer)
+                            const folder = f.fileLayerKey || '-'
+                            return [
+                              <tr key={`${f.drfKey}-layer`}>
+                                <th className={DETAIL_LABEL}>
+                                  레이어명
+                                </th>
+                                <td className={DETAIL_VALUE} title={layer}>
+                                  {layer}
+                                </td>
+                              </tr>,
+                              <tr key={`${f.drfKey}-folder`}>
+                                <th className={DETAIL_LABEL}>
+                                  폴더
+                                </th>
+                                <td className={DETAIL_VALUE} title={folder}>
+                                  {folder}
+                                </td>
+                              </tr>,
+                            ]
+                          })}
                         </tbody>
                       </table>
                     )}
+
+                    {isOwner ? (
+                      <div className="flex justify-end pt-1">
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-8 cursor-pointer"
+                          title={
+                            canDownload
+                              ? '다운로드'
+                              : '승인된 요청만 다운로드할 수 있습니다'
+                          }
+                          disabled={!canDownload || downloading}
+                          onClick={() => void handleDownload()}
+                        >
+                          {downloading ? '다운로드 중…' : '다운로드'}
+                        </Button>
+                      </div>
+                    ) : null}
                   </div>
                 )}
               </div>
             </aside>
           </div>
-        </>
-      )}
     </div>
   )
 }

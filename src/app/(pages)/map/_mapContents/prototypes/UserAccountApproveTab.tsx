@@ -255,7 +255,7 @@ export function UserAccountApproveTab({ open, onSelectShooting, onCountChange }:
       return
     }
     if (item.kind === 'data') {
-      window.location.assign(withBasePathNav('/data-request-approve'))
+      window.location.assign(withBasePathNav('/data-request'))
       return
     }
     try {

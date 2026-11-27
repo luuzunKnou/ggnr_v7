@@ -5238,13 +5238,9 @@ function MapLayoutContent({
                   setOpened([AERIAL_DRONE_OPENED_KEY])
                   setProtoUserAccountOpen(false)
                 }}
-                onOpenDataRequest={(item) => {
-                  const href =
-                    item.target === "dataRequestApprove"
-                      ? "/data-request-approve"
-                      : "/data-request"
+                onOpenDataRequest={() => {
                   setProtoUserAccountOpen(false)
-                  window.location.assign(withBasePathNav(href))
+                  window.location.assign(withBasePathNav("/data-request"))
                 }}
               />
             </div>
