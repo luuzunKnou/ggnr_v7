@@ -241,6 +241,7 @@ import {
   SMALL_PUBLIC_CANDIDATE_OPENED_KEY,
   SMALL_PUBLIC_INSPECTION_OPENED_KEY,
   SMALL_PUBLIC_PLAN_OPENED_KEY,
+  SMALL_PUBLIC_BUDGET_OPENED_KEY,
 } from "./_mapContents/smallPublic/smallPublicConfig"
 import { SmallPublicCandidateShell } from "./_mapContents/smallPublic/candidate/SmallPublicCandidate.shell"
 import { SmallPublicInspectionShell } from "./_mapContents/smallPublic/inspection/SmallPublicInspection.shell"
@@ -262,6 +263,11 @@ import {
   ODOR_ALERT_VIEW2_OPENED_KEY,
 } from "./_mapContents/odorAlertView2/odorAlertView2Config"
 import { OdorAlertView2Shell } from "./_mapContents/odorAlertView2/OdorAlertView2.shell"
+import { OdorAdminV2Host } from "./_mapContents/odorAdminV2/OdorAdminV2Host"
+import {
+  applyOdorSystemDefaultOpened,
+  ODOR_SYSTEM_KEYS,
+} from "@/lib/odorSystemDefaultOpened"
 import {
   ODOR_REPORT_VIEW_OPENED_KEY,
 } from "./_mapContents/odorReportView/odorReportViewMapConfig"
@@ -270,11 +276,6 @@ import {
   ODOR_SYSTEM_STATUS_OPENED_KEY,
 } from "./_mapContents/odorSystemStatus/odorSystemStatusConfig"
 import { OdorSystemStatusShell } from "./_mapContents/odorSystemStatus/OdorSystemStatus.shell"
-import { OdorAdminV2Host } from "./_mapContents/odorAdminV2/OdorAdminV2Host"
-import {
-  applyOdorSystemDefaultOpened,
-  ODOR_SYSTEM_KEYS,
-} from "@/lib/odorSystemDefaultOpened"
 import { FmsLinkageListPanel } from "./_mapContents/fmsLinkage/FmsLinkageListPanel"
 import { FmsLinkageDetailPanel } from "./_mapContents/fmsLinkage/FmsLinkageDetailPanel"
 import { isFmsOpenedToken } from "@/lib/fmsLinkage/fmsBinding"
@@ -1112,9 +1113,9 @@ function MapLayoutContent({
   const [odorDashboard2TotalWidth, setOdorDashboard2TotalWidth] = useState(0)
   const [odorAlertTotalWidth, setOdorAlertTotalWidth] = useState(0)
   const [odorAlertView2TotalWidth, setOdorAlertView2TotalWidth] = useState(0)
+  const [odorAdminV2TotalWidth, setOdorAdminV2TotalWidth] = useState(0)
   const [odorReportViewTotalWidth, setOdorReportViewTotalWidth] = useState(0)
   const [odorSystemStatusTotalWidth, setOdorSystemStatusTotalWidth] = useState(0)
-  const [odorAdminV2TotalWidth, setOdorAdminV2TotalWidth] = useState(0)
   const [worksRegisterTotalWidth, setWorksRegisterTotalWidth] = useState(0)
   const [wtlAdminEmptyTotalWidth, setWtlAdminEmptyTotalWidth] = useState(0)
   const [protoUserAccountOpen, setProtoUserAccountOpen] = useState(false)
@@ -1469,9 +1470,9 @@ function MapLayoutContent({
     (odorDashboard2Open ? odorDashboard2TotalWidth : 0) +
     (odorAlertOpen ? odorAlertTotalWidth : 0) +
     (odorAlertView2Open ? odorAlertView2TotalWidth : 0) +
+    odorAdminV2TotalWidth +
     (odorReportViewOpen ? odorReportViewTotalWidth : 0) +
-    (odorSystemStatusOpen ? odorSystemStatusTotalWidth : 0) +
-    odorAdminV2TotalWidth
+    (odorSystemStatusOpen ? odorSystemStatusTotalWidth : 0)
   const searchBarOffset = {
     leftPx: SIDEBAR_WIDTH + totalListPanelWidth + SEARCH_BAR_MARGIN,
     topPx: 16,
@@ -1710,13 +1711,12 @@ function MapLayoutContent({
     odorDashboard2PanelLeftPx + (odorDashboard2Open ? odorDashboard2TotalWidth : 0)
   const odorAlertView2PanelLeftPx =
     odorAlertPanelLeftPx + (odorAlertOpen ? odorAlertTotalWidth : 0)
-  const odorReportViewPanelLeftPx =
+  const odorAdminV2PanelLeftPx =
     odorAlertView2PanelLeftPx + (odorAlertView2Open ? odorAlertView2TotalWidth : 0)
+  const odorReportViewPanelLeftPx =
+    odorAdminV2PanelLeftPx + odorAdminV2TotalWidth
   const odorSystemStatusPanelLeftPx =
     odorReportViewPanelLeftPx + (odorReportViewOpen ? odorReportViewTotalWidth : 0)
-  const odorAdminV2PanelLeftPx =
-    odorSystemStatusPanelLeftPx +
-    (odorSystemStatusOpen ? odorSystemStatusTotalWidth : 0)
   const mapPaddingLeft = SIDEBAR_WIDTH + totalListPanelWidth
   /** 패딩은 useLayoutEffect — 자식 useEffect(도로대장 fit 등)보다 먼저 적용되어야 함.
    * 거리뷰 ON일 때만 맵 중심(A)을 새 센터마크 위치에 맞춤.
@@ -5141,6 +5141,13 @@ function MapLayoutContent({
               onClose={handleCloseOdorAlertView2}
             />
           )}
+          <OdorAdminV2Host
+            openedWindows={openedWindows}
+            setOpened={setOpened}
+            leftOffsetPx={odorAdminV2PanelLeftPx}
+            onTotalWidthChange={setOdorAdminV2TotalWidth}
+          />
+          <OdorAlertPopupHost enabled={systemKeyFromUrl === "odorAdmin"} />
           {odorReportViewOpen && (
             <OdorReportViewShell
               leftOffsetPx={odorReportViewPanelLeftPx}
@@ -5155,13 +5162,6 @@ function MapLayoutContent({
               onClose={handleCloseOdorSystemStatus}
             />
           )}
-          <OdorAdminV2Host
-            openedWindows={openedWindows}
-            setOpened={setOpened}
-            leftOffsetPx={odorAdminV2PanelLeftPx}
-            onTotalWidthChange={setOdorAdminV2TotalWidth}
-          />
-          <OdorAlertPopupHost enabled={systemKeyFromUrl === "odorAdmin"} />
           <div className="flex-1 min-w-0 relative">
             <div className="pointer-events-auto">
               <MapSearchBar
