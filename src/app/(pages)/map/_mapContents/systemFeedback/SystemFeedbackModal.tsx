@@ -137,7 +137,7 @@ export function SystemFeedbackModal({ open, onClose }: Props) {
   const [draftLoading, setDraftLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [resending, setResending] = useState(false);
-  const [listPanelOpen, setListPanelOpen] = useState(true);
+  const [listPanelOpen, setListPanelOpen] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [viewDetail, setViewDetail] = useState<Detail | null>(null);
 
