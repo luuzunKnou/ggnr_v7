@@ -32,7 +32,7 @@ const TAB_BODY_HEIGHT_PX = 285
 const PANEL_ROUND = 'rounded-sm'
 const BUBBLE_ROUND = 'rounded-[2px]'
 const TEXT_BODY = 'text-xs'
-const BORDER_PANEL = 'border-[#E3E3E3]'
+const BORDER_PANEL = 'border-border'
 /** 더보기 — 즐겨찾기·검색·시스템별 기능 */
 export const SHOW_USER_ACCOUNT_MORE_TAB = true
 
@@ -379,7 +379,7 @@ function ProfileSection({
     <div className={cn('shrink-0 border-b bg-background px-[10px] py-2', BORDER_PANEL)}>
       <div className="flex items-start gap-2.5">
         <div
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-[#0F91B2] text-white"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-primary text-primary-foreground"
           aria-hidden
         >
           <svg
@@ -409,16 +409,16 @@ function ProfileSection({
             )}
             {loading ? (
               <span
-                className="inline-block h-[18px] w-[48px] shrink-0 animate-pulse rounded bg-[#C7E9F2]/62"
+                className="inline-block h-[18px] w-[48px] shrink-0 animate-pulse rounded bg-primary/15"
                 aria-hidden
               />
             ) : profile.dept ? (
-              <span className="inline-flex shrink-0 rounded px-[6px] py-1 text-[10px] font-medium text-[#0F91B2] bg-[#C7E9F2]/62">
+              <span className="inline-flex shrink-0 rounded px-[6px] py-1 text-[10px] font-medium text-primary bg-primary/15">
                 {profile.dept}
               </span>
             ) : null}
           </div>
-          <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden text-[8px] text-[#B3B3B3]">
+          <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden text-[8px] text-muted-foreground">
             <Phone className="h-2.5 w-2.5 shrink-0" aria-hidden />
             {loading ? (
               <span
@@ -485,9 +485,9 @@ function PanelTabBar({
         const showCount = (tab.id === 'notif' || tab.id === 'approve') && count > 0
         const underline =
           active && tab.id === 'notif'
-            ? 'border-b-2 border-[#C70036]'
+            ? 'border-b-2 border-destructive'
             : active
-              ? 'border-b-2 border-[#0F91B2]'
+              ? 'border-b-2 border-primary'
               : 'border-b-2 border-transparent'
         return (
           <button
@@ -507,10 +507,8 @@ function PanelTabBar({
                 className={cn(
                   'inline-flex h-[18px] w-[18px] items-center justify-center rounded-full text-[10px] font-medium tabular-nums',
                   tab.id === 'approve'
-                    ? 'bg-[#C7E9F2]/62 text-[#0F91B2]'
-                    : notifUnreadCount > 0
-                      ? 'bg-[#FFCCD3]/62 text-[#C70036]'
-                      : 'bg-[#FFCCD3]/62 text-[#C70036]'
+                    ? 'bg-primary/15 text-primary'
+                    : 'bg-destructive/15 text-destructive'
                 )}
               >
                 {count}
@@ -603,14 +601,14 @@ export function ImportantNotifSidebarBubble({
     >
       <div
         className={cn(
-          'pointer-events-auto relative inline-flex max-w-full items-center gap-1.5 border border-rose-200/80 bg-rose-100/95 px-3 py-2 text-rose-800 shadow-lg backdrop-blur-sm',
+          'pointer-events-auto relative inline-flex max-w-full items-center gap-1.5 border border-destructive/30 bg-destructive/15 px-3 py-2 text-destructive shadow-lg backdrop-blur-sm',
           BUBBLE_ROUND,
           TEXT_BODY
         )}
       >
         <span
           className={cn(
-            'absolute -left-1.5 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rotate-45 border-b border-l border-rose-200/80 bg-rose-100/95',
+            'absolute -left-1.5 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rotate-45 border-b border-l border-destructive/30 bg-destructive/15',
             BUBBLE_ROUND
           )}
           aria-hidden
@@ -627,7 +625,7 @@ export function ImportantNotifSidebarBubble({
         </button>
         <button
           type="button"
-          className={cn('shrink-0 p-0.5 text-rose-600/80 hover:bg-rose-200/70 hover:text-rose-800', BUBBLE_ROUND)}
+          className={cn('shrink-0 p-0.5 text-destructive/80 hover:bg-destructive/20 hover:text-destructive', BUBBLE_ROUND)}
           onClick={() => setDismissed(true)}
           aria-label="닫기"
         >
@@ -658,13 +656,13 @@ export function ImportantNotifBannerProto({
   if (!show || !unreadImportant) return null
 
   return (
-    <div className="fixed left-1/2 top-3 z-[100] flex min-w-[420px] max-w-[min(560px,calc(100vw-48px))] -translate-x-1/2 items-center gap-3 rounded-full border border-rose-200/80 bg-rose-100/95 px-6 py-2.5 text-sm text-rose-800 shadow-md backdrop-blur-sm">
+    <div className="fixed left-1/2 top-3 z-[100] flex min-w-[420px] max-w-[min(560px,calc(100vw-48px))] -translate-x-1/2 items-center gap-3 rounded-full border border-destructive/30 bg-destructive/15 px-6 py-2.5 text-sm text-destructive shadow-md backdrop-blur-sm">
       <button type="button" className="min-w-0 flex-1 text-left font-medium" onClick={onOpenNotif}>
         읽지 않은 알림이 있습니다
       </button>
       <button
         type="button"
-        className="shrink-0 rounded-full p-0.5 text-rose-600/80 hover:bg-rose-200/70 hover:text-rose-800"
+        className="shrink-0 rounded-full p-0.5 text-destructive/80 hover:bg-destructive/20 hover:text-destructive"
         onClick={() => setShow(false)}
         aria-label="닫기"
       >

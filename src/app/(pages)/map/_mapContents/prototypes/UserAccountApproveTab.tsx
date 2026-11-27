@@ -269,7 +269,7 @@ export function UserAccountApproveTab({ open, onSelectShooting, onCountChange }:
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
       {visibleChips.length > 0 ? (
-        <div className="flex shrink-0 flex-wrap gap-1.5 border-b border-border bg-[#FAFAFA] px-2.5 py-2">
+        <div className="flex shrink-0 flex-wrap gap-1.5 border-b border-border bg-muted px-2.5 py-2">
           {visibleChips.map((c) => {
             const active = filter === c.id
             return (
@@ -281,8 +281,8 @@ export function UserAccountApproveTab({ open, onSelectShooting, onCountChange }:
                 className={cn(
                   'inline-flex items-center gap-1 rounded-[4px] border p-[4px] text-[11px] font-medium transition-colors',
                   active
-                    ? 'border-black bg-black text-white'
-                    : 'border-border bg-background text-[#8A8A8A] hover:bg-muted/50'
+                    ? 'border-foreground bg-foreground text-background'
+                    : 'border-border bg-background text-muted-foreground hover:bg-muted/50'
                 )}
               >
                 {c.label}
@@ -300,8 +300,8 @@ export function UserAccountApproveTab({ open, onSelectShooting, onCountChange }:
           </p>
         ) : visible.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
-            <Inbox className="h-8 w-8 text-[#B3B3B3]" strokeWidth={1} aria-hidden />
-            <p className="text-[10px] font-normal text-[#8A8A8A]">승인요청이 없습니다.</p>
+            <Inbox className="h-8 w-8 text-muted-foreground" strokeWidth={1} aria-hidden />
+            <p className="text-[10px] font-normal text-muted-foreground">승인요청이 없습니다.</p>
           </div>
         ) : (
           <ul className="flex flex-col gap-2">
@@ -311,22 +311,22 @@ export function UserAccountApproveTab({ open, onSelectShooting, onCountChange }:
                   type="button"
                   title={item.title}
                   onClick={() => openItem(item)}
-                  className="flex w-full flex-col gap-[6px] rounded border border-[#E3E3E3] bg-background p-2.5 text-left hover:bg-muted/30"
+                  className="flex w-full flex-col gap-[6px] rounded border border-border bg-background p-2.5 text-left hover:bg-muted/30"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-1.5">
-                      <span className="shrink-0 text-[12px] text-[#B3B3B3]">{item.date}</span>
-                      <span className="inline-flex shrink-0 rounded px-1.5 py-0.5 text-[9px] font-medium text-[#0F91B2] bg-[#C7E9F2]/62">
+                      <span className="shrink-0 text-[12px] text-muted-foreground">{item.date}</span>
+                      <span className="inline-flex shrink-0 rounded px-1.5 py-0.5 text-[9px] font-medium text-primary bg-primary/15">
                         {item.categoryLabel}
                       </span>
                     </div>
-                    <span className="inline-flex shrink-0 rounded px-1.5 py-0.5 text-[9px] font-medium text-[#973C00] bg-[#FEE685]/46">
+                    <span className="inline-flex shrink-0 rounded px-1.5 py-0.5 text-[9px] font-medium text-chart-5 bg-chart-5/20">
                       {item.statusLabel}
                     </span>
                   </div>
                   <div className="flex min-w-0 flex-col gap-0.5">
-                    <span className="truncate text-[12px] text-black">{item.title}</span>
-                    <span className="truncate text-[10px] text-[#B3B3B3]">{item.subLine}</span>
+                    <span className="truncate text-[12px] text-foreground">{item.title}</span>
+                    <span className="truncate text-[10px] text-muted-foreground">{item.subLine}</span>
                   </div>
                 </button>
               </li>
