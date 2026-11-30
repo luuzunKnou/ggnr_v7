@@ -3144,15 +3144,6 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
                         onToggle={toggleMaterial}
                       />
                     </div>
-                    <label className="flex cursor-pointer items-center gap-1 text-[11px] text-foreground">
-                      <input
-                        type="checkbox"
-                        className="cursor-pointer"
-                        checked={onlyInView}
-                        onChange={(e) => setOnlyInView(e.target.checked)}
-                      />
-                      화면에 보이는 시설만 표시합니다
-                    </label>
                     <div className="flex items-center gap-1">
                       <span className="standard-detail-hit-label w-[4.5rem] shrink-0 text-foreground!">통합검색</span>
                       <input
@@ -3179,6 +3170,15 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
                         초기화
                       </button>
                     </div>
+                    <label className="-mx-3 flex cursor-pointer items-center gap-1 border-t border-border px-3 pt-2 text-[11px] text-foreground">
+                      <input
+                        type="checkbox"
+                        className="cursor-pointer"
+                        checked={onlyInView}
+                        onChange={(e) => setOnlyInView(e.target.checked)}
+                      />
+                      화면에 보이는 시설만 표시합니다
+                    </label>
                   </div>
                 </div>
               </div>
