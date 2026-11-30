@@ -174,7 +174,8 @@ export function WtlNetworkStatusCombinedChart({
   )
 
   useEffect(() => {
-    if (!queryEnabled) {
+    /** 상위가 이미 abort 한 죽은 signal 이면 조회하지 않고 새 signal 을 기다린다 */
+    if (!queryEnabled || abortSignal?.aborted) {
       setLoading(true)
       return
     }

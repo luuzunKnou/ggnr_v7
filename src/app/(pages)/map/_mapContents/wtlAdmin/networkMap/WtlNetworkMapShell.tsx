@@ -1103,11 +1103,22 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
   /**
    * 통계·목록 등 진행 중 fetch — 메뉴 전환 시 동기 abort로 브라우저 커넥션을
    * 풀어 사이드바 이동이 조회 완료까지 막히지 않게 한다.
+   *
+   * 메뉴 이탈 abort 때는 신호만 끊고(armed=false), 새 live 컨트롤러는 만들지 않는다.
+   * abort 직후 바로 교체하면 자식 effect 가 산 신호로 조회를 다시 시작해
+   * 메뉴 이동이 또 막힌다. 새 컨트롤러는 마운트·재무장 때만 만든다.
    */
   const sessionAbortRef = useRef(new AbortController())
+  const [sessionSignal, setSessionSignal] = useState(
+    () => sessionAbortRef.current.signal
+  )
   const cancelListFetchRef = useRef<() => void>(() => {})
   const [queriesArmed, setQueriesArmed] = useState(true)
+  const queriesArmedRef = useRef(true)
+  queriesArmedRef.current = queriesArmed
+  const filterMetaFetchedRef = useRef(false)
 
+  /** 진행 중 요청만 끊음. live 신호로 교체하지 않음 */
   const abortSessionQueries = useCallback(() => {
     cancelListFetchRef.current()
     if (!sessionAbortRef.current.signal.aborted) {
@@ -1134,7 +1145,26 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
     }
   }, [dismissDetailUi, abortSessionQueries])
 
-  useEffect(() => () => abortSessionQueries(), [abortSessionQueries])
+  /**
+   * 마운트(·Strict Mode 재실행) 시 죽은 신호면 교체 후 조회 재무장.
+   * cleanup 은 abort 만 — 여기서 live 교체하면 이탈 직후 재조회가 뜬다.
+   */
+  useEffect(() => {
+    if (sessionAbortRef.current.signal.aborted) {
+      const next = new AbortController()
+      sessionAbortRef.current = next
+      setSessionSignal(next.signal)
+    }
+    filterMetaFetchedRef.current = false
+    setQueriesArmed(true)
+    return () => {
+      cancelListFetchRef.current()
+      if (!sessionAbortRef.current.signal.aborted) {
+        sessionAbortRef.current.abort()
+      }
+      setQueriesArmed(false)
+    }
+  }, [])
 
   /**
    * 필터 메타(연도·구경 MIN/MAX) — 가용키·레이어 WMS 반영 뒤로 미룸.
@@ -1150,13 +1180,10 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
     return () => window.clearTimeout(t)
   }, [availableLayerKeys])
 
-  const filterMetaFetchedRef = useRef(false)
   useEffect(() => {
     if (!queriesArmed || !heavyQueryReady || filterMetaFetchedRef.current) return
-    filterMetaFetchedRef.current = true
     const ac = new AbortController()
     const onSessionAbort = () => ac.abort()
-    const sessionSignal = sessionAbortRef.current.signal
     if (sessionSignal.aborted) {
       ac.abort()
     } else {
@@ -1184,6 +1211,8 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
         )
         const data = (res?.data ?? res) as WtlNetworkFilterMeta | undefined
         if (ac.signal.aborted || !data) return
+        /** 성공 후에만 잠금 — abort·Strict Mode 재실행 시 재조회 가능 */
+        filterMetaFetchedRef.current = true
         setMeta({
           ...DEFAULT_META,
           ...data,
@@ -1203,13 +1232,12 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
       sessionSignal.removeEventListener('abort', onSessionAbort)
       ac.abort()
     }
-  }, [heavyQueryReady, queriesArmed])
+  }, [heavyQueryReady, queriesArmed, sessionSignal])
 
   useEffect(() => {
     if (!queriesArmed) return
     const ac = new AbortController()
     const onSessionAbort = () => ac.abort()
-    const sessionSignal = sessionAbortRef.current.signal
     if (sessionSignal.aborted) {
       ac.abort()
     } else {
@@ -1270,7 +1298,7 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
       sessionSignal.removeEventListener('abort', onSessionAbort)
       ac.abort()
     }
-  }, [queriesArmed])
+  }, [queriesArmed, sessionSignal])
 
   /** 선택 출처 기준 — DB에 없는 탭 레이어는 비활성. 출처당 1회 조회 후 캐시 */
   useEffect(() => {
@@ -1383,7 +1411,6 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
 
     const ac = new AbortController()
     const onSessionAbort = () => ac.abort()
-    const sessionSignal = sessionAbortRef.current.signal
     if (sessionSignal.aborted) {
       ac.abort()
     } else {
@@ -1437,7 +1464,7 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
       sessionSignal.removeEventListener('abort', onSessionAbort)
       ac.abort()
     }
-  }, [availableSourceIds, mapSources, queriesArmed])
+  }, [availableSourceIds, mapSources, queriesArmed, sessionSignal])
 
   /** 선택 키×출처별 목록/내보내기 슬롯 */
   const buildSlotsForKeys = useCallback(
@@ -1815,6 +1842,7 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
     async (
       viewBbox?: [number, number, number, number] | null
     ): Promise<'done' | 'skip' | 'aborted'> => {
+      if (!queriesArmedRef.current) return 'aborted'
       if (onlyInViewRef.current && (!viewBbox || viewBbox.length !== 4)) return 'skip'
       const year = narrowedRange(yearFrom, yearTo, meta.yearMin, meta.yearMax)
       const diameter = narrowedRange(
@@ -1951,6 +1979,10 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
     if (moveFetchTimerRef.current != null) {
       window.clearTimeout(moveFetchTimerRef.current)
     }
+    if (!queriesArmedRef.current) {
+      setListLoading(false)
+      return
+    }
     const listOpen = listPanelOpenRef.current
     // 시설목록이 꺼져 있으면 목록 조회·로딩 표시 없음 (통계 bbox만 갱신)
     if (listOpen) {
@@ -1959,6 +1991,10 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
     }
     moveFetchTimerRef.current = window.setTimeout(() => {
       moveFetchTimerRef.current = null
+      if (!queriesArmedRef.current) {
+        setListLoading(false)
+        return
+      }
       if (availableLayerKeysRef.current == null) return
       const inView = onlyInViewRef.current
       const bbox = bboxRef.current
@@ -2052,10 +2088,12 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
    * 화면 내는 bbox 있을 때만(없으면 onExtentChange가 이어서 예약).
    */
   useEffect(() => {
+    if (!queriesArmed) return
     if (availableLayerKeys == null) return
     if (onlyInView && !bboxRef.current) return
     scheduleListFetch()
   }, [
+    queriesArmed,
     availableLayerKeys,
     onlyInView,
     listQuerySig,
@@ -3265,7 +3303,7 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
                   listFilter={statusListFilter}
                   filterMeta={meta}
                   queryEnabled={heavyQueryReady && queriesArmed}
-                  abortSignal={sessionAbortRef.current.signal}
+                  abortSignal={sessionSignal}
                 />
               </div>
             </div>

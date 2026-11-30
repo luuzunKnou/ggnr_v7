@@ -1253,7 +1253,8 @@ export function WtlNetworkMapStatus({
   )
 
   useEffect(() => {
-    if (!queryEnabled) {
+    /** 상위가 이미 abort 한 죽은 signal 이면 조회하지 않고 새 signal 을 기다린다 */
+    if (!queryEnabled || abortSignal?.aborted) {
       setLoading(true)
       return
     }
@@ -1298,7 +1299,7 @@ export function WtlNetworkMapStatus({
   const axisMode: WtlNetworkAxisMode = expandKind === 'byYear' ? 'year' : 'dip'
 
   useEffect(() => {
-    if (!isAxisExpand) return
+    if (!queryEnabled || !isAxisExpand || abortSignal?.aborted) return
     const ac = new AbortController()
     const unfollow = followAbortSignal(abortSignal, ac)
     setDipMatrix(null)
@@ -1361,10 +1362,10 @@ export function WtlNetworkMapStatus({
       unfollow()
       ac.abort()
     }
-  }, [expandKind, isAxisExpand, axisMode, mapSourcesParam, listFilterParam, filterMeta, abortSignal])
+  }, [queryEnabled, expandKind, isAxisExpand, axisMode, mapSourcesParam, listFilterParam, filterMeta, abortSignal])
 
   useEffect(() => {
-    if (!isAxisExpand) return
+    if (!queryEnabled || !isAxisExpand || abortSignal?.aborted) return
     const ac = new AbortController()
     const unfollow = followAbortSignal(abortSignal, ac)
     setDipLoading(true)
@@ -1405,10 +1406,10 @@ export function WtlNetworkMapStatus({
       unfollow()
       ac.abort()
     }
-  }, [expandKind, isAxisExpand, axisMode, dipFilters, mapSourcesParam, listFilterParam, abortSignal])
+  }, [queryEnabled, expandKind, isAxisExpand, axisMode, dipFilters, mapSourcesParam, listFilterParam, abortSignal])
 
   useEffect(() => {
-    if (!isSaaExpand) return
+    if (!queryEnabled || !isSaaExpand || abortSignal?.aborted) return
     const ac = new AbortController()
     const unfollow = followAbortSignal(abortSignal, ac)
     setSaaMatrix(null)
@@ -1472,10 +1473,10 @@ export function WtlNetworkMapStatus({
       unfollow()
       ac.abort()
     }
-  }, [expandKind, isSaaExpand, mapSourcesParam, listFilterParam, filterMeta, abortSignal])
+  }, [queryEnabled, expandKind, isSaaExpand, mapSourcesParam, listFilterParam, filterMeta, abortSignal])
 
   useEffect(() => {
-    if (!isSaaExpand) return
+    if (!queryEnabled || !isSaaExpand || abortSignal?.aborted) return
     const ac = new AbortController()
     const unfollow = followAbortSignal(abortSignal, ac)
     setSaaLoading(true)
@@ -1514,7 +1515,7 @@ export function WtlNetworkMapStatus({
       unfollow()
       ac.abort()
     }
-  }, [expandKind, isSaaExpand, saaFilters, mapSourcesParam, listFilterParam, abortSignal])
+  }, [queryEnabled, expandKind, isSaaExpand, saaFilters, mapSourcesParam, listFilterParam, abortSignal])
 
   const expandMeta = expandKind ? EXPAND_META[expandKind] : null
   const expandRows = expandMeta ? stats[expandMeta.rowsKey] : []
