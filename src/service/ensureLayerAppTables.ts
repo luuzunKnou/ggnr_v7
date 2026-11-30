@@ -3120,19 +3120,17 @@ CREATE TABLE IF NOT EXISTS public.layer_download_auth (
   table_schema varchar NOT NULL,
   table_name varchar NOT NULL,
   shp_excel varchar NOT NULL DEFAULT 'auto',
-  attachment varchar NOT NULL DEFAULT 'none',
   updated_at timestamp NOT NULL DEFAULT now(),
   PRIMARY KEY (table_schema, table_name)
 );
-COMMENT ON TABLE public.layer_download_auth IS '레이어 다운로드 승인권한(SHP·엑셀/첨부)';
+COMMENT ON TABLE public.layer_download_auth IS '레이어 다운로드 승인권한(SHP·엑셀·첨부)';
 COMMENT ON COLUMN public.layer_download_auth.table_schema IS '스키마(layer|public_layer)';
 COMMENT ON COLUMN public.layer_download_auth.table_name IS '테이블명';
-COMMENT ON COLUMN public.layer_download_auth.shp_excel IS 'SHP·엑셀 승인(auto|admin|team|none)';
-COMMENT ON COLUMN public.layer_download_auth.attachment IS '첨부파일 승인(auto|admin|team|none)';
+COMMENT ON COLUMN public.layer_download_auth.shp_excel IS 'SHP·엑셀·첨부 승인(auto|admin|team|none)';
 COMMENT ON COLUMN public.layer_download_auth.updated_at IS '수정시각';
 `;
 
-/** 레이어 다운로드 권한 테이블 확보 + 누락 컬럼 IF NOT EXISTS */
+/** 레이어 다운로드 권한 테이블 확보 + 누락 컬럼 IF NOT EXISTS · 구 attachment 컬럼 제거 */
 export async function ensureLayerDownloadAuthTable(
   result?: EnsureResult
 ): Promise<EnsureResult> {
@@ -3146,7 +3144,6 @@ export async function ensureLayerDownloadAuthTable(
 
     const cols: Array<{ name: string; ddl: string }> = [
       { name: 'shp_excel', ddl: `varchar NOT NULL DEFAULT 'auto'` },
-      { name: 'attachment', ddl: `varchar NOT NULL DEFAULT 'none'` },
       { name: 'updated_at', ddl: `timestamp NOT NULL DEFAULT now()` },
     ];
     for (const col of cols) {
@@ -3159,22 +3156,23 @@ export async function ensureLayerDownloadAuthTable(
       out.created.push(`${fq}.${col.name}`);
     }
 
-    // attachment 컬럼 기본값을 none으로 맞춤 (기존 테이블)
-    try {
+    // 구 첨부 전용 권한 컬럼 제거 — dev DB만 (demo/prod는 수동·스크립트)
+    const ggnrEnv = (process.env.GGNR_ENV ?? '').trim().toLowerCase();
+    if (
+      ggnrEnv === 'dev' &&
+      (await columnExists('public', 'layer_download_auth', 'attachment'))
+    ) {
       await db.execute(
-        sql.raw(
-          `ALTER TABLE public.layer_download_auth ALTER COLUMN attachment SET DEFAULT 'none'`
-        )
+        sql.raw(`ALTER TABLE public.layer_download_auth DROP COLUMN IF EXISTS attachment`)
       );
-    } catch {
-      /* ignore */
+      out.moved.push(`${fq}.attachment`);
     }
 
-    // geometry_columns 기준 미등록 레이어 시드 (SHP/엑셀=auto, 첨부=none)
+    // geometry_columns 기준 미등록 레이어 시드 (SHP·엑셀·첨부=auto)
     await db.execute(
       sql.raw(`
-        INSERT INTO public.layer_download_auth (table_schema, table_name, shp_excel, attachment, updated_at)
-        SELECT g.f_table_schema, g.f_table_name, 'auto', 'none', now()
+        INSERT INTO public.layer_download_auth (table_schema, table_name, shp_excel, updated_at)
+        SELECT g.f_table_schema, g.f_table_name, 'auto', now()
         FROM geometry_columns g
         WHERE g.f_table_schema IN ('layer', 'public_layer')
           AND g.f_table_name !~* '_bak[0-9]*$'

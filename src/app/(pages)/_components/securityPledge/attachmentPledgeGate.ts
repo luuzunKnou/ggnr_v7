@@ -146,6 +146,9 @@ function layerNameFromAttachmentReq(req: AttachmentPledgeRequest): {
   if (req.mode === 'managed') {
     return { tableName: req.tableName }
   }
+  if (req.mode === 'clientFile') {
+    return { tableName: req.tableName }
+  }
   return {}
 }
 
@@ -202,8 +205,44 @@ async function submitAttachmentPledgeNonePath(
       }
     }
   } else if (req.mode === 'clientFile') {
-    const opener = getAttachmentOpener()
-    if (opener) opener(req)
+    const { withBasePath } = await import('@/lib/basePath')
+    const form = new FormData()
+    form.set('tableKorName', req.tableKorName)
+    form.set('fileName', req.fileName)
+    if (tableName) form.set('tableName', tableName)
+    if (req.layerKey) form.set('layerKey', req.layerKey)
+    const copy = new Uint8Array(req.bytes.byteLength)
+    copy.set(req.bytes)
+    form.set(
+      'file',
+      new Blob([copy], { type: 'application/pdf' }),
+      req.fileName
+    )
+    const res = await fetch(withBasePath('/api/data-request/submit-client-attachment'), {
+      method: 'POST',
+      body: form,
+      credentials: 'include',
+    })
+    const data = (await res.json().catch(() => ({}))) as {
+      success?: boolean
+      error?: string
+      fileGroupKey?: number
+      immediateDownload?: boolean
+    }
+    if (!res.ok || !data.success) {
+      throw new Error(
+        typeof data.error === 'string' ? data.error : '첨부 접수 실패'
+      )
+    }
+    const gk = Number(data.fileGroupKey)
+    if (Number.isFinite(gk) && gk > 0) {
+      req.onSubmitted?.({ fileGroupKey: gk })
+    }
+    await afterDataRequestSubmit({
+      success: true,
+      fileGroupKey: data.fileGroupKey,
+      immediateDownload: data.immediateDownload ?? true,
+    })
     return
   } else {
     body = {
@@ -225,7 +264,7 @@ async function submitAttachmentPledgeNonePath(
 
 /**
  * true면 Host가 서약 모달을 열었거나 none 즉시 접수를 시작함 — 직접 다운로드 하지 말 것.
- * 레이어 attachment 권한이 none이거나 managed.attachmentAuth=none 이면 서약 없이 접수·즉시 다운로드.
+ * 레이어 SHP/엑셀(첨부 공통) 권한이 none이거나 managed.attachmentAuth=none 이면 서약 없이 접수·즉시 다운로드.
  */
 export function requestAttachmentPledge(req: AttachmentPledgeRequest): boolean {
   const { tableName, schema } = layerNameFromAttachmentReq(req)
@@ -246,9 +285,9 @@ export function requestAttachmentPledge(req: AttachmentPledgeRequest): boolean {
           params: { tableName, schema },
         })
         const d = authRes?.data ?? authRes
-        const attachment =
-          d?.attachment ?? d?.data?.attachment ?? null
-        if (d?.success && attachment === 'none') {
+        const shpExcel =
+          d?.shpExcel ?? d?.data?.shpExcel ?? null
+        if (d?.success && shpExcel === 'none') {
           await submitAttachmentPledgeNonePath(req, tableName, schema)
           return
         }

@@ -58,7 +58,7 @@ type TableColumnDef =
     }
   | { id: string; label: string; width: string; kind: "infra_status"; infraKey: "table" | "layer" | "style" }
   | { id: string; label: string; width: string; kind: "style_legend" }
-  | { id: string; label: string; width: string; kind: "download_auth"; authKey: "shpExcel" | "attachment" }
+  | { id: string; label: string; width: string; kind: "download_auth"; authKey: "shpExcel" }
   | { id: string; label: string; width: string; kind: "updated_at" }
   | { id: string; label: string; width: string; kind: "row_actions" }
 
@@ -88,8 +88,7 @@ const TABLE_COLUMNS: TableColumnDef[] = [
   { id: "__infra_table", label: "테이블", width: "52px", kind: "infra_status", infraKey: "table" },
   { id: "__infra_layer", label: "레이어", width: "52px", kind: "infra_status", infraKey: "layer" },
   { id: "__infra_style", label: "스타일", width: "52px", kind: "infra_status", infraKey: "style" },
-  { id: "__auth_shp_excel", label: "SHP/엑셀", width: "96px", kind: "download_auth", authKey: "shpExcel" },
-  { id: "__auth_attachment", label: "첨부파일", width: "96px", kind: "download_auth", authKey: "attachment" },
+  { id: "__auth_shp_excel", label: "승인권한", width: "96px", kind: "download_auth", authKey: "shpExcel" },
   { id: "__row_actions", label: "", width: "88px", kind: "row_actions" },
 ]
 
@@ -219,7 +218,7 @@ export function LayerManagerListTab() {
   const [downloadingShp, setDownloadingShp] = useState<string | null>(null)
   const [downloadingExcel, setDownloadingExcel] = useState<string | null>(null)
   const [authMap, setAuthMap] = useState<
-    Record<string, { shpExcel: LayerDownloadAuthValue; attachment: LayerDownloadAuthValue }>
+    Record<string, { shpExcel: LayerDownloadAuthValue }>
   >({})
   const [authSavingKey, setAuthSavingKey] = useState<string | null>(null)
   const [cadModalOpen, setCadModalOpen] = useState(false)
@@ -357,23 +356,18 @@ export function LayerManagerListTab() {
         params: {},
       })
       const data = res?.data ?? res
-      const map: Record<
-        string,
-        { shpExcel: LayerDownloadAuthValue; attachment: LayerDownloadAuthValue }
-      > = {}
+      const map: Record<string, { shpExcel: LayerDownloadAuthValue }> = {}
       if (data?.success && Array.isArray(data.rows)) {
         for (const row of data.rows as Array<{
           tableSchema?: string
           tableName?: string
           shpExcel?: string
-          attachment?: string
         }>) {
           const schema = String(row.tableSchema ?? "layer").trim() || "layer"
           const name = String(row.tableName ?? "").trim()
           if (!name) continue
           map[`${schema}:${name.toLowerCase()}`] = {
             shpExcel: normalizeLayerDownloadAuth(row.shpExcel),
-            attachment: normalizeLayerDownloadAuth(row.attachment),
           }
         }
       }
@@ -386,7 +380,7 @@ export function LayerManagerListTab() {
   const updateDownloadAuth = useCallback(
     async (
       row: LayerManagerRow,
-      field: "shpExcel" | "attachment",
+      field: "shpExcel",
       value: LayerDownloadAuthValue
     ) => {
       const tableName = row.define_table_name
@@ -398,9 +392,7 @@ export function LayerManagerListTab() {
       setAuthMap((prev) => ({
         ...prev,
         [mapKey]: {
-          shpExcel: prev[mapKey]?.shpExcel ?? "auto",
-          attachment: prev[mapKey]?.attachment ?? "none",
-          [field]: value,
+          shpExcel: value,
         },
       }))
       try {
@@ -925,10 +917,7 @@ export function LayerManagerListTab() {
                         row.define_table_schema === "public_layer" ? "public_layer" : "layer"
                       const mapKey = `${schema}:${tableName.toLowerCase()}`
                       const current =
-                        authMap[mapKey]?.[col.authKey] ??
-                        (col.authKey === "attachment"
-                          ? ("none" as LayerDownloadAuthValue)
-                          : ("auto" as LayerDownloadAuthValue))
+                        authMap[mapKey]?.shpExcel ?? ("auto" as LayerDownloadAuthValue)
                       const saveKey = `${mapKey}:${col.authKey}`
                       const busy = authSavingKey === saveKey
                       return (
