@@ -130,7 +130,8 @@ function dataRequestRootAbs(): string {
 async function resolveSessionUser(): Promise<SessionUser | null> {
   const usrId = (await getSessionUsrId())?.trim() ?? '';
   if (!usrId) return null;
-  if (isSuperUser(usrId) || usrId === 'su') {
+  // su 는 DB 계정과 별도 — 성명·부서 고정
+  if (usrId === 'su') {
     return {
       usrId,
       usrName: '슈퍼관리자',
@@ -153,13 +154,15 @@ async function resolveSessionUser(): Promise<SessionUser | null> {
       .limit(1);
     if (!row) return null;
     const ugName = String(row.ugName ?? '').trim();
+    const superUser = isSuperUser(usrId);
     return {
       usrId: row.usrId,
+      // admin 등 슈퍼계정도 DB 성명 사용 (su 성명 «슈퍼관리자»로 덮어쓰지 않음)
       usrName: String(row.usrName ?? '').trim() || row.usrId,
       ugName,
-      isManager: Boolean(row.usrIsManager),
-      isAdminDept: ugName === '관리자',
-      isSuper: false,
+      isManager: Boolean(row.usrIsManager) || superUser,
+      isAdminDept: ugName === '관리자' || superUser,
+      isSuper: superUser,
     };
   } catch {
     return null;
