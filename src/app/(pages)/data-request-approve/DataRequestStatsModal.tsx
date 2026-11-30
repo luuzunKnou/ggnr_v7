@@ -437,8 +437,8 @@ export function DataRequestStatsModal({ open, onOpenChange }: Props) {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className={cn(
-          'flex h-[min(880px,92vh)] w-[min(1280px,96vw)] max-w-[calc(100%-1rem)] flex-col gap-3 overflow-hidden p-5',
-          'sm:max-w-[min(1280px,96vw)]'
+          'flex h-[min(760px,84vh)] w-[min(1100px,88vw)] max-w-[calc(100%-2rem)] flex-col gap-3 overflow-hidden p-5',
+          'sm:max-w-[min(1100px,88vw)]'
         )}
       >
         <DialogHeader>
@@ -527,7 +527,7 @@ export function DataRequestStatsModal({ open, onOpenChange }: Props) {
               </div>
             ) : chartData ? (
               <div
-                className="relative z-0 h-full min-h-[420px] min-w-full px-3 py-3"
+                className="relative z-0 h-full min-h-[360px] min-w-full px-3 py-3"
                 style={{
                   minWidth: Math.max(720, (data?.labels.length ?? 0) * 56),
                 }}

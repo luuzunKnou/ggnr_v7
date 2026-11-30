@@ -17,10 +17,7 @@ import {
 import { call } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import type { RoadDocListItem } from "@/lib/roadDocTypes";
-import { roadDocPreviewPngFileName } from "@/lib/roadDocPreviewPngName";
 import { requestAttachmentPledge } from "@/app/(pages)/_components/securityPledge/attachmentPledgeGate";
-import { ServiceFileImagePreview } from "@/app/(pages)/map/_mapComponents/standard/ServiceFileImagePreview";
-import { ServiceFileDxfPreview } from "@/app/(pages)/map/_mapComponents/standard/ServiceFileDxfPreview";
 import { MapSideDetailScroll } from "../../../_mapComponents/MapSideDetailScroll";
 import { RoadWorkHandbookListPanel } from "../roadWorkHandbook/RoadWorkHandbookListPanel";
 import { useHandbookMapPick } from "../roadWorkHandbook/roadWorkHandbookMapContext";
@@ -279,32 +276,23 @@ export function RoadDocManualPanel({
     void fetchList();
   }, [fetchList]);
 
-  const [mediaPreview, setMediaPreview] = useState<{
-    name: string;
-    kind: "pdf" | "image";
-    scope: ApiScope;
-  } | null>(null);
-  const [dxfFullscreenFile, setDxfFullscreenFile] = useState<{
-    name: string;
-    scope: ApiScope;
-  } | null>(null);
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const downloadHref = useCallback((name: string, scope: ApiScope) => {
-    const base = scope === "doc" ? "/api/roadDoc" : "/api/roadCad";
-    return `${base}/download?${new URLSearchParams({ name }).toString()}`;
-  }, []);
-
+  /** PDF·이미지·CAD·기타 전부 데이터요청(첨부·서약 none). 레이어명=열람자료(roadDoc), 관리번호=파일명 */
   const triggerFileDownload = useCallback((name: string, scope: ApiScope) => {
     const fileName = name.includes("/") ? (name.split("/").pop() ?? name) : name;
     const source = scope === "doc" ? "roadDoc" : "roadCad";
+    const layerLabel = "열람자료(roadDoc)";
     if (
       requestAttachmentPledge({
         mode: "managed",
         source,
         paths: [name],
-        tableKorName: fileName,
+        tableName: layerLabel,
+        tableKorName: layerLabel,
+        layerKey: fileName,
+        attachmentAuth: "none",
       })
     ) {
       return;
@@ -315,54 +303,11 @@ export function RoadDocManualPanel({
   }, []);
 
   const handleRowActivate = useCallback(
-    async (name: string, scope: ApiScope) => {
+    (name: string, scope: ApiScope) => {
       setNotice(null);
-      const kind = fileKind(name);
-      if (kind === "pdf") {
-        setMediaPreview({ name, kind: "pdf", scope });
-        return;
-      }
-      if (kind === "image") {
-        setMediaPreview({ name, kind: "image", scope });
-        return;
-      }
-      if (kind === "dxf") {
-        const pngName = roadDocPreviewPngFileName(name);
-        try {
-          const head = await fetch(downloadHref(pngName, scope), {
-            method: "HEAD",
-            credentials: "include",
-          });
-          if (head.ok) {
-            setMediaPreview({ name: pngName, kind: "image", scope });
-            return;
-          }
-        } catch {
-          /* fall through */
-        }
-        setDxfFullscreenFile({ name, scope });
-        return;
-      }
-      if (kind === "dwg") {
-        const pngName = roadDocPreviewPngFileName(name);
-        try {
-          const head = await fetch(downloadHref(pngName, scope), {
-            method: "HEAD",
-            credentials: "include",
-          });
-          if (head.ok) {
-            setMediaPreview({ name: pngName, kind: "image", scope });
-            return;
-          }
-        } catch {
-          /* */
-        }
-        setNotice("미리보기 PNG가 없습니다. QCAD(dwg2bmp) 환경을 확인하세요.");
-        return;
-      }
       triggerFileDownload(name, scope);
     },
-    [downloadHref, triggerFileDownload]
+    [triggerFileDownload]
   );
 
   const handleUploadClick = useCallback(() => {
@@ -567,7 +512,7 @@ export function RoadDocManualPanel({
                       <button
                         type="button"
                         className="flex w-full min-h-[40px] items-center gap-2 rounded border border-border bg-muted/50 px-2 py-1.5 text-left transition-colors hover:border-border hover:bg-muted"
-                        onClick={() => void handleRowActivate(f.name, "doc")}
+                        onClick={() => handleRowActivate(f.name, "doc")}
                       >
                         <FileKindIcon name={f.name} />
                         <span
@@ -652,7 +597,7 @@ export function RoadDocManualPanel({
                           <button
                             type="button"
                             className="flex w-full min-h-[40px] items-center gap-2 rounded border border-border bg-muted/50 px-2 py-1.5 text-left transition-colors hover:border-border hover:bg-muted"
-                            onClick={() => void handleRowActivate(f.name, "cad")}
+                            onClick={() => handleRowActivate(f.name, "cad")}
                           >
                             <FileKindIcon name={f.name} />
                             <span
@@ -674,26 +619,6 @@ export function RoadDocManualPanel({
         )}
       </div>
 
-      {mediaPreview ? (
-        <ServiceFileImagePreview
-          items={[
-            {
-              url: downloadHref(mediaPreview.name, mediaPreview.scope),
-              fileName: mediaPreview.name,
-              kind: mediaPreview.kind,
-            },
-          ]}
-          initialIndex={0}
-          onClose={() => setMediaPreview(null)}
-        />
-      ) : null}
-      {dxfFullscreenFile ? (
-        <ServiceFileDxfPreview
-          url={downloadHref(dxfFullscreenFile.name, dxfFullscreenFile.scope)}
-          fileName={dxfFullscreenFile.name}
-          onClose={() => setDxfFullscreenFile(null)}
-        />
-      ) : null}
     </>
   );
 }

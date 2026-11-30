@@ -81,6 +81,8 @@ const LEGACY_LAYER_SHP = '레이어(SHP)';
 function normalizeDataRequestFileType(raw: string): string {
   const t = String(raw ?? '').trim();
   if (t === LEGACY_LAYER_SHP) return 'SHP';
+  /** 과거 aerial 전용 표기 — 첨부파일과 동일 */
+  if (t === '정사영상') return '첨부파일';
   return t;
 }
 
@@ -90,9 +92,8 @@ function fileTypesForStatsKind(
 ): string[] | null {
   if (kind === 'shp') return ['SHP', LEGACY_LAYER_SHP];
   if (kind === 'excel') return ['EXCEL'];
-  if (kind === 'attach') return ['첨부파일', 'ZIP'];
-  // 전체: 정사영상 제외(보안서약 미반영)
-  return ['SHP', LEGACY_LAYER_SHP, 'EXCEL', '첨부파일', 'ZIP'];
+  if (kind === 'attach') return ['첨부파일', 'ZIP', '정사영상'];
+  return ['SHP', LEGACY_LAYER_SHP, 'EXCEL', '첨부파일', 'ZIP', '정사영상'];
 }
 
 export type DataRequestFileType = (typeof DATA_REQUEST_FILE_TYPES)[number];
@@ -942,6 +943,127 @@ export async function submitExcelBinaryRequest(params: {
       error: e instanceof Error ? e.message : '엑셀 접수 실패',
     };
   }
+}
+
+/**
+ * 클라이언트 생성 첨부(PDF 등) 바이너리 접수 (fileType=첨부파일).
+ * 레이어 권한 없음 — 서약 성명 필수.
+ */
+export async function submitClientAttachmentRequest(params: {
+  pledgeName?: string;
+  userIp?: string;
+  tableKorName?: string;
+  /** file_layer — 예: work_unit (없으면 파일명) */
+  tableName?: string;
+  /** file_layer_key(관리번호) */
+  layerKey?: string;
+  fileName?: string;
+  fileBuffer?: Buffer;
+}) {
+  const user = await resolveSessionUser();
+  if (!user) return { success: false as const, error: 'Unauthorized' };
+
+  const nameErr = assertPledgeName(user.usrName, String(params.pledgeName ?? ''));
+  if (nameErr) return { success: false as const, error: nameErr };
+
+  const buf = params.fileBuffer;
+  if (!buf || buf.length === 0) {
+    return { success: false as const, error: '첨부 파일이 없습니다.' };
+  }
+  if (buf.length > 80 * 1024 * 1024) {
+    return { success: false as const, error: '파일이 너무 큽니다. (최대 80MB)' };
+  }
+
+  let entryName = String(params.fileName ?? '').trim() || 'download.pdf';
+  entryName = entryName.replace(/[/\\?%*:|"<>]/g, '_').slice(0, 200);
+  const tableName = String(params.tableName ?? '').trim();
+  const layerKey = String(params.layerKey ?? '').trim() || null;
+  const tableKorName =
+    String(params.tableKorName ?? '').trim() ||
+    (tableName === 'work_unit' ? '영상작업단위' : entryName);
+
+  try {
+    const packed = await createZipBufferFromMemoryEntries(
+      [{ entryName, data: buf }],
+      `${seoulCompactTimestampForZip()}_${entryName}.zip`
+    );
+    const saved = await writeZipAndInsert({
+      user,
+      userIp: normalizeClientIp(params.userIp),
+      fileType: '첨부파일',
+      layers: [
+        {
+          layer: tableName || entryName,
+          layerKor: tableKorName,
+          layerKey,
+        },
+      ],
+      zipBuffer: packed.zipBuffer,
+      zipName: packed.downloadFileName,
+      auth: LDA_AUTH_AUTO,
+    });
+    if (!saved.success) return saved;
+    return {
+      success: true as const,
+      fileGroupKey: saved.fileGroupKey,
+      auth: LDA_AUTH_AUTO,
+      immediateDownload: false,
+    };
+  } catch (e: unknown) {
+    return {
+      success: false as const,
+      error: e instanceof Error ? e.message : '첨부 접수 실패',
+    };
+  }
+}
+
+/**
+ * 비행기록부 등 — 저장 후 fl_key를 관리번호로 채움.
+ * 이미 file_layer_key가 있는 행은 절대 덮어쓰지 않음.
+ * 본인 요청·지정 file_group_key만.
+ */
+export async function fillDataRequestLayerKeyForGroups(params: {
+  fileGroupKeys?: number[];
+  layerKey?: string;
+}) {
+  const user = await resolveSessionUser();
+  if (!user) return { success: false as const, error: 'Unauthorized' };
+
+  const layerKey = String(params.layerKey ?? '').trim();
+  if (!layerKey) {
+    return { success: false as const, error: '관리번호가 필요합니다.' };
+  }
+  const keys = (Array.isArray(params.fileGroupKeys) ? params.fileGroupKeys : [])
+    .map((k) => Number(k))
+    .filter((k) => Number.isFinite(k) && k > 0);
+  if (keys.length === 0) {
+    return { success: true as const, updated: 0 };
+  }
+
+  try {
+    const { ensureDataRequestFileTable } = await import('@/service/ensureLayerAppTables');
+    await ensureDataRequestFileTable();
+  } catch {
+    /* best-effort */
+  }
+
+  const updated = await db
+    .update(dataRequestFile)
+    .set({ fileLayerKey: layerKey })
+    .where(
+      and(
+        inArray(dataRequestFile.fileGroupKey, keys),
+        eq(dataRequestFile.fileUserId, user.usrId),
+        eq(dataRequestFile.fileIsDel, false),
+        or(
+          sql`${dataRequestFile.fileLayerKey} IS NULL`,
+          eq(dataRequestFile.fileLayerKey, '')
+        )
+      )
+    )
+    .returning({ drfKey: dataRequestFile.drfKey });
+
+  return { success: true as const, updated: updated.length };
 }
 
 /** 시설목록 SHP 요청 접수 */
@@ -1848,21 +1970,23 @@ function resolveAerialAbs(rawPath: string): string | null {
 }
 
 /**
- * 파일관리자·도로대장/CAD·정사영상 등 경로 기반 파일 접수.
- * service-files 첨부(serEng)와 별도.
+ * 파일관리자·도로대장/CAD·영상(aerial) 등 경로 기반 파일 접수.
+ * service-files 첨부(serEng)와 별도. aerial도 첨부파일 종류·레이어명(file_unit) 사용.
  */
 export async function submitManagedPathRequest(params: {
   pledgeName?: string;
   userIp?: string;
   tableKorName?: string;
+  /** file_layer — aerial 기본 file_unit */
+  tableName?: string;
+  /** file_layer_key(관리번호) — aerial 예: fu_key */
+  layerKey?: string;
   source?: string;
   paths?: string[];
   zipName?: string;
 }) {
   const user = await resolveSessionUser();
   if (!user) return { success: false as const, error: 'Unauthorized' };
-  const nameErr = assertPledgeName(user.usrName, String(params.pledgeName ?? ''));
-  if (nameErr) return { success: false as const, error: nameErr };
 
   const source = String(params.source ?? '').trim() as ManagedPathSource;
   const allowed: ManagedPathSource[] = ['fileManager', 'roadDoc', 'roadCad', 'aerial'];
@@ -1877,14 +2001,40 @@ export async function submitManagedPathRequest(params: {
     return { success: false as const, error: '파일 경로가 필요합니다.' };
   }
 
+  const isRoadDocOrCad = source === 'roadDoc' || source === 'roadCad';
+  /** 업무자료는 DB 레이어 없음 — 서약 none·레이어명 열람자료(roadDoc)·관리번호(파일명) */
+  const roadDocLayerLabel = '열람자료(roadDoc)';
+  const auth: LayerDownloadAuthValue = isRoadDocOrCad
+    ? LDA_AUTH_NONE
+    : LDA_AUTH_AUTO;
+  const nameErr = assertPledgeUnlessNone(
+    user.usrName,
+    params.pledgeName,
+    auth
+  );
+  if (nameErr) return { success: false as const, error: nameErr };
+
+  const tableName =
+    String(params.tableName ?? '').trim() ||
+    (source === 'aerial'
+      ? 'file_unit'
+      : isRoadDocOrCad
+        ? roadDocLayerLabel
+        : '');
+  const layerKey =
+    String(params.layerKey ?? '').trim() ||
+    (isRoadDocOrCad && paths[0]
+      ? path.basename(paths[0].replace(/\\/g, '/'))
+      : '') ||
+    null;
   const tableKorName =
     String(params.tableKorName ?? '').trim() ||
     (source === 'aerial'
-      ? '정사영상'
+      ? '영상관리'
       : source === 'fileManager'
         ? '파일관리자'
-        : source === 'roadCad'
-          ? '도로 CAD'
+        : isRoadDocOrCad
+          ? roadDocLayerLabel
           : '도로대장');
 
   const entries: ZipFileEntry[] = [];
@@ -1962,7 +2112,7 @@ export async function submitManagedPathRequest(params: {
   );
 
   const fileType =
-    source === 'aerial' ? '정사영상' : entries.length > 1 || source === 'fileManager' ? 'ZIP' : '첨부파일';
+    entries.length > 1 || source === 'fileManager' ? 'ZIP' : '첨부파일';
 
   const saved = await writeZipAndInsert({
     user,
@@ -1970,15 +2120,24 @@ export async function submitManagedPathRequest(params: {
     fileType,
     layers: [
       {
-        layer: entries[0] ? path.basename(entries[0].entryName) : source,
+        layer:
+          tableName ||
+          (entries[0] ? path.basename(entries[0].entryName) : source),
         layerKor: tableKorName,
+        layerKey,
       },
     ],
     zipBuffer: packed.zipBuffer,
     zipName: packed.downloadFileName,
+    auth,
   });
   if (!saved.success) return saved;
-  return { success: true as const, fileGroupKey: saved.fileGroupKey };
+  return {
+    success: true as const,
+    fileGroupKey: saved.fileGroupKey,
+    auth,
+    immediateDownload: auth === LDA_AUTH_NONE,
+  };
 }
 
 /** 레이어 CAD 변환 잡 완료 후 서약 접수 (job 임시파일 → 데이터요청 ZIP) */

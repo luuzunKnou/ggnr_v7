@@ -6,6 +6,11 @@ import { Loader2 } from 'lucide-react'
 import { call } from '@/lib/api'
 import { dataRequestNavHref, withBasePath } from '@/lib/basePath'
 import { MAP_UI_Z } from '@/lib/mapUiZIndex'
+import { clampProgress } from '@/lib/dataRequestProgress'
+import type {
+  DataRequestProgressLine,
+  DataRequestProgressState,
+} from '@/lib/dataRequestProgress'
 import {
   Dialog,
   DialogContent,
@@ -25,6 +30,10 @@ export type SecurityPledgeSubmitResult = {
   immediateDownload?: boolean
 }
 
+export type SecurityPledgeSubmitContext = {
+  onProgress: (p: DataRequestProgressState) => void
+}
+
 type Props = {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -34,8 +43,11 @@ type Props = {
   mediaKorName?: string
   /** 제공 매체 전체 문구 — 있으면 mediaKorName 조합 대신 사용 (예: 첨부파일) */
   mediaLabel?: string
-  /** 동의 시 호출. pledgeName 전달. 성공 시 success true */
-  onSubmit: (pledgeName: string) => Promise<SecurityPledgeSubmitResult>
+  /** 동의 시 호출. pledgeName·진행 콜백 전달. 성공 시 success true */
+  onSubmit: (
+    pledgeName: string,
+    ctx: SecurityPledgeSubmitContext
+  ) => Promise<SecurityPledgeSubmitResult>
 }
 
 function buildDataRequestHref(fromPath: string): string {
@@ -77,12 +89,14 @@ export function SecurityPledgeModal({
   const [today, setToday] = useState('')
   const [pledgeName, setPledgeName] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [progress, setProgress] = useState<DataRequestProgressState | null>(null)
   const [contextLoading, setContextLoading] = useState(false)
 
   useEffect(() => {
     if (!open) {
       setPledgeName('')
       setSubmitting(false)
+      setProgress(null)
       setContextLoading(false)
       return
     }
@@ -137,6 +151,12 @@ export function SecurityPledgeModal({
   const showRegionLoading = contextLoading && !sggNm
   const canAgree = pledgeName.trim().length > 0 && !submitting && !contextLoading
 
+  const progressPct = useMemo(() => {
+    if (!progress) return 0
+    const { done, total } = clampProgress(progress.done, progress.total)
+    return Math.round((done / total) * 100)
+  }, [progress])
+
   const handleAgree = async () => {
     if (!canAgree) return
     const expected = usrName.trim()
@@ -150,8 +170,23 @@ export function SecurityPledgeModal({
       return
     }
     setSubmitting(true)
+    setProgress({ done: 0, total: 1 })
     try {
-      const result = await onSubmit(input)
+      const result = await onSubmit(input, {
+        onProgress: (p) => {
+          setProgress((prev) => {
+            const next = clampProgress(p.done, p.total)
+            const total =
+              next.total > 1 || !prev ? next.total : Math.max(prev.total, next.total)
+            const done = Math.min(total, next.done)
+            return {
+              done,
+              total,
+              message: p.message ?? prev?.message,
+            }
+          })
+        },
+      })
       if (!result.success) {
         window.alert(result.error ?? '접수에 실패했습니다.')
         return
@@ -174,6 +209,7 @@ export function SecurityPledgeModal({
       window.alert(e instanceof Error ? e.message : '접수에 실패했습니다.')
     } finally {
       setSubmitting(false)
+      setProgress(null)
     }
   }
 
@@ -284,25 +320,51 @@ export function SecurityPledgeModal({
           </div>
         </div>
 
-        <DialogFooter className="shrink-0 flex-row justify-end gap-2 border-t border-border px-5 py-3 sm:justify-end">
-          <button
-            type="button"
-            title="동의"
-            disabled={!canAgree}
-            onClick={() => void handleAgree()}
-            className="inline-flex h-8 cursor-pointer items-center rounded border border-primary bg-primary px-3 text-[12px] font-medium text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {submitting ? '처리 중…' : '동의'}
-          </button>
-          <button
-            type="button"
-            title="취소"
-            disabled={submitting}
-            onClick={() => onOpenChange(false)}
-            className="inline-flex h-8 cursor-pointer items-center rounded border border-border bg-background px-3 text-[12px] font-medium text-foreground hover:bg-muted disabled:opacity-50"
-          >
-            취소
-          </button>
+        <DialogFooter className="shrink-0 flex-row items-center justify-between gap-2 border-t border-border px-5 py-3 sm:justify-between">
+          <div className="min-w-0 flex-1 pr-2">
+            {submitting && progress ? (
+              <div
+                className="flex min-w-0 max-w-[16rem] items-center gap-2"
+                title={`${progress.done}/${progress.total}`}
+              >
+                <div
+                  className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
+                  role="progressbar"
+                  aria-valuenow={progressPct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <div
+                    className="h-full rounded-full bg-primary transition-[width] duration-300 ease-out"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+                <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                  {progress.done}/{progress.total}
+                </span>
+              </div>
+            ) : null}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              title="동의"
+              disabled={!canAgree}
+              onClick={() => void handleAgree()}
+              className="inline-flex h-8 cursor-pointer items-center rounded border border-primary bg-primary px-3 text-[12px] font-medium text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {submitting ? '처리 중…' : '동의'}
+            </button>
+            <button
+              type="button"
+              title="취소"
+              disabled={submitting}
+              onClick={() => onOpenChange(false)}
+              className="inline-flex h-8 cursor-pointer items-center rounded border border-border bg-background px-3 text-[12px] font-medium text-foreground hover:bg-muted disabled:opacity-50"
+            >
+              취소
+            </button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -319,10 +381,11 @@ export function dataRequestPageHref(fromPath?: string): string {
   )
 }
 
-/** fetch helper — basePath 반영 */
+/** fetch helper — JSON 또는 NDJSON(진행) 응답. basePath 반영 */
 export async function postDataRequestJson(
   apiPath: string,
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  opts?: { onProgress?: (p: DataRequestProgressState) => void }
 ): Promise<SecurityPledgeSubmitResult & Record<string, unknown>> {
   const res = await fetch(withBasePath(apiPath), {
     method: 'POST',
@@ -330,6 +393,10 @@ export async function postDataRequestJson(
     body: JSON.stringify(body),
     credentials: 'include',
   })
+  const contentType = String(res.headers.get('content-type') ?? '')
+  if (contentType.includes('ndjson')) {
+    return readDataRequestNdjson(res, opts?.onProgress)
+  }
   const data = (await res.json().catch(() => ({}))) as SecurityPledgeSubmitResult & {
     error?: string
   }
@@ -337,8 +404,85 @@ export async function postDataRequestJson(
     return {
       success: false,
       error: typeof data.error === 'string' ? data.error : '요청 실패',
-      code: (data as { code?: string }).code,
+      code: typeof data.code === 'string' ? data.code : undefined,
     }
   }
+  /** JSON(비스트림) 경로 — 스트림 진행이 없으므로 완료 시 1/1로 맞춤 */
+  opts?.onProgress?.({ done: 1, total: 1 })
   return data
+}
+
+async function readDataRequestNdjson(
+  res: Response,
+  onProgress?: (p: DataRequestProgressState) => void
+): Promise<SecurityPledgeSubmitResult & Record<string, unknown>> {
+  if (!res.body) {
+    return { success: false, error: '응답이 비어 있습니다.' }
+  }
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let final: SecurityPledgeSubmitResult & Record<string, unknown> | null = null
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const parts = buffer.split('\n')
+    buffer = parts.pop() ?? ''
+    for (const part of parts) {
+      const line = part.trim()
+      if (!line) continue
+      let parsed: DataRequestProgressLine
+      try {
+        parsed = JSON.parse(line) as DataRequestProgressLine
+      } catch {
+        continue
+      }
+      if (parsed.type === 'keepalive') continue
+      if (parsed.type === 'progress') {
+        const raw = parsed as DataRequestProgressLine & {
+          done?: number
+          total?: number
+          message?: string
+        }
+        const clamped = clampProgress(
+          Number(raw.done ?? 0),
+          Number(raw.total ?? 1)
+        )
+        onProgress?.({
+          done: clamped.done,
+          total: clamped.total,
+          message: raw.message,
+        })
+        continue
+      }
+      if (parsed.type === 'error') {
+        return { success: false, error: parsed.error || '요청 실패' }
+      }
+      if (parsed.type === 'done') {
+        final = {
+          success: parsed.success,
+          error: parsed.error,
+          code: parsed.code,
+          warning: parsed.warning,
+          fileGroupKey: parsed.fileGroupKey,
+          auth: parsed.auth,
+          immediateDownload: parsed.immediateDownload,
+        }
+      }
+    }
+  }
+
+  if (final) {
+    if (!final.success) {
+      return {
+        success: false,
+        error: typeof final.error === 'string' ? final.error : '요청 실패',
+        code: typeof final.code === 'string' ? final.code : undefined,
+      }
+    }
+    return final
+  }
+  return { success: false, error: res.ok ? '응답이 비어 있습니다.' : '요청 실패' }
 }

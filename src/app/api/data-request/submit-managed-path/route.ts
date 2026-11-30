@@ -20,7 +20,13 @@ export async function POST(req: NextRequest) {
         { status: result.error === 'Unauthorized' || result.error === 'Forbidden' ? 403 : 400 }
       );
     }
-    return NextResponse.json({ success: true, fileGroupKey: result.fileGroupKey });
+    return NextResponse.json({
+      success: true,
+      fileGroupKey: result.fileGroupKey,
+      auth: 'auth' in result ? result.auth : undefined,
+      immediateDownload:
+        'immediateDownload' in result ? result.immediateDownload : undefined,
+    });
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error('[data-request/submit-managed-path]', msg);
