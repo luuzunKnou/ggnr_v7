@@ -5,8 +5,12 @@ import { db } from '@/database/db';
 import {
   SF_STATUS_DRAFT,
   SF_STATUS_SUBMITTED,
+  SF_TYPE_SYSTEM_FEEDBACK,
   systemFeedback,
 } from '@/database/schema/system_feedback';
+import {
+  resolveSystemFeedbackType,
+} from '@/lib/systemFeedbackTypes';
 import { and, count, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import { getSessionUsrId } from '@/lib/auth/guard';
 import { isSuperUser } from '@/lib/auth/superUser';
@@ -22,6 +26,29 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
+/** type 컬럼 IF NOT EXISTS (이미 있으면 no-op) */
+async function ensureSystemFeedbackTypeColumn(): Promise<void> {
+  try {
+    await db.execute(
+      sql.raw(`
+        ALTER TABLE public.system_feedback
+        ADD COLUMN IF NOT EXISTS type varchar NOT NULL DEFAULT '${SF_TYPE_SYSTEM_FEEDBACK}'
+      `)
+    );
+    try {
+      await db.execute(
+        sql.raw(
+          `COMMENT ON COLUMN public.system_feedback.type IS '유형(SYSTEM_FEEDBACK|DATA_INCONVENIENCE_REQUEST)'`
+        )
+      );
+    } catch {
+      /* comment optional */
+    }
+  } catch {
+    /* best-effort */
+  }
+}
+
 export type SystemFeedbackListItem = {
   sfKey: number;
   usrId: string;
@@ -29,6 +56,7 @@ export type SystemFeedbackListItem = {
   systemKey: string | null;
   serviceEng: string | null;
   serviceKor: string | null;
+  type: string;
   status: string;
   gnmsSent: boolean;
   gnmsSentAt: string | null;
@@ -66,6 +94,7 @@ function toListItem(row: typeof systemFeedback.$inferSelect): SystemFeedbackList
     systemKey: row.systemKey,
     serviceEng: row.serviceEng,
     serviceKor: row.serviceKor,
+    type: String(row.type ?? SF_TYPE_SYSTEM_FEEDBACK).trim() || SF_TYPE_SYSTEM_FEEDBACK,
     status: row.status,
     gnmsSent: row.gnmsSent,
     gnmsSentAt: row.gnmsSentAt,
@@ -95,9 +124,14 @@ export async function createDraft(params: {
   systemKey?: string | null;
   serviceEng?: string | null;
   serviceKor?: string | null;
+  type?: string | null;
 } = {}) {
+  await ensureSystemFeedbackTypeColumn();
   const usrId = await requireUsrId();
   const usrName = emptyToNull(params.usrName) || usrId;
+  const serviceKor = emptyToNull(params.serviceKor);
+  const type =
+    emptyToNull(params.type) || resolveSystemFeedbackType(serviceKor);
   const now = nowIso();
   try {
     const [row] = await db
@@ -107,7 +141,8 @@ export async function createDraft(params: {
         usrName,
         systemKey: emptyToNull(params.systemKey),
         serviceEng: emptyToNull(params.serviceEng),
-        serviceKor: emptyToNull(params.serviceKor),
+        serviceKor,
+        type,
         contentHtml: '',
         status: SF_STATUS_DRAFT,
         gnmsSent: false,
@@ -132,8 +167,10 @@ export async function submit(params: {
   systemKey?: string | null;
   serviceEng?: string | null;
   serviceKor?: string | null;
+  type?: string | null;
   contentHtml?: string | null;
 }) {
+  await ensureSystemFeedbackTypeColumn();
   const usrId = await requireUsrId();
   const sfKey = Number(params.sfKey);
   if (!Number.isFinite(sfKey) || sfKey <= 0) throw new Error('유효하지 않은 신고 키입니다.');
@@ -156,6 +193,9 @@ export async function submit(params: {
     throw new Error('내용을 입력하세요.');
   }
 
+  const serviceKor = emptyToNull(params.serviceKor);
+  const type =
+    emptyToNull(params.type) || resolveSystemFeedbackType(serviceKor);
   const now = nowIso();
   try {
     const [row] = await db
@@ -164,7 +204,8 @@ export async function submit(params: {
         usrName: emptyToNull(params.usrName) || existing.usrName,
         systemKey: emptyToNull(params.systemKey) ?? existing.systemKey,
         serviceEng: emptyToNull(params.serviceEng),
-        serviceKor: emptyToNull(params.serviceKor),
+        serviceKor,
+        type,
         contentHtml,
         status: SF_STATUS_SUBMITTED,
         sfUpdateDate: now,
@@ -265,6 +306,7 @@ export async function list(
     q?: string;
   } = {}
 ) {
+  await ensureSystemFeedbackTypeColumn();
   const usrId = await requireUsrId();
   let limit = typeof params.limit === 'number' && params.limit > 0 ? params.limit : 50;
   if (limit > 200) limit = 200;
