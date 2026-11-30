@@ -9,6 +9,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "fs"
 import { join } from "path"
 import { unstable_noStore as noStore } from "next/cache"
 import { getGeoServerInternalBase } from "@/lib/geoserverUrl"
+import { buildFeatureListReportBuffer } from "@/service/featureListReportExcel"
 
 /** package.json 이 있는 디렉터리를 프로젝트 루트로 사용 (Next 등에서 cwd 가 달라도 동작) */
 function getProjectRoot(): string {
@@ -216,6 +217,18 @@ export function getSystemKorName(): string {
   return name || "공간정보 통합관리 플랫폼"
 }
 
+/** runtime.env 의 SYSTEM_NAME / SYSTEM_KOR_NAME (GNMS 전송 등). UI 표시용 아님 */
+export function getSystemIdentity(_params?: unknown): {
+  systemName: string
+  systemKorName: string
+} {
+  const vars = getRuntimeEnvVars()
+  return {
+    systemName: vars.SYSTEM_NAME?.trim() ?? "",
+    systemKorName: vars.SYSTEM_KOR_NAME?.trim() || getSystemKorName(),
+  }
+}
+
 /**
  * common.runtime.env / 프로젝트 runtime.env 의 GNMS_URL.
  * 예: `host:3000` 또는 `http://dggs.kr/gnms` (없으면 빈 문자열)
@@ -398,6 +411,8 @@ export function getMapConfig(_params?: unknown): {
   OPENAI_API_KEY: string
   SAFEMAP_API_KEY: string
   SAFETYDATA_API_KEY: string
+  /** 한강홍수통제소(HRFCO) — 침수현황 클라이언트 직접 호출 */
+  FLOOD_API_KEY: string
   DATA_PORTAL_KEY: string
   dataPotalKey: string
   KAKAO_MAP_API_KEY: string
@@ -416,6 +431,7 @@ export function getMapConfig(_params?: unknown): {
     OPENAI_API_KEY: '',
     SAFEMAP_API_KEY: '',
     SAFETYDATA_API_KEY: '',
+    FLOOD_API_KEY: '',
     DATA_PORTAL_KEY: '',
     dataPotalKey: '',
     KAKAO_MAP_API_KEY: '',
@@ -446,6 +462,7 @@ export function getMapConfig(_params?: unknown): {
       OPENAI_API_KEY: vars.OPENAI_API_KEY?.trim() ?? '',
       SAFEMAP_API_KEY: safemapKey,
       SAFETYDATA_API_KEY: vars.SAFETYDATA_API_KEY?.trim() ?? '',
+      FLOOD_API_KEY: vars.FLOOD_API_KEY?.trim() ?? '',
       DATA_PORTAL_KEY: dataPortalKey,
       dataPotalKey: dataPortalKey,
       KAKAO_MAP_API_KEY: vars.KAKAO_MAP_API_KEY?.trim() ?? '',
@@ -500,6 +517,155 @@ export function getLandLinkageConfig(_params?: unknown): {
 /** runtime.env 시군구 코드. 법정동·행정동 코드 목록 필터에 사용 */
 export function getSggCode(_params?: unknown): { sggCode: string } {
   return { sggCode: getRuntimeEnvVars().SGG_CODE?.trim() ?? "" }
+}
+
+/**
+ * runtime.env SERVICE_COORDINATE (EPSG:5181, `x, y`).
+ * 없거나 파싱 실패 시 null.
+ */
+export function getServiceCoordinate5181(_params?: unknown): {
+  x: number
+  y: number
+} | null {
+  const raw = getRuntimeEnvVars().SERVICE_COORDINATE?.trim() ?? ""
+  if (!raw) return null
+  const m = raw.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/)
+  if (!m) return null
+  const x = Number(m[1])
+  const y = Number(m[2])
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null
+  return { x, y }
+}
+
+/**
+ * 지도 중심이 public_layer.sgg 밖이면 이동 좌표(EPSG:3857)를 반환.
+ * - SERVICE_COORDINATE 있으면 그 좌표(5181→3857)
+ * - 없으면 sgg 도형 중심
+ * 안이면 move=false.
+ */
+export async function resolveServiceMapFocus(params?: {
+  x3857?: number
+  y3857?: number
+}): Promise<{
+  move: boolean
+  center3857?: [number, number]
+  source?: "service" | "sgg"
+}> {
+  noStore()
+  const x3857 = Number(params?.x3857)
+  const y3857 = Number(params?.y3857)
+  if (!Number.isFinite(x3857) || !Number.isFinite(y3857)) {
+    return { move: false }
+  }
+
+  const { db } = await import("@/database/db")
+  const { sql } = await import("drizzle-orm")
+
+  const esc = (v: string) => String(v ?? "").replace(/'/g, "''")
+  const schema = "public_layer"
+  const table = "sgg"
+
+  let exists = false
+  try {
+    const ex = await db.execute(
+      sql.raw(
+        `SELECT to_regclass('${esc(schema)}.${esc(table)}') IS NOT NULL AS ok`
+      )
+    )
+    exists = (ex.rows?.[0] as { ok?: boolean } | undefined)?.ok === true
+  } catch {
+    exists = false
+  }
+  if (!exists) return { move: false }
+
+  let geomCol = "geom"
+  let srid = 5181
+  try {
+    const meta = await db.execute(
+      sql.raw(
+        `SELECT f_geometry_column AS name, COALESCE(srid, 0)::int AS srid
+         FROM geometry_columns
+         WHERE f_table_schema = '${esc(schema)}' AND f_table_name = '${esc(table)}'
+         LIMIT 1`
+      )
+    )
+    const row = meta.rows?.[0] as { name?: string; srid?: number } | undefined
+    if (row?.name) geomCol = String(row.name).trim()
+    const s = Number(row?.srid) || 0
+    if (s > 0) srid = s
+  } catch {
+    /* default geom/5181 */
+  }
+
+  const g = `"${geomCol.replace(/"/g, '""')}"`
+  const stamped = `ST_MakeValid(ST_SetSRID(${g}, ${srid}))`
+  const pt = `ST_Transform(ST_SetSRID(ST_MakePoint(${x3857}, ${y3857}), 3857), ${srid})`
+
+  let inside = false
+  let sggCx3857: number | null = null
+  let sggCy3857: number | null = null
+  try {
+    const res = await db.execute(
+      sql.raw(
+        `WITH sgg AS (
+           SELECT ${stamped} AS g
+           FROM "${schema}"."${table}"
+           WHERE ${g} IS NOT NULL
+         )
+         SELECT
+           EXISTS (
+             SELECT 1 FROM sgg WHERE ST_Contains(g, ${pt})
+           ) AS inside,
+           ST_X(ST_Transform(ST_Centroid(ST_UnaryUnion(ST_Collect(g))), 3857)) AS cx,
+           ST_Y(ST_Transform(ST_Centroid(ST_UnaryUnion(ST_Collect(g))), 3857)) AS cy
+         FROM sgg`
+      )
+    )
+    const row = res.rows?.[0] as
+      | { inside?: boolean; cx?: unknown; cy?: unknown }
+      | undefined
+    inside = row?.inside === true
+    const cx = Number(row?.cx)
+    const cy = Number(row?.cy)
+    if (Number.isFinite(cx) && Number.isFinite(cy)) {
+      sggCx3857 = cx
+      sggCy3857 = cy
+    }
+  } catch {
+    return { move: false }
+  }
+
+  if (inside) return { move: false }
+
+  const service = getServiceCoordinate5181()
+  if (service) {
+    try {
+      const res = await db.execute(
+        sql.raw(
+          `SELECT
+             ST_X(ST_Transform(ST_SetSRID(ST_MakePoint(${service.x}, ${service.y}), 5181), 3857)) AS cx,
+             ST_Y(ST_Transform(ST_SetSRID(ST_MakePoint(${service.x}, ${service.y}), 5181), 3857)) AS cy`
+        )
+      )
+      const row = res.rows?.[0] as { cx?: unknown; cy?: unknown } | undefined
+      const cx = Number(row?.cx)
+      const cy = Number(row?.cy)
+      if (Number.isFinite(cx) && Number.isFinite(cy)) {
+        return { move: true, center3857: [cx, cy], source: "service" }
+      }
+    } catch {
+      /* fall through to sgg center */
+    }
+  }
+
+  if (sggCx3857 != null && sggCy3857 != null) {
+    return {
+      move: true,
+      center3857: [sggCx3857, sggCy3857],
+      source: "sgg",
+    }
+  }
+  return { move: false }
 }
 
 const SAFETYDATA_DSSP_IF_00117 = "https://www.safetydata.go.kr/V2/api/DSSP-IF-00117"
@@ -672,6 +838,56 @@ export function getIndexSliderImages(projectName: string): string[] {
     else out.push("")
   }
   return out
+}
+
+export type IndexSliderSlideText = { title: string; content: string }
+
+function resolveIndexSliderSlidesPath(): string {
+  const cwd = typeof process !== "undefined" ? process.cwd() : ""
+  const fromPackage = getProjectRoot()
+  const roots = [cwd, fromPackage].filter(Boolean)
+  const seen = new Set<string>()
+  for (const root of roots) {
+    const n = root?.replace(/\\/g, "/")
+    if (!n || seen.has(n)) continue
+    seen.add(n)
+    const p = join(root, "src", "config", "indexSliderSlides.json")
+    if (existsSync(p)) return p
+  }
+  return join(fromPackage || cwd, "src", "config", "indexSliderSlides.json")
+}
+
+function normalizeIndexSliderSlides(raw: unknown): IndexSliderSlideText[] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .map((item) => {
+      if (!item || typeof item !== "object") return null
+      const o = item as Record<string, unknown>
+      const title = typeof o.title === "string" ? o.title.trim() : ""
+      const content = typeof o.content === "string" ? o.content.trim() : ""
+      if (!title && !content) return null
+      return { title, content }
+    })
+    .filter((x): x is IndexSliderSlideText => x != null)
+}
+
+/**
+ * INDEX ParcelSlider 제목·설명.
+ * src/config/indexSliderSlides.json — 프로젝트 키 일치 시 해당 배열, 없으면 default.
+ */
+export function getIndexSliderSlides(projectName?: string): IndexSliderSlideText[] {
+  noStore()
+  const name = (projectName ?? process.env.GGNR_PROJECT ?? "").trim()
+  const path = resolveIndexSliderSlidesPath()
+  if (!existsSync(path)) return []
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf-8")) as Record<string, unknown>
+    const projectSlides = name ? normalizeIndexSliderSlides(parsed[name]) : []
+    if (projectSlides.length > 0) return projectSlides
+    return normalizeIndexSliderSlides(parsed.default)
+  } catch {
+    return []
+  }
 }
 
 /**
@@ -1205,6 +1421,12 @@ export type SerConfigLayerRule = {
   url_property?: string | null
 }
 
+export type SerRemarkItem = {
+  func_type?: string | null
+  func_content?: string | null
+  func_desc?: string | null
+}
+
 export type SerConfigItem = {
   ser_menu: string | null
   ser_cat: string | null
@@ -1223,6 +1445,8 @@ export type SerConfigItem = {
   ser_svg: string | null
   /** 지도 식별 시 패널 열림 + 레이어별 동작 (예: open_scan) */
   ser_layers?: SerConfigLayerRule[] | null
+  /** 기능 UI·설명 (보고서 엑셀용). main/extra + 내용·설명 */
+  ser_remark?: SerRemarkItem[] | null
 }
 
 /**
@@ -1249,27 +1473,99 @@ export function saveServiceList(params: { ser: SerConfigItem[] }): { saved: numb
   if (!Array.isArray(ser)) {
     throw new Error("ser 배열이 필요합니다.")
   }
-  const normalized = ser.map((s) => ({
-    ser_menu: s.ser_menu ?? null,
-    ser_cat: s.ser_cat ?? null,
-    ser_kor: s.ser_kor ?? null,
-    ser_eng: s.ser_eng ?? null,
-    ser_type: s.ser_type ?? null,
-    ser_work_type: s.ser_work_type ?? null,
-    ser_is_private: s.ser_is_private ?? null,
-    ser_has_contents: s.ser_has_contents ?? null,
-    ser_has_file: s.ser_has_file ?? null,
-    ser_data_table: s.ser_data_table ?? null,
-    ser_data_query: s.ser_data_query ?? null,
-    ser_idx: s.ser_idx ?? null,
-    ser_url: s.ser_url ?? null,
-    ser_is_del: s.ser_is_del ?? null,
-    ser_svg: s.ser_svg ?? null,
-  }))
+  // UI가 ser_remark/ser_layers 를 안 보내면 기존 파일 값 유지
+  const prevByEng = new Map<string, SerConfigItem>()
+  try {
+    const prev = getServiceList().ser
+    for (const p of prev) {
+      const eng = (p.ser_eng ?? "").trim()
+      if (eng) prevByEng.set(eng, p)
+    }
+  } catch {
+    /* ignore */
+  }
+  const normalized = ser.map((s) => {
+    const eng = (s.ser_eng ?? "").trim()
+    const prev = eng ? prevByEng.get(eng) : undefined
+    const row: SerConfigItem = {
+      ser_menu: s.ser_menu ?? null,
+      ser_cat: s.ser_cat ?? null,
+      ser_kor: s.ser_kor ?? null,
+      ser_eng: s.ser_eng ?? null,
+      ser_type: s.ser_type ?? null,
+      ser_work_type: s.ser_work_type ?? null,
+      ser_is_private: s.ser_is_private ?? null,
+      ser_has_contents: s.ser_has_contents ?? null,
+      ser_has_file: s.ser_has_file ?? null,
+      ser_data_table: s.ser_data_table ?? null,
+      ser_data_query: s.ser_data_query ?? null,
+      ser_idx: s.ser_idx ?? null,
+      ser_url: s.ser_url ?? null,
+      ser_is_del: s.ser_is_del ?? null,
+      ser_svg: s.ser_svg ?? prev?.ser_svg ?? null,
+    }
+    if (Array.isArray(s.ser_layers)) row.ser_layers = s.ser_layers
+    else if (Array.isArray(prev?.ser_layers)) row.ser_layers = prev!.ser_layers
+    if (s.ser_remark === null) row.ser_remark = null
+    else if (Array.isArray(s.ser_remark)) {
+      row.ser_remark = s.ser_remark.map((r) => ({
+        func_type: r?.func_type ?? null,
+        func_content: r?.func_content ?? null,
+        func_desc: r?.func_desc ?? null,
+      }))
+    } else if (prev && "ser_remark" in prev) {
+      row.ser_remark = prev.ser_remark ?? null
+    }
+    return row
+  })
   const content = JSON.stringify({ ser: normalized }, null, 2)
   const serviceListPath = resolveConfigPath("serviceList.config")
   writeFileSync(serviceListPath, content, "utf-8")
   return { saved: normalized.length }
+}
+
+/**
+ * 현재 프로젝트 ENABLED_SYSTEMS 기준 기능 목록 보고서 엑셀 (base64).
+ * 시트: 시스템별 기능목록 / 기능목록별 설명
+ * — 메인 포털(index: 공지·자료실·데이터요청)은 ENABLED_SYSTEMS 에 없어도 포함.
+ */
+export function exportFeatureListReport(_params?: unknown): {
+  fileName: string
+  base64: string
+} {
+  noStore()
+  const { systems: enabled } = getSystemList()
+  const systems = [...enabled]
+  if (!systems.some((s) => (s.sys_key ?? "").trim() === "index")) {
+    const indexSys = getSystemListAll().systems.find(
+      (s) => (s.sys_key ?? "").trim() === "index"
+    )
+    if (indexSys) {
+      const disabled = getDisabledServiceEngSet()
+      systems.unshift({
+        ...indexSys,
+        serviceList: (indexSys.serviceList ?? []).filter(
+          (eng) => !disabled.has(String(eng).trim())
+        ),
+      })
+    }
+  }
+  const { ser } = getServiceList()
+  const projectId = (process.env.GGNR_PROJECT ?? "").trim() || "project"
+  const { buffer, fileName } = buildFeatureListReportBuffer({
+    systems: systems.map((s) => ({
+      sys_key: s.sys_key,
+      sys_kor: s.sys_kor ?? null,
+      serviceList: Array.isArray(s.serviceList) ? s.serviceList : [],
+    })),
+    services: ser.map((s) => ({
+      ser_kor: s.ser_kor,
+      ser_eng: s.ser_eng,
+      ser_remark: s.ser_remark ?? null,
+    })),
+    projectId,
+  })
+  return { fileName, base64: buffer.toString("base64") }
 }
 
 /** runtime.env ENABLED_SYSTEMS 원문 (필지분석 시설 카탈로그 필터) */

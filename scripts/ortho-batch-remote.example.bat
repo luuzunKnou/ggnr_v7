@@ -1,6 +1,6 @@
 @echo off
 setlocal
-cd /d D:\workspace\ggnr_v7
+cd /d D:\20260608 ggnr_v7
 if errorlevel 1 (
   echo [ERROR] cannot cd to project
   pause

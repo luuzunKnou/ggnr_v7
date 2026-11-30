@@ -38,6 +38,7 @@ import {
   ELEVATION_SPLIT_LAYER_NAMES,
   elevationSplitKindFromLayerName,
 } from '@/lib/geoserverStyles/elevationContourStyle';
+import { buildSpfFacCss, SPF_FAC_LAYER_NAME } from '@/lib/geoserverStyles/spfFacStyle';
 import { normalizeDefineTableSource, dedupeDefineLayerTablesByName } from '@/lib/defineLayerTablesNormalize';
 import {
   getDefineLayerCodeWriteFilePath,
@@ -1114,8 +1115,10 @@ const LAYER_TEMP_TABLE_NAME_RE = /^_(cmp_|sync_|rctmp_)/i;
 /**
  * layer, public_layer 스키마의 geometry 테이블 목록 조회
  * 백업용 `…_BAK`, `…_BAK20260423` 형태 테이블은 레이어 목록·발행 UI에서 제외
+ * includeAttributeTables=true 이면 geometry 없는 BASE TABLE도 geometryColumn=null 로 포함
+ * (데이터조회·레이어관리용. GeoServer 발행 등 기본 호출은 geom만)
  */
-export async function getLayerTableList() {
+export async function getLayerTableList(params?: { includeAttributeTables?: boolean }) {
   try {
     const result = await db.execute(
       sql`
@@ -1128,7 +1131,7 @@ export async function getLayerTableList() {
     const tables = (result.rows as Array<{
       f_table_schema: string;
       f_table_name: string;
-      f_geometry_column: string;
+      f_geometry_column: string | null;
     }>)
       .map((r) => ({
         schema: r.f_table_schema,
@@ -1140,6 +1143,39 @@ export async function getLayerTableList() {
           !LAYER_BACKUP_TABLE_NAME_RE.test(String(r.table ?? '')) &&
           !LAYER_TEMP_TABLE_NAME_RE.test(String(r.table ?? ''))
       );
+
+    if (params?.includeAttributeTables) {
+      const geomKeys = new Set(
+        tables.map((t) => `${String(t.schema).toLowerCase()}:${String(t.table).toLowerCase()}`)
+      );
+      const attrResult = await db.execute(
+        sql`
+          SELECT table_schema AS f_table_schema, table_name AS f_table_name
+          FROM information_schema.tables
+          WHERE table_schema IN ('layer', 'public_layer')
+            AND table_type = 'BASE TABLE'
+          ORDER BY table_schema, table_name
+        `
+      );
+      for (const r of attrResult.rows as Array<{
+        f_table_schema: string;
+        f_table_name: string;
+      }>) {
+        const schema = r.f_table_schema;
+        const table = r.f_table_name;
+        if (LAYER_BACKUP_TABLE_NAME_RE.test(String(table ?? ''))) continue;
+        if (LAYER_TEMP_TABLE_NAME_RE.test(String(table ?? ''))) continue;
+        const key = `${String(schema).toLowerCase()}:${String(table).toLowerCase()}`;
+        if (geomKeys.has(key)) continue;
+        geomKeys.add(key);
+        tables.push({ schema, table, geometryColumn: null });
+      }
+      tables.sort((a, b) => {
+        const s = String(a.schema).localeCompare(String(b.schema));
+        return s !== 0 ? s : String(a.table).localeCompare(String(b.table));
+      });
+    }
+
     return { success: true, tables };
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
@@ -1931,9 +1967,15 @@ export async function updateGeoServerStyle(params: {
   const thematicLabel = (styleProps.labelField ?? '').includes('layer_korname');
 
   try {
-    const serverFormat = await readGeoServerStyleFormat(baseUrl, name);
-    const format =
-      params.format === 'sld' ? 'sld' : params.format === 'css' ? 'css' : serverFormat === 'css' ? 'css' : 'sld';
+    // 저장은 기존 format만 유지. CSS↔SLD 전환은 setGeoServerStyleFormat(형식 버튼)만.
+    const locked =
+      (await readGeoServerStyleFormat(baseUrl, name)) ?? readDiskStyleFormat(name);
+    const format: 'css' | 'sld' =
+      locked === 'css' || locked === 'sld'
+        ? locked
+        : params.format === 'css'
+          ? 'css'
+          : 'sld';
 
     // SLD: GeoServer 라이브 본문을 패치 (낡은 CSS sidecar → SLD 재변환으로 Web 수정을 덮지 않음)
     if (format === 'sld') {
@@ -2058,7 +2100,9 @@ function readDiskStyleFormat(name: string): 'css' | 'sld' | null {
   }
 }
 
-/** 형식 변경 뒤에 CSS 본문이 스타일 폴더에 남으면 지오서버가 설정을 다시 CSS로 저장한다. */
+/** 형식 변경 뒤에 CSS 본문이 스타일 폴더에 남으면 지오서버가 설정을 다시 CSS로 저장한다.
+ * allowFormatChange: 형식 버튼(setGeoServerStyleFormat)만 true. 그 외 경로에서 CSS↔SLD 전환 금지.
+ */
 async function commitGeoServerStyle(args: {
   baseUrl: string;
   workspace: string;
@@ -2067,6 +2111,7 @@ async function commitGeoServerStyle(args: {
   format: 'css' | 'sld';
   body: string;
   cssBody: string;
+  allowFormatChange?: boolean;
 }): Promise<{ success: true; format: 'css' | 'sld' } | { success: false; error: string }> {
   // GeoServer CSS→SLD 변환이 file:/D:/… 로컬 경로를 넣어도, 저장·배포는 /www/symbol/… 만 쓴다
   const rawBody = args.format === 'sld' ? formatSldXml(args.body) : args.body;
@@ -2075,6 +2120,13 @@ async function commitGeoServerStyle(args: {
   const contentType = STYLE_FORMAT_CONTENT[args.format];
   const current = await readGeoServerStyleFormat(args.baseUrl, args.styleName);
   const disk = readDiskStyleFormat(args.styleName);
+  const locked = current ?? disk;
+  if (locked && locked !== args.format && !args.allowFormatChange) {
+    return {
+      success: false,
+      error: `스타일 형식(${locked.toUpperCase()})을 ${args.format.toUpperCase()}로 바꾸려면 스타일 수정의 형식 버튼을 사용하세요.`,
+    };
+  }
   if (current !== args.format || disk !== args.format) {
     const replaced = await recreateGeoServerStyle(
       args.baseUrl,
@@ -2315,6 +2367,7 @@ export async function setGeoServerStyleFormat(params: {
         format: 'sld',
         body: sldBody,
         cssBody: '',
+        allowFormatChange: true,
       });
     }
 
@@ -2332,6 +2385,7 @@ export async function setGeoServerStyleFormat(params: {
       format,
       body,
       cssBody,
+      allowFormatChange: true,
     });
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
@@ -2394,6 +2448,16 @@ export async function putGeoServerCssStyle(params: {
       if (!(postRes.status === 403 && /already exists/i.test(text))) {
         return { success: false, error: `스타일 생성 실패: ${postRes.status} ${text}` };
       }
+    }
+
+    const locked =
+      (await readGeoServerStyleFormat(baseUrl, name)) ?? readDiskStyleFormat(name);
+    if (locked === 'sld') {
+      return {
+        success: false,
+        error:
+          'SLD 스타일은 CSS 업로드로 바꿀 수 없습니다. 형식 전환은 스타일 수정의 형식 버튼을 사용하세요.',
+      };
     }
 
     const putRes = await geoserverFetch(baseUrl, `/rest/styles/${encodeURIComponent(name)}`, {
@@ -3391,6 +3455,27 @@ export async function applyDefaultStyleToLayer(params: {
       );
       if (!renderRes.ok) return { success: false, error: renderRes.error, uploaded: true };
       return elevRes;
+    }
+
+    /* spf_fac — geom 점·선 혼재, 시설 type 속성으로 스타일 분기 */
+    if (layerName === SPF_FAC_LAYER_NAME) {
+      const cssBody = buildSpfFacCss();
+      const spfRes = await uploadElevationCssStyle({
+        url: baseUrl,
+        workspace,
+        layerName,
+        cssBody,
+        linkIfLayerExists: true,
+      });
+      if (!spfRes.success) return spfRes;
+      const renderRes = await verifyLayerStyleRender(
+        baseUrl,
+        workspace,
+        layerName,
+        ftInfo.latLonBoundingBox
+      );
+      if (!renderRes.ok) return { success: false, error: renderRes.error, uploaded: true };
+      return spfRes;
     }
 
     if (await geoServerStyleExists(baseUrl, layerName)) {

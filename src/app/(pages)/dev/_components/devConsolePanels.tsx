@@ -1,11 +1,11 @@
-import type { ReactNode } from "react"
+import { Suspense, type ReactNode } from "react"
 import { Settings, Database, Wrench, GitBranch, BarChart3, Box, Book } from "lucide-react"
 import { DbManagerContent } from "./DbManagerContent"
 import { SystemListManager } from "./SystemListManager"
 import { ServiceListManager } from "./ServiceListManager"
 import { LayerManagerContent } from "./LayerManagerContent"
-import { LayerCompareContent } from "./layerCompare/LayerCompareContent"
 import { DataHistoryManagerContent } from "./DataHistoryManagerContent"
+import { DataRequestApproveClient } from "@/app/(pages)/data-request-approve/DataRequestApproveClient"
 import { GeoserverManagerContent } from "./GeoserverManagerContent"
 import { LasFileUploaderContent } from "./LasFileUploaderContent"
 import { ShpFileUploaderContent } from "./ShpFileUploaderContent"
@@ -22,6 +22,7 @@ import { UserManager } from "./UserManager"
 import { SignUpApprove } from "./SignUpApprove"
 import { UserMgmtHistory } from "./UserMgmtHistory"
 import { UserAccessStats } from "./UserAccessStats"
+import { KrasPiiAccessHub } from "./KrasPiiAccessHub"
 import { RuntimeEnvEditor } from "./RuntimeEnvEditor"
 import { SystemControlContent } from "./SystemControlContent"
 import { ProjectComposeManager } from "./ProjectComposeManager"
@@ -50,6 +51,7 @@ export const DEV_MENU_GROUPS: readonly AdminConsoleMenuGroup[] = [
       "userManager",
       "permissionFeature",
       "accessRequestQueue",
+      "landLinkageQueryLog",
       "systemVar",
       "systemControl",
       "projectCompose",
@@ -61,8 +63,8 @@ export const DEV_MENU_GROUPS: readonly AdminConsoleMenuGroup[] = [
     icon: Database,
     menuIds: [
       "layerManager",
-      "layerCompare",
       "dataHistoryManager",
+      "dataRequestApprove",
       "orthophotoManager",
       "indexOrientation",
       "dataFileUploader",
@@ -111,7 +113,7 @@ export const DEV_MENU_GROUPS: readonly AdminConsoleMenuGroup[] = [
   },
   {
     id: "manualList",
-    label: "메뉴얼 목록",
+    label: "매뉴얼 목록",
     icon: Book,
     menuIds: ["installManual", "baseDataManual"],
   },
@@ -169,12 +171,14 @@ export function getDevMenuDescription(menuId: string): string {
       return "계정 생성·변경·삭제 등 사용자 관리 이력을 조회합니다."
     case "userPermHistory":
       return "권한 부여·변경 이력 조회 (구현 예정)"
+    case "landLinkageQueryLog":
+      return "KRAS 조회 이력과 사용자별 개인정보 원문 열람 권한을 관리합니다."
     case "layerManager":
       return "레이어 목록·SHP/Excel 업데이트 이력·설정(Layer/Field/Code)·오류수정 및 SHP·Excel 업로드 진입 화면입니다."
-    case "layerCompare":
-      return "기준 DB 레이어와 첨부 파일의 구조(컬럼·건수·도형·좌표계)를 비교하고, 맞춰진 데이터의 값 차이를 봅니다. 반영 없이 엑셀만 제공합니다."
     case "dataHistoryManager":
       return "지도·SHP·Excel 데이터 변경·조회·내보내기 이력을 한곳에서 검색·조회합니다."
+    case "dataRequestApprove":
+      return "보안서약 후 접수된 데이터 요청을 승인·반려합니다."
     case "systemVar":
       return "현재 프로젝트 runtime.env (GGNR_PROJECT) 를 표에서 바로 편집합니다."
     case "systemControl":
@@ -264,6 +268,12 @@ export function renderDevMenuContent(menuId: string): ReactNode {
           <UserMgmtHistory />
         </div>
       )
+    case "landLinkageQueryLog":
+      return (
+        <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+          <KrasPiiAccessHub />
+        </div>
+      )
     case "userManager":
       return (
         <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
@@ -284,16 +294,22 @@ export function renderDevMenuContent(menuId: string): ReactNode {
           <LayerManagerContent />
         </div>
       )
-    case "layerCompare":
-      return (
-        <div className="flex flex-col overflow-hidden min-h-0 h-[calc(100vh-14rem)]">
-          <LayerCompareContent />
-        </div>
-      )
     case "dataHistoryManager":
       return (
         <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
           <DataHistoryManagerContent />
+        </div>
+      )
+    case "dataRequestApprove":
+      return (
+        <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+          <Suspense
+            fallback={
+              <div className="py-8 text-center text-sm text-muted-foreground">불러오는 중…</div>
+            }
+          >
+            <DataRequestApproveClient embedded />
+          </Suspense>
         </div>
       )
     case "systemVar":

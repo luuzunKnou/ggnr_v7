@@ -1,6 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  parseServiceFileDownloadToPledge,
+  requestAttachmentPledge,
+} from '@/app/(pages)/_components/securityPledge/attachmentPledgeGate';
 import { appFetch, withBasePath } from '@/lib/basePath';
 import { encodeServiceFileDataPathB64 } from '@/lib/serviceFileData';
 
@@ -68,8 +72,10 @@ export function serviceFileDataZipDownloadUrl(
   return withBasePath(`/api/service-files/download-zip?${qs.toString()}`);
 }
 
-/** 동일 출처 인증 쿠키가 포함된 GET으로 파일 다운로드 트리거 */
+/** 동일 출처 인증 쿠키가 포함된 GET으로 파일 다운로드 트리거 (첨부 API는 보안서약 경유) */
 export function triggerServiceFileDownload(url: string, fileName: string): void {
+  const pledge = parseServiceFileDownloadToPledge(url, fileName);
+  if (pledge && requestAttachmentPledge(pledge)) return;
   const a = document.createElement('a');
   a.href = url;
   a.download = fileName;
@@ -125,11 +131,23 @@ export function useServiceFileData(params: {
    * 기본 true — 표준 상세 등 용량 표시 화면.
    */
   includeMeta?: boolean;
-}): { files: ServiceFileDataRow[]; loading: boolean; error: string | null } {
+}): {
+  files: ServiceFileDataRow[];
+  loading: boolean;
+  error: string | null;
+  /** 서버 삭제 성공 후 로컬 목록만 갱신 (전체 재조회 없음) */
+  removeFile: (fileName: string) => void;
+} {
   const [files, setFiles] = useState<ServiceFileDataRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const includeMeta = params.includeMeta !== false;
+
+  const removeFile = useCallback((fileName: string) => {
+    const name = String(fileName ?? '').trim();
+    if (!name) return;
+    setFiles((prev) => prev.filter((f) => f.name !== name));
+  }, []);
 
   useEffect(() => {
     const ser = params.serEng.trim();
@@ -191,7 +209,7 @@ export function useServiceFileData(params: {
     includeMeta,
   ]);
 
-  return { files, loading, error };
+  return { files, loading, error, removeFile };
 }
 
 export type ServiceFileChunkUploadState = {

@@ -2,7 +2,11 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Loader2 } from 'lucide-react';
-import { COORDINATE_SYSTEM_OPTIONS, type AddressInfoPanelProps } from './shared';
+import {
+  COORDINATE_SYSTEM_OPTIONS,
+  openExternalMapByAddress,
+  type AddressInfoPanelProps,
+} from './shared';
 import { transformCoordinate } from '../services/coordinateService';
 import {
   fetchBuildingRegisterDetail,
@@ -24,6 +28,7 @@ import { withBasePath } from '@/lib/basePath';
 import { formatAddressStripSidoSigungu } from '@/lib/formatAddressStripAdmin';
 import { copyTextToClipboard } from '@/lib/utils';
 import { findRoadAddressByJibun, getAddressFromCoord } from '../addressSearch/vworldAddressSearch';
+import { prefetchClientMachineIp } from '@/lib/clientMachineIp';
 
 function canCopyAddress(value: string | null | undefined): boolean {
   const t = String(value ?? '').trim();
@@ -64,25 +69,6 @@ function AddressCopyButton({ text }: { text: string }) {
       {copied ? <Check className="h-3 w-3 text-primary" aria-hidden /> : <Copy className="h-3 w-3" aria-hidden />}
     </button>
   );
-}
-
-/** 주소 문자열로 외부 지도 검색 */
-function openExternalMapByAddress(
-  provider: 'naver' | 'kakao' | 'google',
-  address: string
-) {
-  const q = String(address ?? '').trim();
-  if (!q || q === '-') {
-    window.alert('검색할 주소가 없습니다.');
-    return;
-  }
-  const enc = encodeURIComponent(q);
-  const urls = {
-    naver: `https://map.naver.com/p/search/${enc}`,
-    kakao: `https://map.kakao.com/?q=${enc}`,
-    google: `https://www.google.com/maps/search/?api=1&query=${enc}`,
-  } as const;
-  window.open(urls[provider], '_blank', 'noopener,noreferrer');
 }
 
 type TabId = 'parcel' | 'buildingLedger' | 'buildingPermit';
@@ -159,6 +145,13 @@ export function LandInfoPanelContent({
   const [resolvedRoad, setResolvedRoad] = useState<string | null>(null);
   const [vworldKey, setVworldKey] = useState('');
   const [dataPortalKey, setDataPortalKey] = useState('');
+  const [mapConfigReady, setMapConfigReady] = useState(false);
+  /** 필지번호당 서버 연계(이력) 1회만 — vworldKey 후속 변경으로 중복 적재 방지 */
+  const linkageFetchedPnuRef = useRef('');
+
+  useEffect(() => {
+    prefetchClientMachineIp();
+  }, []);
 
   const [parcelError, setParcelError] = useState<string | null>(null);
   const [parcelFetching, setParcelFetching] = useState(false);
@@ -242,6 +235,7 @@ export function LandInfoPanelContent({
       if (!alive) return;
       setVworldKey(cfg.vworldKey);
       setDataPortalKey(cfg.dataPortalKey);
+      setMapConfigReady(true);
     });
     return () => {
       alive = false;
@@ -270,6 +264,7 @@ export function LandInfoPanelContent({
 
   /** 다른 필지 우클릭 시 — 이전 필지 캐시로 지번·표가 남는 것 방지 (탭이 필지정보가 아니어도) */
   useEffect(() => {
+    linkageFetchedPnuRef.current = '';
     setParcelData({
       characteristics: [],
       landUses: [],
@@ -289,11 +284,14 @@ export function LandInfoPanelContent({
   }, [effectivePnu]);
 
   useEffect(() => {
-    if (!effectivePnu) return;
+    if (!effectivePnu || !mapConfigReady) return;
     let alive = true;
+    const pnu = String(effectivePnu).trim();
+    const skipServerLinkage = linkageFetchedPnuRef.current === pnu;
+    if (!skipServerLinkage) linkageFetchedPnuRef.current = pnu;
     setParcelFetching(true);
     setParcelError(null);
-    fetchParcelTabData({ pnu: effectivePnu, vworldKey })
+    fetchParcelTabData({ pnu, vworldKey, skipServerLinkage })
       .then((data) => {
         if (!alive) return;
         setParcelData(data);
@@ -309,7 +307,7 @@ export function LandInfoPanelContent({
     return () => {
       alive = false;
     };
-  }, [effectivePnu, vworldKey]);
+  }, [effectivePnu, vworldKey, mapConfigReady]);
 
   useLayoutEffect(() => {
     if (activeTab !== 'buildingLedger') {
@@ -549,11 +547,11 @@ export function LandInfoPanelContent({
           </div>
           {buildingName ? <div>건물명: {buildingName}</div> : null}
         </div>
-        <div className="mt-2 flex items-center gap-2">
+        <div className="mt-2 flex items-center gap-2 min-w-0">
           <select
             value={selectedCrs}
             onChange={(e) => setSelectedCrs(e.target.value)}
-            className="text-[11px] border border-border bg-background text-foreground rounded px-1 py-0.5 max-w-[130px]"
+            className="text-[11px] border border-border bg-background text-foreground rounded px-1 py-0.5 max-w-[130px] shrink-0"
             title="좌표계"
           >
             {COORDINATE_SYSTEM_OPTIONS.map((opt) => (
@@ -562,9 +560,10 @@ export function LandInfoPanelContent({
               </option>
             ))}
           </select>
-          <span className="text-[11px] text-muted-foreground font-mono truncate">
+          <span className="min-w-0 flex-1 text-[11px] text-muted-foreground font-mono truncate">
             {xy ? `${xy.x.toFixed(4)}, ${xy.y.toFixed(4)}` : '-'}
           </span>
+          <AddressCopyButton text={xy ? `${xy.x.toFixed(4)}, ${xy.y.toFixed(4)}` : '-'} />
         </div>
       </section>
 

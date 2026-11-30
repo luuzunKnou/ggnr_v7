@@ -7,7 +7,10 @@ export const SER_ENG_TO_OPENED: Record<string, string> = {
   data3d: 'map3dData',
   tifManager: 'highQualityVideo',
   complaint: 'complaintManagement',
+  /** 상하수도 통합 민원관리 (구 통합UI) */
+  complaintCommon: 'complaintCommon',
   memo: 'memoManagement',
+  myMap: 'myMap',
   crossSection: 'sectionView',
   waterSupplyWork: 'waterSupply',
   /** 상수도 공사대장 — 하천 공사대장 패널 공용 (consLedgerVariant) */
@@ -17,6 +20,7 @@ export const SER_ENG_TO_OPENED: Record<string, string> = {
   // occupationLedger* · *NglFeeList 는 ser_eng 그대로 opened 토큰으로 사용 (접두사로 패널 분기)
   // roadFMS 는 ser_eng 그대로 opened (안전점검 공통 화면)
   roadWorkHandbook: 'roadDoc',
+  securityLight: 'securityLight',
 };
 
 export function getOpenedKeyForSerEng(serEng: string): string {

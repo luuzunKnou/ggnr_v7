@@ -36,6 +36,7 @@ import { ThemeToggle } from '@/app/(pages)/(index)/theme-toggle';
 import { scrubOccupationLedgerFromMapSearchParams } from '@/lib/occupationLedgerBinding';
 import { scrubUseFeeFromMapSearchParams } from '@/lib/useFeeBinding';
 import { scrubMapSearchParamsOnSystemSwitch } from '@/lib/mapSystemSwitch';
+import { applyOdorSystemDefaultOpened } from '@/lib/odorSystemDefaultOpened';
 import { MapAdminToolsMenu } from './mapAdminTools/MapAdminToolsMenu';
 import { scheduleAnimateMapToCenter3857 } from './config/mapAutoNavigation';
 import { MAP_LOCAL_VIEW_MIN_ZOOM } from './config/mapDefaults';
@@ -293,6 +294,9 @@ export function MapSearchBar({
   const router = useRouter();
   const searchParams = useSearchParams();
   const mapContext = useMapContext();
+  /** Provider value는 매 렌더 새 객체 — effect deps에 mapContext 넣지 않기 위해 ref 유지 */
+  const mapContextRef = useRef(mapContext);
+  mapContextRef.current = mapContext;
   const { data: session } = useSession();
   const { levels: consoleMenuLevels, loading: consoleAccessLoading } = useConsoleMenuAccess();
 
@@ -548,8 +552,8 @@ export function MapSearchBar({
   }, [addressPanelOpen]);
 
   const updateCenterPlaceholderFromMap = useCallback(async () => {
-    const map = mapContext?.mapInstanceRef?.current;
-    const apiKey = vworldApiKey.trim();
+    const map = mapContextRef.current?.mapInstanceRef?.current;
+    const apiKey = (mapContextRef.current?.vworldApiKey ?? vworldApiKey).trim();
     if (!map || !apiKey) return;
     const center = map.getView().getCenter();
     if (!center) return;
@@ -566,10 +570,10 @@ export function MapSearchBar({
       if (reqId !== centerPlaceholderReqIdRef.current) return;
       setCenterPlaceholder('주소/지번/장소 검색');
     }
-  }, [mapContext, vworldApiKey]);
+  }, [vworldApiKey]);
 
   useEffect(() => {
-    const map = mapContext?.mapInstanceRef?.current;
+    const map = mapContextRef.current?.mapInstanceRef?.current;
     if (!map || !vworldApiKey.trim()) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const onMoveEnd = () => {
@@ -584,7 +588,7 @@ export function MapSearchBar({
       if (timer) clearTimeout(timer);
       map.un('moveend', onMoveEnd);
     };
-  }, [mapContext, vworldApiKey, updateCenterPlaceholderFromMap]);
+  }, [vworldApiKey, updateCenterPlaceholderFromMap]);
 
   const fetchSystemList = useCallback(() => {
     call('', 'POST', { service: 'configService', action: 'getSystemList', params: {} })
@@ -622,10 +626,16 @@ export function MapSearchBar({
       .then((res) => {
         const data = res?.data ?? res;
         const key = (data?.VWORLD_API_KEY ?? '').trim();
-        mapContext?.setVworldApiKey?.(key);
+        const ctx = mapContextRef.current;
+        if ((ctx?.vworldApiKey ?? '') === key) return;
+        ctx?.setVworldApiKey?.(key);
       })
-      .catch(() => mapContext?.setVworldApiKey?.(''));
-  }, [mapContext]);
+      .catch(() => {
+        const ctx = mapContextRef.current;
+        if ((ctx?.vworldApiKey ?? '') === '') return;
+        ctx?.setVworldApiKey?.('');
+      });
+  }, []);
   useEffect(() => {
     fetchMapConfig();
   }, [fetchMapConfig]);
@@ -646,6 +656,7 @@ export function MapSearchBar({
     if (systemChanged) {
       const target = systemList.find((s) => s.sys_key === sysKey);
       scrubMapSearchParamsOnSystemSwitch(current, sysKey, target?.serviceList ?? []);
+      applyOdorSystemDefaultOpened(current, sysKey);
       mapContext?.allLayersOffRef?.current?.();
     } else {
       const target = systemList.find((s) => s.sys_key === sysKey);
@@ -727,13 +738,13 @@ export function MapSearchBar({
 
   return (
     <>
-      {/* 좌측: 주소검색 — body 포털. 결과창 열림 시 z-[45]로 우측 메뉴(z-40) 위 */}
+      {/* 좌측: 주소검색 — body 포털. 결과창 열림 시 z-45로 우측 메뉴(z-40) 위 */}
       {searchBarPortalReady &&
         createPortal(
       <div
         className={cn(
           'pointer-events-none fixed top-4',
-          addressPanelOpen ? 'z-[45]' : 'z-40'
+          addressPanelOpen ? 'z-45' : 'z-40'
         )}
         style={{ left: `${leftOffset}px` }}
       >

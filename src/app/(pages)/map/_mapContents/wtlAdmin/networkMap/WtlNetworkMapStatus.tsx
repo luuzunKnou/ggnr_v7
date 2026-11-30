@@ -1,10 +1,20 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { Download, Scaling, X } from 'lucide-react'
 import { call } from '@/lib/api'
+import { cn } from '@/lib/utils'
 import { CheckboxSelectDropdown } from './CheckboxSelectDropdown'
+export type WtlNetworkStatsViewMode = 'table' | 'graph'
+import { WtlNetworkStatusCombinedChart } from './WtlNetworkStatusCombinedChart'
 import type {
   WtlNetworkAxisMode,
   WtlNetworkDipFilterOption,
@@ -65,30 +75,97 @@ function risen(target: number, progress: number) {
   return Math.round(target * progress)
 }
 
+function StatsViewModeSwitch({
+  value,
+  onChange,
+}: {
+  value: WtlNetworkStatsViewMode
+  onChange: (v: WtlNetworkStatsViewMode) => void
+}) {
+  return (
+    <div
+      className="inline-flex shrink-0 overflow-hidden rounded border border-border"
+      role="group"
+      aria-label="통계 표시"
+    >
+      {(
+        [
+          { id: 'graph' as const, label: '그래프' },
+          { id: 'table' as const, label: '도표' },
+        ] as const
+      ).map((opt) => {
+        const on = value === opt.id
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            title={opt.label}
+            aria-label={opt.label}
+            aria-pressed={on}
+            onClick={() => onChange(opt.id)}
+            className={cn(
+              'cursor-pointer px-1.5 py-0.5 text-[10px] font-medium leading-none transition-colors',
+              on
+                ? 'bg-primary text-primary-foreground'
+                : 'bg-background text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+            )}
+          >
+            {opt.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 function SectionTitle({
   children,
   onExpand,
+  solidHeader = false,
+  end,
+  nested = false,
 }: {
   children: string
   onExpand?: () => void
+  /** 플로팅 UI — 지도 플로팅 헤더와 동일 톤 */
+  solidHeader?: boolean
+  /** 우측 — 그래프|도표 스위치 등 */
+  end?: ReactNode
+  /** 외곽 «관로 통계» 안쪽 소제목 */
+  nested?: boolean
 }) {
+  const headerClass = solidHeader
+    ? cn(
+        'standard-map-float-header gap-1.5 px-2 py-1',
+        nested ? 'text-[11px]' : 'text-xs'
+      )
+    : cn(
+        'flex items-center justify-between gap-1.5 border-b border-border bg-muted/50 px-2 py-1 font-medium text-foreground',
+        nested ? 'text-[11px]' : 'text-xs'
+      )
+
   return (
-    <div className="flex items-center justify-between gap-1.5 border-b border-border bg-muted/50 px-2 py-1 text-xs font-medium text-foreground">
+    <div className={headerClass}>
       <div className="flex min-w-0 items-center gap-1.5">
-        <span className="h-3 w-0.5 shrink-0 rounded-sm bg-primary" aria-hidden />
+        {!nested ? (
+          <span className="h-3 w-0.5 shrink-0 rounded-sm bg-primary" aria-hidden />
+        ) : null}
         <span className="truncate">{children}</span>
       </div>
-      {onExpand ? (
-        <button
-          type="button"
-          onClick={onExpand}
-          className="cursor-pointer shrink-0 rounded p-0.5 text-muted-foreground/70 transition-colors hover:bg-muted hover:text-foreground/90"
-          title="크게 보기"
-          aria-label="크게 보기"
-        >
-          <Scaling className="h-3.5 w-3.5" />
-        </button>
-      ) : null}
+      <div className="flex shrink-0 items-center gap-1">
+        {end}
+        {onExpand ? (
+          <button
+            type="button"
+            onClick={onExpand}
+            className="cursor-pointer shrink-0 rounded p-0.5 text-muted-foreground/70 transition-colors hover:bg-muted hover:text-foreground/90"
+            title="크게 보기"
+            aria-label="크게 보기"
+          >
+            <Scaling className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
+      </div>
     </div>
   )
 }
@@ -149,23 +226,44 @@ function LengthTable({
   progress,
   onExpand,
   pending = false,
+  solidHeader = false,
+  nested = false,
 }: {
   title: string
   rows: { label: string; meters: number }[]
   progress: number
   onExpand?: () => void
   pending?: boolean
+  solidHeader?: boolean
+  /** «관로 통계» 외곽 안쪽에 둘 때 */
+  nested?: boolean
 }) {
+  const body =
+    rows.length === 0 ? (
+      <p className="px-2 py-2 text-[11px] text-muted-foreground">
+        {pending ? '현황 집계 중…' : '해당 자료가 없습니다.'}
+      </p>
+    ) : (
+      <LengthTableBody rows={rows} progress={progress} />
+    )
+
+  if (nested) {
+    return (
+      <div className="shrink-0 overflow-hidden border-b border-border last:border-b-0">
+        <SectionTitle onExpand={onExpand} solidHeader={solidHeader} nested>
+          {title}
+        </SectionTitle>
+        {body}
+      </div>
+    )
+  }
+
   return (
     <section className="shrink-0 overflow-hidden rounded border border-border bg-background">
-      <SectionTitle onExpand={onExpand}>{title}</SectionTitle>
-      {rows.length === 0 ? (
-        <p className="px-2 py-2 text-[11px] text-muted-foreground">
-          {pending ? '현황 집계 중…' : '해당 자료가 없습니다.'}
-        </p>
-      ) : (
-        <LengthTableBody rows={rows} progress={progress} />
-      )}
+      <SectionTitle onExpand={onExpand} solidHeader={solidHeader}>
+        {title}
+      </SectionTitle>
+      {body}
     </section>
   )
 }
@@ -229,7 +327,7 @@ function StatsExpandFloatingModal({
 
   return createPortal(
     <div
-      className="pointer-events-auto fixed z-[80] flex flex-col overflow-hidden rounded-md border border-border bg-card shadow-xl"
+      className="pointer-events-auto fixed z-80 flex flex-col overflow-hidden rounded-md border border-border bg-card shadow-xl"
       style={{ left: pos.x, top: pos.y, width: size.width, height: size.height }}
       role="dialog"
       aria-label={title}
@@ -284,7 +382,7 @@ function fmtRatio(n: number) {
   return n.toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
-/** 관재질·계 가로 틀고정. 반투명 방지용 불투명 배경은 class(bg-slate-100 등)로 */
+/** 관재질·계 가로 틀고정. 반투명 방지용 불투명 배경은 class(bg-slate-100 dark:bg-muted 등)로 */
 function dipStickyStyle(
   kind: 'label' | 'total',
   opts: { isHead?: boolean; isTotalRow?: boolean; top?: number } = {}
@@ -514,7 +612,7 @@ function AxisMatrixTable({
             <thead ref={theadRef}>
               <tr>
                 <th
-                  className="sticky border-b border-border bg-slate-100 p-0 font-medium text-foreground"
+                  className="sticky border-b border-border bg-slate-100 dark:bg-muted p-0 font-medium text-foreground"
                   style={dipStickyStyle('label', { isHead: true, top: 0 })}
                 >
                   <DiagonalCornerLabel
@@ -523,7 +621,7 @@ function AxisMatrixTable({
                   />
                 </th>
                 <th
-                  className="sticky border-b border-l border-border bg-slate-100 p-[6px] font-medium text-foreground"
+                  className="sticky border-b border-l border-border bg-slate-100 dark:bg-muted p-[6px] font-medium text-foreground"
                   style={dipStickyStyle('total', { isHead: true, top: 0 })}
                 >
                   계
@@ -531,7 +629,7 @@ function AxisMatrixTable({
                 {matrix.columns.map((col) => (
                   <th
                     key={col}
-                    className="sticky z-[4] border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
+                    className="sticky z-4 border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
                     style={{
                       top: 0,
                       minWidth: DIP_COL_W,
@@ -543,27 +641,27 @@ function AxisMatrixTable({
                   </th>
                 ))}
                 <th
-                  className="sticky z-[4] whitespace-nowrap border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
+                  className="sticky z-4 whitespace-nowrap border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
                   style={{ top: 0, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                 >
                   경년관 연장
                 </th>
                 <th
-                  className="sticky z-[4] whitespace-nowrap border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
+                  className="sticky z-4 whitespace-nowrap border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
                   style={{ top: 0, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                 >
                   경년관 비율(%)
                 </th>
                 {isYear ? (
                   <th
-                    className="sticky z-[4] whitespace-nowrap border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
+                    className="sticky z-4 whitespace-nowrap border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
                     style={{ top: 0, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                   >
                     연장가중 평균연령
                   </th>
                 ) : null}
                 <th
-                  className="sticky z-[4] whitespace-nowrap border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
+                  className="sticky z-4 whitespace-nowrap border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
                   style={{ top: 0, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                 >
                   비내식성 관로 비율(%)
@@ -572,19 +670,19 @@ function AxisMatrixTable({
               {isYear ? (
                 <tr>
                   <th
-                    className="sticky border-b border-border bg-slate-100 p-[6px] font-medium text-foreground"
+                    className="sticky border-b border-border bg-slate-100 dark:bg-muted p-[6px] font-medium text-foreground"
                     style={dipStickyStyle('label', { isHead: true, top: headerRow0H })}
                   >
                     사용연수
                   </th>
                   <th
-                    className="sticky border-b border-l border-border bg-slate-100 p-[6px] font-medium text-foreground"
+                    className="sticky border-b border-l border-border bg-slate-100 dark:bg-muted p-[6px] font-medium text-foreground"
                     style={dipStickyStyle('total', { isHead: true, top: headerRow0H })}
                   />
                   {matrix.columns.map((col, idx) => (
                     <th
                       key={`age-${col}`}
-                      className="sticky z-[4] border-b border-l border-border bg-muted p-[6px] tabular-nums font-medium text-foreground"
+                      className="sticky z-4 border-b border-l border-border bg-muted p-[6px] tabular-nums font-medium text-foreground"
                       style={{
                         top: headerRow0H,
                         minWidth: DIP_COL_W,
@@ -596,19 +694,19 @@ function AxisMatrixTable({
                     </th>
                   ))}
                   <th
-                    className="sticky z-[4] border-b border-l border-border bg-muted p-[6px]"
+                    className="sticky z-4 border-b border-l border-border bg-muted p-[6px]"
                     style={{ top: headerRow0H, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                   />
                   <th
-                    className="sticky z-[4] border-b border-l border-border bg-muted p-[6px]"
+                    className="sticky z-4 border-b border-l border-border bg-muted p-[6px]"
                     style={{ top: headerRow0H, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                   />
                   <th
-                    className="sticky z-[4] border-b border-l border-border bg-muted p-[6px]"
+                    className="sticky z-4 border-b border-l border-border bg-muted p-[6px]"
                     style={{ top: headerRow0H, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                   />
                   <th
-                    className="sticky z-[4] border-b border-l border-border bg-muted p-[6px]"
+                    className="sticky z-4 border-b border-l border-border bg-muted p-[6px]"
                     style={{ top: headerRow0H, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                   />
                 </tr>
@@ -619,13 +717,13 @@ function AxisMatrixTable({
                 <tr className="font-semibold">
                   <th
                     scope="row"
-                    className="border-b border-border bg-slate-100 p-[6px] text-left font-medium text-foreground"
+                    className="border-b border-border bg-slate-100 dark:bg-muted p-[6px] text-left font-medium text-foreground"
                     style={dipStickyStyle('label', { isTotalRow: true, top: theadH })}
                   >
                     {totalRow.label}
                   </th>
                   <td
-                    className="border-b border-l border-border bg-slate-100 p-[6px] tabular-nums text-foreground"
+                    className="border-b border-l border-border bg-slate-100 dark:bg-muted p-[6px] tabular-nums text-foreground"
                     style={dipStickyStyle('total', { isTotalRow: true, top: theadH })}
                   >
                     {fmtMeters(totalRow.total)}
@@ -633,7 +731,7 @@ function AxisMatrixTable({
                   {matrix.columns.map((col) => (
                     <td
                       key={`total-${col}`}
-                      className="sticky z-[4] border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
+                      className="sticky z-4 border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
                       style={{
                         top: theadH,
                         minWidth: DIP_COL_W,
@@ -645,27 +743,27 @@ function AxisMatrixTable({
                     </td>
                   ))}
                   <td
-                    className="sticky z-[4] border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
+                    className="sticky z-4 border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
                     style={{ top: theadH, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                   >
                     {fmtMeters(totalRow.agedLength)}
                   </td>
                   <td
-                    className="sticky z-[4] border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
+                    className="sticky z-4 border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
                     style={{ top: theadH, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                   >
                     {fmtRatio(totalRow.agedRatio)}
                   </td>
                   {isYear ? (
                     <td
-                      className="sticky z-[4] border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
+                      className="sticky z-4 border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
                       style={{ top: theadH, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                     >
                       {totalRow.avgAge != null ? fmtRatio(totalRow.avgAge) : ''}
                     </td>
                   ) : null}
                   <td
-                    className="sticky z-[4] border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
+                    className="sticky z-4 border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
                     style={{ top: theadH, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                   >
                     {totalRow.nonCorrosionRatio != null
@@ -874,13 +972,13 @@ function SaaMatrixTable({
             <thead ref={theadRef}>
               <tr>
                 <th
-                  className="sticky border-b border-border bg-slate-100 p-0 font-medium text-foreground"
+                  className="sticky border-b border-border bg-slate-100 dark:bg-muted p-0 font-medium text-foreground"
                   style={dipStickyStyle('label', { isHead: true, top: 0 })}
                 >
                   <DiagonalCornerLabel rowLabel="관재질" colLabel="관용도" />
                 </th>
                 <th
-                  className="sticky border-b border-l border-border bg-slate-100 p-[6px] font-medium text-foreground"
+                  className="sticky border-b border-l border-border bg-slate-100 dark:bg-muted p-[6px] font-medium text-foreground"
                   style={dipStickyStyle('total', { isHead: true, top: 0 })}
                 >
                   계
@@ -888,7 +986,7 @@ function SaaMatrixTable({
                 {matrix.columns.map((col) => (
                   <th
                     key={col}
-                    className="sticky z-[4] border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
+                    className="sticky z-4 border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
                     style={{
                       top: 0,
                       minWidth: DIP_COL_W,
@@ -907,13 +1005,13 @@ function SaaMatrixTable({
                 <tr className="font-semibold">
                   <th
                     scope="row"
-                    className="border-b border-border bg-slate-100 p-[6px] text-left font-medium text-foreground"
+                    className="border-b border-border bg-slate-100 dark:bg-muted p-[6px] text-left font-medium text-foreground"
                     style={dipStickyStyle('label', { isTotalRow: true, top: theadH })}
                   >
                     {totalRow.label}
                   </th>
                   <td
-                    className="border-b border-l border-border bg-slate-100 p-[6px] tabular-nums text-foreground"
+                    className="border-b border-l border-border bg-slate-100 dark:bg-muted p-[6px] tabular-nums text-foreground"
                     style={dipStickyStyle('total', { isTotalRow: true, top: theadH })}
                   >
                     {fmtMeters(totalRow.total)}
@@ -921,7 +1019,7 @@ function SaaMatrixTable({
                   {matrix.columns.map((col) => (
                     <td
                       key={`saa-total-${col}`}
-                      className="sticky z-[4] border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
+                      className="sticky z-4 border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
                       style={{
                         top: theadH,
                         minWidth: DIP_COL_W,
@@ -1088,13 +1186,26 @@ export function WtlNetworkMapStatus({
   mapSources = EMPTY_MAP_SOURCES,
   listFilter = EMPTY_LIST_FILTER,
   filterMeta = null,
+  className,
+  solidSectionHeader = false,
+  queryEnabled = true,
 }: {
   mapSources?: string[]
   listFilter?: WtlNetworkStatusListFilter
   filterMeta?: WtlNetworkFilterMeta | null
+  className?: string
+  /** 플로팅 UI — 관경/연도/관용도/시설개수 제목을 플로팅 헤더와 동일하게 */
+  solidSectionHeader?: boolean
+  /** false면 집계 API 호출 안 함 (레이어 WMS 우선 표시용) */
+  queryEnabled?: boolean
 }) {
+  /** 기본 그래프 — «관로 통계» 헤더 [그래프|도표]로 전환 */
+  const [viewMode, setViewMode] = useState<WtlNetworkStatsViewMode>('graph')
+  const showGraph = viewMode === 'graph'
+  const showTables = viewMode === 'table'
   const [stats, setStats] = useState<WtlNetworkStatusStats>(EMPTY_STATS)
-  const [loading, setLoading] = useState(false)
+  /** 첫 집계 전에 «해당 자료가 없습니다»가 먼저 뜨지 않도록 true로 시작 */
+  const [loading, setLoading] = useState(true)
   const [expandKind, setExpandKind] = useState<ExpandKind>(null)
   const [dipMatrix, setDipMatrix] = useState<WtlNetworkDipMatrix | null>(null)
   const [dipLoading, setDipLoading] = useState(false)
@@ -1124,6 +1235,10 @@ export function WtlNetworkMapStatus({
   )
 
   useEffect(() => {
+    if (!queryEnabled) {
+      setLoading(true)
+      return
+    }
     let cancelled = false
     setLoading(true)
     ;(async () => {
@@ -1151,7 +1266,7 @@ export function WtlNetworkMapStatus({
     return () => {
       cancelled = true
     }
-  }, [mapSourcesParam, listFilterParam])
+  }, [queryEnabled, mapSourcesParam, listFilterParam])
 
   const isAxisExpand = expandKind === 'byDiameter' || expandKind === 'byYear'
   const isSaaExpand = expandKind === 'bySaa'
@@ -1344,60 +1459,106 @@ export function WtlNetworkMapStatus({
   const waitingViewBbox = Boolean(listFilterParam.onlyInView && !listFilterParam.bbox)
   const pending = loading || waitingViewBbox
 
+  /** 시설 개수 도표는 항상 표시 */
+  const facilityBlock = (
+    <section className="shrink-0 overflow-hidden rounded border border-border bg-background">
+      <SectionTitle solidHeader={solidSectionHeader}>시설 개수</SectionTitle>
+      {stats.facilityCounts.length === 0 ? (
+        <p className="px-2 py-2 text-[11px] text-muted-foreground">
+          {pending ? '현황 집계 중…' : '해당 자료가 없습니다.'}
+        </p>
+      ) : (
+        <div className="grid grid-cols-3 gap-1 p-1.5">
+          {stats.facilityCounts.map((item) => (
+            <div
+              key={item.label}
+              className="flex min-w-0 items-center justify-between gap-1 rounded border border-border px-1.5 py-1"
+            >
+              <span className="min-w-0 truncate text-xs text-muted-foreground">
+                {item.label}
+              </span>
+              <span className="shrink-0 text-xs font-semibold tabular-nums text-foreground">
+                {risen(item.count, progress).toLocaleString()}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+
+  const pipeStatsBlock = (
+    <section className="flex shrink-0 flex-col overflow-hidden rounded border border-border bg-background">
+      <SectionTitle
+        solidHeader={solidSectionHeader}
+        end={<StatsViewModeSwitch value={viewMode} onChange={setViewMode} />}
+      >
+        관로 통계
+      </SectionTitle>
+      {showGraph ? (
+        <WtlNetworkStatusCombinedChart
+          mapSources={mapSourcesParam}
+          listFilter={listFilterParam}
+          filterMeta={filterMeta}
+          seriesMode="total"
+          embedded
+          onExpand={(chartKind) =>
+            setExpandKind(
+              chartKind === 'year'
+                ? 'byYear'
+                : chartKind === 'saa'
+                  ? 'bySaa'
+                  : 'byDiameter'
+            )
+          }
+        />
+      ) : null}
+      {showTables ? (
+        <div className="flex min-h-0 min-w-0 flex-col">
+          <LengthTable
+            title="관경별 관로 연장"
+            rows={stats.byDiameter}
+            progress={progress}
+            pending={pending}
+            solidHeader={solidSectionHeader}
+            nested
+            onExpand={() => setExpandKind('byDiameter')}
+          />
+          <LengthTable
+            title="연도별 관로 연장"
+            rows={stats.byYear}
+            progress={progress}
+            pending={pending}
+            solidHeader={solidSectionHeader}
+            nested
+            onExpand={() => setExpandKind('byYear')}
+          />
+          <LengthTable
+            title="관용도별 관로 연장"
+            rows={stats.bySaa}
+            progress={progress}
+            pending={pending}
+            solidHeader={solidSectionHeader}
+            nested
+            onExpand={() => setExpandKind('bySaa')}
+          />
+        </div>
+      ) : null}
+    </section>
+  )
+
   return (
     <div
       ref={rootRef}
-      className="min-h-0 flex-1 space-y-[13px] overflow-auto border-t border-border px-3 pb-2 pt-[13px]"
+      className={
+        className ??
+        'min-h-0 flex-1 space-y-[13px] overflow-auto border-t border-border px-3 pb-2 pt-[13px]'
+      }
     >
-      <LengthTable
-        title="관경별 관로 연장"
-        rows={stats.byDiameter}
-        progress={progress}
-        pending={pending}
-        onExpand={() => setExpandKind('byDiameter')}
-      />
-      {/* <LengthTable
-        title="관재질별 관로 연장"
-        rows={stats.byMaterial}
-        progress={progress}
-        onExpand={() => setExpandKind('byMaterial')}
-      /> */}
-      <LengthTable
-        title="연도별 관로 연장"
-        rows={stats.byYear}
-        progress={progress}
-        pending={pending}
-        onExpand={() => setExpandKind('byYear')}
-      />
-      <LengthTable
-        title="관용도별 관로 연장"
-        rows={stats.bySaa}
-        progress={progress}
-        pending={pending}
-        onExpand={() => setExpandKind('bySaa')}
-      />
-      <section className="shrink-0 overflow-hidden rounded border border-border bg-background">
-        <SectionTitle>시설 개수</SectionTitle>
-        {stats.facilityCounts.length === 0 ? (
-          <p className="px-2 py-2 text-[11px] text-muted-foreground">
-            {pending ? '현황 집계 중…' : '해당 자료가 없습니다.'}
-          </p>
-        ) : (
-          <div className="grid grid-cols-3 gap-1 p-1.5">
-            {stats.facilityCounts.map((item) => (
-              <div
-                key={item.label}
-                className="flex min-w-0 items-center justify-between gap-1 rounded border border-border px-1.5 py-1"
-              >
-                <span className="min-w-0 truncate text-xs text-muted-foreground">{item.label}</span>
-                <span className="shrink-0 text-xs font-semibold tabular-nums text-foreground">
-                  {risen(item.count, progress).toLocaleString()}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+      <div className="flex min-h-0 min-w-0 flex-col gap-[13px]">
+        {pipeStatsBlock}
+        {facilityBlock}
+      </div>
       <StatsExpandFloatingModal
         open={modalOpen}
         onClose={() => setExpandKind(null)}

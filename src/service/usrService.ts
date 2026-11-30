@@ -10,6 +10,7 @@ import { tpMap } from '@/database/schema/tp_map';
 import { tempPasswordCandidates } from '@/lib/auth/hangulQwerty';
 import { hashPassword, isForbiddenNewPassword, isTemporaryPassword } from '@/lib/auth/password';
 import { getSessionUsrId } from '@/lib/auth/guard';
+import { isSuperUser } from '@/lib/auth/superUser';
 import { recordUserLog, UL_CAT_USER } from '@/service/userLogService';
 import { ACCESS_REQUEST_PERM_ETC } from '@/lib/permAccessRequest';
 
@@ -87,6 +88,7 @@ export async function getMyProfile(_params?: unknown) {
         phone: '',
         email: '',
         mustChangePassword: false,
+        canApproveDataRequest: true,
       },
     };
   }
@@ -101,6 +103,8 @@ export async function getMyProfile(_params?: unknown) {
         usrTel: usr.usrTel,
         usrMail: usr.usrMail,
         usrPwd: usr.usrPwd,
+        usrIsManager: usr.usrIsManager,
+        usrPwdSkip: usr.usrPwdSkip,
       })
       .from(usr)
       .where(and(eq(usr.usrId, usrId), or(eq(usr.usrIsDel, false), isNull(usr.usrIsDel))))
@@ -108,7 +112,12 @@ export async function getMyProfile(_params?: unknown) {
 
     if (!row) return { success: false, error: '사용자를 찾을 수 없습니다.' };
 
-    const mustChangePassword = await isTemporaryPassword(row.usrPwd ?? null, row.usrId);
+    // 임시 비밀번호이면서 안내를 아직 넘기지 않은 계정만 변경 안내 대상
+    const mustChangePassword =
+      (await isTemporaryPassword(row.usrPwd ?? null, row.usrId)) && !row.usrPwdSkip;
+    const ugName = String(row.ugName ?? '').trim();
+    const isAdminDept = ugName === '관리자';
+    const isManager = Boolean(row.usrIsManager);
 
     return {
       success: true,
@@ -119,10 +128,32 @@ export async function getMyProfile(_params?: unknown) {
         phone: String(row.usrTel ?? '').trim(),
         email: String(row.usrMail ?? '').trim(),
         mustChangePassword,
+        canApproveDataRequest:
+          isSuperUser(usrId) || isManager || isAdminDept || usrId === 'admin',
       },
     };
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : '내 정보 조회 실패';
+    return { success: false, error: message };
+  }
+}
+
+/**
+ * 임시 비밀번호 변경 안내에서 «현재 비밀번호 사용» — 본인 계정을 영구 넘김(usrPwdSkip = true) 처리한다.
+ * 비밀번호 자체는 바꾸지 않는다.
+ */
+export async function dismissOwnPasswordNotice(_params?: unknown) {
+  const usrId = await requireLoggedIn();
+  if (usrId === 'su') return { success: true };
+
+  try {
+    await db
+      .update(usr)
+      .set({ usrPwdSkip: true })
+      .where(eq(usr.usrId, usrId));
+    return { success: true };
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : '안내 넘김 저장 실패';
     return { success: false, error: message };
   }
 }
@@ -150,7 +181,10 @@ export async function changeOwnPassword(params: Record<string, unknown>) {
     if (!row) return { success: false, error: '사용자를 찾을 수 없습니다.' };
 
     const hashed = await hashPassword(nextPwd);
-    await db.update(usr).set({ usrPwd: hashed }).where(eq(usr.usrId, usrId));
+    await db
+      .update(usr)
+      .set({ usrPwd: hashed, usrPwdSkip: false })
+      .where(eq(usr.usrId, usrId));
     void recordUserLog({
       ulCat: UL_CAT_USER,
       ulContents: '비밀번호 변경',
@@ -729,6 +763,22 @@ export async function updateUser(params: Record<string, unknown>) {
     const nextPwd = strOrNull(params.usr_pwd);
     if (nextPwd) patch.usrPwd = await hashPassword(nextPwd);
 
+    // «팀장» 공통 권한 ↔ usr_is_manager(부서관리자) 동기화
+    if (permKeys.length) {
+      const teamRows = await db
+        .select({ permKey: perm.permKey })
+        .from(perm)
+        .where(eq(perm.permName, '팀장'));
+      const teamKeys = new Set(
+        teamRows
+          .map((r) => Number(r.permKey))
+          .filter((k) => Number.isInteger(k) && k > 0)
+      );
+      patch.usrIsManager = permKeys.some((k) => teamKeys.has(k));
+    } else {
+      patch.usrIsManager = false;
+    }
+
     const [updated] = await db.transaction(async (tx) => {
       const [nextUser] = await tx.update(usr).set(patch).where(eq(usr.usrId, usrId)).returning();
       await tx.delete(upMap).where(eq(upMap.usrId, usrId));
@@ -827,7 +877,7 @@ export async function resetUserPassword(params: Record<string, unknown>) {
     const hashed = await hashPassword(tempPassword);
     await db
       .update(usr)
-      .set({ usrPwd: hashed, usrLoginFailCnt: 0 })
+      .set({ usrPwd: hashed, usrLoginFailCnt: 0, usrPwdSkip: false })
       .where(eq(usr.usrId, usrId));
 
     void recordUserLog({
