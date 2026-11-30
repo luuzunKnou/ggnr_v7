@@ -26,6 +26,21 @@ import type {
   WtlNetworkStatusStats,
 } from './wtlNetworkTypes'
 
+/** 메뉴 이탈 등 상위 abort 시 자식 요청도 끊는다. */
+function followAbortSignal(
+  parent: AbortSignal | undefined,
+  child: AbortController
+): () => void {
+  if (!parent) return () => {}
+  if (parent.aborted) {
+    child.abort()
+    return () => {}
+  }
+  const onAbort = () => child.abort()
+  parent.addEventListener('abort', onAbort)
+  return () => parent.removeEventListener('abort', onAbort)
+}
+
 function useRise(duration = 1600, resetKey = '') {
   const [progress, setProgress] = useState(0)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -1189,6 +1204,7 @@ export function WtlNetworkMapStatus({
   className,
   solidSectionHeader = false,
   queryEnabled = true,
+  abortSignal,
 }: {
   mapSources?: string[]
   listFilter?: WtlNetworkStatusListFilter
@@ -1198,6 +1214,8 @@ export function WtlNetworkMapStatus({
   solidSectionHeader?: boolean
   /** false면 집계 API 호출 안 함 (레이어 WMS 우선 표시용) */
   queryEnabled?: boolean
+  /** 메뉴 전환·닫기 시 상위가 abort — 통계 요청 커넥션을 즉시 해제 */
+  abortSignal?: AbortSignal
 }) {
   /** 기본 그래프 — «관로 통계» 헤더 [그래프|도표]로 전환 */
   const [viewMode, setViewMode] = useState<WtlNetworkStatsViewMode>('graph')
@@ -1239,16 +1257,22 @@ export function WtlNetworkMapStatus({
       setLoading(true)
       return
     }
-    let cancelled = false
+    const ac = new AbortController()
+    const unfollow = followAbortSignal(abortSignal, ac)
     setLoading(true)
     ;(async () => {
       try {
-        const res = await call('', 'POST', {
-          service: 'wtlNetworkService',
-          action: 'getWtlNetworkStatusStats',
-          params: { mapSources: mapSourcesParam, listFilter: listFilterParam },
-        })
-        if (cancelled) return
+        const res = await call(
+          '',
+          'POST',
+          {
+            service: 'wtlNetworkService',
+            action: 'getWtlNetworkStatusStats',
+            params: { mapSources: mapSourcesParam, listFilter: listFilterParam },
+          },
+          { signal: ac.signal }
+        )
+        if (ac.signal.aborted) return
         const data = (res?.data ?? res) as Partial<WtlNetworkStatusStats> | undefined
         setStats({
           byDiameter: Array.isArray(data?.byDiameter) ? data!.byDiameter : [],
@@ -1258,15 +1282,16 @@ export function WtlNetworkMapStatus({
           facilityCounts: Array.isArray(data?.facilityCounts) ? data!.facilityCounts : [],
         })
       } catch {
-        if (!cancelled) setStats(EMPTY_STATS)
+        if (!ac.signal.aborted) setStats(EMPTY_STATS)
       } finally {
-        if (!cancelled) setLoading(false)
+        if (!ac.signal.aborted) setLoading(false)
       }
     })()
     return () => {
-      cancelled = true
+      unfollow()
+      ac.abort()
     }
-  }, [queryEnabled, mapSourcesParam, listFilterParam])
+  }, [queryEnabled, mapSourcesParam, listFilterParam, abortSignal])
 
   const isAxisExpand = expandKind === 'byDiameter' || expandKind === 'byYear'
   const isSaaExpand = expandKind === 'bySaa'
@@ -1274,24 +1299,35 @@ export function WtlNetworkMapStatus({
 
   useEffect(() => {
     if (!isAxisExpand) return
-    let cancelled = false
+    const ac = new AbortController()
+    const unfollow = followAbortSignal(abortSignal, ac)
     setDipMatrix(null)
     setDipFilters(EMPTY_DIP_FILTERS)
     ;(async () => {
       try {
         const [optRes, emdRes] = await Promise.all([
-          call('', 'POST', {
-            service: 'wtlNetworkService',
-            action: 'getWtlNetworkStatusDipFilterOptions',
-            params: { mapSources: mapSourcesParam, listFilter: listFilterParam },
-          }),
-          call('', 'POST', {
-            service: 'devTestService',
-            action: 'getEmdRiOptions',
-            params: {},
-          }),
+          call(
+            '',
+            'POST',
+            {
+              service: 'wtlNetworkService',
+              action: 'getWtlNetworkStatusDipFilterOptions',
+              params: { mapSources: mapSourcesParam, listFilter: listFilterParam },
+            },
+            { signal: ac.signal }
+          ),
+          call(
+            '',
+            'POST',
+            {
+              service: 'devTestService',
+              action: 'getEmdRiOptions',
+              params: {},
+            },
+            { signal: ac.signal }
+          ),
         ])
-        if (cancelled) return
+        if (ac.signal.aborted) return
         const opt = (optRes?.data ?? optRes) as Partial<WtlNetworkDipFilterOptions> | undefined
         const emdData = emdRes?.data ?? emdRes
         const emds: WtlNetworkDipFilterOption[] = Array.isArray(emdData?.emd)
@@ -1318,71 +1354,90 @@ export function WtlNetworkMapStatus({
           saaCodes: null,
         })
       } catch {
-        if (!cancelled) setDipFilterOptions(EMPTY_DIP_FILTER_OPTIONS)
+        if (!ac.signal.aborted) setDipFilterOptions(EMPTY_DIP_FILTER_OPTIONS)
       }
     })()
     return () => {
-      cancelled = true
+      unfollow()
+      ac.abort()
     }
-  }, [expandKind, isAxisExpand, axisMode, mapSourcesParam, listFilterParam, filterMeta])
+  }, [expandKind, isAxisExpand, axisMode, mapSourcesParam, listFilterParam, filterMeta, abortSignal])
 
   useEffect(() => {
     if (!isAxisExpand) return
-    let cancelled = false
+    const ac = new AbortController()
+    const unfollow = followAbortSignal(abortSignal, ac)
     setDipLoading(true)
     ;(async () => {
       try {
-        const res = await call('', 'POST', {
-          service: 'wtlNetworkService',
-          action:
-            axisMode === 'year'
-              ? 'getWtlNetworkStatusYearMatrix'
-              : 'getWtlNetworkStatusDipMatrix',
-          params: {
-            mapSources: mapSourcesParam,
-            listFilter: listFilterParam,
-            pipeTables: dipFilters.pipeTables,
-            emdCodes: dipFilters.emdCodes,
-            ...(axisMode === 'dip' ? { years: dipFilters.years } : {}),
-            saaCodes: dipFilters.saaCodes,
+        const res = await call(
+          '',
+          'POST',
+          {
+            service: 'wtlNetworkService',
+            action:
+              axisMode === 'year'
+                ? 'getWtlNetworkStatusYearMatrix'
+                : 'getWtlNetworkStatusDipMatrix',
+            params: {
+              mapSources: mapSourcesParam,
+              listFilter: listFilterParam,
+              pipeTables: dipFilters.pipeTables,
+              emdCodes: dipFilters.emdCodes,
+              ...(axisMode === 'dip' ? { years: dipFilters.years } : {}),
+              saaCodes: dipFilters.saaCodes,
+            },
           },
-        })
-        if (cancelled) return
+          { signal: ac.signal }
+        )
+        if (ac.signal.aborted) return
         const data = (res?.data ?? res) as WtlNetworkDipMatrix | undefined
         setDipMatrix(
           data && Array.isArray(data.columns) && Array.isArray(data.rows) ? data : null
         )
       } catch {
-        if (!cancelled) setDipMatrix(null)
+        if (!ac.signal.aborted) setDipMatrix(null)
       } finally {
-        if (!cancelled) setDipLoading(false)
+        if (!ac.signal.aborted) setDipLoading(false)
       }
     })()
     return () => {
-      cancelled = true
+      unfollow()
+      ac.abort()
     }
-  }, [expandKind, isAxisExpand, axisMode, dipFilters, mapSourcesParam, listFilterParam])
+  }, [expandKind, isAxisExpand, axisMode, dipFilters, mapSourcesParam, listFilterParam, abortSignal])
 
   useEffect(() => {
     if (!isSaaExpand) return
-    let cancelled = false
+    const ac = new AbortController()
+    const unfollow = followAbortSignal(abortSignal, ac)
     setSaaMatrix(null)
     setSaaFilters(EMPTY_SAA_FILTERS)
     ;(async () => {
       try {
         const [optRes, emdRes] = await Promise.all([
-          call('', 'POST', {
-            service: 'wtlNetworkService',
-            action: 'getWtlNetworkStatusDipFilterOptions',
-            params: { mapSources: mapSourcesParam, listFilter: listFilterParam },
-          }),
-          call('', 'POST', {
-            service: 'devTestService',
-            action: 'getEmdRiOptions',
-            params: {},
-          }),
+          call(
+            '',
+            'POST',
+            {
+              service: 'wtlNetworkService',
+              action: 'getWtlNetworkStatusDipFilterOptions',
+              params: { mapSources: mapSourcesParam, listFilter: listFilterParam },
+            },
+            { signal: ac.signal }
+          ),
+          call(
+            '',
+            'POST',
+            {
+              service: 'devTestService',
+              action: 'getEmdRiOptions',
+              params: {},
+            },
+            { signal: ac.signal }
+          ),
         ])
-        if (cancelled) return
+        if (ac.signal.aborted) return
         const opt = (optRes?.data ?? optRes) as Partial<WtlNetworkDipFilterOptions> | undefined
         const emdData = emdRes?.data ?? emdRes
         const emds: WtlNetworkDipFilterOption[] = Array.isArray(emdData?.emd)
@@ -1408,50 +1463,58 @@ export function WtlNetworkMapStatus({
           diameterTo: dip.to,
         })
       } catch {
-        if (!cancelled) {
+        if (!ac.signal.aborted) {
           setSaaFilterOptions({ pipeKinds: [], emds: [], years: [] })
         }
       }
     })()
     return () => {
-      cancelled = true
+      unfollow()
+      ac.abort()
     }
-  }, [expandKind, isSaaExpand, mapSourcesParam, listFilterParam, filterMeta])
+  }, [expandKind, isSaaExpand, mapSourcesParam, listFilterParam, filterMeta, abortSignal])
 
   useEffect(() => {
     if (!isSaaExpand) return
-    let cancelled = false
+    const ac = new AbortController()
+    const unfollow = followAbortSignal(abortSignal, ac)
     setSaaLoading(true)
     ;(async () => {
       try {
-        const res = await call('', 'POST', {
-          service: 'wtlNetworkService',
-          action: 'getWtlNetworkStatusSaaMatrix',
-          params: {
-            mapSources: mapSourcesParam,
-            listFilter: listFilterParam,
-            pipeTables: saaFilters.pipeTables,
-            emdCodes: saaFilters.emdCodes,
-            years: saaFilters.years,
-            diameterFrom: saaFilters.diameterFrom,
-            diameterTo: saaFilters.diameterTo,
+        const res = await call(
+          '',
+          'POST',
+          {
+            service: 'wtlNetworkService',
+            action: 'getWtlNetworkStatusSaaMatrix',
+            params: {
+              mapSources: mapSourcesParam,
+              listFilter: listFilterParam,
+              pipeTables: saaFilters.pipeTables,
+              emdCodes: saaFilters.emdCodes,
+              years: saaFilters.years,
+              diameterFrom: saaFilters.diameterFrom,
+              diameterTo: saaFilters.diameterTo,
+            },
           },
-        })
-        if (cancelled) return
+          { signal: ac.signal }
+        )
+        if (ac.signal.aborted) return
         const data = (res?.data ?? res) as WtlNetworkSaaMatrix | undefined
         setSaaMatrix(
           data && Array.isArray(data.columns) && Array.isArray(data.rows) ? data : null
         )
       } catch {
-        if (!cancelled) setSaaMatrix(null)
+        if (!ac.signal.aborted) setSaaMatrix(null)
       } finally {
-        if (!cancelled) setSaaLoading(false)
+        if (!ac.signal.aborted) setSaaLoading(false)
       }
     })()
     return () => {
-      cancelled = true
+      unfollow()
+      ac.abort()
     }
-  }, [expandKind, isSaaExpand, saaFilters, mapSourcesParam, listFilterParam])
+  }, [expandKind, isSaaExpand, saaFilters, mapSourcesParam, listFilterParam, abortSignal])
 
   const expandMeta = expandKind ? EXPAND_META[expandKind] : null
   const expandRows = expandMeta ? stats[expandMeta.rowsKey] : []
@@ -1502,6 +1565,8 @@ export function WtlNetworkMapStatus({
           filterMeta={filterMeta}
           seriesMode="total"
           embedded
+          queryEnabled={queryEnabled}
+          abortSignal={abortSignal}
           onExpand={(chartKind) =>
             setExpandKind(
               chartKind === 'year'
