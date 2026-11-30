@@ -22,6 +22,7 @@ import {
   SecurityPledgeModal,
   postDataRequestJson,
 } from '@/app/(pages)/_components/securityPledge/SecurityPledgeModal'
+import { countWtlNetworkExportItems } from '@/lib/dataRequestProgress'
 import { useConsoleMenuAccess } from '@/hooks/useConsoleMenuAccess'
 import { hasAnyDevConsoleAccess } from '@/lib/consoleMenuAccess/client'
 import { isSuperUser } from '@/lib/auth/superUser'
@@ -913,6 +914,10 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
     null
   )
   const [shpPledgeKor, setShpPledgeKor] = useState('관망조회')
+  /** 제공 매체 — 다건이면 «공간정보 SHP…», 단건이면 모달 기본(레이어명 SHP) */
+  const [shpPledgeMediaLabel, setShpPledgeMediaLabel] = useState<string | undefined>(
+    undefined
+  )
   const [boxData, setBoxData] = useState<Record<string, LayerBoxData>>({})
   /** 시설목록이 열릴 때 scheduleListFetch가 true로 올림 */
   const [listLoading, setListLoading] = useState(false)
@@ -1095,19 +1100,41 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
     )
   }, [])
 
+  /**
+   * 통계·목록 등 진행 중 fetch — 메뉴 전환 시 동기 abort로 브라우저 커넥션을
+   * 풀어 사이드바 이동이 조회 완료까지 막히지 않게 한다.
+   */
+  const sessionAbortRef = useRef(new AbortController())
+  const cancelListFetchRef = useRef<() => void>(() => {})
+  const [queriesArmed, setQueriesArmed] = useState(true)
+
+  const abortSessionQueries = useCallback(() => {
+    cancelListFetchRef.current()
+    if (!sessionAbortRef.current.signal.aborted) {
+      sessionAbortRef.current.abort()
+    }
+    setQueriesArmed(false)
+  }, [])
+
   const handleClose = useCallback(() => {
     dismissDetailUi()
+    abortSessionQueries()
     onClose()
-  }, [dismissDetailUi, onClose])
+  }, [dismissDetailUi, abortSessionQueries, onClose])
 
-  /** 사이드바 메뉴 전환 등 — opened 바뀌기 전에 최소화 상세·단면 플로팅 제거 */
+  /** 사이드바 메뉴 전환 등 — opened 바뀌기 전에 최소화 상세·단면 플로팅 제거 + 조회 중단 */
   useEffect(() => {
-    const onCloseFloating = () => dismissDetailUi()
+    const onCloseFloating = () => {
+      dismissDetailUi()
+      abortSessionQueries()
+    }
     window.addEventListener(MAP_FLOATING_DETAIL_CLOSE_EVENT, onCloseFloating)
     return () => {
       window.removeEventListener(MAP_FLOATING_DETAIL_CLOSE_EVENT, onCloseFloating)
     }
-  }, [dismissDetailUi])
+  }, [dismissDetailUi, abortSessionQueries])
+
+  useEffect(() => () => abortSessionQueries(), [abortSessionQueries])
 
   /**
    * 필터 메타(연도·구경 MIN/MAX) — 가용키·레이어 WMS 반영 뒤로 미룸.
@@ -1125,26 +1152,38 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
 
   const filterMetaFetchedRef = useRef(false)
   useEffect(() => {
-    if (!heavyQueryReady || filterMetaFetchedRef.current) return
+    if (!queriesArmed || !heavyQueryReady || filterMetaFetchedRef.current) return
     filterMetaFetchedRef.current = true
-    let cancelled = false
+    const ac = new AbortController()
+    const onSessionAbort = () => ac.abort()
+    const sessionSignal = sessionAbortRef.current.signal
+    if (sessionSignal.aborted) {
+      ac.abort()
+    } else {
+      sessionSignal.addEventListener('abort', onSessionAbort)
+    }
     ;(async () => {
       try {
-        const res = await call('', 'POST', {
-          service: 'wtlNetworkService',
-          action: 'getWtlNetworkFilterMeta',
-          params: {
-            layerKeys: [
-              'wtl_pipe_lm_saa004',
-              'wtl_pipe_lm_saa003',
-              'wtl_sply_ls',
-              'wtl_pipe_lm_etc',
-              'wtl_valv_ps',
-            ],
+        const res = await call(
+          '',
+          'POST',
+          {
+            service: 'wtlNetworkService',
+            action: 'getWtlNetworkFilterMeta',
+            params: {
+              layerKeys: [
+                'wtl_pipe_lm_saa004',
+                'wtl_pipe_lm_saa003',
+                'wtl_sply_ls',
+                'wtl_pipe_lm_etc',
+                'wtl_valv_ps',
+              ],
+            },
           },
-        })
+          { signal: ac.signal }
+        )
         const data = (res?.data ?? res) as WtlNetworkFilterMeta | undefined
-        if (cancelled || !data) return
+        if (ac.signal.aborted || !data) return
         setMeta({
           ...DEFAULT_META,
           ...data,
@@ -1161,21 +1200,35 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
       }
     })()
     return () => {
-      cancelled = true
+      sessionSignal.removeEventListener('abort', onSessionAbort)
+      ac.abort()
     }
-  }, [heavyQueryReady])
+  }, [heavyQueryReady, queriesArmed])
 
   useEffect(() => {
-    let cancelled = false
+    if (!queriesArmed) return
+    const ac = new AbortController()
+    const onSessionAbort = () => ac.abort()
+    const sessionSignal = sessionAbortRef.current.signal
+    if (sessionSignal.aborted) {
+      ac.abort()
+    } else {
+      sessionSignal.addEventListener('abort', onSessionAbort)
+    }
     ;(async () => {
       try {
-        const res = await call('', 'POST', {
-          service: 'wtlNetworkService',
-          action: 'listWtlNetMapSources',
-          params: {},
-        })
+        const res = await call(
+          '',
+          'POST',
+          {
+            service: 'wtlNetworkService',
+            action: 'listWtlNetMapSources',
+            params: {},
+          },
+          { signal: ac.signal }
+        )
         const data = (res?.data ?? res) as { sources?: WtlNetMapSourcePayload[] } | undefined
-        if (cancelled) return
+        if (ac.signal.aborted) return
         const payloads = (data?.sources ?? [])
           .map((s) => ({
             id: String(s.id ?? '').trim(),
@@ -1205,7 +1258,7 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
         }
         prefetchWtlDefineDisplayBundles([...tables])
       } catch {
-        if (!cancelled) {
+        if (!ac.signal.aborted) {
           setWtlNetMapSources([])
           setAvailableSourceIds([])
           setMapSources(new Set())
@@ -1214,9 +1267,10 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
       }
     })()
     return () => {
-      cancelled = true
+      sessionSignal.removeEventListener('abort', onSessionAbort)
+      ac.abort()
     }
-  }, [])
+  }, [queriesArmed])
 
   /** 선택 출처 기준 — DB에 없는 탭 레이어는 비활성. 출처당 1회 조회 후 캐시 */
   useEffect(() => {
@@ -1325,19 +1379,33 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
 
     if (applyFromCache(sourceIds)) return
 
-    let cancelled = false
+    if (!queriesArmed) return
+
+    const ac = new AbortController()
+    const onSessionAbort = () => ac.abort()
+    const sessionSignal = sessionAbortRef.current.signal
+    if (sessionSignal.aborted) {
+      ac.abort()
+    } else {
+      sessionSignal.addEventListener('abort', onSessionAbort)
+    }
     /** 첫 로드만 null(스켈레톤). 재조회는 이전 키 유지해 동기화·WMS가 다시 막히지 않음 */
     if (availableLayerKeysRef.current == null) {
       setAvailableLayerKeys(null)
     }
     const layerKeys = allKeysOfAllDisplayGroups()
-    void call('', 'POST', {
-      service: 'wtlNetworkService',
-      action: 'listWtlNetworkAvailableLayerKeys',
-      params: { mapSources: sourceIds, layerKeys },
-    })
+    void call(
+      '',
+      'POST',
+      {
+        service: 'wtlNetworkService',
+        action: 'listWtlNetworkAvailableLayerKeys',
+        params: { mapSources: sourceIds, layerKeys },
+      },
+      { signal: ac.signal }
+    )
       .then((res) => {
-        if (cancelled) return
+        if (ac.signal.aborted) return
         const data = res?.data ?? res
         const keys = Array.isArray(data?.availableKeys)
           ? data.availableKeys.map((k: unknown) => String(k).trim()).filter(Boolean)
@@ -1359,16 +1427,17 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
         applyExtraOnForKeys(next)
       })
       .catch(() => {
-        if (!cancelled) {
+        if (!ac.signal.aborted) {
           setAvailableLayerKeys(new Set())
           setPhysicalBySource({})
           setWtlNetPhysicalBySource({})
         }
       })
     return () => {
-      cancelled = true
+      sessionSignal.removeEventListener('abort', onSessionAbort)
+      ac.abort()
     }
-  }, [availableSourceIds, mapSources])
+  }, [availableSourceIds, mapSources, queriesArmed])
 
   /** 선택 키×출처별 목록/내보내기 슬롯 */
   const buildSlotsForKeys = useCallback(
@@ -1443,6 +1512,7 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
       moveFetchTimerRef.current = null
     }
   }, [])
+  cancelListFetchRef.current = cancelListFetch
 
   const fetchBoxPage = useCallback(
     async (
@@ -1669,6 +1739,7 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
         exportWtlNetworkMapExcel(sheets, undefined, {
           tableNames: layerKeys,
           tableKorName: '관망조회',
+          isMulti: layerKeys.length > 1,
         })
       } catch (e) {
         window.alert(e instanceof Error ? e.message : 'Excel 내려받기에 실패했습니다.')
@@ -1722,12 +1793,18 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
         unknown
       >
       const kor =
-        exportSlots.length === 1
-          ? String(exportSlots[0]?.label ?? exportSlots[0]?.key ?? '관망조회')
-          : exportSlots.length > 1
-            ? `관망조회 ${exportSlots.length}개 레이어`
-            : '관망조회'
+        exportSlots.length === 0
+          ? '관망조회'
+          : exportSlots.length === 1
+            ? String(exportSlots[0]?.label ?? exportSlots[0]?.key ?? '관망조회')
+            : exportSlots
+                .map((s) => String(s.label ?? s.layerKey ?? '').trim())
+                .filter(Boolean)
+                .join(', ') || '관망조회'
       setShpPledgeKor(kor)
+      setShpPledgeMediaLabel(
+        exportSlots.length === 1 ? undefined : '공간정보 SHP 파일 다운로드'
+      )
       setShpPledgeBody(body)
       setShpPledgeOpen(true)
     },
@@ -3187,7 +3264,8 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
                   mapSources={statusMapSources}
                   listFilter={statusListFilter}
                   filterMeta={meta}
-                  queryEnabled={heavyQueryReady}
+                  queryEnabled={heavyQueryReady && queriesArmed}
+                  abortSignal={sessionAbortRef.current.signal}
                 />
               </div>
             </div>
@@ -3719,13 +3797,21 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
         open={shpPledgeOpen}
         onOpenChange={(open) => {
           setShpPledgeOpen(open)
-          if (!open) setShpPledgeBody(null)
+          if (!open) {
+            setShpPledgeBody(null)
+            setShpPledgeMediaLabel(undefined)
+          }
         }}
         tableKorName={shpPledgeKor}
-        onSubmit={async (pledgeName) => {
+        mediaLabel={shpPledgeMediaLabel}
+        onSubmit={async (pledgeName, ctx) => {
           if (!shpPledgeBody) return { success: false, error: '대상 없음' }
           setShpExporting(true)
           try {
+            ctx.onProgress({
+              done: 0,
+              total: countWtlNetworkExportItems(shpPledgeBody),
+            })
             const submitOnce = async (
               body: Record<string, unknown>
             ): Promise<{
@@ -3735,13 +3821,18 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
               warning?: string | null
               fileGroupKey?: number
             }> => {
+              ctx.onProgress({
+                done: 0,
+                total: countWtlNetworkExportItems(body),
+              })
               const result = await postDataRequestJson(
                 '/api/data-request/submit-wtl-network-shp',
                 {
                   ...body,
                   pledgeName,
                   tableKorName: shpPledgeKor,
-                }
+                },
+                { onProgress: ctx.onProgress }
               )
               if (
                 !result.success &&

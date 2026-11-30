@@ -3316,6 +3316,17 @@ export async function ensureDataRequestFileTable(
         /* ignore */
       }
     }
+
+    // 과거 표기 레이어(SHP) → SHP 통일 (best-effort)
+    try {
+      await db.execute(
+        sql.raw(
+          `UPDATE public.data_request_file SET file_type = 'SHP' WHERE file_type = '레이어(SHP)'`
+        )
+      );
+    } catch {
+      /* ignore */
+    }
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     out.errors.push(`${fq}: ${msg}`);

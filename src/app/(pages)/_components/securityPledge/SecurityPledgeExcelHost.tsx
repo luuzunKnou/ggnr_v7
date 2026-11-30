@@ -77,12 +77,17 @@ export function SecurityPledgeExcelHost() {
       tableKorName={pending?.tableKorName ?? ''}
       mediaLabel={
         pending
-          ? `${(pending.tableKorName || '엑셀').trim()} EXCEL 파일 다운로드`
+          ? pending.isMulti
+            ? '공간정보 EXCEL 파일 다운로드'
+            : `${(pending.tableKorName || '엑셀').trim()} EXCEL 파일 다운로드`
           : 'EXCEL 파일 다운로드'
       }
-      onSubmit={async (pledgeName) => {
+      onSubmit={async (pledgeName, ctx) => {
         if (!pending) return { success: false, error: '대상 없음' }
-        return postExcelPledge(pending, pledgeName)
+        ctx.onProgress({ done: 0, total: 1, message: '엑셀 준비 중…' })
+        const result = await postExcelPledge(pending, pledgeName)
+        if (result.success) ctx.onProgress({ done: 1, total: 1 })
+        return result
       }}
     />
   )

@@ -24,6 +24,7 @@ import { usr } from '@/database/schema/usr';
 import { getSessionUsrId } from '@/lib/auth/guard';
 import { isSuperUser } from '@/lib/auth/superUser';
 import { GGNR_DATA_PATHS } from '@/lib/ggnrDataPaths';
+import { backgroundAerialLayerKor } from '@/lib/orthoFolderLabel';
 import { fetchFirstPublicLayerSggName } from '@/lib/publicLayerSgg';
 import { resolveGgnrDataDir, turbopackOpaquePath } from '@/lib/turbopackFsPath';
 import {
@@ -34,7 +35,12 @@ import {
 import { userCanAccessServiceFileData } from '@/lib/serviceFileDataAccess';
 import { parseSerEngForServiceFileData } from '@/lib/serviceFileDataPolicy';
 import { exportLayerTableToShp } from '@/service/shpUploadService';
-import { exportWtlNetworkShpZip } from '@/service/wtlNetworkService';
+import { wtlNetKorNameForTable } from '@/app/(pages)/map/_mapContents/wtlAdmin/networkMap/wtlNetworkMapSources';
+import tablesJson from '@/config/defineLayer/tables.json';
+import {
+  exportWtlNetworkShpZip,
+  type ExportWtlNetworkShpParams,
+} from '@/service/wtlNetworkService';
 import { exportFacilityShpZip } from '@/service/wtlFacilityService';
 import { recordLayerDownloadLog } from '@/service/layerDownloadLog';
 import { getFileManagerDownloadTarget } from '@/service/fileManagerService';
@@ -63,12 +69,31 @@ import {
 
 export const DATA_REQUEST_FILE_TYPES = [
   'SHP',
-  '레이어(SHP)',
   'ZIP',
   'EXCEL',
   '첨부파일',
   '정사영상',
 ] as const;
+
+/** 과거 표기 — 집계·필터에서 SHP로 취급 */
+const LEGACY_LAYER_SHP = '레이어(SHP)';
+
+function normalizeDataRequestFileType(raw: string): string {
+  const t = String(raw ?? '').trim();
+  if (t === LEGACY_LAYER_SHP) return 'SHP';
+  return t;
+}
+
+/** 통계·목록 필터용 종류 → DB file_type 목록 */
+function fileTypesForStatsKind(
+  kind: 'all' | 'shp' | 'excel' | 'attach'
+): string[] | null {
+  if (kind === 'shp') return ['SHP', LEGACY_LAYER_SHP];
+  if (kind === 'excel') return ['EXCEL'];
+  if (kind === 'attach') return ['첨부파일', 'ZIP'];
+  // 전체: 정사영상 제외(보안서약 미반영)
+  return ['SHP', LEGACY_LAYER_SHP, 'EXCEL', '첨부파일', 'ZIP'];
+}
 
 export type DataRequestFileType = (typeof DATA_REQUEST_FILE_TYPES)[number];
 
@@ -353,7 +378,9 @@ export async function submitLayerShpRequest(params: {
 
   const tableKorName =
     String(params.tableKorName ?? '').trim() || tableName;
-  const fileType = String(params.fileType ?? '레이어(SHP)').trim() || '레이어(SHP)';
+  const fileType = normalizeDataRequestFileType(
+    String(params.fileType ?? 'SHP').trim() || 'SHP'
+  );
 
   const result = await exportLayerTableToShp({ tableName, schema });
   if (!result.success || !result.zipBuffer) {
@@ -389,6 +416,15 @@ export async function submitWtlNetworkShpRequest(params: Record<string, unknown>
   const user = await resolveSessionUser();
   if (!user) return { success: false as const, error: 'Unauthorized' };
 
+  const onProgress =
+    typeof params.onProgress === 'function'
+      ? (params.onProgress as (p: {
+          done: number;
+          total: number;
+          message?: string;
+        }) => void)
+      : undefined;
+
   const layerKeys = Array.isArray(params.layerKeys)
     ? (params.layerKeys as unknown[]).map((k) => String(k ?? '').trim()).filter(Boolean)
     : [];
@@ -403,7 +439,11 @@ export async function submitWtlNetworkShpRequest(params: Record<string, unknown>
   const nameErr = assertPledgeUnlessNone(user.usrName, String(params.pledgeName ?? ''), auth);
   if (nameErr) return { success: false as const, error: nameErr };
 
-  const result = await exportWtlNetworkShpZip(params as never);
+  const { onProgress: _omitProgress, ...exportParams } = params;
+  const result = await exportWtlNetworkShpZip({
+    ...(exportParams as ExportWtlNetworkShpParams),
+    onProgress,
+  });
   if (!result.success || !result.zipBuffer) {
     return {
       success: false as const,
@@ -413,13 +453,114 @@ export async function submitWtlNetworkShpRequest(params: Record<string, unknown>
   }
 
   const korName = String(params.tableKorName ?? '관망조회').trim() || '관망조회';
-  const layers =
+  /** 다중 레이어는 건별 한글명 저장 — «관망조회 N개 레이어» 같은 묶음명을 각 행에 넣지 않음 */
+  const layers: { layer: string; layerKor: string; layerKey?: string | null }[] =
     layerKeys.length > 0
-      ? layerKeys.map((k) => ({ layer: k, layerKor: korName }))
-      : [{ layer: 'wtl_network', layerKor: korName }];
+      ? layerKeys.map((k) => ({
+          layer: k,
+          layerKor:
+            wtlNetKorNameForTable(k) ??
+            (layerKeys.length === 1 ? korName : k),
+        }))
+      : [];
+
+  /**
+   * 수치지형도·배경영상은 GIS 레이어가 아님.
+   * 수치지형도 — 레이어명=폴더명(예: 수치지형도(1000)), 관리번호=도엽번호(동봉 파일 기준).
+   * 배경영상 — 레이어명=화면 표시명(항공영상(연도) 등), 관리번호=tiles_jpg 폴더 id.
+   * fileLayer와 fileLayerKor를 같게 두어 «(digital_map)»(background_aerial) 영문 접미가 붙지 않게 한다.
+   */
+  const digitalMapSheets = Array.isArray(result.digitalMapSheets)
+    ? result.digitalMapSheets
+    : [];
+  if (digitalMapSheets.length > 0) {
+    for (const sheet of digitalMapSheets) {
+      const folder = String(sheet?.folder ?? '').trim();
+      const sheetNo = String(sheet?.sheetNo ?? '').trim();
+      if (!folder || !sheetNo) continue;
+      const layerKor = /^수치지형도\(.+\)$/.test(folder)
+        ? folder
+        : `수치지형도(${folder})`;
+      layers.push({
+        layer: layerKor,
+        layerKor,
+        layerKey: sheetNo,
+      });
+    }
+  } else {
+    const digitalMapFolders = Array.isArray(params.digitalMapFolders)
+      ? (params.digitalMapFolders as unknown[])
+          .map((n) => String(n ?? '').trim())
+          .filter(Boolean)
+      : [];
+    const includeDigitalMap =
+      Boolean(params.includeDigitalMap) || digitalMapFolders.length > 0;
+    if (includeDigitalMap) {
+      for (const folder of digitalMapFolders.length > 0
+        ? digitalMapFolders
+        : ['수치지형도']) {
+        const layerKor = /^수치지형도\(.+\)$/.test(folder)
+          ? folder
+          : folder === '수치지형도'
+            ? folder
+            : `수치지형도(${folder})`;
+        layers.push({
+          layer: layerKor,
+          layerKor,
+          layerKey: null,
+        });
+      }
+    }
+  }
+
+  const backgroundIncluded = Array.isArray(result.backgroundAerialIdsIncluded)
+    ? result.backgroundAerialIdsIncluded
+        .map((id) => String(id ?? '').trim())
+        .filter(Boolean)
+    : [];
+  if (backgroundIncluded.length > 0) {
+    for (const aerialId of backgroundIncluded) {
+      const layerKor = backgroundAerialLayerKor(aerialId);
+      layers.push({
+        layer: layerKor,
+        layerKor,
+        layerKey: aerialId === 'wms' ? null : aerialId,
+      });
+    }
+  } else {
+    const backgroundAerialIds = Array.isArray(params.backgroundAerialIds)
+      ? (params.backgroundAerialIds as unknown[])
+          .map((n) => String(n ?? '').trim())
+          .filter(Boolean)
+      : [];
+    const includeBackgroundImage =
+      Boolean(params.includeBackgroundImage) || backgroundAerialIds.length > 0;
+    if (includeBackgroundImage) {
+      for (const aerialId of backgroundAerialIds.length > 0
+        ? backgroundAerialIds
+        : ['wms']) {
+        const layerKor = backgroundAerialLayerKor(aerialId);
+        layers.push({
+          layer: layerKor,
+          layerKor,
+          layerKey: aerialId === 'wms' ? null : aerialId,
+        });
+      }
+    }
+  }
+
+  if (layers.length === 0) {
+    layers.push({ layer: 'wtl_network', layerKor: korName });
+  }
 
   const fileName = String(result.fileName ?? '관망조회_SHP.zip');
 
+  const progressTotal = Math.max(1, layers.length);
+  try {
+    onProgress?.({ done: progressTotal, total: progressTotal, message: '요청 이력 저장 중…' });
+  } catch {
+    /* ignore */
+  }
   const saved = await writeZipAndInsert({
     user,
     userIp: normalizeClientIp(String(params.userIp ?? '')),
@@ -437,6 +578,11 @@ export async function submitWtlNetworkShpRequest(params: Record<string, unknown>
     /* ignore */
   }
 
+  try {
+    onProgress?.({ done: progressTotal, total: progressTotal });
+  } catch {
+    /* ignore */
+  }
   return {
     success: true as const,
     fileGroupKey: saved.fileGroupKey,
@@ -485,6 +631,38 @@ function uniqueZipEntryName(fileName: string, used: Set<string>): string {
   return next;
 }
 
+/** 파일명처럼 보이면 true — 레이어 한글명으로 쓰지 않음 */
+function looksLikeFileName(raw: string): boolean {
+  const s = String(raw ?? '').trim();
+  if (!s) return false;
+  if (s.includes('/') || s.includes('\\')) return true;
+  return /\.[a-z0-9]{1,8}$/i.test(s);
+}
+
+const DEFINE_TABLE_KOR_BY_NAME = (() => {
+  const map = new Map<string, string>();
+  for (const row of tablesJson as { define_table_name?: string; define_table_kor_name?: string }[]) {
+    const name = String(row.define_table_name ?? '').trim().toLowerCase();
+    const kor = String(row.define_table_kor_name ?? '').trim();
+    if (!name || !kor || map.has(name)) continue;
+    map.set(name, kor);
+  }
+  return map;
+})();
+
+/** 첨부 요청 레이어 한글명 — 테이블 한글 우선, 파일명·ZIP명 배제 */
+function resolveAttachmentLayerKor(tableName: string, preferred?: string): string {
+  const table = String(tableName ?? '').trim();
+  const key = table.toLowerCase();
+  const fromDefine = key ? DEFINE_TABLE_KOR_BY_NAME.get(key) : undefined;
+  if (fromDefine) return fromDefine;
+  const fromNet = table ? wtlNetKorNameForTable(table) : null;
+  if (fromNet) return fromNet;
+  const pref = String(preferred ?? '').trim();
+  if (pref && !looksLikeFileName(pref)) return pref;
+  return table || '첨부파일';
+}
+
 /**
  * 첨부파일 다운로드 요청 접수 (fileType=첨부파일).
  * mode: single | folderZip | multi
@@ -531,14 +709,13 @@ export async function submitAttachmentRequest(params: {
     return { success: false as const, error: 'Forbidden' };
   }
 
-  const tableKorName =
+  const preferredKor =
     String(params.tableKorName ?? '').trim() ||
-    String(params.label ?? '').trim() ||
-    '첨부파일';
+    String(params.label ?? '').trim();
 
   let zipBuffer: Buffer;
   let zipName: string;
-  /** file_data 레이어 폴더명(부모 테이블) */
+  /** file_data 레이어 폴더명(부모 테이블) — 파일명 넣지 않음 */
   let fileLayerName: string;
   let layerKor: string;
   /** file_data/{layer}/{key} 의 key(pk 폴더명) */
@@ -551,7 +728,7 @@ export async function submitAttachmentRequest(params: {
       if (!layer || !key) {
         return { success: false as const, error: 'layer, key가 필요합니다.' };
       }
-      const label = String(params.label ?? '').trim() || tableKorName;
+      const label = preferredKor || layer;
       const packed = await createServiceFileDataZipBuffer({
         layerName: layer,
         keyValue: key,
@@ -562,7 +739,7 @@ export async function submitAttachmentRequest(params: {
       // layer 세그먼트는 첨부 저장소 기준 — 분할 레이어면 부모 테이블명
       fileLayerName = layer;
       fileFolderKey = key;
-      layerKor = label;
+      layerKor = resolveAttachmentLayerKor(layer, preferredKor);
     } else if (mode === 'multi') {
       const files = Array.isArray(params.files) ? params.files : [];
       if (files.length === 0) {
@@ -593,20 +770,20 @@ export async function submitAttachmentRequest(params: {
       if (entries.length === 0) {
         return { success: false as const, error: '다운로드할 첨부파일이 없습니다.' };
       }
-      const customZip = String(params.zipName ?? '').trim();
-      const packed = await createServiceFileEntriesZipBuffer(
-        entries,
-        customZip ||
-          `${seoulCompactTimestampForZip()}_${tableKorName} 첨부파일.zip`
-      );
-      zipBuffer = packed.zipBuffer;
-      zipName = packed.downloadFileName;
       fileLayerName =
         String(params.tableName ?? '').trim() ||
         parsedMeta?.layer ||
         'attachments';
+      layerKor = resolveAttachmentLayerKor(fileLayerName, preferredKor);
+      const customZip = String(params.zipName ?? '').trim();
+      const packed = await createServiceFileEntriesZipBuffer(
+        entries,
+        customZip ||
+          `${seoulCompactTimestampForZip()}_${layerKor} 첨부파일.zip`
+      );
+      zipBuffer = packed.zipBuffer;
+      zipName = packed.downloadFileName;
       fileFolderKey = parsedMeta?.key ?? null;
-      layerKor = tableKorName;
     } else {
       const rel = resolveAttachmentRelativeFromParams({
         pathB64: params.pathB64,
@@ -638,9 +815,9 @@ export async function submitAttachmentRequest(params: {
       fileLayerName =
         String(params.tableName ?? '').trim() ||
         parsed?.layer ||
-        baseName;
+        'attachments';
       fileFolderKey = parsed?.key ?? null;
-      layerKor = tableKorName || baseName;
+      layerKor = resolveAttachmentLayerKor(fileLayerName, preferredKor);
     }
   } catch (e: unknown) {
     return {
@@ -1041,13 +1218,34 @@ export async function listDataRequests(params: ListParams = {}) {
     );
   }
   const fileType = String(params.fileType ?? '').trim();
-  if (fileType) conditions.push(eq(dataRequestFile.fileType, fileType));
+  if (fileType === 'SHP') {
+    conditions.push(inArray(dataRequestFile.fileType, ['SHP', LEGACY_LAYER_SHP]));
+  } else if (fileType) {
+    conditions.push(eq(dataRequestFile.fileType, fileType));
+  }
   const fileUserName = String(params.fileUserName ?? '').trim();
   if (fileUserName) conditions.push(eq(dataRequestFile.fileUserName, fileUserName));
 
-  // 빈 문자열이면 전체. 클라이언트가 fileAccept를 넘기면 그대로 적용.
+  // 빈 문자열이면 전체. AUTO=승인주체 없음(자동승인), Y=수동승인만(주체 있음).
   const fileAccept = String(params.fileAccept ?? '').trim();
-  if (fileAccept) conditions.push(eq(dataRequestFile.fileAccept, fileAccept));
+  if (fileAccept === 'AUTO') {
+    conditions.push(
+      and(
+        eq(dataRequestFile.fileAccept, DRF_ACCEPT_Y),
+        or(
+          eq(dataRequestFile.fileAcceptAuthor, ''),
+          sql`${dataRequestFile.fileAcceptAuthor} IS NULL`
+        )!
+      )!
+    );
+  } else if (fileAccept === DRF_ACCEPT_Y) {
+    conditions.push(eq(dataRequestFile.fileAccept, DRF_ACCEPT_Y));
+    conditions.push(
+      inArray(dataRequestFile.fileAcceptAuthor, [DRF_AUTHOR_TEAM, DRF_AUTHOR_ADMIN])
+    );
+  } else if (fileAccept) {
+    conditions.push(eq(dataRequestFile.fileAccept, fileAccept));
+  }
 
   const startDate = String(params.startDate ?? '').trim();
   const endDate = String(params.endDate ?? '').trim();
@@ -1089,7 +1287,7 @@ export async function listDataRequests(params: ListParams = {}) {
       fileLayer: first.fileLayer ?? null,
       fileLayerKor: `${kor}${extra}`,
       fileLayerKey: first.fileLayerKey ?? null,
-      fileType: first.fileType,
+      fileType: normalizeDataRequestFileType(String(first.fileType ?? '')),
       fileGroupCount: fileList.length,
       fileAccept: first.fileAccept,
       fileAcceptAuthor: first.fileAcceptAuthor,
@@ -1128,9 +1326,12 @@ export async function listDataRequests(params: ListParams = {}) {
       .from(dataRequestFile)
       .where(eq(dataRequestFile.fileIsDel, false))
       .orderBy(asc(dataRequestFile.fileType));
-    fileTypes = typeRows
-      .map((r) => String(r.fileType ?? '').trim())
-      .filter(Boolean);
+    const seen = new Set<string>();
+    for (const r of typeRows) {
+      const n = normalizeDataRequestFileType(String(r.fileType ?? '').trim());
+      if (n) seen.add(n);
+    }
+    fileTypes = [...seen].sort((a, b) => a.localeCompare(b, 'ko'));
   } catch {
     fileTypes = [];
   }
@@ -1147,6 +1348,337 @@ export async function listDataRequests(params: ListParams = {}) {
       canFilterByUser: canFilterByUserRole(user),
       fileTypes,
       fileAccept: fileAccept || '',
+    },
+  };
+}
+
+export type DataRequestStatsRange = 'day' | 'week' | 'month' | 'all';
+export type DataRequestStatsKind = 'all' | 'shp' | 'excel' | 'attach';
+/** 승인상태 — Y=승인(자동 포함), N=반려, P=대기중 */
+export type DataRequestStatsAccept = 'all' | 'Y' | 'N' | 'P';
+
+/** Asia/Seoul 기준 yyyy-MM-dd / yyyy-MM-dd HH / yyyy-MM */
+function seoulParts(d = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Seoul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    hour12: false,
+  }).formatToParts(d);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
+  let hour = get('hour');
+  if (hour === '24') hour = '00';
+  return {
+    year: get('year'),
+    month: get('month'),
+    day: get('day'),
+    hour,
+  };
+}
+
+function seoulYmd(d = new Date()): string {
+  const p = seoulParts(d);
+  return `${p.year}-${p.month}-${p.day}`;
+}
+
+function addSeoulCalendarDays(ymd: string, deltaDays: number): string {
+  // 정오 UTC 고정으로 일 단위 이동 (KST 날짜 경계 안정)
+  const [y, m, d] = ymd.split('-').map((n) => Number(n));
+  const utc = Date.UTC(y!, m! - 1, d!, 3, 0, 0); // ≈ KST 12:00
+  const next = new Date(utc + deltaDays * 86400000);
+  return seoulYmd(next);
+}
+
+function buildStatsBuckets(range: DataRequestStatsRange): {
+  buckets: string[];
+  labels: string[];
+  /** file_date 하한 (Seoul date 또는 datetime 문자열 비교용) */
+  startBound: string | null;
+  bucketExpr: ReturnType<typeof sql>;
+} {
+  const now = seoulParts();
+  const today = `${now.year}-${now.month}-${now.day}`;
+
+  // file_date는 timezone 없는 서울 벽시계로 저장됨 — to_char 직접 사용
+  if (range === 'day') {
+    const buckets = Array.from({ length: 24 }, (_, h) =>
+      `${today} ${String(h).padStart(2, '0')}`
+    );
+    const labels = buckets.map((b) => `${b.slice(11)}시`);
+    return {
+      buckets,
+      labels,
+      startBound: `${today} 00:00:00`,
+      bucketExpr: sql`to_char(${dataRequestFile.fileDate}, 'YYYY-MM-DD HH24')`,
+    };
+  }
+
+  if (range === 'week') {
+    const buckets: string[] = [];
+    for (let i = 6; i >= 0; i--) {
+      buckets.push(addSeoulCalendarDays(today, -i));
+    }
+    return {
+      buckets,
+      labels: buckets.map((b) => b.slice(5)), // MM-DD
+      startBound: `${buckets[0]} 00:00:00`,
+      bucketExpr: sql`to_char(${dataRequestFile.fileDate}, 'YYYY-MM-DD')`,
+    };
+  }
+
+  if (range === 'month') {
+    const buckets: string[] = [];
+    for (let i = 29; i >= 0; i--) {
+      buckets.push(addSeoulCalendarDays(today, -i));
+    }
+    return {
+      buckets,
+      labels: buckets.map((b) => b.slice(5)),
+      startBound: `${buckets[0]} 00:00:00`,
+      bucketExpr: sql`to_char(${dataRequestFile.fileDate}, 'YYYY-MM-DD')`,
+    };
+  }
+
+  // all — 월 단위. 하한 없음(데이터에서 채움). 버킷은 조회 후 보강
+  return {
+    buckets: [],
+    labels: [],
+    startBound: null,
+    bucketExpr: sql`to_char(${dataRequestFile.fileDate}, 'YYYY-MM')`,
+  };
+}
+
+const STATS_GROUP_DIGITAL = '수치지형도';
+const STATS_GROUP_AERIAL = '배경지도';
+const STATS_GROUP_OTHER = '기타';
+
+type DefineTableRowLite = {
+  define_table_name?: string;
+  define_table_kor_name?: string;
+  define_table_group?: string;
+  define_table_parents_layer?: string;
+};
+
+let statsGroupLookupCache: {
+  byName: Map<string, string>;
+  byKor: Map<string, string>;
+} | null = null;
+
+function getStatsGroupLookup() {
+  if (statsGroupLookupCache) return statsGroupLookupCache;
+  const byName = new Map<string, string>();
+  const byKor = new Map<string, string>();
+  const rows = (tablesJson as DefineTableRowLite[]) ?? [];
+  const groupByName = new Map<string, string>();
+  for (const row of rows) {
+    const name = String(row.define_table_name ?? '').trim().toLowerCase();
+    const group = String(row.define_table_group ?? '').trim();
+    if (name && group) groupByName.set(name, group);
+  }
+  for (const row of rows) {
+    const name = String(row.define_table_name ?? '').trim();
+    const nameKey = name.toLowerCase();
+    const kor = String(row.define_table_kor_name ?? '').trim();
+    let group = String(row.define_table_group ?? '').trim();
+    if (!group) {
+      const parent = String(row.define_table_parents_layer ?? '')
+        .trim()
+        .toLowerCase();
+      if (parent) group = groupByName.get(parent) ?? '';
+    }
+    if (!group) continue;
+    if (nameKey) byName.set(nameKey, group);
+    if (kor && !byKor.has(kor)) byKor.set(kor, group);
+  }
+  statsGroupLookupCache = { byName, byKor };
+  return statsGroupLookupCache;
+}
+
+function isStatsDigitalMapLayer(layerKey: string, layerKor: string): boolean {
+  const key = String(layerKey ?? '').trim();
+  const kor = String(layerKor ?? '').trim();
+  if (key === 'digital_map' || /^수치지형도/.test(key)) return true;
+  if (/^수치지형도/.test(kor)) return true;
+  return false;
+}
+
+function isStatsBackgroundAerialLayer(layerKey: string, layerKor: string): boolean {
+  const key = String(layerKey ?? '').trim();
+  const kor = String(layerKor ?? '').trim();
+  if (key === 'wms' || key === 'background_aerial') return true;
+  if (/^(배경영상|항공영상)/.test(key) || /^satellite_/i.test(key)) return true;
+  if (/^(배경영상|항공영상)/.test(kor)) return true;
+  return false;
+}
+
+/** 범례 아코디언 그룹 — 수치지형도·배경지도 우선, tables.json define_table_group */
+export function resolveDataRequestStatsGroup(
+  layerKey: string,
+  layerKor: string
+): string {
+  if (isStatsDigitalMapLayer(layerKey, layerKor)) return STATS_GROUP_DIGITAL;
+  if (isStatsBackgroundAerialLayer(layerKey, layerKor)) return STATS_GROUP_AERIAL;
+  const { byName, byKor } = getStatsGroupLookup();
+  const fromName = byName.get(String(layerKey ?? '').trim().toLowerCase());
+  if (fromName) return fromName;
+  const fromKor = byKor.get(String(layerKor ?? '').trim());
+  if (fromKor) return fromKor;
+  return STATS_GROUP_OTHER;
+}
+
+function orderDataRequestStatsGroups(groups: string[]): string[] {
+  const special = [STATS_GROUP_DIGITAL, STATS_GROUP_AERIAL];
+  const head = special.filter((g) => groups.includes(g));
+  const mid = groups
+    .filter((g) => g !== STATS_GROUP_OTHER && !special.includes(g))
+    .sort((a, b) => a.localeCompare(b, 'ko'));
+  const tail = groups.includes(STATS_GROUP_OTHER) ? [STATS_GROUP_OTHER] : [];
+  return [...head, ...mid, ...tail];
+}
+
+/**
+ * 데이터요청 통계 — 기간 버킷 × 레이어 행 건수.
+ * 레이어는 이력에 실제 있는 이름만. 범례 그룹은 define_table_group(+수치지형도·배경지도).
+ */
+export async function getDataRequestStats(params: {
+  range?: DataRequestStatsRange;
+  kind?: DataRequestStatsKind;
+  accept?: DataRequestStatsAccept;
+} = {}) {
+  const user = await resolveSessionUser();
+  if (!user) return { success: false as const, error: 'Unauthorized' };
+
+  const rangeRaw = String(params.range ?? 'week').trim();
+  const range: DataRequestStatsRange =
+    rangeRaw === 'day' ||
+    rangeRaw === 'week' ||
+    rangeRaw === 'month' ||
+    rangeRaw === 'all'
+      ? rangeRaw
+      : 'week';
+  const kindRaw = String(params.kind ?? 'all').trim();
+  const kind: DataRequestStatsKind =
+    kindRaw === 'shp' ||
+    kindRaw === 'excel' ||
+    kindRaw === 'attach' ||
+    kindRaw === 'all'
+      ? kindRaw
+      : 'all';
+  const acceptRaw = String(params.accept ?? 'all').trim();
+  const accept: DataRequestStatsAccept =
+    acceptRaw === 'Y' || acceptRaw === 'N' || acceptRaw === 'P' || acceptRaw === 'all'
+      ? acceptRaw
+      : 'all';
+
+  const conditions = [eq(dataRequestFile.fileIsDel, false)];
+  const vis = visibilityForMergedList(user);
+  if (vis) conditions.push(vis);
+
+  const types = fileTypesForStatsKind(kind);
+  if (types) conditions.push(inArray(dataRequestFile.fileType, types));
+
+  // 승인 = 자동승인 포함(file_accept=Y 전부). 목록의 Y(수동만)·AUTO와 다름.
+  if (accept === 'Y' || accept === 'N' || accept === 'P') {
+    conditions.push(eq(dataRequestFile.fileAccept, accept));
+  }
+
+  const built = buildStatsBuckets(range);
+  if (built.startBound) {
+    conditions.push(
+      sql`${dataRequestFile.fileDate} >= ${built.startBound}::timestamp`
+    );
+  }
+
+  const layerKorExpr = sql`COALESCE(NULLIF(TRIM(${dataRequestFile.fileLayerKor}), ''), NULLIF(TRIM(${dataRequestFile.fileLayer}), ''), '미지정')`;
+  const layerKeyExpr = sql`COALESCE(NULLIF(TRIM(${dataRequestFile.fileLayer}), ''), NULLIF(TRIM(${dataRequestFile.fileLayerKor}), ''), '미지정')`;
+
+  const rows = await db
+    .select({
+      bucket: built.bucketExpr,
+      layer: layerKorExpr,
+      layerKey: layerKeyExpr,
+      cnt: sql<number>`count(*)::int`,
+    })
+    .from(dataRequestFile)
+    .where(and(...conditions))
+    .groupBy(built.bucketExpr, layerKorExpr, layerKeyExpr)
+    .orderBy(asc(built.bucketExpr), asc(layerKorExpr));
+
+  let buckets = built.buckets;
+  let labels = built.labels;
+
+  if (range === 'all') {
+    const fromData = [
+      ...new Set(
+        rows
+          .map((r) => String(r.bucket ?? '').trim())
+          .filter(Boolean)
+      ),
+    ].sort();
+    if (fromData.length === 0) {
+      const p = seoulParts();
+      buckets = [`${p.year}-${p.month}`];
+    } else {
+      buckets = fromData;
+    }
+    labels = buckets;
+  }
+
+  type SeriesAcc = {
+    id: string;
+    layer: string;
+    layerKey: string;
+    counts: number[];
+  };
+  const byId = new Map<string, SeriesAcc>();
+  for (const r of rows) {
+    const b = String(r.bucket ?? '').trim();
+    const layer = String(r.layer ?? '').trim() || '미지정';
+    const layerKey = String(r.layerKey ?? '').trim() || layer;
+    if (!b) continue;
+    const id = `${layerKey}\0${layer}`;
+    let acc = byId.get(id);
+    if (!acc) {
+      acc = {
+        id,
+        layer,
+        layerKey,
+        counts: buckets.map(() => 0),
+      };
+      byId.set(id, acc);
+    }
+    const bi = buckets.indexOf(b);
+    if (bi >= 0) acc.counts[bi] = (acc.counts[bi] ?? 0) + (Number(r.cnt) || 0);
+  }
+
+  const seriesRaw = [...byId.values()].sort((a, b) =>
+    a.layer.localeCompare(b.layer, 'ko')
+  );
+  const series = seriesRaw.map((s) => ({
+    id: s.id,
+    layer: s.layer,
+    layerKey: s.layerKey,
+    group: resolveDataRequestStatsGroup(s.layerKey, s.layer),
+    counts: s.counts,
+  }));
+
+  const groupOrder = orderDataRequestStatsGroups(
+    [...new Set(series.map((s) => s.group))]
+  );
+
+  return {
+    success: true as const,
+    data: {
+      range,
+      kind,
+      accept,
+      buckets,
+      labels,
+      series,
+      groupOrder,
+      totalCnt: rows.reduce((s, r) => s + (Number(r.cnt) || 0), 0),
     },
   };
 }
