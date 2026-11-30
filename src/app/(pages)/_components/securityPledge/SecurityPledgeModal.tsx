@@ -19,6 +19,7 @@ import {
   DialogTitle,
 } from '@/app/shadcnComponents/ui/dialog'
 import { afterDataRequestSubmit } from '@/app/(pages)/_components/securityPledge/downloadDataRequestZip'
+import { isSuperUser } from '@/lib/auth/superUser'
 
 export type SecurityPledgeSubmitResult = {
   success: boolean
@@ -91,6 +92,8 @@ export function SecurityPledgeModal({
   const [submitting, setSubmitting] = useState(false)
   const [progress, setProgress] = useState<DataRequestProgressState | null>(null)
   const [contextLoading, setContextLoading] = useState(false)
+  /** admin·su(슈퍼계정) — 서약 성명 일치 검증 생략 */
+  const [skipPledgeNameMatch, setSkipPledgeNameMatch] = useState(false)
 
   useEffect(() => {
     if (!open) {
@@ -98,6 +101,7 @@ export function SecurityPledgeModal({
       setSubmitting(false)
       setProgress(null)
       setContextLoading(false)
+      setSkipPledgeNameMatch(false)
       return
     }
     let cancelled = false
@@ -105,8 +109,10 @@ export function SecurityPledgeModal({
     setToday(formatPledgeTodayClient())
     setSggNm('')
     const sessionName = String(session?.user?.name ?? '').trim()
+    const sessionSkip = isSuperUser(session?.user?.id)
     // 세션 이름이 있으면 즉시 표시(스켈레톤 대신), 서버 응답으로 확정
     setUsrName(sessionName)
+    setSkipPledgeNameMatch(sessionSkip)
 
     void call('', 'POST', {
       service: 'dataRequestService',
@@ -121,6 +127,11 @@ export function SecurityPledgeModal({
           setSggNm(String(d.data.sggNm ?? '').trim())
           const serverToday = String(d.data.today ?? '').trim()
           if (serverToday) setToday(serverToday)
+          setSkipPledgeNameMatch(
+            Boolean(d.data.skipPledgeNameMatch) ||
+              Boolean(d.data.isSuper) ||
+              sessionSkip
+          )
         } else if (!sessionName) {
           setUsrName('')
         }
@@ -136,7 +147,7 @@ export function SecurityPledgeModal({
     return () => {
       cancelled = true
     }
-  }, [open, session?.user?.name])
+  }, [open, session?.user?.name, session?.user?.id])
 
   const mediaLabel = useMemo(() => {
     const override = String(mediaLabelProp ?? '').trim()
@@ -161,13 +172,15 @@ export function SecurityPledgeModal({
     if (!canAgree) return
     const expected = usrName.trim()
     const input = pledgeName.trim()
-    if (!expected) {
-      window.alert('사용자 성명을 확인할 수 없습니다.')
-      return
-    }
-    if (input !== expected) {
-      window.alert('서약자 성명이 계정 이름과 다릅니다.')
-      return
+    if (!skipPledgeNameMatch) {
+      if (!expected) {
+        window.alert('사용자 성명을 확인할 수 없습니다.')
+        return
+      }
+      if (input !== expected) {
+        window.alert('서약자 성명이 계정 이름과 다릅니다.')
+        return
+      }
     }
     setSubmitting(true)
     setProgress({ done: 0, total: 1 })
@@ -298,7 +311,9 @@ export function SecurityPledgeModal({
 
           <div className="space-y-1">
             <p>상기 내용에 동의함을 확인합니다.</p>
-            <p className="text-destructive">하단 ‘서약자’란 성명 기입 필요.</p>
+            <p className="text-destructive">
+              우측 하단의 ‘서약자’란에 가입 계정의 성명을 입력해주세요.
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-3 pt-1">

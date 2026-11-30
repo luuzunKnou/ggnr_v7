@@ -1633,11 +1633,10 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
       const digitalMapFormat =
         extras?.digitalMapFormat === 'png' ? 'png' : 'original'
       const wantExtras =
-        !all &&
-        (Boolean(extras?.includeDigitalMap) ||
-          Boolean(extras?.includeBackgroundImage) ||
-          digitalMapFolders.length > 0 ||
-          backgroundAerialIds.length > 0)
+        Boolean(extras?.includeDigitalMap) ||
+        Boolean(extras?.includeBackgroundImage) ||
+        digitalMapFolders.length > 0 ||
+        backgroundAerialIds.length > 0
       const year = narrowedRange(yearFrom, yearTo, meta.yearMin, meta.yearMax)
       const diameter = narrowedRange(
         diameterFrom,
@@ -1653,9 +1652,14 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
         onlyInViewRef.current && bboxRef.current != null
           ? bboxRef.current
           : null
-      /** 부가자료 범위 — 시설 «화면 내»와 무관하게 현재 화면이 있으면 전달 */
+      /** 부가자료 범위 — 시설 «화면 내»·전체 다운로드와 무관하게 현재 화면이 있으면 전달 */
       const extrasBbox =
         wantExtras && bboxRef.current != null ? bboxRef.current : null
+      /** 부가자료용 구역 — 전체 다운로드여도 겹침 판정에 사용 */
+      const extrasAreaWkts =
+        wantExtras && effectiveAreaWkts5181.length > 0
+          ? effectiveAreaWkts5181
+          : null
       const areaWkts =
         effectiveAreaWkts5181.length > 0 ? effectiveAreaWkts5181 : null
       return {
@@ -1663,7 +1667,7 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
         layerKeys,
         mapSources: mapSourceIds,
         bbox: all ? null : viewBbox,
-        extrasBbox: all ? null : extrasBbox,
+        extrasBbox,
         keyword: all ? '' : keyword,
         yearFrom: all ? null : year.from,
         yearTo: all ? null : year.to,
@@ -1673,7 +1677,7 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
         emdCode: all ? null : emdSelected || null,
         riCode: all ? null : riSelected || null,
         supplyBlock: all ? null : supplyBlock || null,
-        areaWkts5181: all ? null : areaWkts,
+        areaWkts5181: all ? extrasAreaWkts : areaWkts,
         ...(targetSrs ? { targetSrs } : {}),
         includeDigitalMap: wantExtras && digitalMapFolders.length > 0,
         includeBackgroundImage: wantExtras && backgroundAerialIds.length > 0,
@@ -1795,11 +1799,10 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
       const dmFolders = (extras?.digitalMapFolders ?? []).filter(Boolean)
       const aerialIds = (extras?.backgroundAerialIds ?? []).filter(Boolean)
       const wantExtras =
-        scope === 'filtered' &&
-        (dmFolders.length > 0 ||
-          aerialIds.length > 0 ||
-          Boolean(extras?.includeDigitalMap) ||
-          Boolean(extras?.includeBackgroundImage))
+        dmFolders.length > 0 ||
+        aerialIds.length > 0 ||
+        Boolean(extras?.includeDigitalMap) ||
+        Boolean(extras?.includeBackgroundImage)
       if (exportSlots.length === 0 && !wantExtras) {
         window.alert('내보낼 시설목록이 없습니다.')
         return

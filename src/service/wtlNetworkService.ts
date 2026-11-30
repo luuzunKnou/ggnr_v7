@@ -3705,16 +3705,18 @@ export type ExportWtlNetworkShpParams = {
   extrasBbox?: number[] | null;
   /** ogr2ogr -t_srs (EPSG:xxxx). 미지정·비허용이면 5179 */
   targetSrs?: string | null;
-  /** 구역·화면 범위와 겹치는 수치지형도 DXF 동봉 (검색 조건만) */
+  /** 구역·화면 범위와 겹치는 수치지형도 DXF 동봉 */
   includeDigitalMap?: boolean | null;
   /** 선택할 수치지형도 폴더명 — 없으면 기존(최소 축척 폴더) */
   digitalMapFolders?: string[] | null;
   /** 수치지형도 형식 — original=DXF, png=범위 래스터 */
   digitalMapFormat?: 'original' | 'png' | string | null;
-  /** 구역·화면 범위 자체항공영상 PNG 동봉 (검색 조건만) */
+  /** 구역·화면 범위 자체항공영상 PNG 동봉 */
   includeBackgroundImage?: boolean | null;
   /** 선택할 자체항공영상 id(tiles_jpg) */
   backgroundAerialIds?: string[] | null;
+  /** 보안서약 등 UI 진행 안내 — done/total은 신청 자료 기준 */
+  onProgress?: (p: { done: number; total: number; message?: string }) => void;
 };
 
 function safeShpEntryName(raw: string): string {
@@ -3941,6 +3943,24 @@ async function fetchBackgroundWmsPngs(
  * - 레이어 1개: 해당 레이어 SHP zip
  * - 레이어 여러 개: 바깥 zip 안에 레이어별 폴더(SHP 파일)
  */
+/** ZIP entry `수치지형도/{folder}/{file.dxf}` → 폴더·도엽번호 */
+function parseDigitalMapDxfEntry(entryName: string): {
+  folder: string;
+  sheetNo: string;
+} | null {
+  const parts = String(entryName ?? '')
+    .replace(/\\/g, '/')
+    .split('/')
+    .filter(Boolean);
+  if (parts.length < 3 || parts[0] !== '수치지형도') return null;
+  const folder = String(parts[1] ?? '').trim();
+  const file = String(parts[2] ?? '').trim();
+  if (!folder || !file) return null;
+  const sheetNo = file.replace(/\.[^.]+$/i, '').trim();
+  if (!sheetNo) return null;
+  return { folder, sheetNo };
+}
+
 export async function exportWtlNetworkShpZip(
   params: ExportWtlNetworkShpParams = {}
 ): Promise<{
@@ -3950,6 +3970,10 @@ export async function exportWtlNetworkShpZip(
   error?: string;
   errorCode?: string;
   warning?: string;
+  /** 동봉된 수치지형도 도엽 — 데이터요청 이력(레이어명·관리번호)용 */
+  digitalMapSheets?: Array<{ folder: string; sheetNo: string }>;
+  /** 동봉된 배경영상 id */
+  backgroundAerialIdsIncluded?: string[];
 }> {
   const scope: WtlNetworkExportScope =
     String(params.scope ?? 'filtered').trim() === 'all' ? 'all' : 'filtered';
@@ -3966,18 +3990,41 @@ export async function exportWtlNetworkShpZip(
     Boolean(params.includeBackgroundImage) || backgroundAerialIds.length > 0;
   const wantExtras = includeDigitalMap || includeBackgroundImage;
 
+  /** 진행률 분모 — 레이어 + 수치지형도 폴더 + 배경영상. 실제 exportTargets는 아래에서 확정 */
+  let progressDone = 0;
+  let progressTotal = Math.max(
+    1,
+    keys.length +
+      (includeDigitalMap
+        ? digitalMapFolders.length > 0
+          ? digitalMapFolders.length
+          : 1
+        : 0) +
+      (includeBackgroundImage
+        ? backgroundAerialIds.length > 0
+          ? backgroundAerialIds.length
+          : 1
+        : 0)
+  );
+  const report = (message?: string, bump = false) => {
+    if (bump) progressDone = Math.min(progressTotal, progressDone + 1);
+    try {
+      params.onProgress?.({
+        done: progressDone,
+        total: progressTotal,
+        message,
+      });
+    } catch {
+      /* ignore */
+    }
+  };
+
   if (keys.length === 0 && !wantExtras) {
     return { success: false, error: '내보낼 레이어가 없습니다.' };
   }
 
   let extent5181: [number, number, number, number] | null = null;
   if (wantExtras) {
-    if (scope !== 'filtered') {
-      return {
-        success: false,
-        error: '수치지형도·배경영상은 «검색 조건 적용 다운로드»에서만 포함할 수 있습니다.',
-      };
-    }
     extent5181 = await resolveExportExtent5181(params);
     if (!extent5181) {
       return {
@@ -4048,7 +4095,25 @@ export async function exportWtlNetworkShpZip(
     return { success: false, error: '내보낼 SHP가 없습니다.' };
   }
 
+  progressTotal = Math.max(
+    1,
+    exportTargets.length +
+      (includeDigitalMap
+        ? digitalMapFolders.length > 0
+          ? digitalMapFolders.length
+          : 1
+        : 0) +
+      (includeBackgroundImage
+        ? backgroundAerialIds.length > 0
+          ? backgroundAerialIds.length
+          : 1
+        : 0)
+  );
+  report('준비 중…', false);
+
   const extraFiles: Array<{ name: string; buffer: Buffer }> = [];
+  const digitalMapSheets: Array<{ folder: string; sheetNo: string }> = [];
+  const backgroundAerialIdsIncluded: string[] = [];
   let warning: string | undefined;
   const digitalMapFormat =
     String(params.digitalMapFormat ?? 'original').trim().toLowerCase() === 'png'
@@ -4057,13 +4122,91 @@ export async function exportWtlNetworkShpZip(
 
   /** 수치지형도 — SHP 생성 전에 검사. 없으면 레이어 ZIP을 만들지 않고 중단 */
   if (extent5181 && includeDigitalMap) {
+    report('수치지형도 수집 중…', false);
     try {
+      const {
+        collectDigitalMapFilesIntersectingBbox5181Detailed,
+        formatDigitalMapFolderLabel,
+      } = await import('@/service/digitalMapService');
+      const collected = await collectDigitalMapFilesIntersectingBbox5181Detailed(
+        extent5181,
+        {
+          folderNames:
+            digitalMapFolders.length > 0 ? digitalMapFolders : null,
+        }
+      );
+      const dxfs = collected.files;
+      const dmSkipNotes: string[] = [];
+      for (const name of collected.unresolvedFolders) {
+        dmSkipNotes.push(
+          `${formatDigitalMapFolderLabel(name)}(DXF 폴더 없음)`
+        );
+      }
+      for (const name of collected.emptyFolders) {
+        dmSkipNotes.push(
+          `${formatDigitalMapFolderLabel(name)}(범위 내 도엽 없음)`
+        );
+      }
+      if (dxfs.length === 0) {
+        const detail =
+          dmSkipNotes.length > 0 ? `\n제외: ${dmSkipNotes.join(', ')}` : '';
+        return {
+          success: false,
+          error: `${WTL_SHP_DIGITAL_MAP_EMPTY_MSG}${detail}`,
+          errorCode: WTL_SHP_DIGITAL_MAP_EMPTY_CODE,
+        };
+      }
+
+      /** 폴더별 상한 — 여러 축척 합산으로 1000만 탈락·전체 실패하지 않게 */
+      const byFolder = new Map<string, typeof dxfs>();
+      for (const f of dxfs) {
+        const parsed = parseDigitalMapDxfEntry(f.entryName);
+        const folder = parsed?.folder ?? '_';
+        const list = byFolder.get(folder) ?? [];
+        list.push(f);
+        byFolder.set(folder, list);
+      }
+      const accepted: typeof dxfs = [];
+      for (const [folder, files] of byFolder) {
+        if (files.length > WTL_SHP_DIGITAL_MAP_MAX_FILES) {
+          dmSkipNotes.push(
+            `${formatDigitalMapFolderLabel(folder)}(${files.length}건>상한${WTL_SHP_DIGITAL_MAP_MAX_FILES})`
+          );
+          continue;
+        }
+        accepted.push(...files);
+      }
+      if (accepted.length === 0) {
+        return {
+          success: false,
+          error: `범위와 겹치는 수치지형도가 폴더당 ${WTL_SHP_DIGITAL_MAP_MAX_FILES}건을 초과합니다. 화면 범위를 좁히거나 구역을 작게 지정하세요.${
+            dmSkipNotes.length ? `\n제외: ${dmSkipNotes.join(', ')}` : ''
+          }`,
+        };
+      }
+
+      for (const f of accepted) {
+        const parsed = parseDigitalMapDxfEntry(f.entryName);
+        if (parsed) digitalMapSheets.push(parsed);
+      }
       if (digitalMapFormat === 'png') {
+        const acceptedFolders = [
+          ...new Set(
+            accepted
+              .map((f) => parseDigitalMapDxfEntry(f.entryName)?.folder)
+              .filter((n): n is string => Boolean(n))
+          ),
+        ];
         const { renderDigitalMapPngForBbox5181 } = await import(
           '@/service/digitalMapPngRender'
         );
         const pngs = await renderDigitalMapPngForBbox5181(extent5181, {
-          folderNames: digitalMapFolders.length > 0 ? digitalMapFolders : null,
+          folderNames:
+            acceptedFolders.length > 0
+              ? acceptedFolders
+              : digitalMapFolders.length > 0
+                ? digitalMapFolders
+                : null,
           width: 2048,
         });
         if (pngs.length === 0) {
@@ -4076,34 +4219,23 @@ export async function exportWtlNetworkShpZip(
         for (const f of pngs) {
           extraFiles.push({ name: f.entryName, buffer: f.buffer });
         }
+        const dmSteps =
+          digitalMapFolders.length > 0 ? digitalMapFolders.length : 1;
+        for (let i = 0; i < dmSteps; i += 1) report(undefined, true);
       } else {
-        const { collectDigitalMapFilesIntersectingBbox5181 } = await import(
-          '@/service/digitalMapService'
-        );
-        const dxfs = await collectDigitalMapFilesIntersectingBbox5181(
-          extent5181,
-          {
-            folderNames:
-              digitalMapFolders.length > 0 ? digitalMapFolders : null,
-          }
-        );
-        if (dxfs.length === 0) {
-          return {
-            success: false,
-            error: WTL_SHP_DIGITAL_MAP_EMPTY_MSG,
-            errorCode: WTL_SHP_DIGITAL_MAP_EMPTY_CODE,
-          };
-        }
-        if (dxfs.length > WTL_SHP_DIGITAL_MAP_MAX_FILES) {
-          const msg = `범위와 겹치는 수치지형도가 ${dxfs.length}건입니다. ${WTL_SHP_DIGITAL_MAP_MAX_FILES}건 이하가 되도록 화면 범위를 좁히거나 구역을 작게 지정하세요.`;
-          return { success: false, error: msg };
-        }
-        for (const f of dxfs) {
+        for (const f of accepted) {
           extraFiles.push({
             name: f.entryName,
             buffer: fs.readFileSync(f.absPath),
           });
         }
+        const dmSteps =
+          digitalMapFolders.length > 0 ? digitalMapFolders.length : 1;
+        for (let i = 0; i < dmSteps; i += 1) report(undefined, true);
+      }
+      if (dmSkipNotes.length > 0) {
+        const note = `수치지형도 일부 제외: ${dmSkipNotes.join(', ')}`;
+        warning = warning ? `${warning}\n${note}` : note;
       }
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -4128,6 +4260,11 @@ export async function exportWtlNetworkShpZip(
     const folderName = multiSource
       ? safeZipFolderName(source.label || source.id)
       : shpBaseName;
+    const layerKor =
+      wtlNetKorNameForTable(def.defineTable || def.key || physicalTable) ||
+      def.key ||
+      physicalTable;
+    report(layerKor, false);
     const result = await exportLayerTableToShp({
       tableName: physicalTable,
       schema: 'layer',
@@ -4135,14 +4272,17 @@ export async function exportWtlNetworkShpZip(
       layerName: shpBaseName,
       targetSrs,
       output: multi ? 'files' : 'zip',
+      progressLabel: layerKor,
     });
     if (!result.success) {
       errors.push(`${shpBaseName}: ${result.error ?? '실패'}`);
+      report(undefined, true);
       continue;
     }
     if (multi) {
       if (!result.files?.length) {
         errors.push(`${shpBaseName}: 파일이 비어 있습니다.`);
+        report(undefined, true);
         continue;
       }
       parts.push({ folderName, files: result.files });
@@ -4151,6 +4291,7 @@ export async function exportWtlNetworkShpZip(
     } else {
       errors.push(`${shpBaseName}: ZIP이 비어 있습니다.`);
     }
+    report(layerKor, true);
   }
 
   const stamp = (() => {
@@ -4163,6 +4304,7 @@ export async function exportWtlNetworkShpZip(
   })();
   const scopeTag = scope === 'all' ? '전체' : '조건';
   if (extent5181 && includeBackgroundImage) {
+    report('배경영상 생성 중…', false);
     try {
       let bgCount = 0;
       if (backgroundAerialIds.length > 0) {
@@ -4180,13 +4322,16 @@ export async function exportWtlNetworkShpZip(
               aerialId,
               rendered.error
             );
+            report(undefined, true);
             continue;
           }
           extraFiles.push({
             name: rendered.entryName,
             buffer: rendered.buffer,
           });
+          backgroundAerialIdsIncluded.push(aerialId);
           bgCount += 1;
+          report(undefined, true);
         }
       } else {
         const imgs = await fetchBackgroundWmsPngs(extent5181);
@@ -4194,6 +4339,8 @@ export async function exportWtlNetworkShpZip(
           extraFiles.push({ name: img.entryName, buffer: img.buffer });
           bgCount += 1;
         }
+        if (bgCount > 0) backgroundAerialIdsIncluded.push('wms');
+        report(undefined, true);
       }
       if (bgCount === 0 && backgroundAerialIds.length > 0) {
         const msg = '선택 범위와 겹치는 배경영상(자체항공)이 없습니다.';
@@ -4219,6 +4366,10 @@ export async function exportWtlNetworkShpZip(
     };
   }
 
+  if (multi || extraFiles.length > 0) {
+    report('압축 중…', false);
+  }
+
   if (!multi && parts.length === 1 && extraFiles.length === 0) {
     const only = parts[0]!;
     return {
@@ -4226,6 +4377,8 @@ export async function exportWtlNetworkShpZip(
       zipBuffer: only.zipBuffer,
       fileName: `관망조회_${scopeTag}_${only.folderName}_${stamp}.zip`,
       warning,
+      digitalMapSheets,
+      backgroundAerialIdsIncluded,
     };
   }
 
@@ -4256,5 +4409,7 @@ export async function exportWtlNetworkShpZip(
         ? `관망조회_${scopeTag}_부가자료_${stamp}.zip`
         : `관망조회_${scopeTag}_SHP_${stamp}.zip`,
     warning,
+    digitalMapSheets,
+    backgroundAerialIdsIncluded,
   };
 }

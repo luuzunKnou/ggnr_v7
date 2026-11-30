@@ -216,14 +216,27 @@ export async function getPledgeContext(_params?: Record<string, unknown>) {
       canApprove: user.isManager || user.isAdminDept || user.isSuper,
       isManager: user.isManager,
       isAdminDept: user.isAdminDept,
+      isSuper: user.isSuper,
+      skipPledgeNameMatch: canSkipPledgeNameMatch(user),
     },
   };
 }
 
-function assertPledgeName(userName: string, pledgeName: string): string | null {
-  const expected = String(userName ?? '').trim();
+/** admin·su(슈퍼계정)는 서약 성명 일치 검증 생략 */
+function canSkipPledgeNameMatch(
+  user: Pick<SessionUser, 'usrId' | 'isSuper'>
+): boolean {
+  return user.isSuper || isSuperUser(user.usrId);
+}
+
+function assertPledgeName(
+  user: Pick<SessionUser, 'usrName' | 'usrId' | 'isSuper'>,
+  pledgeName: string
+): string | null {
   const input = String(pledgeName ?? '').trim();
   if (!input) return '서약자 성명을 입력하세요.';
+  if (canSkipPledgeNameMatch(user)) return null;
+  const expected = String(user.usrName ?? '').trim();
   if (input !== expected) return '서약자 성명이 계정 이름과 다릅니다.';
   return null;
 }
@@ -352,12 +365,12 @@ async function writeZipAndInsert(params: {
 }
 
 function assertPledgeUnlessNone(
-  userName: string,
+  user: Pick<SessionUser, 'usrName' | 'usrId' | 'isSuper'>,
   pledgeName: string | undefined,
   auth: LayerDownloadAuthValue
 ): string | null {
   if (normalizeLayerDownloadAuth(auth) === LDA_AUTH_NONE) return null;
-  return assertPledgeName(userName, String(pledgeName ?? ''));
+  return assertPledgeName(user, String(pledgeName ?? ''));
 }
 
 /** 레이어 테이블 SHP 요청 접수 */
@@ -377,7 +390,7 @@ export async function submitLayerShpRequest(params: {
   const schema = normalizeLayerSchema(params.schema);
   const authRes = await getLayerDownloadAuth({ schema, tableName });
   const auth = authRes.success ? authRes.shpExcel : LDA_AUTH_AUTO;
-  const nameErr = assertPledgeUnlessNone(user.usrName, params.pledgeName, auth);
+  const nameErr = assertPledgeUnlessNone(user, params.pledgeName, auth);
   if (nameErr) return { success: false as const, error: nameErr };
 
   const tableKorName =
@@ -440,7 +453,7 @@ export async function submitWtlNetworkShpRequest(params: Record<string, unknown>
           kind: 'shpExcel',
         })
       : LDA_AUTH_AUTO;
-  const nameErr = assertPledgeUnlessNone(user.usrName, String(params.pledgeName ?? ''), auth);
+  const nameErr = assertPledgeUnlessNone(user, String(params.pledgeName ?? ''), auth);
   if (nameErr) return { success: false as const, error: nameErr };
 
   const { onProgress: _omitProgress, ...exportParams } = params;
@@ -700,9 +713,9 @@ export async function submitAttachmentRequest(params: {
       schema: params.schema,
       tableName: layerForAuth,
     });
-    auth = authRes.success ? authRes.attachment : LDA_AUTH_AUTO;
+    auth = authRes.success ? authRes.shpExcel : LDA_AUTH_AUTO;
   }
-  const nameErr = assertPledgeUnlessNone(user.usrName, params.pledgeName, auth);
+  const nameErr = assertPledgeUnlessNone(user, params.pledgeName, auth);
   if (nameErr) return { success: false as const, error: nameErr };
 
   const serEng = parseSerEngForServiceFileData(String(params.serEng ?? ''));
@@ -891,7 +904,7 @@ export async function submitExcelBinaryRequest(params: {
     });
     auth = authRes.success ? authRes.shpExcel : LDA_AUTH_AUTO;
   }
-  const nameErr = assertPledgeUnlessNone(user.usrName, params.pledgeName, auth);
+  const nameErr = assertPledgeUnlessNone(user, params.pledgeName, auth);
   if (nameErr) return { success: false as const, error: nameErr };
 
   const buf = params.fileBuffer;
@@ -966,9 +979,6 @@ export async function submitClientAttachmentRequest(params: {
   const user = await resolveSessionUser();
   if (!user) return { success: false as const, error: 'Unauthorized' };
 
-  const nameErr = assertPledgeName(user.usrName, String(params.pledgeName ?? ''));
-  if (nameErr) return { success: false as const, error: nameErr };
-
   const buf = params.fileBuffer;
   if (!buf || buf.length === 0) {
     return { success: false as const, error: '첨부 파일이 없습니다.' };
@@ -984,6 +994,15 @@ export async function submitClientAttachmentRequest(params: {
   const tableKorName =
     String(params.tableKorName ?? '').trim() ||
     (tableName === 'work_unit' ? '영상작업단위' : entryName);
+
+  /** 첨부도 SHP/엑셀 권한 동일 */
+  let auth: LayerDownloadAuthValue = LDA_AUTH_AUTO;
+  if (tableName) {
+    const authRes = await getLayerDownloadAuth({ tableName });
+    auth = authRes.success ? authRes.shpExcel : LDA_AUTH_AUTO;
+  }
+  const nameErr = assertPledgeUnlessNone(user, params.pledgeName, auth);
+  if (nameErr) return { success: false as const, error: nameErr };
 
   try {
     const packed = await createZipBufferFromMemoryEntries(
@@ -1003,14 +1022,14 @@ export async function submitClientAttachmentRequest(params: {
       ],
       zipBuffer: packed.zipBuffer,
       zipName: packed.downloadFileName,
-      auth: LDA_AUTH_AUTO,
+      auth,
     });
     if (!saved.success) return saved;
     return {
       success: true as const,
       fileGroupKey: saved.fileGroupKey,
-      auth: LDA_AUTH_AUTO,
-      immediateDownload: false,
+      auth,
+      immediateDownload: auth === LDA_AUTH_NONE,
     };
   } catch (e: unknown) {
     return {
@@ -1078,7 +1097,7 @@ export async function submitWtlFacilityShpRequest(params: Record<string, unknown
   const schema = normalizeLayerSchema(params.schema);
   const authRes = await getLayerDownloadAuth({ schema, tableName });
   const auth = authRes.success ? authRes.shpExcel : LDA_AUTH_AUTO;
-  const nameErr = assertPledgeUnlessNone(user.usrName, String(params.pledgeName ?? ''), auth);
+  const nameErr = assertPledgeUnlessNone(user, String(params.pledgeName ?? ''), auth);
   if (nameErr) return { success: false as const, error: nameErr };
 
   const result = await exportFacilityShpZip(params as never);
@@ -2007,15 +2026,6 @@ export async function submitManagedPathRequest(params: {
   const isRoadDocOrCad = source === 'roadDoc' || source === 'roadCad';
   /** 업무자료는 DB 레이어 없음 — 서약 none·레이어명 열람자료(roadDoc)·관리번호(파일명) */
   const roadDocLayerLabel = '열람자료(roadDoc)';
-  const auth: LayerDownloadAuthValue = isRoadDocOrCad
-    ? LDA_AUTH_NONE
-    : LDA_AUTH_AUTO;
-  const nameErr = assertPledgeUnlessNone(
-    user.usrName,
-    params.pledgeName,
-    auth
-  );
-  if (nameErr) return { success: false as const, error: nameErr };
 
   const tableName =
     String(params.tableName ?? '').trim() ||
@@ -2039,6 +2049,21 @@ export async function submitManagedPathRequest(params: {
         : isRoadDocOrCad
           ? roadDocLayerLabel
           : '도로대장');
+
+  /** 도로대장 열람은 none. 그 외(영상 등)는 레이어 SHP/엑셀(=첨부) 권한 */
+  let auth: LayerDownloadAuthValue = LDA_AUTH_AUTO;
+  if (isRoadDocOrCad) {
+    auth = LDA_AUTH_NONE;
+  } else if (tableName) {
+    const authRes = await getLayerDownloadAuth({ tableName });
+    auth = authRes.success ? authRes.shpExcel : LDA_AUTH_AUTO;
+  }
+  const nameErr = assertPledgeUnlessNone(
+    user,
+    params.pledgeName,
+    auth
+  );
+  if (nameErr) return { success: false as const, error: nameErr };
 
   const entries: ZipFileEntry[] = [];
   const used = new Set<string>();
@@ -2175,9 +2200,8 @@ export async function submitCadJobRequest(params: {
     .filter(Boolean);
   const auth = await resolveStrictestAuthForTables({
     tables: included.map((tableName) => ({ tableName })),
-    kind: 'attachment',
   });
-  const nameErr = assertPledgeUnlessNone(user.usrName, params.pledgeName, auth);
+  const nameErr = assertPledgeUnlessNone(user, params.pledgeName, auth);
   if (nameErr) return { success: false as const, error: nameErr };
 
   const fileName = String(job.fileName ?? '').trim() || `layers.${job.format ?? 'dxf'}`;

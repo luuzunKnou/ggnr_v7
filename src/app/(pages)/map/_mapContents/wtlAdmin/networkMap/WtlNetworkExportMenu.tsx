@@ -155,10 +155,13 @@ export function WtlNetworkExportMenu({
   }
 
   useEffect(() => {
-    if (!open) return
+    if (!open) {
+      setDigitalMapChecked(new Set())
+      setAerialChecked(new Set())
+      return
+    }
     setScope('all')
     setTargetSrs(WTL_NETWORK_SHP_DEFAULT_SRS)
-    setDigitalMapChecked(new Set())
     setDigitalMapFormat('original')
     setAerialChecked(new Set())
     const next = new Set<string>()
@@ -167,7 +170,7 @@ export function WtlNetworkExportMenu({
       if (selectedKeySet.has(layer.key.toLowerCase())) next.add(layer.key)
     }
     setChecked(next)
-    // availableKeys·선택 키 기준으로만 초기화
+    // 수치지형도 기본 선택은 listExportFolders 응답에서 설정(레이어 갱신 시 유지)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- open 시 스냅샷
   }, [open, layers, selectedKeySet, availableKeys])
 
@@ -184,7 +187,7 @@ export function WtlNetworkExportMenu({
     setDigitalMapError(null)
     void call('', 'POST', {
       service: 'digitalMapService',
-      action: 'listFolders',
+      action: 'listExportFolders',
       params: {},
     })
       .then((res) => {
@@ -195,26 +198,30 @@ export function WtlNetworkExportMenu({
               '수치지형도 목록을 불러오지 못했습니다.'
           )
           setDigitalMapItems([])
+          setDigitalMapChecked(new Set())
           return
         }
         const data = (res.data ?? res) as {
-          folders?: Array<{ name?: string; dxfCount?: number }>
+          folders?: Array<{ name?: string; label?: string }>
         }
         const folders = Array.isArray(data.folders) ? data.folders : []
-        setDigitalMapItems(
-          folders
-            .map((f) => {
-              const name = String(f.name ?? '').trim()
-              if (!name) return null
-              return { id: name, label: name }
-            })
-            .filter((x): x is ExtraListItem => x != null)
-        )
+        const items = folders
+          .map((f) => {
+            const name = String(f.name ?? '').trim()
+            if (!name) return null
+            const label = String(f.label ?? '').trim() || name
+            return { id: name, label }
+          })
+          .filter((x): x is ExtraListItem => x != null)
+        setDigitalMapItems(items)
+        /** 수치지형도가 있으면 기본 선택 */
+        setDigitalMapChecked(new Set(items.map((it) => it.id)))
       })
       .catch((e) => {
         if (cancelled) return
         setDigitalMapError(e instanceof Error ? e.message : String(e))
         setDigitalMapItems([])
+        setDigitalMapChecked(new Set())
       })
       .finally(() => {
         if (!cancelled) setDigitalMapLoading(false)
@@ -248,10 +255,6 @@ export function WtlNetworkExportMenu({
   }, [open, showExtraAssets])
 
   useEffect(() => {
-    if (scope === 'all') {
-      setDigitalMapChecked(new Set())
-      setAerialChecked(new Set())
-    }
     layerListScrollRef.current?.scrollTo({ top: 0 })
   }, [scope])
 
@@ -278,7 +281,8 @@ export function WtlNetworkExportMenu({
       ),
     [layers, availableKeys]
   )
-  const showExtrasInList = showExtraAssets && scope === 'filtered'
+  /** 수치지형도·배경영상 — 전체/검색조건 다운로드 모두 선택 가능 */
+  const showExtrasInList = showExtraAssets
   const digitalMapSelectable =
     showExtrasInList && !digitalMapLoading ? digitalMapItems : []
   const aerialSelectable =
@@ -382,10 +386,8 @@ export function WtlNetworkExportMenu({
     const keys = layers
       .filter((l) => checked.has(l.key) && isLayerAvailable(l.key))
       .map((l) => l.key)
-    const dmFolders =
-      showExtraAssets && scope === 'filtered' ? [...digitalMapChecked] : []
-    const aerialIds =
-      showExtraAssets && scope === 'filtered' ? [...aerialChecked] : []
+    const dmFolders = showExtraAssets ? [...digitalMapChecked] : []
+    const aerialIds = showExtraAssets ? [...aerialChecked] : []
     if (keys.length === 0 && dmFolders.length === 0 && aerialIds.length === 0) {
       window.alert('다운로드할 레이어 또는 수치지형도·배경영상을 선택하세요.')
       return
@@ -580,9 +582,9 @@ export function WtlNetworkExportMenu({
           <div className="shrink-0 space-y-2 border-b border-border px-4 py-3">
             {showExtraAssets ? (
               <p className="text-[11px] text-muted-foreground">
-                수치지형도·배경영상(자체항공)은 «검색 조건 적용 다운로드»에서만 선택할
-                수 있으며, 구역설정 또는 «화면 내 시설만 표시» 범위와 겹치는 자료만
-                ZIP에 넣습니다.
+                수치지형도·배경영상(자체항공)은 구역설정 또는 «화면 내 시설만 표시»
+                범위와 겹치는 자료만 ZIP에 넣습니다. «전체 선택»으로 레이어와 함께
+                모두 고를 수 있습니다.
               </p>
             ) : null}
             <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
@@ -603,7 +605,7 @@ export function WtlNetworkExportMenu({
                 checked={scope === 'filtered'}
                 onChange={() => setScope('filtered')}
               />
-              검색 조건 적용 다운로드
+              현재 검색 조건으로 다운로드
             </label>
             {showCrsSelect ? (
               <label className="flex items-center gap-2 pt-1 text-xs text-foreground">
