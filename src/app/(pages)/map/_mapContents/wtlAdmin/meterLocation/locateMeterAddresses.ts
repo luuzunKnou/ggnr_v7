@@ -437,6 +437,17 @@ export async function locateMetersFromKnown(args: {
   })
 }
 
+function mergeMeterRowMap(
+  map: Map<string, MeterByNumberRow>,
+  fetched: MeterByNumberRow[]
+): void {
+  for (const row of fetched) {
+    if (!row?.found || !row.point) continue
+    if (row.input) map.set(row.input, row)
+    if (row.meterNo) map.set(row.meterNo, row)
+  }
+}
+
 async function fetchMetersByNumbers(
   lines: string[],
   signal?: AbortSignal
@@ -451,16 +462,39 @@ async function fetchMetersByNumbers(
   const body = (res?.data ?? res) as { rows?: MeterByNumberRow[] }
   const fetched = Array.isArray(body?.rows) ? body.rows : []
   const map = new Map<string, MeterByNumberRow>()
+  mergeMeterRowMap(map, fetched)
+  // 번호 미매칭도 input 키로 남겨 두어 주소 재조회 대상을 가린다
   for (const row of fetched) {
-    if (row.input) map.set(row.input, row)
-    if (row.meterNo) map.set(row.meterNo, row)
+    if (row?.input && !map.has(row.input)) map.set(row.input, row)
+  }
+  return map
+}
+
+/** 급수전계량기 수용가주소 설명(hom_adr) 일괄 조회 */
+async function fetchMetersByAddresses(
+  lines: string[],
+  signal?: AbortSignal
+): Promise<Map<string, MeterByNumberRow>> {
+  if (lines.length === 0) return new Map()
+  const res = await call('', 'POST', {
+    service: 'wtlMeterLocationService',
+    action: 'locateMetersByAddresses',
+    params: { addresses: lines },
+  })
+  if (signal?.aborted) return new Map()
+  const body = (res?.data ?? res) as { rows?: MeterByNumberRow[] }
+  const fetched = Array.isArray(body?.rows) ? body.rows : []
+  const map = new Map<string, MeterByNumberRow>()
+  mergeMeterRowMap(map, fetched)
+  for (const row of fetched) {
+    if (row?.input) map.set(row.input, row)
   }
   return map
 }
 
 /**
  * 주소·계량기번호 구분 없이 한 줄씩 찾아 필지·점으로 표시한다.
- * 계량기번호 일괄 조회 후, 못 찾은 줄만 주소 검색한다.
+ * 1) 계량기번호(met_num) → 2) 수용가주소 설명(hom_adr) → 3) 브이월드 주소.
  */
 export async function locateMeterInputs(args: {
   lines: string[]
@@ -474,6 +508,18 @@ export async function locateMeterInputs(args: {
 
   const byMeter = await fetchMetersByNumbers(lines, signal)
   if (signal?.aborted) return []
+
+  const addressMisses = lines.filter((line) => {
+    const hit = byMeter.get(line)
+    return Boolean(line) && !(hit?.found && hit.point) && looksLikeAddressQuery(line)
+  })
+  if (addressMisses.length > 0) {
+    const byAddress = await fetchMetersByAddresses(addressMisses, signal)
+    if (signal?.aborted) return []
+    for (const [key, row] of byAddress) {
+      if (row.found && row.point) byMeter.set(key, row)
+    }
+  }
 
   const results: MeterLocateResult[] = new Array(lines.length)
   let cursor = 0
