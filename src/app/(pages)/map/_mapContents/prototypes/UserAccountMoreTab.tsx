@@ -1,6 +1,13 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { useRouter, useSearchParams } from 'next/navigation'
 import {
@@ -13,7 +20,6 @@ import {
   RotateCcw,
   Settings2,
   X,
-  type LucideIcon,
 } from 'lucide-react'
 import { call } from '@/lib/api'
 import { dataRequestNavHref, getBasePath, withBasePath, withBasePathNav } from '@/lib/basePath'
@@ -123,12 +129,89 @@ const FAVORITE_ROW_H = 'h-[78px]'
 /** 한 화면에 약 4.4칸 보이도록 (기존 25%=4칸 → 22.5%) */
 const STRIP_SLOT_W = 'w-[22.5%] min-w-[22.5%]'
 const FAVORITE_SLOT =
-  `box-border ${FAVORITE_ROW_H} flex flex-col items-center justify-center gap-0.5 rounded-sm border px-0 py-1.5`
+  `box-border ${FAVORITE_ROW_H} flex flex-col items-center justify-start gap-0.5 rounded-sm border px-0 pt-1.5 pb-1`
 const FAVORITE_EMPTY_SLOT = FAVORITE_SLOT
 const ICON_LABEL =
   'w-full whitespace-pre-line text-center text-[11px] font-normal leading-tight text-muted-foreground'
-/** 공통·즐겨찾기 Lucide/SVG stroke — 공통 메뉴(1) 기준 */
+/**
+ * 메뉴 아이콘 stroke — 공통 인라인·즐겨찾기 serviceListIcon(stroke-width 1) 통일.
+ * 마스크 url SVG는 파일 속성으로만 굵기 결정(CSS stroke 불가).
+ */
 const MENU_ICON_STROKE = 1
+/** 즐겨찾기·공통 아이콘 색 — 파일 마스크(더 진한 검정) 기준 */
+const MENU_ICON_COLOR = 'text-black'
+const MENU_ICON_BOX = 'h-5 w-5 shrink-0'
+/**
+ * public/image/serviceListIcon/*.svg 가 있는 ser_eng.
+ * 인라인 ser_svg보다 파일 마스크를 우선해 아이콘 색·굵기를 통일한다.
+ */
+const SERVICE_FILE_SVG = new Set([
+  'aerialDrone',
+  'aerialManage',
+  'aerialOrtho',
+  'aerialPanorama',
+  'aerialSatellite',
+  'aerialView',
+  'bikeRoad',
+  'buildInfra',
+  'buildPublicLand',
+  'changeHistory',
+  'dataQuery',
+  'developmentCharge',
+  'hospital',
+  'jsjWaterLevel',
+  'nsrWaterLevel',
+  'parcelAnalysis',
+  'publicNglFeeList',
+  'publicOccupationLedger',
+  'publicPropertyPermit',
+  'radiation',
+  'riverBasicPlan',
+  'riverConstructionLedger',
+  'riverCrossSection',
+  'riverIllegalOccupation',
+  'riverLongSection',
+  'riverTax',
+  'riverUseLedger',
+  'roadCCTV',
+  'roadDoc',
+  'roadFlow',
+  'roadFMS',
+  'roadFrontageBuilding',
+  'roadFrontageMarker',
+  'roadInfra',
+  'roadLedger',
+  'roadNglFeeList',
+  'roadOccupationLedger',
+  'roadReward',
+  'roadTax',
+  'roadUseLedger',
+  'roadWorkHandbook',
+  'safetyBedState',
+  'safetyFac',
+  'safetyInfo',
+  'safetyMap',
+  'safetyWater',
+  'securityLight',
+  'shootingApproval',
+  'shootingRequest',
+  'smallRiverBasicPlan',
+  'smallRiverCrossSection',
+  'smallRiverLongSection',
+  'steepSlopeSafety',
+  'tifManager',
+  'underWaterUse',
+  'unpaidLandCompensation',
+  'usageDataAs',
+  'useFee',
+  'useFeeProto',
+  'useLedgerProto',
+  'userAccount',
+  'villagePatrol',
+  'waterNglFeeList',
+  'waterOccupationLedger',
+  'waterPlaySign',
+])
 
 /** 공통·즐겨찾기 라벨 줄바꿈 (한 줄이 너무 긴 항목) */
 const MENU_LABEL_BREAK: Record<string, string> = {
@@ -277,7 +360,7 @@ function IconStrip({
               className={`${FAVORITE_SLOT} ${STRIP_SLOT_W} shrink-0 select-none border-transparent text-foreground hover:bg-muted/50`}
               title={item.ser_kor}
             >
-              <span className="flex h-8 w-8 items-center justify-center text-foreground">
+              <span className={`flex h-8 w-8 items-center justify-center ${MENU_ICON_COLOR}`}>
                 <ServiceGlyph item={item} />
               </span>
               <span className={ICON_LABEL}>{menuLabelText(item.ser_eng, item.ser_kor)}</span>
@@ -307,21 +390,16 @@ function FavoriteStrip({
   )
 }
 
-/** 공통 메뉴 고정 아이콘 — PNG 마스크 (currentColor) */
-const COMMON_MENU_ICON_EXT: Record<string, 'png'> = {
-  notice: 'png',
-  board: 'png',
-  [SYSTEM_FEEDBACK_ENG]: 'png',
+type CommonStrokeIconProps = {
+  className?: string
+  strokeWidth?: number
 }
 
 /** Lucide FileDatabase — 패키지에 없어 동일 path 로컬 정의 */
 function FileDatabaseIcon({
   className,
   strokeWidth = MENU_ICON_STROKE,
-}: {
-  className?: string
-  strokeWidth?: number
-}) {
+}: CommonStrokeIconProps) {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
@@ -343,15 +421,95 @@ function FileDatabaseIcon({
   )
 }
 
-/** 공통 메뉴 Lucide 아이콘 */
-const COMMON_MENU_LUCIDE: Record<string, LucideIcon> = {
-  [DATA_REQUEST_ENG]: FileLock,
+/** 공지사항 — Downloads megaphone 원본 path, strokeWidth로 굵기 제어 */
+function NoticeIcon({ className, strokeWidth = MENU_ICON_STROKE }: CommonStrokeIconProps) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden
+    >
+      <path d="M3 11L21 6V18L3 14V11Z" />
+      <path d="M11.5997 16.4C11.4947 16.7808 11.3156 17.1372 11.0728 17.4489C10.83 17.7605 10.5282 18.0213 10.1847 18.2163C9.84108 18.4113 9.46245 18.5367 9.07041 18.5854C8.67836 18.6341 8.28056 18.605 7.89973 18.5C7.51889 18.3949 7.16248 18.2159 6.85084 17.9731C6.5392 17.7303 6.27844 17.4285 6.08343 17.0849C5.88843 16.7413 5.76301 16.3627 5.71433 15.9707C5.66565 15.5786 5.69467 15.1808 5.79973 14.8" />
+    </svg>
+  )
 }
 
+/** 자료실 — Downloads Frame 원본 path */
+function BoardIcon({ className, strokeWidth = MENU_ICON_STROKE }: CommonStrokeIconProps) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden
+    >
+      <path d="M14 2H6C5.46957 2 4.96086 2.21071 4.58579 2.58579C4.21071 2.96086 4 3.46957 4 4V20C4 20.5304 4.21071 21.0391 4.58579 21.4142C4.96086 21.7893 5.46957 22 6 22H18C18.5304 22 19.0391 21.7893 19.4142 21.4142C19.7893 21.0391 20 20.5304 20 20V8L14 2Z" />
+      <path d="M14 2V8H20" />
+      <path d="M12 11V18" />
+      <path d="M14.9983 14.5L12.01 18L8.99829 14.5" />
+    </svg>
+  )
+}
+
+/** 시스템 불편신고 — 말풍선+느낌표 stroke (마스크 fill 경로 대신 strokeWidth 통일) */
+function SystemFeedbackIcon({
+  className,
+  strokeWidth = MENU_ICON_STROKE,
+}: CommonStrokeIconProps) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden
+    >
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+      <path d="M12 7v4" />
+      <path d="M12 15h.01" />
+    </svg>
+  )
+}
+
+/** 공통 메뉴 — 전부 인라인 stroke (마스크 아님) */
+const COMMON_MENU_INLINE: Record<
+  string,
+  (props: CommonStrokeIconProps) => ReactElement
+> = {
+  notice: NoticeIcon,
+  board: BoardIcon,
+  [SYSTEM_FEEDBACK_ENG]: SystemFeedbackIcon,
+  [DATA_REQUEST_ENG]: ({ className, strokeWidth }) => (
+    <FileLock
+      className={className}
+      strokeWidth={strokeWidth ?? MENU_ICON_STROKE}
+      aria-hidden
+    />
+  ),
+  [DATA_UPLOAD_REQUEST_ENG]: FileDatabaseIcon,
+}
+
+/** 파일 마스크 아이콘 — 마스크 알파로 모양만 쓰고 색은 불투명 검정 */
 function MaskGlyph({ src }: { src: string }) {
   return (
     <span
-      className="inline-block h-6 w-6 shrink-0 bg-current"
+      className={`inline-block ${MENU_ICON_BOX} bg-black [mask-mode:alpha] [-webkit-mask-source-type:alpha]`}
       style={{
         WebkitMaskImage: `url(${src})`,
         maskImage: `url(${src})`,
@@ -368,30 +526,29 @@ function MaskGlyph({ src }: { src: string }) {
 }
 
 function ServiceGlyph({ item }: { item: ServiceItem }) {
-  if (item.ser_eng === DATA_UPLOAD_REQUEST_ENG) {
-    return <FileDatabaseIcon className="h-6 w-6 shrink-0" strokeWidth={MENU_ICON_STROKE} />
-  }
-  const LucideGlyph = COMMON_MENU_LUCIDE[item.ser_eng]
-  if (LucideGlyph) {
+  const CommonIcon = COMMON_MENU_INLINE[item.ser_eng]
+  if (CommonIcon) {
     return (
-      <LucideGlyph className="h-6 w-6 shrink-0" strokeWidth={MENU_ICON_STROKE} aria-hidden />
+      <CommonIcon
+        className={`${MENU_ICON_BOX} ${MENU_ICON_COLOR}`}
+        strokeWidth={MENU_ICON_STROKE}
+      />
     )
   }
-  const commonExt = COMMON_MENU_ICON_EXT[item.ser_eng]
-  if (commonExt) {
-    const iconKey = SERVICE_ICON_ALIASES[item.ser_eng] ?? item.ser_eng
-    return <MaskGlyph src={withBasePath(`/image/serviceListIcon/${iconKey}.${commonExt}`)} />
+  const iconKey = SERVICE_ICON_ALIASES[item.ser_eng] ?? item.ser_eng
+  // 파일 아이콘이 있으면 인라인보다 마스크 우선 — 필지분석·변동이력과 동일 검정
+  if (SERVICE_FILE_SVG.has(iconKey) || SERVICE_FILE_SVG.has(item.ser_eng)) {
+    return <MaskGlyph src={withBasePath(`/image/serviceListIcon/${iconKey}.svg`)} />
   }
   const svgRaw = item.ser_svg?.trim() ?? ''
   if (svgRaw.startsWith('<')) {
     return (
       <span
-        className="h-6 w-6 shrink-0 [&_svg]:h-full [&_svg]:w-full [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-width:1] [&_svg_*]:[stroke-width:1]"
+        className={`${MENU_ICON_BOX} ${MENU_ICON_COLOR} [&_svg]:h-full [&_svg]:w-full [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-width:1] [&_svg_*]:[stroke-width:1]`}
         dangerouslySetInnerHTML={{ __html: svgRaw }}
       />
     )
   }
-  const iconKey = SERVICE_ICON_ALIASES[item.ser_eng] ?? item.ser_eng
   return <MaskGlyph src={withBasePath(`/image/serviceListIcon/${iconKey}.svg`)} />
 }
 
