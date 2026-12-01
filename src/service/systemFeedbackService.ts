@@ -5,6 +5,7 @@ import { db } from '@/database/db';
 import {
   SF_STATUS_DRAFT,
   SF_STATUS_SUBMITTED,
+  SF_TYPE_DATA_INCONVENIENCE_REQUEST,
   SF_TYPE_SYSTEM_FEEDBACK,
   systemFeedback,
 } from '@/database/schema/system_feedback';
@@ -304,6 +305,8 @@ export async function list(
     dateFrom?: string;
     dateTo?: string;
     q?: string;
+    /** SYSTEM_FEEDBACK | DATA_INCONVENIENCE_REQUEST — 있으면 해당 유형만 */
+    type?: string;
   } = {}
 ) {
   await ensureSystemFeedbackTypeColumn();
@@ -316,6 +319,13 @@ export async function list(
     eq(systemFeedback.sfIsDel, false),
     eq(systemFeedback.status, SF_STATUS_SUBMITTED),
   ];
+  const typeFilter = String(params.type ?? '').trim();
+  if (
+    typeFilter === SF_TYPE_SYSTEM_FEEDBACK ||
+    typeFilter === SF_TYPE_DATA_INCONVENIENCE_REQUEST
+  ) {
+    conditions.push(eq(systemFeedback.type, typeFilter));
+  }
   if (!isSuperUser(usrId)) {
     conditions.push(eq(systemFeedback.usrId, usrId));
   }

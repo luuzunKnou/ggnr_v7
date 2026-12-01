@@ -854,6 +854,8 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
   const [supplyBlock, setSupplyBlock] = useState('')
   /** 읍면동·리·급수블록 경계 WKT (5181) */
   const [areaWkts5181, setAreaWkts5181] = useState<string[]>([])
+  /** 위치 경계 WKT 조회 중 — SHP 부가자료가 원본 전부로 빠지지 않게 */
+  const [areaWktsLoading, setAreaWktsLoading] = useState(false)
   /** 구역설정(다각형 그리기) WKT — standardList 도형검색과 동일 경로 */
   const [zoneWkt5181, setZoneWkt5181] = useState<string | null>(null)
   const [zoneDrawing, setZoneDrawing] = useState(false)
@@ -1644,22 +1646,31 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
         onlyInViewRef.current && bboxRef.current != null
           ? bboxRef.current
           : null
-      /** 부가자료 — 구역설정 도형 우선, 없으면 현재 화면(«화면 내 시설»·행정경계와 무관) */
-      const extrasNeedExtent =
-        !all &&
-        (Boolean(extras?.includeBackgroundImage) ||
-          backgroundAerialIds.length > 0 ||
-          Boolean(extras?.includeDigitalMap) ||
-          digitalMapFolders.length > 0)
-      const zoneWkt = String(zoneWkt5181 ?? '').trim()
-      const extrasAreaWkts =
-        extrasNeedExtent && zoneWkt ? [zoneWkt] : null
-      const extrasBbox =
-        extrasNeedExtent && !zoneWkt && bboxRef.current != null
-          ? bboxRef.current
-          : null
+      /**
+       * 부가자료 범위 — 검색조건 도형(읍면동·리·급수블록·구역설정) +
+       * «화면에 보이는 시설만»이면 화면과 교집합(서버). 둘 다 없으면 원본 전부.
+       */
+      const wantExtraAssets =
+        Boolean(extras?.includeBackgroundImage) ||
+        backgroundAerialIds.length > 0 ||
+        Boolean(extras?.includeDigitalMap) ||
+        digitalMapFolders.length > 0
       const areaWkts =
         effectiveAreaWkts5181.length > 0 ? effectiveAreaWkts5181 : null
+      const extrasFullDownload =
+        wantExtraAssets &&
+        (all || (!areaWkts?.length && !onlyInViewRef.current))
+      const extrasNeedExtent =
+        !all && wantExtraAssets && !extrasFullDownload
+      const extrasAreaWkts =
+        extrasNeedExtent && areaWkts?.length ? [...areaWkts] : null
+      /** 화면 제한이 켜져 있으면 도형과 함께 전달 → 서버에서 교집합 */
+      const extrasBbox =
+        extrasNeedExtent &&
+        onlyInViewRef.current &&
+        bboxRef.current != null
+          ? bboxRef.current
+          : null
       return {
         scope,
         layerKeys,
@@ -1667,6 +1678,7 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
         bbox: all ? null : viewBbox,
         extrasBbox,
         extrasAreaWkts5181: extrasAreaWkts,
+        extrasFullDownload,
         keyword: all ? '' : keyword,
         yearFrom: all ? null : year.from,
         yearTo: all ? null : year.to,
@@ -1676,7 +1688,7 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
         emdCode: all ? null : emdSelected || null,
         riCode: all ? null : riSelected || null,
         supplyBlock: all ? null : supplyBlock || null,
-        /** 시설 필터용(행정·급수·구역). 부가자료 범위는 extrasArea/extrasBbox */
+        /** 시설·부가자료 공통 도형(행정·급수·구역). 부가는 extrasArea/extrasBbox도 전달 */
         areaWkts5181: all ? null : areaWkts,
         ...(targetSrs ? { targetSrs } : {}),
         includeDigitalMap: wantExtras && digitalMapFolders.length > 0,
@@ -1704,7 +1716,6 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
       riSelected,
       supplyBlock,
       effectiveAreaWkts5181,
-      zoneWkt5181,
     ]
   )
 
@@ -1809,12 +1820,27 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
         return
       }
       if (wantExtras && scope !== 'all') {
-        /** 구역설정 또는 현재 화면 — «화면 내 시설»·행정경계와 무관 */
-        const hasZone = Boolean(String(zoneWkt5181 ?? '').trim())
-        const hasViewBbox = bboxRef.current != null
-        if (!hasZone && !hasViewBbox) {
+        const locSelected =
+          Boolean(emdSelected.trim()) ||
+          Boolean(riSelected.trim()) ||
+          Boolean(supplyBlock.trim())
+        if (areaWktsLoading) {
           window.alert(
-            '수치지형도·배경영상은 구역설정 또는 현재 화면 범위가 필요합니다.'
+            '선택한 위치 경계를 불러오는 중입니다. 잠시 후 다시 시도하세요.'
+          )
+          return
+        }
+        if (locSelected && areaWkts5181.length === 0) {
+          window.alert(
+            '선택한 위치 경계를 찾지 못했습니다. 읍면동·리·급수블록을 다시 선택하세요.'
+          )
+          return
+        }
+        const hasAreaGeom = effectiveAreaWkts5181.length > 0
+        const inView = onlyInViewRef.current
+        if (!hasAreaGeom && inView && bboxRef.current == null) {
+          window.alert(
+            '화면에 보이는 시설만 켠 상태에서는 수치지형도·배경영상에 현재 화면 범위가 필요합니다.'
           )
           return
         }
@@ -1843,7 +1869,12 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
       shpExporting,
       buildSlotsForKeys,
       buildExportFilterBody,
-      zoneWkt5181,
+      effectiveAreaWkts5181,
+      areaWkts5181,
+      areaWktsLoading,
+      emdSelected,
+      riSelected,
+      supplyBlock,
     ]
   )
 
@@ -2540,8 +2571,10 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
     const block = supplyBlock.trim()
     if (!emd && !ri && !block) {
       setAreaWkts5181([])
+      setAreaWktsLoading(false)
       return
     }
+    setAreaWktsLoading(true)
     ;(async () => {
       const wkts: string[] = []
       try {
@@ -2574,7 +2607,10 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
       } catch {
         /* keep partial */
       }
-      if (!cancelled) setAreaWkts5181(wkts)
+      if (!cancelled) {
+        setAreaWkts5181(wkts)
+        setAreaWktsLoading(false)
+      }
     })()
     return () => {
       cancelled = true
@@ -2999,6 +3035,14 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
               availableKeys={availableLayerKeys}
               showCrsSelect
               showExtraAssets
+              hasSearchAreaGeom={
+                effectiveAreaWkts5181.length > 0 ||
+                areaWktsLoading ||
+                Boolean(emdSelected.trim()) ||
+                Boolean(riSelected.trim()) ||
+                Boolean(supplyBlock.trim())
+              }
+              onlyInViewFacilities={onlyInView}
               onConfirm={(scope, keys, targetSrs, extras) =>
                 void handleShpExport(scope, keys, targetSrs, extras)
               }
@@ -3926,8 +3970,15 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
                   ...body,
                   pledgeName,
                   tableKorName: shpPledgeKor,
+                  cancelId: ctx.cancelId,
                 },
-                { onProgress: ctx.onProgress }
+                {
+                  onProgress: ctx.onProgress,
+                  signal: ctx.signal,
+                  disconnectSignal: ctx.disconnectSignal,
+                  cancelId: ctx.cancelId,
+                  keepConnectionOnCancel: true,
+                }
               )
               if (
                 !result.success &&

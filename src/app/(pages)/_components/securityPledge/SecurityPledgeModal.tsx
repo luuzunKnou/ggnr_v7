@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSession } from 'next-auth/react'
 import { Loader2 } from 'lucide-react'
 import { call } from '@/lib/api'
@@ -33,6 +33,25 @@ export type SecurityPledgeSubmitResult = {
 
 export type SecurityPledgeSubmitContext = {
   onProgress: (p: DataRequestProgressState) => void
+  /**
+   * 접수 중 «취소» — 서버 작업 중단 신호.
+   * NDJSON 장시간 접수는 cancelId API로 연결을 유지한 채 취소한다.
+   */
+  signal: AbortSignal
+  /** 모달 강제 종료 등 — HTTP 연결 자체 중단 */
+  disconnectSignal: AbortSignal
+  /** 서버 cancel 레지스트리 키 — 본문에 실어 보냄 */
+  cancelId: string
+}
+
+function isAbortError(e: unknown): boolean {
+  if (!e || typeof e !== 'object') return false
+  const name = String((e as { name?: unknown }).name ?? '')
+  if (name === 'AbortError') return true
+  const code = (e as { code?: unknown }).code
+  if (code === 'ABORTED' || code === 20) return true
+  const msg = String((e as { message?: unknown }).message ?? '')
+  return msg.includes('요청이 취소') || msg.includes('The operation was aborted')
 }
 
 type Props = {
@@ -90,15 +109,26 @@ export function SecurityPledgeModal({
   const [today, setToday] = useState('')
   const [pledgeName, setPledgeName] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  /** 처리 중 취소 — OS 프로세스 종료 대기 동안 모달 유지 */
+  const [cancelling, setCancelling] = useState(false)
   const [progress, setProgress] = useState<DataRequestProgressState | null>(null)
   const [contextLoading, setContextLoading] = useState(false)
   /** admin·su(슈퍼계정) — 서약 성명 일치 검증 생략 */
   const [skipPledgeNameMatch, setSkipPledgeNameMatch] = useState(false)
+  /** 소프트 취소(서버 작업 중단, NDJSON 연결 유지) */
+  const softCancelRef = useRef<AbortController | null>(null)
+  /** 모달 강제 종료 시 fetch 연결 끊기 */
+  const fetchAbortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     if (!open) {
+      softCancelRef.current?.abort()
+      softCancelRef.current = null
+      fetchAbortRef.current?.abort()
+      fetchAbortRef.current = null
       setPledgeName('')
       setSubmitting(false)
+      setCancelling(false)
       setProgress(null)
       setContextLoading(false)
       setSkipPledgeNameMatch(false)
@@ -160,13 +190,49 @@ export function SecurityPledgeModal({
   const showNameLoading = contextLoading && !usrName
   const showLayerLoading = !layerTitle && contextLoading
   const showRegionLoading = contextLoading && !sggNm
-  const canAgree = pledgeName.trim().length > 0 && !submitting && !contextLoading
+  const canAgree =
+    pledgeName.trim().length > 0 && !submitting && !cancelling && !contextLoading
 
   const progressPct = useMemo(() => {
     if (!progress) return 0
     const { done, total } = clampProgress(progress.done, progress.total)
     return Math.round((done / total) * 100)
   }, [progress])
+
+  const closeModal = () => {
+    softCancelRef.current = null
+    fetchAbortRef.current?.abort()
+    fetchAbortRef.current = null
+    setSubmitting(false)
+    setCancelling(false)
+    setProgress(null)
+    onOpenChange(false)
+  }
+
+  /** 처리 중 취소 → «취소 중…» 유지 후 서버가 끝날 때까지 대기. 미처리면 즉시 닫기 */
+  const handleCancel = () => {
+    if (cancelling) return
+    if (submitting && softCancelRef.current) {
+      setCancelling(true)
+      setProgress((prev) => ({
+        done: prev?.done ?? 0,
+        total: Math.max(1, prev?.total ?? 1),
+        message: '취소 중…',
+      }))
+      softCancelRef.current.abort()
+      return
+    }
+    softCancelRef.current?.abort()
+    closeModal()
+  }
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next) {
+      handleCancel()
+      return
+    }
+    onOpenChange(true)
+  }
 
   const handleAgree = async () => {
     if (!canAgree) return
@@ -182,28 +248,56 @@ export function SecurityPledgeModal({
         return
       }
     }
+    softCancelRef.current?.abort()
+    fetchAbortRef.current?.abort()
+    const softAc = new AbortController()
+    const fetchAc = new AbortController()
+    softCancelRef.current = softAc
+    fetchAbortRef.current = fetchAc
+    const cancelId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `dr-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+    setCancelling(false)
     setSubmitting(true)
     setProgress({ done: 0, total: 1 })
     try {
       const result = await onSubmit(input, {
+        signal: softAc.signal,
+        disconnectSignal: fetchAc.signal,
+        cancelId,
         onProgress: (p) => {
+          if (softAc.signal.aborted) return
           setProgress((prev) => {
             const next = clampProgress(p.done, p.total)
-            const total =
-              next.total > 1 || !prev ? next.total : Math.max(prev.total, next.total)
-            const done = Math.min(total, next.done)
+            /** 서버 절대값 우선(배경 타일 수만 건 단위 진행). 완료 스케일 축소도 허용 */
             return {
-              done,
-              total,
+              done: next.done,
+              total: next.total,
               message: p.message ?? prev?.message,
             }
           })
         },
       })
+      if (
+        !result.success &&
+        (softAc.signal.aborted ||
+          result.code === 'ABORTED' ||
+          isAbortError(result))
+      ) {
+        closeModal()
+        return
+      }
       if (!result.success) {
         window.alert(result.error ?? '접수에 실패했습니다.')
         return
       }
+      /** 성공 닫기 — 이미 끝난 요청을 abort 하지 않음(늦은 취소여도 접수 완료로 처리) */
+      if (softCancelRef.current === softAc) softCancelRef.current = null
+      if (fetchAbortRef.current === fetchAc) fetchAbortRef.current = null
+      setSubmitting(false)
+      setCancelling(false)
+      setProgress(null)
       onOpenChange(false)
       const downloaded = await afterDataRequestSubmit(result)
       // none 즉시 다운로드 경로면(성공·실패 모두) 이동 confirm 생략
@@ -219,15 +313,22 @@ export function SecurityPledgeModal({
         window.location.assign(buildDataRequestHref(fromPath))
       }
     } catch (e) {
+      if (softAc.signal.aborted || fetchAc.signal.aborted || isAbortError(e)) {
+        closeModal()
+        return
+      }
       window.alert(e instanceof Error ? e.message : '접수에 실패했습니다.')
     } finally {
+      if (softCancelRef.current === softAc) softCancelRef.current = null
+      if (fetchAbortRef.current === fetchAc) fetchAbortRef.current = null
       setSubmitting(false)
+      setCancelling(false)
       setProgress(null)
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
         showCloseButton={false}
         layerZIndex={MAP_UI_Z.securityPledge}
@@ -329,7 +430,7 @@ export function SecurityPledgeModal({
                 className="h-8 w-36 rounded border border-amber-500/70 bg-amber-50 px-2 text-[12px] text-foreground outline-none ring-amber-400/40 focus:ring-2 dark:bg-amber-950/40"
                 title="서약자"
                 autoComplete="off"
-                disabled={submitting || contextLoading}
+                disabled={submitting || cancelling || contextLoading}
               />
             </label>
           </div>
@@ -337,26 +438,46 @@ export function SecurityPledgeModal({
 
         <DialogFooter className="shrink-0 flex-row items-center justify-between gap-2 border-t border-border px-5 py-3 sm:justify-between">
           <div className="min-w-0 flex-1 pr-2">
-            {submitting && progress ? (
+            {(submitting || cancelling) && progress ? (
               <div
-                className="flex min-w-0 max-w-[16rem] items-center gap-2"
-                title={`${progress.done}/${progress.total}`}
+                className="flex min-w-0 max-w-[20rem] flex-col gap-0.5"
+                title={
+                  cancelling
+                    ? '취소 중…'
+                    : progress.message
+                      ? `${progress.message} (${progress.done}/${progress.total})`
+                      : `${progress.done}/${progress.total}`
+                }
               >
-                <div
-                  className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
-                  role="progressbar"
-                  aria-valuenow={progressPct}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                >
+                <div className="flex min-w-0 items-center gap-2">
                   <div
-                    className="h-full rounded-full bg-primary transition-[width] duration-300 ease-out"
-                    style={{ width: `${progressPct}%` }}
-                  />
+                    className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
+                    role="progressbar"
+                    aria-valuenow={cancelling ? undefined : progressPct}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-busy={cancelling || undefined}
+                  >
+                    <div
+                      className={
+                        cancelling
+                          ? 'h-full w-full animate-pulse rounded-full bg-muted-foreground/40'
+                          : 'h-full rounded-full bg-primary transition-[width] duration-300 ease-out'
+                      }
+                      style={cancelling ? undefined : { width: `${progressPct}%` }}
+                    />
+                  </div>
+                  {!cancelling ? (
+                    <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                      {progress.done}/{progress.total}
+                    </span>
+                  ) : null}
                 </div>
-                <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-                  {progress.done}/{progress.total}
-                </span>
+                {cancelling || progress.message ? (
+                  <span className="truncate text-[10px] text-muted-foreground">
+                    {cancelling ? '취소 중…' : progress.message}
+                  </span>
+                ) : null}
               </div>
             ) : null}
           </div>
@@ -368,16 +489,16 @@ export function SecurityPledgeModal({
               onClick={() => void handleAgree()}
               className="inline-flex h-8 cursor-pointer items-center rounded border border-primary bg-primary px-3 text-[12px] font-medium text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {submitting ? '처리 중…' : '동의'}
+              {cancelling ? '취소 중…' : submitting ? '처리 중…' : '동의'}
             </button>
             <button
               type="button"
               title="취소"
-              disabled={submitting}
-              onClick={() => onOpenChange(false)}
-              className="inline-flex h-8 cursor-pointer items-center rounded border border-border bg-background px-3 text-[12px] font-medium text-foreground hover:bg-muted disabled:opacity-50"
+              disabled={cancelling}
+              onClick={handleCancel}
+              className="inline-flex h-8 cursor-pointer items-center rounded border border-border bg-background px-3 text-[12px] font-medium text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
             >
-              취소
+              {cancelling ? '취소 중…' : '취소'}
             </button>
           </div>
         </DialogFooter>
@@ -396,108 +517,216 @@ export function dataRequestPageHref(fromPath?: string): string {
   )
 }
 
+function requestDataRequestCancel(cancelId: string) {
+  const id = String(cancelId ?? '').trim()
+  if (!id) return
+  void fetch(withBasePath('/api/data-request/cancel'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cancelId: id }),
+    credentials: 'include',
+    keepalive: true,
+  }).catch(() => {})
+}
+
 /** fetch helper — JSON 또는 NDJSON(진행) 응답. basePath 반영 */
 export async function postDataRequestJson(
   apiPath: string,
   body: Record<string, unknown>,
-  opts?: { onProgress?: (p: DataRequestProgressState) => void }
+  opts?: {
+    onProgress?: (p: DataRequestProgressState) => void
+    /** 소프트 취소 — cancel API 및/또는 fetch abort */
+    signal?: AbortSignal
+    /** 하드 끊기 — fetch 자체 abort (모달 강제 종료) */
+    disconnectSignal?: AbortSignal
+    cancelId?: string
+    /**
+     * true면 cancel API로 서버만 멈추고 NDJSON 연결 유지(«취소 중» 대기).
+     * 관망 SHP 등 장시간 NDJSON 전용. JSON 짧은 접수에는 쓰지 말 것.
+     */
+    keepConnectionOnCancel?: boolean
+  }
 ): Promise<SecurityPledgeSubmitResult & Record<string, unknown>> {
-  const res = await fetch(withBasePath(apiPath), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    credentials: 'include',
-  })
-  const contentType = String(res.headers.get('content-type') ?? '')
-  if (contentType.includes('ndjson')) {
-    return readDataRequestNdjson(res, opts?.onProgress)
-  }
-  const data = (await res.json().catch(() => ({}))) as SecurityPledgeSubmitResult & {
-    error?: string
-  }
-  if (!res.ok || !data.success) {
-    return {
-      success: false,
-      error: typeof data.error === 'string' ? data.error : '요청 실패',
-      code: typeof data.code === 'string' ? data.code : undefined,
+  const cancelId =
+    String(opts?.cancelId ?? body.cancelId ?? '').trim() || undefined
+  const payload = cancelId ? { ...body, cancelId } : body
+  const keepConnection = Boolean(opts?.keepConnectionOnCancel && cancelId)
+
+  const soft = opts?.signal
+  const disconnect = opts?.disconnectSignal
+  const retryTimers: number[] = []
+
+  const onSoftCancel = () => {
+    if (keepConnection && cancelId) {
+      requestDataRequestCancel(cancelId)
+      retryTimers.push(
+        window.setTimeout(() => requestDataRequestCancel(cancelId), 200),
+        window.setTimeout(() => requestDataRequestCancel(cancelId), 1000)
+      )
     }
   }
-  /** JSON(비스트림) 경로 — 스트림 진행이 없으므로 완료 시 1/1로 맞춤 */
-  opts?.onProgress?.({ done: 1, total: 1 })
-  return data
+  if (soft) {
+    if (soft.aborted) onSoftCancel()
+    else soft.addEventListener('abort', onSoftCancel, { once: true })
+  }
+
+  /** 연결 유지 취소면 disconnect만 fetch에. 아니면 soft도 fetch 중단 */
+  const fetchSignal = keepConnection
+    ? disconnect
+    : soft && disconnect && typeof AbortSignal.any === 'function'
+      ? AbortSignal.any([soft, disconnect])
+      : disconnect ?? soft
+
+  try {
+    const res = await fetch(withBasePath(apiPath), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      credentials: 'include',
+      signal: fetchSignal,
+    })
+    const contentType = String(res.headers.get('content-type') ?? '')
+    if (contentType.includes('ndjson')) {
+      return readDataRequestNdjson(res, opts?.onProgress, soft, disconnect)
+    }
+    if (soft?.aborted) {
+      return {
+        success: false,
+        error: '요청이 취소되었습니다.',
+        code: 'ABORTED',
+      }
+    }
+    disconnect?.throwIfAborted()
+    const data = (await res.json().catch(() => ({}))) as SecurityPledgeSubmitResult & {
+      error?: string
+    }
+    if (!res.ok || !data.success) {
+      return {
+        success: false,
+        error: typeof data.error === 'string' ? data.error : '요청 실패',
+        code: typeof data.code === 'string' ? data.code : undefined,
+      }
+    }
+    /** JSON(비스트림) 경로 — 스트림 진행이 없으므로 완료 시 1/1로 맞춤 */
+    opts?.onProgress?.({ done: 1, total: 1 })
+    return data
+  } finally {
+    soft?.removeEventListener('abort', onSoftCancel)
+    for (const t of retryTimers) window.clearTimeout(t)
+  }
 }
 
 async function readDataRequestNdjson(
   res: Response,
-  onProgress?: (p: DataRequestProgressState) => void
+  onProgress?: (p: DataRequestProgressState) => void,
+  softSignal?: AbortSignal,
+  disconnectSignal?: AbortSignal
 ): Promise<SecurityPledgeSubmitResult & Record<string, unknown>> {
   if (!res.body) {
     return { success: false, error: '응답이 비어 있습니다.' }
   }
   const reader = res.body.getReader()
+  const onHardAbort = () => {
+    void reader.cancel().catch(() => {})
+  }
+  if (disconnectSignal) {
+    if (disconnectSignal.aborted) {
+      onHardAbort()
+      throw new DOMException('Aborted', 'AbortError')
+    }
+    disconnectSignal.addEventListener('abort', onHardAbort, { once: true })
+  }
   const decoder = new TextDecoder()
   let buffer = ''
   let final: SecurityPledgeSubmitResult & Record<string, unknown> | null = null
 
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    const parts = buffer.split('\n')
-    buffer = parts.pop() ?? ''
-    for (const part of parts) {
-      const line = part.trim()
-      if (!line) continue
-      let parsed: DataRequestProgressLine
-      try {
-        parsed = JSON.parse(line) as DataRequestProgressLine
-      } catch {
-        continue
-      }
-      if (parsed.type === 'keepalive') continue
-      if (parsed.type === 'progress') {
-        const raw = parsed as DataRequestProgressLine & {
-          done?: number
-          total?: number
-          message?: string
+  try {
+    while (true) {
+      disconnectSignal?.throwIfAborted()
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const parts = buffer.split('\n')
+      buffer = parts.pop() ?? ''
+      for (const part of parts) {
+        const line = part.trim()
+        if (!line) continue
+        let parsed: DataRequestProgressLine
+        try {
+          parsed = JSON.parse(line) as DataRequestProgressLine
+        } catch {
+          continue
         }
-        const clamped = clampProgress(
-          Number(raw.done ?? 0),
-          Number(raw.total ?? 1)
-        )
-        onProgress?.({
-          done: clamped.done,
-          total: clamped.total,
-          message: raw.message,
-        })
-        continue
-      }
-      if (parsed.type === 'error') {
-        return { success: false, error: parsed.error || '요청 실패' }
-      }
-      if (parsed.type === 'done') {
-        final = {
-          success: parsed.success,
-          error: parsed.error,
-          code: parsed.code,
-          warning: parsed.warning,
-          fileGroupKey: parsed.fileGroupKey,
-          auth: parsed.auth,
-          immediateDownload: parsed.immediateDownload,
+        if (parsed.type === 'keepalive') continue
+        if (parsed.type === 'progress') {
+          if (softSignal?.aborted) continue
+          const raw = parsed as DataRequestProgressLine & {
+            done?: number
+            total?: number
+            message?: string
+          }
+          const clamped = clampProgress(
+            Number(raw.done ?? 0),
+            Number(raw.total ?? 1)
+          )
+          onProgress?.({
+            done: clamped.done,
+            total: clamped.total,
+            message: raw.message,
+          })
+          continue
+        }
+        if (parsed.type === 'error') {
+          if (softSignal?.aborted) {
+            return {
+              success: false,
+              error: '요청이 취소되었습니다.',
+              code: 'ABORTED',
+            }
+          }
+          return { success: false, error: parsed.error || '요청 실패' }
+        }
+        if (parsed.type === 'done') {
+          final = {
+            success: parsed.success,
+            error: parsed.error,
+            code: parsed.code,
+            warning: parsed.warning,
+            fileGroupKey: parsed.fileGroupKey,
+            auth: parsed.auth,
+            immediateDownload: parsed.immediateDownload,
+          }
         }
       }
     }
+  } finally {
+    disconnectSignal?.removeEventListener('abort', onHardAbort)
   }
 
+  disconnectSignal?.throwIfAborted()
+
   if (final) {
-    if (!final.success) {
+    /** 서버가 성공을 확정했으면 늦은 soft cancel로 뒤집지 않음 */
+    if (final.success) return final
+    if (softSignal?.aborted || final.code === 'ABORTED') {
       return {
         success: false,
-        error: typeof final.error === 'string' ? final.error : '요청 실패',
-        code: typeof final.code === 'string' ? final.code : undefined,
+        error: '요청이 취소되었습니다.',
+        code: 'ABORTED',
       }
     }
-    return final
+    return {
+      success: false,
+      error: typeof final.error === 'string' ? final.error : '요청 실패',
+      code: typeof final.code === 'string' ? final.code : undefined,
+    }
+  }
+  if (softSignal?.aborted) {
+    return {
+      success: false,
+      error: '요청이 취소되었습니다.',
+      code: 'ABORTED',
+    }
   }
   return { success: false, error: res.ok ? '응답이 비어 있습니다.' : '요청 실패' }
 }

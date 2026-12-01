@@ -2,6 +2,7 @@
  * 관망조회 — layer.wtl_* 조회 전용 (목록·상세·필터 옵션)
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { finished } from 'node:stream/promises';
@@ -3722,13 +3723,13 @@ export type ExportWtlNetworkShpParams = {
   supplyBlock?: string | null;
   areaWkts5181?: string[] | null;
   /**
-   * 부가자료(수치지형도·배경)용 구역설정 도형 EPSG:5181.
-   * 시설 필터 areaWkts(행정경계·급수블록 포함)와 분리 — 구역설정만.
+   * 부가자료(수치지형도·배경)용 도형 EPSG:5181.
+   * 읍면동·리·급수블록·구역설정 등 검색조건 도형(시설 areaWkts와 동일 계열).
    */
   extrasAreaWkts5181?: string[] | null;
   /**
    * 부가자료(수치지형도·배경)용 화면 범위 EPSG:3857.
-   * 구역설정이 없을 때 사용. «화면 내 시설만»과 무관.
+   * 검색 도형이 없을 때 사용.
    */
   extrasBbox?: number[] | null;
   /** ogr2ogr -t_srs (EPSG:xxxx). 미지정·비허용이면 5179 */
@@ -3743,8 +3744,15 @@ export type ExportWtlNetworkShpParams = {
   includeBackgroundImage?: boolean | null;
   /** 선택할 자체항공영상 id(tiles_jpg) */
   backgroundAerialIds?: string[] | null;
+  /**
+   * 부가자료 원본 전부(도형·화면 범위 없음).
+   * «전체»이거나 검색조건+위치·구역 도형 없음+화면제한 끔일 때 클라이언트가 true.
+   */
+  extrasFullDownload?: boolean | null;
   /** 보안서약 등 UI 진행 안내 — done/total은 신청 자료 기준 */
   onProgress?: (p: { done: number; total: number; message?: string }) => void;
+  /** 클라이언트 취소(보안서약 «취소») — tmp ZIP·수집 중단 */
+  abortSignal?: AbortSignal;
 };
 
 function safeShpEntryName(raw: string): string {
@@ -3820,30 +3828,58 @@ async function bbox3857To5181(
   return [minX, minY, maxX, maxY];
 }
 
-async function resolveExportExtent5181(
-  params: ExportWtlNetworkShpParams
-): Promise<[number, number, number, number] | null> {
-  /** 부가자료는 구역설정 도형만 — 시설용 areaWkts(행정·급수블록)와 섞지 않음 */
-  const wkts = (params.extrasAreaWkts5181 ?? [])
+/** 여러 envelope AND(교집합) — 시설 공간필터(다중 WKT AND)와 맞춤 */
+function intersectEnvelopes5181(
+  boxes: Array<[number, number, number, number]>
+): [number, number, number, number] | null {
+  if (boxes.length === 0) return null;
+  let minX = boxes[0]![0];
+  let minY = boxes[0]![1];
+  let maxX = boxes[0]![2];
+  let maxY = boxes[0]![3];
+  for (let i = 1; i < boxes.length; i++) {
+    const b = boxes[i]!;
+    minX = Math.max(minX, b[0]);
+    minY = Math.max(minY, b[1]);
+    maxX = Math.min(maxX, b[2]);
+    maxY = Math.min(maxY, b[3]);
+  }
+  if (!(maxX > minX) || !(maxY > minY)) return null;
+  return [minX, minY, maxX, maxY];
+}
+
+type ExportExtentFailReason =
+  | 'no_input'
+  | 'area_parse'
+  | 'area_disjoint'
+  | 'area_view_disjoint';
+
+async function resolveExportExtent5181(params: ExportWtlNetworkShpParams): Promise<{
+  extent: [number, number, number, number] | null;
+  failReason: ExportExtentFailReason | null;
+}> {
+  /** 부가자료 도형 — extrasArea 우선, 없으면 시설용 areaWkts(행정·급수·구역) */
+  const wkts = [
+    ...(params.extrasAreaWkts5181 ?? []),
+    ...((params.extrasAreaWkts5181?.length ?? 0) > 0
+      ? []
+      : (params.areaWkts5181 ?? [])),
+  ]
     .map((w) => String(w ?? '').trim())
     .filter(Boolean);
-  let fromArea: [number, number, number, number] | null = null;
-  if (wkts.length > 0) {
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const w of wkts) {
-      const box = envelopeFromWkt5181(w);
-      if (!box) continue;
-      minX = Math.min(minX, box[0]);
-      minY = Math.min(minY, box[1]);
-      maxX = Math.max(maxX, box[2]);
-      maxY = Math.max(maxY, box[3]);
-    }
-    if (Number.isFinite(minX) && maxX > minX && maxY > minY) {
-      fromArea = [minX, minY, maxX, maxY];
-    }
+  const areaBoxes: Array<[number, number, number, number]> = [];
+  for (const w of wkts) {
+    const box = envelopeFromWkt5181(w);
+    if (box) areaBoxes.push(box);
+  }
+  if (wkts.length > 0 && areaBoxes.length === 0) {
+    return { extent: null, failReason: 'area_parse' };
+  }
+  /** 다중 도형은 AND(교집합 envelope). 합집합이면 읍면동+블록 선택 시 블록 밖까지 포함됨 */
+  const fromArea =
+    areaBoxes.length > 0 ? intersectEnvelopes5181(areaBoxes) : null;
+  if (areaBoxes.length > 1 && !fromArea) {
+    return { extent: null, failReason: 'area_disjoint' };
   }
   const extrasRaw = Array.isArray(params.extrasBbox)
     ? params.extrasBbox.map(Number)
@@ -3853,8 +3889,50 @@ async function resolveExportExtent5181(
       ? await bbox3857To5181(extrasRaw)
       : null;
 
-  // 구역설정 우선. 없으면 현재 화면. «화면 내 시설»·행정경계와 무관.
-  return fromArea ?? fromBbox ?? null;
+  // 도형·화면 모두 있으면 교집합(시설 «화면 내»+위치와 동일). 한쪽만 있으면 그 범위.
+  if (fromArea && fromBbox) {
+    const both = intersectEnvelopes5181([fromArea, fromBbox]);
+    if (!both) return { extent: null, failReason: 'area_view_disjoint' };
+    return { extent: both, failReason: null };
+  }
+  const extent = fromArea ?? fromBbox ?? null;
+  return {
+    extent,
+    failReason: extent ? null : 'no_input',
+  };
+}
+
+function shpExtrasAreaWkts(params: ExportWtlNetworkShpParams): string[] {
+  const extras = (params.extrasAreaWkts5181 ?? [])
+    .map((w) => String(w ?? '').trim())
+    .filter(Boolean);
+  if (extras.length > 0) return extras;
+  return (params.areaWkts5181 ?? [])
+    .map((w) => String(w ?? '').trim())
+    .filter(Boolean);
+}
+
+function hasShpExtrasExtentHint(params: ExportWtlNetworkShpParams): boolean {
+  if (shpExtrasAreaWkts(params).length > 0) return true;
+  const bbox = Array.isArray(params.extrasBbox) ? params.extrasBbox.map(Number) : null;
+  return Boolean(bbox && bbox.length === 4 && bbox.every((n) => Number.isFinite(n)));
+}
+
+function extrasExtentErrorMessage(
+  kind: 'background' | 'digital',
+  failReason: ExportExtentFailReason | null
+): string {
+  const label = kind === 'background' ? '배경영상' : '수치지형도';
+  if (failReason === 'area_view_disjoint') {
+    return `${label}(검색 조건): 검색 도형과 현재 화면이 겹치지 않습니다. 화면을 해당 위치로 옮기거나 «화면에 보이는 시설만»을 끈 뒤 다시 시도하세요.`;
+  }
+  if (failReason === 'area_disjoint') {
+    return `${label}(검색 조건): 선택한 위치·구역 범위가 서로 겹치지 않습니다. 조건을 조정하세요.`;
+  }
+  if (failReason === 'area_parse') {
+    return `${label}(검색 조건): 위치·구역 경계를 해석하지 못했습니다. 읍면동·리·급수블록·구역설정을 다시 지정하세요.`;
+  }
+  return `${label}(검색 조건)은 위치·구역 도형 또는 화면 범위가 필요합니다.`;
 }
 
 /** 수치지형도 DXF 동봉 상한 — 초과 시 범위 축소 안내 */
@@ -3975,11 +4053,18 @@ function parseDigitalMapDxfEntry(entryName: string): {
   return { folder, sheetNo };
 }
 
+/** JPEG/PNG 등 이미 압축된 항목은 ZIP 재압축 생략(속·메모리) */
+function shouldStoreZipEntry(entryName: string): boolean {
+  return /\.(jpe?g|png|gif|webp|zip)$/i.test(entryName);
+}
+
 export async function exportWtlNetworkShpZip(
   params: ExportWtlNetworkShpParams = {}
 ): Promise<{
   success: boolean;
   zipBuffer?: Buffer;
+  /** 대용량(배경 전체 타일 등) — 디스크 ZIP. 호출측에서 이동·삭제 */
+  zipAbsPath?: string;
   fileName?: string;
   error?: string;
   errorCode?: string;
@@ -4020,44 +4105,95 @@ export async function exportWtlNetworkShpZip(
           : 1
         : 0)
   );
-  const report = (message?: string, bump = false) => {
-    if (bump) progressDone = Math.min(progressTotal, progressDone + 1);
+  const abortSignal = params.abortSignal;
+  const throwIfAborted = () => {
+    abortSignal?.throwIfAborted();
+  };
+  const yieldEventLoop = () => new Promise<void>((r) => setImmediate(r));
+  const emitProgress = (message?: string) => {
+    throwIfAborted();
     try {
       params.onProgress?.({
         done: progressDone,
-        total: progressTotal,
+        total: Math.max(1, progressTotal),
         message,
       });
     } catch {
       /* ignore */
     }
   };
+  const report = (message?: string, bump = false) => {
+    throwIfAborted();
+    if (bump) progressDone = Math.min(progressTotal, progressDone + 1);
+    emitProgress(message);
+  };
+  /** 타일·압축 등 세분 진행 — 진행바 done/total 갱신 */
+  const reportHeavy = (done: number, total: number, message?: string) => {
+    throwIfAborted();
+    progressTotal = Math.max(1, Math.floor(total));
+    progressDone = Math.min(progressTotal, Math.max(0, Math.floor(done)));
+    emitProgress(message);
+  };
+
+  throwIfAborted();
 
   if (keys.length === 0 && !wantExtras) {
     return { success: false, error: '내보낼 레이어가 없습니다.' };
   }
 
-  /** «전체» 부가자료 = 폴더·타일 원본 전부. 검색 조건·WMS 배경만 범위 필요 */
-  const digitalMapFullFolder = scope === 'all' && includeDigitalMap;
+  /**
+   * 부가자료 원본 전부 — «전체»이거나 클라이언트가 full이면서
+   * 위치·구역·화면 범위 힌트가 없을 때만. 도형/화면이 있으면 조건 범위 강제.
+   */
+  const locationCodesPresent =
+    Boolean(String(params.emdCode ?? '').trim()) ||
+    Boolean(String(params.riCode ?? '').trim()) ||
+    Boolean(String(params.supplyBlock ?? '').trim());
+  const areaWktsPresent = shpExtrasAreaWkts(params).length > 0;
+  const extrasFullDownload =
+    scope === 'all' ||
+    (Boolean(params.extrasFullDownload) &&
+      !hasShpExtrasExtentHint(params) &&
+      !locationCodesPresent);
+  /** 위치 코드가 있으면 화면 bbox만으로 우회하지 않음 — 경계 WKT 필수 */
+  if (
+    wantExtras &&
+    scope === 'filtered' &&
+    locationCodesPresent &&
+    !areaWktsPresent
+  ) {
+    return {
+      success: false,
+      error:
+        '검색 조건에 위치가 있으나 경계 도형이 없습니다. 읍면동·리·급수블록을 다시 선택한 뒤 요청하세요.',
+    };
+  }
+  const digitalMapFullFolder = includeDigitalMap && extrasFullDownload;
   const backgroundFullFolder =
-    scope === 'all' && includeBackgroundImage && backgroundAerialIds.length > 0;
+    includeBackgroundImage &&
+    backgroundAerialIds.length > 0 &&
+    extrasFullDownload;
   const extrasNeedExtent =
     (includeBackgroundImage && !backgroundFullFolder) ||
     (includeDigitalMap && !digitalMapFullFolder);
 
   let extent5181: [number, number, number, number] | null = null;
   if (extrasNeedExtent) {
-    extent5181 = await resolveExportExtent5181(params);
+    const resolved = await resolveExportExtent5181(params);
+    extent5181 = resolved.extent;
     if (!extent5181) {
       return {
         success: false,
-        error: includeBackgroundImage && !backgroundFullFolder
-          ? '배경영상(검색 조건)은 구역설정 또는 화면 범위가 필요합니다.'
-          : '수치지형도(검색 조건)는 구역설정 또는 화면 범위가 필요합니다.',
+        error: extrasExtentErrorMessage(
+          includeBackgroundImage && !backgroundFullFolder
+            ? 'background'
+            : 'digital',
+          resolved.failReason
+        ),
       };
     }
   } else if (wantExtras) {
-    extent5181 = await resolveExportExtent5181(params);
+    extent5181 = (await resolveExportExtent5181(params)).extent;
   }
 
   const sources = parseMapSourceIds(params.mapSources)
@@ -4148,6 +4284,7 @@ export async function exportWtlNetworkShpZip(
 
   /** 수치지형도 — SHP 생성 전에 검사. 없으면 레이어 ZIP을 만들지 않고 중단 */
   if (includeDigitalMap && (digitalMapFullFolder || extent5181)) {
+    throwIfAborted();
     report('수치지형도 수집 중…', false);
     try {
       const {
@@ -4244,7 +4381,7 @@ export async function exportWtlNetworkShpZip(
         const { renderDigitalMapPngForBbox5181 } = await import(
           '@/service/digitalMapPngRender'
         );
-        const pngs = await renderDigitalMapPngForBbox5181(extent5181, {
+        const pngs = await renderDigitalMapPngForBbox5181(extent5181!, {
           folderNames:
             acceptedFolders.length > 0
               ? acceptedFolders
@@ -4267,10 +4404,11 @@ export async function exportWtlNetworkShpZip(
           digitalMapFolders.length > 0 ? digitalMapFolders.length : 1;
         for (let i = 0; i < dmSteps; i += 1) report(undefined, true);
       } else {
+        /** DXF는 경로만 넣고 ZIP 시 스트리밍 — 전체 폴더 시 메모리 폭주 방지 */
         for (const f of accepted) {
           extraFiles.push({
             name: f.entryName,
-            buffer: fs.readFileSync(f.absPath),
+            absPath: f.absPath,
           });
         }
         const dmSteps =
@@ -4287,6 +4425,13 @@ export async function exportWtlNetworkShpZip(
         warning = warning ? `${warning}\n${note}` : note;
       }
     } catch (e) {
+      if (
+        e &&
+        typeof e === 'object' &&
+        String((e as { name?: unknown }).name ?? '') === 'AbortError'
+      ) {
+        throw e;
+      }
       const msg = e instanceof Error ? e.message : String(e);
       console.warn('[exportWtlNetworkShpZip] digitalMap', msg);
       return {
@@ -4301,6 +4446,7 @@ export async function exportWtlNetworkShpZip(
     new Set(exportTargets.map((t) => t.source.id)).size > 1;
 
   for (const { source, physicalTable, def } of exportTargets) {
+    throwIfAborted();
     const sqlText = await buildShpExportSql(def, physicalTable, filterOpts);
     /** SHP 본명 — 레이어 키만 (출처 id를 붙이면 한글 출처가 __레이어명 으로 깨짐) */
     const shpBaseName = safeShpEntryName(
@@ -4323,6 +4469,7 @@ export async function exportWtlNetworkShpZip(
       output: multi ? 'files' : 'zip',
       progressLabel: layerKor,
     });
+    throwIfAborted();
     if (!result.success) {
       errors.push(`${shpBaseName}: ${result.error ?? '실패'}`);
       report(undefined, true);
@@ -4356,6 +4503,7 @@ export async function exportWtlNetworkShpZip(
     includeBackgroundImage &&
     (backgroundFullFolder || extent5181)
   ) {
+    throwIfAborted();
     report('배경영상 생성 중…', false);
     try {
       let bgCount = 0;
@@ -4363,8 +4511,33 @@ export async function exportWtlNetworkShpZip(
         const { collectCustomAerialTileFiles } = await import(
           '@/service/orthophotoService'
         );
+        const collectBase = progressDone;
+        let tilesAccum = 0;
         for (const aerialId of backgroundAerialIds) {
-          const collected = await collectCustomAerialTileFiles(aerialId);
+          throwIfAborted();
+          let walked = 0;
+          const collected = await collectCustomAerialTileFiles(aerialId, {
+            abortSignal,
+            onWalkProgress: async (done, totalHint) => {
+              throwIfAborted();
+              walked = done;
+              if (done === 1 || done % 100 === 0) {
+                const softTotal = Math.max(
+                  collectBase + tilesAccum + done + 500,
+                  totalHint
+                    ? collectBase + tilesAccum + totalHint
+                    : collectBase + tilesAccum + done
+                );
+                reportHeavy(
+                  collectBase + tilesAccum + done,
+                  softTotal,
+                  `배경영상 타일 수집 ${done}${totalHint ? `/${totalHint}` : ''}…`
+                );
+                await yieldEventLoop();
+              }
+            },
+          });
+          throwIfAborted();
           if (!collected.ok) {
             console.warn(
               '[exportWtlNetworkShpZip] background aerial full',
@@ -4377,9 +4550,17 @@ export async function exportWtlNetworkShpZip(
           for (const f of collected.files) {
             extraFiles.push({ name: f.entryName, absPath: f.absPath });
           }
+          tilesAccum += collected.files.length;
           backgroundAerialIdsIncluded.push(aerialId);
           bgCount += 1;
-          report(undefined, true);
+          reportHeavy(
+            collectBase + tilesAccum,
+            Math.max(progressTotal, collectBase + tilesAccum),
+            walked > 0
+              ? `배경영상 타일 ${walked}건 준비`
+              : '배경영상 준비 완료'
+          );
+          await yieldEventLoop();
         }
       } else if (backgroundAerialIds.length > 0 && extent5181) {
         const { renderCustomAerialPngForBbox5181 } = await import(
@@ -4426,6 +4607,13 @@ export async function exportWtlNetworkShpZip(
         warning = warning ? `${warning}\n${msg}` : msg;
       }
     } catch (e) {
+      if (
+        e &&
+        typeof e === 'object' &&
+        String((e as { name?: unknown }).name ?? '') === 'AbortError'
+      ) {
+        throw e;
+      }
       const msg = e instanceof Error ? e.message : String(e);
       console.warn('[exportWtlNetworkShpZip] background', msg);
       return {
@@ -4442,11 +4630,14 @@ export async function exportWtlNetworkShpZip(
     };
   }
 
+  throwIfAborted();
+
   if (multi || extraFiles.length > 0) {
     report('압축 중…', false);
   }
 
   if (!multi && parts.length === 1 && extraFiles.length === 0) {
+    throwIfAborted();
     const only = parts[0]!;
     return {
       success: true,
@@ -4458,6 +4649,217 @@ export async function exportWtlNetworkShpZip(
     };
   }
 
+  const fileName =
+    parts.length === 0
+      ? `관망조회_${scopeTag}_부가자료_${stamp}.zip`
+      : `관망조회_${scopeTag}_SHP_${stamp}.zip`;
+
+  const absPathExtras = extraFiles.filter((f) => Boolean(f.absPath));
+  /** 배경 전체 타일 등 대용량 — 메모리 Buffer.concat 대신 디스크 ZIP */
+  const useDiskZip = absPathExtras.length > 0;
+
+  const appendArchiveEntries = (
+    archive: ReturnType<typeof archiver>,
+    onEntry?: (n: number) => void
+  ) => {
+    let n = 0;
+    for (const part of parts) {
+      for (const file of part.files ?? []) {
+        const name = `${part.folderName}/${file.name}`;
+        if (shouldStoreZipEntry(name)) {
+          archive.append(file.buffer, { name, store: true } as never);
+        } else {
+          archive.append(file.buffer, { name });
+        }
+        n += 1;
+        onEntry?.(n);
+      }
+    }
+    for (const file of extraFiles) {
+      if (file.absPath) {
+        const opts = shouldStoreZipEntry(file.name)
+          ? ({ name: file.name, store: true } as never)
+          : { name: file.name };
+        archive.file(file.absPath, opts);
+        n += 1;
+        onEntry?.(n);
+      } else if (file.buffer) {
+        if (shouldStoreZipEntry(file.name)) {
+          archive.append(file.buffer, {
+            name: file.name,
+            store: true,
+          } as never);
+        } else {
+          archive.append(file.buffer, { name: file.name });
+        }
+        n += 1;
+        onEntry?.(n);
+      }
+    }
+    return n;
+  };
+
+  if (useDiskZip) {
+    throwIfAborted();
+    const tmpDir = await fs.promises.mkdtemp(
+      path.join(os.tmpdir(), 'ggnr-wtl-shp-')
+    );
+    const zipAbsPath = path.join(tmpDir, fileName.replace(/[^\w가-힣._-]+/g, '_') || 'export.zip');
+    const output = fs.createWriteStream(zipAbsPath);
+    const archive = archiver('zip', { zlib: { level: 1 } });
+    let cleaned = false;
+    let committed = false;
+    let settleDone: ((err?: unknown) => void) | null = null;
+    const isAbortish = (err: unknown) => {
+      if (!err || typeof err !== 'object') return false;
+      const name = String((err as { name?: unknown }).name ?? '');
+      if (name === 'AbortError') return true;
+      const code = (err as { code?: unknown }).code;
+      if (code === 'ABORTED' || code === 20 || code === 'ECONNRESET') return true;
+      const msg = String((err as { message?: unknown }).message ?? '').toLowerCase();
+      return msg.includes('aborted') || msg.includes('ecancelled');
+    };
+    const cleanupTmp = async () => {
+      if (cleaned || committed) return;
+      cleaned = true;
+      try {
+        archive.abort();
+      } catch {
+        /* ignore */
+      }
+      try {
+        output.destroy();
+      } catch {
+        /* ignore */
+      }
+      await fs.promises.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    };
+    const onAbort = () => {
+      void cleanupTmp().finally(() => {
+        settleDone?.(new DOMException('Aborted', 'AbortError'));
+      });
+    };
+    if (abortSignal) {
+      if (abortSignal.aborted) {
+        await cleanupTmp();
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      abortSignal.addEventListener('abort', onAbort, { once: true });
+    }
+    let packed = 0;
+    const totalHint = Math.max(
+      1,
+      parts.reduce((s, p) => s + (p.files?.length ?? 0), 0) + extraFiles.length
+    );
+    const zipBase = progressDone;
+    try {
+      reportHeavy(zipBase, zipBase + totalHint, `압축 0/${totalHint}…`);
+      let lastYield = Date.now();
+      archive.on('entry', () => {
+        if (abortSignal?.aborted || cleaned) return;
+        packed += 1;
+        if (packed === 1 || packed % 50 === 0 || packed >= totalHint) {
+          try {
+            reportHeavy(
+              zipBase + packed,
+              zipBase + totalHint,
+              `압축 ${packed}/${totalHint}…`
+            );
+          } catch {
+            /* aborted */
+          }
+          const now = Date.now();
+          if (now - lastYield >= 200) {
+            lastYield = now;
+            setImmediate(() => {});
+          }
+        }
+      });
+      const done = new Promise<void>((resolve, reject) => {
+        let settled = false;
+        settleDone = (err?: unknown) => {
+          if (settled) return;
+          settled = true;
+          if (err == null) resolve();
+          else if (cleaned || abortSignal?.aborted || isAbortish(err)) {
+            reject(new DOMException('Aborted', 'AbortError'));
+          } else {
+            reject(err instanceof Error ? err : new Error(String(err)));
+          }
+        };
+        output.on('close', () => settleDone?.());
+        /** destroy/abort 시 ECONNRESET 등이 uncaught 되지 않게 항상 처리 */
+        output.on('error', (err) => settleDone?.(err));
+        archive.on('error', (err) => settleDone?.(err));
+      });
+      archive.pipe(output);
+      let queued = 0;
+      for (const part of parts) {
+        for (const file of part.files ?? []) {
+          throwIfAborted();
+          const name = `${part.folderName}/${file.name}`;
+          if (shouldStoreZipEntry(name)) {
+            archive.append(file.buffer, { name, store: true } as never);
+          } else {
+            archive.append(file.buffer, { name });
+          }
+          queued += 1;
+          if (queued % 100 === 0) await yieldEventLoop();
+        }
+      }
+      for (const file of extraFiles) {
+        throwIfAborted();
+        if (file.absPath) {
+          const opts = shouldStoreZipEntry(file.name)
+            ? ({ name: file.name, store: true } as never)
+            : { name: file.name };
+          archive.file(file.absPath, opts);
+        } else if (file.buffer) {
+          if (shouldStoreZipEntry(file.name)) {
+            archive.append(file.buffer, {
+              name: file.name,
+              store: true,
+            } as never);
+          } else {
+            archive.append(file.buffer, { name: file.name });
+          }
+        }
+        queued += 1;
+        if (queued % 200 === 0) await yieldEventLoop();
+      }
+      throwIfAborted();
+      await archive.finalize();
+      await done;
+      throwIfAborted();
+      reportHeavy(zipBase + totalHint, zipBase + totalHint, '압축 완료');
+      await yieldEventLoop();
+      throwIfAborted();
+      /**
+       * 성공 확정은 반환 직전만. committed 이후 throwIfAborted 하면
+       * catch의 cleanupTmp가 committed 때문에 tmp를 못 지우는 버그가 난다.
+       */
+      committed = true;
+      abortSignal?.removeEventListener('abort', onAbort);
+      return {
+        success: true,
+        zipAbsPath,
+        fileName,
+        warning,
+        digitalMapSheets,
+        backgroundAerialIdsIncluded,
+      };
+    } catch (e) {
+      await cleanupTmp();
+      if (cleaned || abortSignal?.aborted || isAbortish(e)) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      throw e;
+    } finally {
+      abortSignal?.removeEventListener('abort', onAbort);
+    }
+  }
+
+  throwIfAborted();
   const chunks: Buffer[] = [];
   const archive = archiver('zip', { zlib: { level: 9 } });
   const out = new PassThrough();
@@ -4466,28 +4868,15 @@ export async function exportWtlNetworkShpZip(
     console.error('[exportWtlNetworkShpZip] archiver', err);
   });
   archive.pipe(out);
-  for (const part of parts) {
-    for (const file of part.files ?? []) {
-      archive.append(file.buffer, { name: `${part.folderName}/${file.name}` });
-    }
-  }
-  for (const file of extraFiles) {
-    if (file.absPath) {
-      archive.file(file.absPath, { name: file.name });
-    } else if (file.buffer) {
-      archive.append(file.buffer, { name: file.name });
-    }
-  }
+  appendArchiveEntries(archive);
   await archive.finalize();
   await finished(out);
+  throwIfAborted();
 
   return {
     success: true,
     zipBuffer: Buffer.concat(chunks),
-    fileName:
-      parts.length === 0
-        ? `관망조회_${scopeTag}_부가자료_${stamp}.zip`
-        : `관망조회_${scopeTag}_SHP_${stamp}.zip`,
+    fileName,
     warning,
     digitalMapSheets,
     backgroundAerialIdsIncluded,

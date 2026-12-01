@@ -23,6 +23,11 @@ import {
 import { usr } from '@/database/schema/usr';
 import { getSessionUsrId } from '@/lib/auth/guard';
 import { isSuperUser } from '@/lib/auth/superUser';
+import {
+  dataRequestKeepCutoffMs,
+  getCachedDataRequestKeep,
+  getDataRequestKeepNoticePeriod,
+} from '@/lib/dataRequestKeep';
 import { GGNR_DATA_PATHS } from '@/lib/ggnrDataPaths';
 import { backgroundAerialLayerKor } from '@/lib/orthoFolderLabel';
 import { fetchFirstPublicLayerSggName } from '@/lib/publicLayerSgg';
@@ -125,6 +130,76 @@ export function formatSeoulDateTime(d = new Date()): string {
 
 function dataRequestRootAbs(): string {
   return path.join(resolveGgnrDataDir(), GGNR_DATA_PATHS.dataRequest);
+}
+
+/** 구경로(루트 data_request) — 이전 저장분 다운로드 폴백 */
+function dataRequestLegacyRootAbs(): string {
+  return path.join(resolveGgnrDataDir(), 'data_request');
+}
+
+function dataRequestZipCandidates(filePath: string, zipName: string): string[] {
+  const rel = String(filePath ?? '').trim();
+  const name = String(zipName ?? '').trim() || 'download.zip';
+  if (!rel) return [];
+  return [
+    path.join(dataRequestRootAbs(), rel, name),
+    path.join(dataRequestLegacyRootAbs(), rel, name),
+  ];
+}
+
+/** 디스크에 ZIP 존재 여부(현행·레거시 경로) */
+export async function dataRequestZipExistsOnDisk(
+  filePath: string | null | undefined,
+  zipName: string | null | undefined
+): Promise<boolean> {
+  for (const cand of dataRequestZipCandidates(String(filePath ?? ''), String(zipName ?? ''))) {
+    try {
+      await fs.access(cand);
+      return true;
+    } catch {
+      /* next */
+    }
+  }
+  return false;
+}
+
+/** ZIP 없음 사유 — KEEP·요청일로 만료 판별 가능할 때만 expired */
+export type DataRequestFileUnavailableReason = 'expired' | 'missing';
+
+function fileDatePastKeepRetention(fileDate: string | null | undefined): boolean {
+  const cutoffMs = dataRequestKeepCutoffMs();
+  if (cutoffMs == null) return false;
+  const raw = String(fileDate ?? '').trim();
+  if (!raw) return false;
+  const cutoffStr = formatSeoulDateTime(new Date(cutoffMs));
+  const datePart = raw.length >= 19 ? raw.slice(0, 19) : raw;
+  return datePart < cutoffStr.slice(0, 19);
+}
+
+export function dataRequestUnavailableMessage(
+  reason: DataRequestFileUnavailableReason
+): string {
+  return reason === 'expired'
+    ? '보관 기간이 지나 파일을 받을 수 없습니다.'
+    : '저장된 파일을 찾을 수 없습니다.';
+}
+
+async function resolveDataRequestZipAvailability(
+  filePath: string | null | undefined,
+  zipName: string | null | undefined,
+  fileDate: string | null | undefined
+): Promise<{
+  fileAvailable: boolean;
+  fileUnavailableReason: DataRequestFileUnavailableReason | null;
+}> {
+  const exists = await dataRequestZipExistsOnDisk(filePath, zipName);
+  if (exists) {
+    return { fileAvailable: true, fileUnavailableReason: null };
+  }
+  if (getCachedDataRequestKeep() && fileDatePastKeepRetention(fileDate)) {
+    return { fileAvailable: false, fileUnavailableReason: 'expired' };
+  }
+  return { fileAvailable: false, fileUnavailableReason: 'missing' };
 }
 
 async function resolveSessionUser(): Promise<SessionUser | null> {
@@ -311,16 +386,54 @@ function parseFileDataLayerAndKey(
   return { layer, key };
 }
 
+async function cleanupWtlShpTmp(zipAbsPath?: string | null) {
+  const abs = String(zipAbsPath ?? '').trim();
+  if (!abs) return;
+  const tmpDir = path.dirname(abs);
+  if (tmpDir.includes('ggnr-wtl-shp-')) {
+    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    return;
+  }
+  await fs.unlink(abs).catch(() => {});
+}
+
+/** 취소·실패 시 저장 폴더 삭제 + (있으면) 이력을 목록에서 제외 */
+async function discardDataRequestGroupFiles(params: {
+  absDir: string;
+  fileGroupKey?: number;
+  zipAbsPath?: string | null;
+}) {
+  if (params.fileGroupKey != null && Number.isFinite(params.fileGroupKey)) {
+    try {
+      await db
+        .update(dataRequestFile)
+        .set({ fileIsDel: true })
+        .where(eq(dataRequestFile.fileGroupKey, params.fileGroupKey));
+    } catch {
+      /* best-effort */
+    }
+  }
+  await fs.rm(params.absDir, { recursive: true, force: true }).catch(() => {});
+  await cleanupWtlShpTmp(params.zipAbsPath);
+}
+
 async function writeZipAndInsert(params: {
   user: SessionUser;
   userIp: string;
   fileType: string;
   layers: { layer: string; layerKor: string; layerKey?: string | null }[];
-  zipBuffer: Buffer;
+  zipBuffer?: Buffer;
+  /** 이미 디스크에 만든 ZIP — data_request 폴더로 이동 */
+  zipAbsPath?: string;
   zipName: string;
   /** 레이어 다운로드 권한 — 기본 auto */
   auth?: LayerDownloadAuthValue;
-}): Promise<{ success: true; fileGroupKey: number } | { success: false; error: string }> {
+  /** 취소 시 저장 파일·tmp 삭제. insert 직후면 이력도 삭제 표시 */
+  abortSignal?: AbortSignal;
+}): Promise<
+  | { success: true; fileGroupKey: number }
+  | { success: false; error: string; code?: string }
+> {
   try {
     const { ensureDataRequestFileTable } = await import('@/service/ensureLayerAppTables');
     await ensureDataRequestFileTable();
@@ -328,12 +441,63 @@ async function writeZipAndInsert(params: {
     /* best-effort */
   }
 
+  if (!params.zipBuffer && !params.zipAbsPath) {
+    return { success: false, error: 'ZIP이 없습니다.' };
+  }
+
+  if (params.abortSignal?.aborted) {
+    await cleanupWtlShpTmp(params.zipAbsPath);
+    return {
+      success: false,
+      error: '요청이 취소되었습니다.',
+      code: 'ABORTED',
+    };
+  }
+
   const fileGroupKey = await nextFileGroupKey();
   const folderRel = `${fileGroupKey}_${params.user.usrId}`.replace(/[^\w가-힣._-]+/g, '_');
   const absDir = path.join(dataRequestRootAbs(), folderRel);
   await fs.mkdir(absDir, { recursive: true });
   const safeZip = params.zipName.replace(/[^\w가-힣._-]+/g, '_') || 'download.zip';
-  await fs.writeFile(path.join(absDir, safeZip), params.zipBuffer);
+  const destAbs = path.join(absDir, safeZip);
+
+  const discardDestAndTmp = async (withHistory = false) => {
+    await discardDataRequestGroupFiles({
+      absDir,
+      fileGroupKey: withHistory ? fileGroupKey : undefined,
+      zipAbsPath: params.zipAbsPath,
+    });
+  };
+
+  try {
+    if (params.zipAbsPath) {
+      try {
+        await fs.rename(params.zipAbsPath, destAbs);
+      } catch {
+        await fs.copyFile(params.zipAbsPath, destAbs);
+        await fs.unlink(params.zipAbsPath).catch(() => {});
+      }
+      const tmpDir = path.dirname(params.zipAbsPath);
+      if (tmpDir.includes('ggnr-wtl-shp-')) {
+        await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+      }
+    } else if (params.zipBuffer) {
+      await fs.writeFile(destAbs, params.zipBuffer);
+    }
+  } catch (e) {
+    await discardDestAndTmp(false);
+    throw e;
+  }
+
+  /** ZIP 준비 끝 → 이력 insert 직전. 취소면 폴더·tmp 삭제, DB 미기록 */
+  if (params.abortSignal?.aborted) {
+    await discardDestAndTmp(false);
+    return {
+      success: false,
+      error: '요청이 취소되었습니다.',
+      code: 'ABORTED',
+    };
+  }
 
   const now = formatSeoulDateTime();
   const accept = acceptFieldsFromAuth(params.auth ?? LDA_AUTH_AUTO);
@@ -360,7 +524,25 @@ async function writeZipAndInsert(params: {
     fileZipName: safeZip,
   }));
 
-  await db.insert(dataRequestFile).values(rows);
+  try {
+    await db.insert(dataRequestFile).values(rows);
+  } catch (e) {
+    await discardDestAndTmp(false);
+    throw e;
+  }
+
+  /**
+   * insert 직후 취소 레이스 — 목록에서 빼고 저장 파일도 삭제.
+   * (이미 응답 성공으로 나간 뒤에는 유지)
+   */
+  if (params.abortSignal?.aborted) {
+    await discardDestAndTmp(true);
+    return {
+      success: false,
+      error: '요청이 취소되었습니다.',
+      code: 'ABORTED',
+    };
+  }
   return { success: true, fileGroupKey };
 }
 
@@ -428,6 +610,16 @@ export async function submitLayerShpRequest(params: {
   };
 }
 
+function isDataRequestAbortError(e: unknown): boolean {
+  if (!e || typeof e !== 'object') return false;
+  const name = String((e as { name?: unknown }).name ?? '');
+  if (name === 'AbortError') return true;
+  const code = (e as { code?: unknown }).code;
+  if (code === 'ABORTED' || code === 20 || code === 'ECONNRESET') return true;
+  const msg = String((e as { message?: unknown }).message ?? '').toLowerCase();
+  return msg.includes('aborted') || msg.includes('요청이 취소');
+}
+
 /** 관망조회 SHP 요청 접수 — body는 download API와 동일 */
 export async function submitWtlNetworkShpRequest(params: Record<string, unknown>) {
   const user = await resolveSessionUser();
@@ -441,6 +633,8 @@ export async function submitWtlNetworkShpRequest(params: Record<string, unknown>
           message?: string;
         }) => void)
       : undefined;
+  const abortSignal =
+    params.abortSignal instanceof AbortSignal ? params.abortSignal : undefined;
 
   const layerKeys = Array.isArray(params.layerKeys)
     ? (params.layerKeys as unknown[]).map((k) => String(k ?? '').trim()).filter(Boolean)
@@ -456,12 +650,50 @@ export async function submitWtlNetworkShpRequest(params: Record<string, unknown>
   const nameErr = assertPledgeUnlessNone(user, String(params.pledgeName ?? ''), auth);
   if (nameErr) return { success: false as const, error: nameErr };
 
-  const { onProgress: _omitProgress, ...exportParams } = params;
-  const result = await exportWtlNetworkShpZip({
-    ...(exportParams as ExportWtlNetworkShpParams),
-    onProgress,
-  });
-  if (!result.success || !result.zipBuffer) {
+  if (abortSignal?.aborted) {
+    return {
+      success: false as const,
+      error: '요청이 취소되었습니다.',
+      code: 'ABORTED',
+    };
+  }
+
+  const {
+    onProgress: _omitProgress,
+    abortSignal: _omitAbort,
+    ...exportParams
+  } = params;
+
+  let result: Awaited<ReturnType<typeof exportWtlNetworkShpZip>>;
+  try {
+    result = await exportWtlNetworkShpZip({
+      ...(exportParams as ExportWtlNetworkShpParams),
+      onProgress,
+      abortSignal,
+    });
+  } catch (e) {
+    if (abortSignal?.aborted || isDataRequestAbortError(e)) {
+      /** export가 throw 전 tmp를 못 지운 경우 대비 — zipAbsPath는 없을 수 있음 */
+      return {
+        success: false as const,
+        error: '요청이 취소되었습니다.',
+        code: 'ABORTED',
+      };
+    }
+    throw e;
+  }
+
+  if (abortSignal?.aborted) {
+    await cleanupWtlShpTmp(result.zipAbsPath);
+    return {
+      success: false as const,
+      error: '요청이 취소되었습니다.',
+      code: 'ABORTED',
+    };
+  }
+
+  if (!result.success || (!result.zipBuffer && !result.zipAbsPath)) {
+    await cleanupWtlShpTmp(result.zipAbsPath);
     return {
       success: false as const,
       error: result.error ?? 'SHP 생성 실패',
@@ -572,9 +804,22 @@ export async function submitWtlNetworkShpRequest(params: Record<string, unknown>
 
   const fileName = String(result.fileName ?? '관망조회_SHP.zip');
 
+  if (abortSignal?.aborted) {
+    await cleanupWtlShpTmp(result.zipAbsPath);
+    return {
+      success: false as const,
+      error: '요청이 취소되었습니다.',
+      code: 'ABORTED',
+    };
+  }
+
   const progressTotal = Math.max(1, layers.length);
   try {
-    onProgress?.({ done: progressTotal, total: progressTotal, message: '요청 이력 저장 중…' });
+    onProgress?.({
+      done: progressTotal,
+      total: progressTotal,
+      message: '파일 저장 후 이력 기록 중…',
+    });
   } catch {
     /* ignore */
   }
@@ -583,12 +828,18 @@ export async function submitWtlNetworkShpRequest(params: Record<string, unknown>
     userIp: normalizeClientIp(String(params.userIp ?? '')),
     fileType: 'SHP',
     layers,
-    zipBuffer: Buffer.from(result.zipBuffer),
+    zipBuffer: result.zipBuffer ? Buffer.from(result.zipBuffer) : undefined,
+    zipAbsPath: result.zipAbsPath,
     zipName: fileName,
     auth,
+    abortSignal,
   });
-  if (!saved.success) return saved;
+  if (!saved.success) {
+    await cleanupWtlShpTmp(result.zipAbsPath);
+    return saved;
+  }
 
+  /** 이력 insert 성공 후에만 다운로드 로그 — 취소면 여기까지 오지 않음 */
   try {
     await recordLayerDownloadLog({ tableName: layers[0]?.layer ?? 'wtl_network', format: 'SHP' });
   } catch {
@@ -1462,6 +1713,25 @@ export async function listDataRequests(params: ListParams = {}) {
   const offset = (page - 1) * pageSize;
   const pageGroups = groups.slice(offset, offset + pageSize);
 
+  const pageGroupsWithFile = await Promise.all(
+    pageGroups.map(async (g) => {
+      const first = byGroup.get(g.fileGroupKey)?.[0];
+      if (!first) {
+        return {
+          ...g,
+          fileAvailable: false,
+          fileUnavailableReason: 'missing' as const,
+        };
+      }
+      const avail = await resolveDataRequestZipAvailability(
+        first.filePath,
+        first.fileZipName,
+        first.fileDate
+      );
+      return { ...g, ...avail };
+    })
+  );
+
   // 분류 options: 실제 저장된 file_type group by
   let fileTypes: string[] = [];
   try {
@@ -1483,7 +1753,7 @@ export async function listDataRequests(params: ListParams = {}) {
   return {
     success: true as const,
     data: {
-      list: pageGroups,
+      list: pageGroupsWithFile,
       totalCnt,
       page,
       pageSize,
@@ -1492,6 +1762,21 @@ export async function listDataRequests(params: ListParams = {}) {
       canFilterByUser: canFilterByUserRole(user),
       fileTypes,
       fileAccept: fileAccept || '',
+      ...(() => {
+        const period = getDataRequestKeepNoticePeriod();
+        if (!period) {
+          return {
+            keepEnabled: false as const,
+            keepNoticePeriod: null as string | null,
+            keepNoticeText: null as string | null,
+          };
+        }
+        return {
+          keepEnabled: true as const,
+          keepNoticePeriod: period,
+          keepNoticeText: `내려받은 파일은 요청일로부터 ${period}만 보관됩니다. 기간이 지나면 자동으로 지워지니, 필요할 때 다시 신청해 주세요.`,
+        };
+      })(),
     },
   };
 }
@@ -1925,14 +2210,109 @@ export async function resolveDownloadZip(params: {
   }
 
   const zipName = String(first.fileZipName ?? '').trim() || 'download.zip';
-  const absPath = path.join(dataRequestRootAbs(), first.filePath, zipName);
-  try {
-    await fs.access(absPath);
-  } catch {
-    return { success: false, error: '저장된 파일을 찾을 수 없습니다.', status: 404 };
+  let absPath: string | null = null;
+  for (const cand of dataRequestZipCandidates(first.filePath, zipName)) {
+    try {
+      await fs.access(cand);
+      absPath = cand;
+      break;
+    } catch {
+      /* try next */
+    }
+  }
+  if (!absPath) {
+    const reason: DataRequestFileUnavailableReason =
+      getCachedDataRequestKeep() && fileDatePastKeepRetention(first.fileDate)
+        ? 'expired'
+        : 'missing';
+    return {
+      success: false,
+      error: dataRequestUnavailableMessage(reason),
+      status: 404,
+    };
   }
 
   return { success: true, absPath, fileName: zipName };
+}
+
+/**
+ * KEEP 보관 기간이 지난 데이터요청 ZIP·폴더만 디스크에서 삭제.
+ * DB 요청 이력(file_is_del 등)은 유지 — 목록에 남고 다운로드만 막힘.
+ */
+export async function purgeExpiredDataRequestFiles(): Promise<{
+  purgedGroups: number;
+  purgedRows: number;
+  errors: string[];
+}> {
+  const keep = getCachedDataRequestKeep();
+  const cutoffMs = dataRequestKeepCutoffMs();
+  if (!keep || cutoffMs == null) {
+    return { purgedGroups: 0, purgedRows: 0, errors: [] };
+  }
+
+  const cutoffStr = formatSeoulDateTime(new Date(cutoffMs));
+
+  const rows = await db
+    .select({
+      fileGroupKey: dataRequestFile.fileGroupKey,
+      filePath: dataRequestFile.filePath,
+      fileZipName: dataRequestFile.fileZipName,
+      drfKey: dataRequestFile.drfKey,
+    })
+    .from(dataRequestFile)
+    .where(
+      and(
+        eq(dataRequestFile.fileIsDel, false),
+        sql`${dataRequestFile.fileDate} < ${cutoffStr}::timestamp`
+      )
+    );
+
+  const byGroup = new Map<
+    number,
+    { filePath: string; fileZipName: string | null; keys: number[] }
+  >();
+  for (const r of rows) {
+    const g = Number(r.fileGroupKey);
+    const cur = byGroup.get(g) ?? {
+      filePath: String(r.filePath ?? ''),
+      fileZipName: r.fileZipName ?? null,
+      keys: [],
+    };
+    cur.keys.push(r.drfKey);
+    byGroup.set(g, cur);
+  }
+
+  const errors: string[] = [];
+  let purgedGroups = 0;
+  let purgedRows = 0;
+
+  for (const [fileGroupKey, info] of byGroup) {
+    try {
+      const rel = info.filePath.trim();
+      if (!rel) continue;
+      let removed = false;
+      for (const root of [dataRequestRootAbs(), dataRequestLegacyRootAbs()]) {
+        const dir = path.join(root, rel);
+        try {
+          await fs.access(dir);
+          await fs.rm(dir, { recursive: true, force: true });
+          removed = true;
+        } catch {
+          /* 없거나 실패 — 다음 루트 */
+        }
+      }
+      if (removed) {
+        purgedGroups += 1;
+        purgedRows += info.keys.length;
+      }
+    } catch (e) {
+      errors.push(
+        `group ${fileGroupKey}: ${e instanceof Error ? e.message : String(e)}`
+      );
+    }
+  }
+
+  return { purgedGroups, purgedRows, errors };
 }
 
 export type ManagedPathSource = 'fileManager' | 'roadDoc' | 'roadCad' | 'aerial';

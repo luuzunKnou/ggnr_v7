@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Image from '@tiptap/extension-image';
@@ -11,7 +11,13 @@ import { SER_FILE_ENG } from '@/lib/serviceFileDataSerEng';
 import {
   serviceFileDataDownloadUrl,
   useServiceFileChunkedUpload,
+  useServiceFileData,
 } from '@/app/(pages)/map/_mapComponents/standard/useServiceFileData';
+import {
+  SF_MAX_PAYLOAD_BYTES,
+  SF_PAYLOAD_LIMIT_ALERT,
+  sumFileSizes,
+} from './systemFeedbackPayloadLimit';
 
 const LAYER = 'system_feedback';
 const EDITOR_SUB = 'editor';
@@ -21,6 +27,8 @@ type Props = {
   contentHtml: string;
   onChange: (html: string) => void;
   onEditorImageFile?: (file: File, downloadUrl: string) => void;
+  payloadRefreshNonce?: number;
+  onPayloadChange?: () => void;
   readOnly?: boolean;
   className?: string;
 };
@@ -30,15 +38,51 @@ export function SystemFeedbackEditor({
   contentHtml,
   onChange,
   onEditorImageFile,
+  payloadRefreshNonce = 0,
+  onPayloadChange,
   readOnly = false,
   className,
 }: Props) {
   const chunkUpload = useServiceFileChunkedUpload();
+  const [localRefreshNonce, setLocalRefreshNonce] = useState(0);
+  const refreshNonce = payloadRefreshNonce + localRefreshNonce;
+  const enabled = sfKey != null && sfKey > 0;
+
+  const attachQuery = useServiceFileData({
+    serEng: SER_FILE_ENG.systemFeedback,
+    enabled,
+    layerSegment: LAYER,
+    keyValue: sfKey,
+    refreshNonce,
+  });
+  const editorQuery = useServiceFileData({
+    serEng: SER_FILE_ENG.systemFeedback,
+    enabled,
+    layerSegment: LAYER,
+    keyValue: sfKey,
+    subfolder: EDITOR_SUB,
+    refreshNonce,
+  });
+
+  const usedBytes = useMemo(
+    () => sumFileSizes(attachQuery.files) + sumFileSizes(editorQuery.files),
+    [attachQuery.files, editorQuery.files]
+  );
 
   const uploadImage = useCallback(
     async (file: File): Promise<string | null> => {
       if (sfKey == null || sfKey <= 0) {
         window.alert('신고 초안이 준비된 뒤 이미지를 넣을 수 있습니다.');
+        return null;
+      }
+      const existingByName = new Map(
+        editorQuery.files.map((f) => [f.name, Number(f.size) || 0])
+      );
+      const prev = existingByName.get(file.name) ?? 0;
+      const projected =
+        usedBytes - prev + (Number(file.size) || 0);
+      if (projected > SF_MAX_PAYLOAD_BYTES) {
+        window.alert(SF_PAYLOAD_LIMIT_ALERT);
         return null;
       }
       const result = await chunkUpload.upload({
@@ -60,9 +104,18 @@ export function SystemFeedbackEditor({
         { subfolder: EDITOR_SUB }
       );
       onEditorImageFile?.(file, url);
+      setLocalRefreshNonce((n) => n + 1);
+      onPayloadChange?.();
       return url;
     },
-    [sfKey, chunkUpload, onEditorImageFile]
+    [
+      sfKey,
+      chunkUpload,
+      onEditorImageFile,
+      onPayloadChange,
+      editorQuery.files,
+      usedBytes,
+    ]
   );
 
   const editor = useEditor({

@@ -1646,7 +1646,11 @@ export function WtlFacilityShell({
                     ? effectiveAreaWkts5181
                     : null,
               },
-              { onProgress: ctx.onProgress }
+              {
+                onProgress: ctx.onProgress,
+                signal: ctx.signal,
+                disconnectSignal: ctx.disconnectSignal,
+              }
             )
           } finally {
             setShpExporting(false)

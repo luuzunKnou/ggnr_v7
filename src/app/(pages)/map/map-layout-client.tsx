@@ -1120,7 +1120,9 @@ function MapLayoutContent({
   const [worksRegisterTotalWidth, setWorksRegisterTotalWidth] = useState(0)
   const [wtlAdminEmptyTotalWidth, setWtlAdminEmptyTotalWidth] = useState(0)
   const [protoUserAccountOpen, setProtoUserAccountOpen] = useState(false)
-  const [systemFeedbackOpen, setSystemFeedbackOpen] = useState(false)
+  const [systemFeedbackKind, setSystemFeedbackKind] = useState<
+    null | 'systemFeedback' | 'dataUploadRequest'
+  >(null)
 
   const [memoDetailId, setMemoDetailId] = useState<string | null>(null)
   const [gcpDetailId, setGcpDetailId] = useState<string | null>(null)
@@ -5323,14 +5325,16 @@ function MapLayoutContent({
             </div>
             <div className="pointer-events-auto">
               <SystemFeedbackModal
-                open={systemFeedbackOpen}
-                onClose={() => setSystemFeedbackOpen(false)}
+                open={systemFeedbackKind != null}
+                kind={systemFeedbackKind ?? 'systemFeedback'}
+                onClose={() => setSystemFeedbackKind(null)}
               />
               <UserAccountProtoPanel
                 open={protoUserAccountOpen}
                 onClose={() => setProtoUserAccountOpen(false)}
                 onSelectShootingRequest={(id) => setMyInfoShootingModalId(id)}
-                onOpenSystemFeedback={() => setSystemFeedbackOpen(true)}
+                onOpenSystemFeedback={() => setSystemFeedbackKind('systemFeedback')}
+                onOpenDataUploadRequest={() => setSystemFeedbackKind('dataUploadRequest')}
                 onOpenLedger={(item) => {
                   void (async () => {
                     const key = String(item.notifKey ?? "")

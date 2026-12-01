@@ -42,6 +42,7 @@ export const SCHEDULER_CODES = {
   nssmLogBackup: 'nssmLogBackup',
   aerialDroneFolder: 'aerialDroneFolder',
   roadVideoTrack: 'roadVideoTrack',
+  dataRequestCleanup: 'dataRequestCleanup',
 } as const;
 
 export type SchedulerCode = (typeof SCHEDULER_CODES)[keyof typeof SCHEDULER_CODES];

@@ -80,7 +80,8 @@ function submitUrlFor(req: Exclude<AttachmentPledgeRequest, AttachmentPledgeClie
 
 async function postClientFilePledge(
   req: AttachmentPledgeClientFile,
-  pledgeName: string
+  pledgeName: string,
+  signal?: AbortSignal
 ): Promise<SecurityPledgeSubmitResult> {
   const form = new FormData()
   form.set('pledgeName', pledgeName)
@@ -100,6 +101,7 @@ async function postClientFilePledge(
     method: 'POST',
     body: form,
     credentials: 'include',
+    signal,
   })
   const data = (await res.json().catch(() => ({}))) as SecurityPledgeSubmitResult & {
     error?: string
@@ -181,7 +183,13 @@ export function SecurityPledgeAttachmentHost() {
         if (!pending) return { success: false, error: '대상 없음' }
         ctx.onProgress({ done: 0, total: 1, message: '첨부파일 준비 중…' })
         if (pending.mode === 'clientFile') {
-          const result = await postClientFilePledge(pending, pledgeName)
+          const result = await postClientFilePledge(
+            pending,
+            pledgeName,
+            typeof AbortSignal.any === 'function'
+              ? AbortSignal.any([ctx.signal, ctx.disconnectSignal])
+              : ctx.signal
+          )
           if (result.success) {
             ctx.onProgress({ done: 1, total: 1 })
             const gk = Number(result.fileGroupKey)
@@ -194,7 +202,11 @@ export function SecurityPledgeAttachmentHost() {
         return postDataRequestJson(
           submitUrlFor(pending),
           toSubmitBody(pending, pledgeName),
-          { onProgress: ctx.onProgress }
+          {
+            onProgress: ctx.onProgress,
+            signal: ctx.signal,
+            disconnectSignal: ctx.disconnectSignal,
+          }
         )
       }}
     />

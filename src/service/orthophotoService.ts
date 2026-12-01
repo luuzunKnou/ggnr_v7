@@ -2838,9 +2838,14 @@ export type CustomAerialExportFile = {
 
 /**
  * 자체항공영상 타일 전부 — 관망조회 SHP «전체 다운로드» 동봉용.
+ * 경로만 모으고 내용은 읽지 않음(ZIP 시 archive.file로 청크 스트리밍).
  */
 export async function collectCustomAerialTileFiles(
-  aerialId: string
+  aerialId: string,
+  opts?: {
+    onWalkProgress?: (done: number, totalHint?: number) => void | Promise<void>;
+    abortSignal?: AbortSignal;
+  }
 ): Promise<
   | { ok: true; files: CustomAerialExportFile[] }
   | { ok: false; error: string }
@@ -2859,6 +2864,7 @@ export async function collectCustomAerialTileFiles(
       .slice(0, 80) || 'aerial';
   const files: CustomAerialExportFile[] = [];
   const walk = async (dir: string, relParts: string[]) => {
+    opts?.abortSignal?.throwIfAborted();
     let entries: import('node:fs').Dirent[];
     try {
       entries = await fsPromises.readdir(dir, { withFileTypes: true });
@@ -2866,6 +2872,9 @@ export async function collectCustomAerialTileFiles(
       return;
     }
     for (const e of entries) {
+      if (files.length > 0 && files.length % 500 === 0) {
+        opts?.abortSignal?.throwIfAborted();
+      }
       if (e.isDirectory()) {
         await walk(path.join(dir, e.name), [...relParts, e.name]);
         continue;
@@ -2876,11 +2885,40 @@ export async function collectCustomAerialTileFiles(
         entryName: `배경영상/${safe}/${rel}`,
         absPath: path.join(dir, e.name),
       });
+      const done = files.length;
+      if (done === 1 || done % 200 === 0) {
+        opts?.abortSignal?.throwIfAborted();
+        try {
+          await opts?.onWalkProgress?.(done);
+        } catch (err) {
+          if (
+            err &&
+            typeof err === 'object' &&
+            String((err as { name?: unknown }).name ?? '') === 'AbortError'
+          ) {
+            throw err;
+          }
+          /* ignore progress errors */
+        }
+      }
     }
   };
   await walk(tilesAbsDir, []);
+  opts?.abortSignal?.throwIfAborted();
   if (files.length === 0) {
     return { ok: false, error: `자체항공영상 타일이 비어 있습니다: ${aerialId}` };
+  }
+  try {
+    await opts?.onWalkProgress?.(files.length, files.length);
+  } catch (err) {
+    if (
+      err &&
+      typeof err === 'object' &&
+      String((err as { name?: unknown }).name ?? '') === 'AbortError'
+    ) {
+      throw err;
+    }
+    /* ignore */
   }
   return { ok: true, files };
 }
