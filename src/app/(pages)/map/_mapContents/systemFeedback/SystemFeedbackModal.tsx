@@ -19,17 +19,23 @@ import { isSuperUser } from '@/lib/auth/superUser';
 import { getOpenedKeyForSerEng } from '@/lib/mapServiceOpened';
 import { SER_FILE_ENG } from '@/lib/serviceFileDataSerEng';
 import { cn } from '@/lib/utils';
-import { MapFloatingPanel } from '@/app/(pages)/map/_mapComponents/MapFloatingPanel';
+import { MAP_UI_Z } from '@/lib/mapUiZIndex';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/app/shadcnComponents/ui/dialog';
 import { serviceFileDataDownloadUrl } from '@/app/(pages)/map/_mapComponents/standard/useServiceFileData';
 import {
   submitSystemFeedbackToGnms,
   type GnmsSystemFeedbackFile,
 } from '@/lib/gnmsSystemFeedbackBrowser';
 import {
-  SF_LABEL_DATA_INCONVENIENCE,
-  SF_TYPE_DATA_INCONVENIENCE_REQUEST,
-  SF_TYPE_SYSTEM_FEEDBACK,
+  SF_LABEL_DATA_UPLOAD_REQUEST,
+  fixedTypeForFeedbackKind,
   resolveSystemFeedbackType,
+  type SystemFeedbackModalKind,
 } from '@/lib/systemFeedbackTypes';
 import { VillagePatrolSuggestInput } from '@/app/(pages)/map/_mapContents/safty/villagePatrol/VillagePatrolSuggestInput';
 import { SystemFeedbackAttachments } from './SystemFeedbackAttachments';
@@ -40,21 +46,8 @@ const FILE_LAYER = 'system_feedback';
 const EDITOR_SUB = 'editor';
 /** FMS·우클릭 복사 토스트와 동일 */
 const TOAST_AUTO_HIDE_MS = 2000;
-const PANEL_HEIGHT_MAX = 600;
-const PANEL_WIDTH_NARROW = 560;
-const PANEL_WIDTH_WIDE = 980;
-
-/** 뷰포트 기준 패널 중앙 top/left */
-function centerPanelPosition(listPanelOpen: boolean): { top: number; left: number } {
-  const w = listPanelOpen ? PANEL_WIDTH_WIDE : PANEL_WIDTH_NARROW;
-  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
-  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-  const h = Math.min(PANEL_HEIGHT_MAX, Math.max(200, vh - 48));
-  return {
-    top: Math.max(24, Math.round((vh - h) / 2)),
-    left: Math.max(24, Math.round((vw - w) / 2)),
-  };
-}
+/** Dialog 오버레이 위 안내 토스트 z-index */
+const TOAST_Z = MAP_UI_Z.nestedDialog + 50;
 
 type ServiceOpt = { ser_eng: string; ser_kor: string };
 type ListItem = {
@@ -79,6 +72,8 @@ type Detail = ListItem & { contentHtml: string | null };
 type Props = {
   open: boolean;
   onClose: () => void;
+  /** systemFeedback=불편신고 · dataUploadRequest=데이터 업로드 요청 */
+  kind?: SystemFeedbackModalKind;
 };
 
 /** call → { success, data: serviceReturn } 이고 serviceReturn 이 { ok, data } 인 경우 */
@@ -134,7 +129,11 @@ function shortDateLabel(item: ListItem): string {
   return m?.[1] ?? (item.dateLabel || '-');
 }
 
-export function SystemFeedbackModal({ open, onClose }: Props) {
+export function SystemFeedbackModal({
+  open,
+  onClose,
+  kind = 'systemFeedback',
+}: Props) {
   const { data: session } = useSession();
   const searchParams = useSearchParams();
   const systemKey = String(searchParams.get('system') ?? '').trim();
@@ -143,6 +142,17 @@ export function SystemFeedbackModal({ open, onClose }: Props) {
   const usrId = String(session?.user?.id ?? '').trim();
   const usrName = String(session?.user?.name ?? '').trim() || usrId || '사용자';
   const superUser = isSuperUser(usrId);
+  const fixedType = fixedTypeForFeedbackKind(kind);
+  const panelTitle =
+    kind === 'dataUploadRequest' ? SF_LABEL_DATA_UPLOAD_REQUEST : '시스템 불편신고';
+  const listTitle =
+    kind === 'dataUploadRequest'
+      ? superUser
+        ? '전체 요청 목록'
+        : '내 요청 목록'
+      : superUser
+        ? '전체 신고 목록'
+        : '내 신고 목록';
 
   const [serviceOpts, setServiceOpts] = useState<ServiceOpt[]>([]);
   /** 기능 표시·입력값(목록 선택 또는 자유 입력) */
@@ -160,13 +170,16 @@ export function SystemFeedbackModal({ open, onClose }: Props) {
   const [draftLoading, setDraftLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [resending, setResending] = useState(false);
-  const [listPanelOpen, setListPanelOpen] = useState(true);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [viewDetail, setViewDetail] = useState<Detail | null>(null);
 
   const attachmentFilesRef = useRef<File[]>([]);
   const editorImageFilesRef = useRef<{ file: File; url: string }[]>([]);
   const draftKeyRef = useRef<number | null>(null);
+  const [payloadRefreshNonce, setPayloadRefreshNonce] = useState(0);
+  const bumpPayloadRefresh = useCallback(() => {
+    setPayloadRefreshNonce((n) => n + 1);
+  }, []);
 
   useEffect(() => {
     if (!toastMsg) return;
@@ -175,11 +188,7 @@ export function SystemFeedbackModal({ open, onClose }: Props) {
   }, [toastMsg]);
 
   const serviceKorOptions = useMemo(() => {
-    const kors = serviceOpts.map((s) => s.ser_kor).filter(Boolean);
-    return [
-      SF_LABEL_DATA_INCONVENIENCE,
-      ...kors.filter((k) => k !== SF_LABEL_DATA_INCONVENIENCE),
-    ];
+    return serviceOpts.map((s) => s.ser_kor).filter(Boolean);
   }, [serviceOpts]);
 
   const resolvedService = useMemo(() => {
@@ -188,14 +197,7 @@ export function SystemFeedbackModal({ open, onClose }: Props) {
       return {
         serviceEng: null as string | null,
         serviceKor: '선택 없음',
-        type: SF_TYPE_SYSTEM_FEEDBACK,
-      };
-    }
-    if (label === SF_LABEL_DATA_INCONVENIENCE) {
-      return {
-        serviceEng: null as string | null,
-        serviceKor: SF_LABEL_DATA_INCONVENIENCE,
-        type: SF_TYPE_DATA_INCONVENIENCE_REQUEST,
+        type: fixedType,
       };
     }
     const byKor = serviceOpts.find((s) => s.ser_kor === label);
@@ -203,7 +205,7 @@ export function SystemFeedbackModal({ open, onClose }: Props) {
       return {
         serviceEng: byKor.ser_eng,
         serviceKor: byKor.ser_kor,
-        type: SF_TYPE_SYSTEM_FEEDBACK,
+        type: fixedType,
       };
     }
     const byEng = serviceOpts.find((s) => s.ser_eng === label);
@@ -211,15 +213,15 @@ export function SystemFeedbackModal({ open, onClose }: Props) {
       return {
         serviceEng: byEng.ser_eng,
         serviceKor: byEng.ser_kor,
-        type: SF_TYPE_SYSTEM_FEEDBACK,
+        type: fixedType,
       };
     }
     return {
       serviceEng: null as string | null,
       serviceKor: label,
-      type: resolveSystemFeedbackType(label),
+      type: fixedType,
     };
-  }, [serviceLabel, serviceOpts]);
+  }, [serviceLabel, serviceOpts, fixedType]);
 
   const defaultServiceLabel = useMemo(() => {
     if (!openedToken || !serviceOpts.length) return '';
@@ -268,6 +270,7 @@ export function SystemFeedbackModal({ open, onClose }: Props) {
           dateFrom: dateFrom || undefined,
           dateTo: dateTo || undefined,
           q: keyword.trim() || undefined,
+          type: fixedType,
         },
       });
       const data = unwrapServiceData<{ items?: ListItem[]; total?: number }>(res);
@@ -279,7 +282,7 @@ export function SystemFeedbackModal({ open, onClose }: Props) {
     } finally {
       setListLoading(false);
     }
-  }, [listPage, dateFrom, dateTo, keyword]);
+  }, [listPage, dateFrom, dateTo, keyword, fixedType]);
 
   const pageCount = Math.max(1, Math.ceil(listTotal / PAGE_SIZE) || 1);
   const safePage = Math.min(listPage, pageCount);
@@ -313,14 +316,7 @@ export function SystemFeedbackModal({ open, onClose }: Props) {
           return {
             serviceEng: null as string | null,
             serviceKor: '선택 없음',
-            type: SF_TYPE_SYSTEM_FEEDBACK,
-          };
-        }
-        if (label === SF_LABEL_DATA_INCONVENIENCE) {
-          return {
-            serviceEng: null as string | null,
-            serviceKor: SF_LABEL_DATA_INCONVENIENCE,
-            type: SF_TYPE_DATA_INCONVENIENCE_REQUEST,
+            type: fixedType,
           };
         }
         const byKor = serviceOpts.find((s) => s.ser_kor === label);
@@ -328,13 +324,13 @@ export function SystemFeedbackModal({ open, onClose }: Props) {
           return {
             serviceEng: byKor.ser_eng,
             serviceKor: byKor.ser_kor,
-            type: SF_TYPE_SYSTEM_FEEDBACK,
+            type: fixedType,
           };
         }
         return {
           serviceEng: null as string | null,
           serviceKor: label,
-          type: resolveSystemFeedbackType(label),
+          type: fixedType,
         };
       })();
       const res = await call('', 'POST', {
@@ -366,7 +362,7 @@ export function SystemFeedbackModal({ open, onClose }: Props) {
     } finally {
       setDraftLoading(false);
     }
-  }, [usrName, systemKey, defaultServiceLabel, serviceOpts]);
+  }, [usrName, systemKey, defaultServiceLabel, serviceOpts, fixedType]);
 
   useEffect(() => {
     if (!open) return;
@@ -408,9 +404,9 @@ export function SystemFeedbackModal({ open, onClose }: Props) {
         }).catch(() => {});
       }
     };
-    // 모달 열릴 때만 초안
+    // 모달 열릴 때·종류 전환 시 초안
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, kind]);
 
   const handleClose = () => {
     onClose();
@@ -443,15 +439,6 @@ export function SystemFeedbackModal({ open, onClose }: Props) {
       return;
     }
     void openDetail(item);
-  };
-
-  const handleToggleListPanel = () => {
-    if (listPanelOpen) {
-      setListPanelOpen(false);
-      void startNewDraft();
-      return;
-    }
-    setListPanelOpen(true);
   };
 
   const loadSystemIdentity = async () => {
@@ -612,14 +599,13 @@ export function SystemFeedbackModal({ open, onClose }: Props) {
     }
   };
 
-  if (!open) return null;
-
-  const panelPosition = centerPanelPosition(listPanelOpen);
-
   const toastPortal =
-    toastMsg != null && typeof document !== 'undefined'
+    open && toastMsg != null && typeof document !== 'undefined'
       ? createPortal(
-          <div className="pointer-events-none fixed inset-0 z-[200] flex items-center justify-center px-3">
+          <div
+            className="pointer-events-none fixed inset-0 flex items-center justify-center px-3"
+            style={{ zIndex: TOAST_Z }}
+          >
             <div
               className="pointer-events-none inline-block max-w-[min(420px,calc(100vw-2rem))] px-4 py-2 text-sm text-white shadow-md"
               style={{ backgroundColor: '#5191e4', borderRadius: 3 }}
@@ -635,43 +621,48 @@ export function SystemFeedbackModal({ open, onClose }: Props) {
   return (
     <>
       {toastPortal}
-      <MapFloatingPanel
-        viewport
-        zLayer="viewportFloating"
-        variant="mapFloat"
-        width={listPanelOpen ? `${PANEL_WIDTH_WIDE}px` : `${PANEL_WIDTH_NARROW}px`}
-        maxHeight={`min(${PANEL_HEIGHT_MAX}px, calc(100vh - 48px))`}
-        style={{ height: `min(${PANEL_HEIGHT_MAX}px, calc(100vh - 48px))` }}
-        className="!bg-white !opacity-100 dark:!bg-background"
-        defaultPosition={panelPosition}
-        headerClassName="border-b border-slate-200 dark:border-white/10"
-        header={
-          <div className="flex w-full items-center justify-between gap-2">
-            <span className="standard-map-float-header-title">시스템 불편신고</span>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) handleClose();
+        }}
+      >
+        <DialogContent
+          showCloseButton={false}
+          layerZIndex={MAP_UI_Z.nestedDialog}
+          className="flex h-[min(600px,calc(100vh-48px))] max-h-[min(600px,calc(100vh-48px))] w-[min(980px,calc(100vw-1.5rem))] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
+          aria-describedby={undefined}
+          onPointerDownOutside={(e) => {
+            const t = e.target as HTMLElement | null;
+            if (t?.closest?.('[data-vp-suggest-list]')) e.preventDefault();
+          }}
+          onInteractOutside={(e) => {
+            const t = e.target as HTMLElement | null;
+            if (t?.closest?.('[data-vp-suggest-list]')) e.preventDefault();
+          }}
+          onFocusOutside={(e) => {
+            const t = e.target as HTMLElement | null;
+            if (t?.closest?.('[data-vp-suggest-list]')) e.preventDefault();
+          }}
+        >
+          <DialogHeader className="flex shrink-0 flex-row items-center justify-between gap-2 space-y-0 border-b border-border px-3 py-2 text-left">
+            <DialogTitle className="text-sm font-semibold leading-none">
+              {panelTitle}
+            </DialogTitle>
             <button
               type="button"
               title="닫기"
-              className="standard-map-float-header-close"
+              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
               onClick={handleClose}
             >
               <X className="h-4 w-4" />
             </button>
-          </div>
-        }
-      >
+          </DialogHeader>
       <div className="flex min-h-0 flex-1 gap-0 overflow-hidden bg-white dark:bg-background">
         {/* 좌: 목록 */}
-        <div
-          className={cn(
-            'flex min-h-0 min-w-0 flex-col bg-white dark:bg-background',
-            listPanelOpen ? 'flex-[2] border-r border-border' : 'hidden w-0 overflow-hidden'
-          )}
-          aria-hidden={!listPanelOpen}
-        >
+        <div className="flex min-h-0 min-w-0 flex-[2] flex-col border-r border-border bg-white dark:bg-background">
           <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-border bg-slate-100 px-2.5 dark:bg-white/10">
-            <p className="text-xs font-medium text-foreground">
-              {superUser ? '전체 신고 목록' : '내 신고 목록'}
-            </p>
+            <p className="text-xs font-medium text-foreground">{listTitle}</p>
             <button
               type="button"
               title="새로고침"
@@ -840,28 +831,9 @@ export function SystemFeedbackModal({ open, onClose }: Props) {
         </div>
 
         {/* 우: 작성/상세 */}
-        <div
-          className={cn(
-            'flex min-h-0 min-w-0 flex-col bg-white dark:bg-background',
-            listPanelOpen ? 'flex-[3]' : 'flex-1'
-          )}
-        >
-          <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-border bg-slate-100 px-2.5 dark:bg-white/10">
+        <div className="flex min-h-0 min-w-0 flex-[3] flex-col bg-white dark:bg-background">
+          <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border bg-slate-100 px-2.5 dark:bg-white/10">
             <p className="text-xs font-medium text-foreground">작성 내용</p>
-            <button
-              type="button"
-              title="신고 목록"
-              aria-pressed={listPanelOpen}
-              className={cn(
-                'inline-flex h-6 cursor-pointer items-center rounded border px-2 text-[11px] font-medium transition-colors',
-                listPanelOpen
-                  ? 'border-primary bg-primary text-white hover:bg-primary/90'
-                  : 'border-border bg-background text-foreground hover:bg-muted/50'
-              )}
-              onClick={handleToggleListPanel}
-            >
-              신고 목록
-            </button>
           </div>
 
           <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden px-3 py-2.5">
@@ -883,6 +855,7 @@ export function SystemFeedbackModal({ open, onClose }: Props) {
                     options={serviceKorOptions}
                     placeholder="기능 입력 또는 선택"
                     aria-label="기능"
+                    listZIndex={TOAST_Z}
                     className="h-8 w-full rounded border border-input bg-white px-2 text-xs text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring dark:bg-background"
                   />
                 )}
@@ -915,6 +888,8 @@ export function SystemFeedbackModal({ open, onClose }: Props) {
                   contentHtml={contentHtml}
                   onChange={setContentHtml}
                   readOnly={mode === 'view'}
+                  payloadRefreshNonce={payloadRefreshNonce}
+                  onPayloadChange={bumpPayloadRefresh}
                   onEditorImageFile={(file, url) => {
                     editorImageFilesRef.current = [
                       ...editorImageFilesRef.current.filter((x) => x.url !== url),
@@ -928,6 +903,8 @@ export function SystemFeedbackModal({ open, onClose }: Props) {
             <SystemFeedbackAttachments
               sfKey={sfKey}
               canEdit={mode === 'create'}
+              payloadRefreshNonce={payloadRefreshNonce}
+              onPayloadChange={bumpPayloadRefresh}
               onLocalFiles={(files) => {
                 const next = [...attachmentFilesRef.current];
                 for (const file of files) {
@@ -956,7 +933,8 @@ export function SystemFeedbackModal({ open, onClose }: Props) {
           ) : null}
         </div>
       </div>
-      </MapFloatingPanel>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
