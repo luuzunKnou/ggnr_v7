@@ -33,6 +33,8 @@ type Props = {
   overlayClipPath?: string
   /** 시스템 불편신고 플로팅 모달 */
   onOpenSystemFeedback?: () => void
+  /** 데이터 업로드 요청 플로팅 모달 */
+  onOpenDataUploadRequest?: () => void
   /** 처리 대기 승인요청 건수 (내 메뉴 배너) */
   pendingApproveCount?: number
   /** 배너 클릭 → 승인요청 탭 */
@@ -53,9 +55,16 @@ type SystemItem = {
 }
 
 const FAVORITES_STORAGE_KEY = 'ggnr.proto.moreFavorites'
-const ALWAYS_SHOW_ENGS_BASE = ['notice', 'board', 'systemFeedback', 'dataRequest'] as const
+const ALWAYS_SHOW_ENGS_BASE = [
+  'notice',
+  'board',
+  'dataRequest',
+  'dataUploadRequest',
+  'systemFeedback',
+] as const
 const SYSTEM_FEEDBACK_ENG = 'systemFeedback'
 const DATA_REQUEST_ENG = 'dataRequest'
+const DATA_UPLOAD_REQUEST_ENG = 'dataUploadRequest'
 
 type FavItem = ServiceItem & { token: string }
 
@@ -80,7 +89,8 @@ function migrateFavoriteTokens(tokens: string[], systems: SystemItem[]): string[
       : eng === 'notice' ||
           eng === 'board' ||
           eng === SYSTEM_FEEDBACK_ENG ||
-          eng === DATA_REQUEST_ENG
+          eng === DATA_REQUEST_ENG ||
+          eng === DATA_UPLOAD_REQUEST_ENG
         ? eng
         : (() => {
             const first = systems.find((s) => s.serviceList.includes(eng))
@@ -110,16 +120,26 @@ function projectHintFromBasePath(): string {
 
 /** 추가 단추 테두리까지 포함한 칸 높이 — 비었을 때·로딩·있을 때 동일 */
 const FAVORITE_ROW_H = 'h-[78px]'
+/** 한 화면에 약 4.4칸 보이도록 (기존 25%=4칸 → 22.5%) */
+const STRIP_SLOT_W = 'w-[22.5%] min-w-[22.5%]'
 const FAVORITE_SLOT =
-  `box-border ${FAVORITE_ROW_H} flex flex-col items-center justify-center gap-0.5 rounded-sm border px-0.5 py-1.5`
+  `box-border ${FAVORITE_ROW_H} flex flex-col items-center justify-center gap-0.5 rounded-sm border px-0 py-1.5`
 const FAVORITE_EMPTY_SLOT = FAVORITE_SLOT
 const ICON_LABEL =
-  'w-full whitespace-nowrap text-center text-[11px] font-normal leading-tight text-muted-foreground'
-/** 공통 메뉴 버튼 라벨 — 섹션 타이틀과 별개 */
-const COMMON_MENU_LABEL =
-  'w-full whitespace-nowrap text-center text-[11px] font-normal leading-tight text-foreground'
-const COMMON_ITEM =
-  'flex flex-col items-center gap-0.5 rounded-sm px-0.5 py-1 text-foreground hover:bg-muted/50'
+  'w-full whitespace-pre-line text-center text-[11px] font-normal leading-tight text-muted-foreground'
+/** 공통·즐겨찾기 Lucide/SVG stroke — 공통 메뉴(1) 기준 */
+const MENU_ICON_STROKE = 1
+
+/** 공통·즐겨찾기 라벨 줄바꿈 (한 줄이 너무 긴 항목) */
+const MENU_LABEL_BREAK: Record<string, string> = {
+  [DATA_REQUEST_ENG]: '데이터\n다운로드 요청',
+  [DATA_UPLOAD_REQUEST_ENG]: '데이터\n업로드 요청',
+  [SYSTEM_FEEDBACK_ENG]: '시스템\n불편신고',
+}
+
+function menuLabelText(eng: string, kor: string) {
+  return MENU_LABEL_BREAK[eng] ?? kor
+}
 
 function loadFavorites(): string[] {
   try {
@@ -136,12 +156,18 @@ function saveFavorites(next: string[]) {
   window.localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(next))
 }
 
-function FavoriteStrip({
+function IconStrip({
   items,
   onOpen,
+  labelPrev,
+  labelNext,
+  keyOf,
 }: {
-  items: FavItem[]
+  items: ServiceItem[]
   onOpen: (token: string) => void
+  labelPrev: string
+  labelNext: string
+  keyOf: (item: ServiceItem, index: number) => string
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef({ active: false, startX: 0, startScroll: 0, moved: false })
@@ -180,7 +206,7 @@ function FavoriteStrip({
       {edge.left ? (
         <button
           type="button"
-          aria-label="이전 즐겨찾기"
+          aria-label={labelPrev}
           onClick={() => scrollPage(-1)}
           className="absolute left-0 top-1/2 z-[1] flex h-7 w-5 -translate-y-1/2 items-center justify-center rounded-sm bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
         >
@@ -190,7 +216,7 @@ function FavoriteStrip({
       {edge.right ? (
         <button
           type="button"
-          aria-label="다음 즐겨찾기"
+          aria-label={labelNext}
           onClick={() => scrollPage(1)}
           className="absolute right-0 top-1/2 z-[1] flex h-7 w-5 -translate-y-1/2 items-center justify-center rounded-sm bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
         >
@@ -238,25 +264,46 @@ function FavoriteStrip({
           e.preventDefault()
         }}
       >
-        {items.map((item) => (
-          <button
-            key={item.token}
-            type="button"
-            onClick={() => {
-              if (dragRef.current.moved) return
-              onOpen(item.token)
-            }}
-            className={`${FAVORITE_SLOT} w-[25%] min-w-[25%] shrink-0 select-none border-transparent text-foreground hover:bg-muted/50`}
-            title={item.ser_kor}
-          >
-            <span className="flex h-8 w-8 items-center justify-center text-foreground">
-              <ServiceGlyph item={item} />
-            </span>
-            <span className={ICON_LABEL}>{item.ser_kor}</span>
-          </button>
-        ))}
+        {items.map((item, index) => {
+          const token = keyOf(item, index)
+          return (
+            <button
+              key={token}
+              type="button"
+              onClick={() => {
+                if (dragRef.current.moved) return
+                onOpen(token)
+              }}
+              className={`${FAVORITE_SLOT} ${STRIP_SLOT_W} shrink-0 select-none border-transparent text-foreground hover:bg-muted/50`}
+              title={item.ser_kor}
+            >
+              <span className="flex h-8 w-8 items-center justify-center text-foreground">
+                <ServiceGlyph item={item} />
+              </span>
+              <span className={ICON_LABEL}>{menuLabelText(item.ser_eng, item.ser_kor)}</span>
+            </button>
+          )
+        })}
       </div>
     </div>
+  )
+}
+
+function FavoriteStrip({
+  items,
+  onOpen,
+}: {
+  items: FavItem[]
+  onOpen: (token: string) => void
+}) {
+  return (
+    <IconStrip
+      items={items}
+      onOpen={onOpen}
+      labelPrev="이전 즐겨찾기"
+      labelNext="다음 즐겨찾기"
+      keyOf={(item) => (item as FavItem).token}
+    />
   )
 }
 
@@ -265,6 +312,35 @@ const COMMON_MENU_ICON_EXT: Record<string, 'png'> = {
   notice: 'png',
   board: 'png',
   [SYSTEM_FEEDBACK_ENG]: 'png',
+}
+
+/** Lucide FileDatabase — 패키지에 없어 동일 path 로컬 정의 */
+function FileDatabaseIcon({
+  className,
+  strokeWidth = MENU_ICON_STROKE,
+}: {
+  className?: string
+  strokeWidth?: number
+}) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden
+    >
+      <path d="M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4" />
+      <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+      <ellipse cx="6" cy="12" rx="3" ry="1" />
+      <path d="M3 12v4c0 .6 1.3 1 3 1s3-.4 3-1v-4" />
+      <path d="M3 16v4c0 .6 1.3 1 3 1s3-.4 3-1v-4" />
+    </svg>
+  )
 }
 
 /** 공통 메뉴 Lucide 아이콘 */
@@ -292,9 +368,14 @@ function MaskGlyph({ src }: { src: string }) {
 }
 
 function ServiceGlyph({ item }: { item: ServiceItem }) {
+  if (item.ser_eng === DATA_UPLOAD_REQUEST_ENG) {
+    return <FileDatabaseIcon className="h-6 w-6 shrink-0" strokeWidth={MENU_ICON_STROKE} />
+  }
   const LucideGlyph = COMMON_MENU_LUCIDE[item.ser_eng]
   if (LucideGlyph) {
-    return <LucideGlyph className="h-6 w-6 shrink-0" strokeWidth={1} aria-hidden />
+    return (
+      <LucideGlyph className="h-6 w-6 shrink-0" strokeWidth={MENU_ICON_STROKE} aria-hidden />
+    )
   }
   const commonExt = COMMON_MENU_ICON_EXT[item.ser_eng]
   if (commonExt) {
@@ -305,7 +386,7 @@ function ServiceGlyph({ item }: { item: ServiceItem }) {
   if (svgRaw.startsWith('<')) {
     return (
       <span
-        className="h-6 w-6 shrink-0 [&_svg]:h-full [&_svg]:w-full [&_svg]:fill-none [&_svg]:stroke-current"
+        className="h-6 w-6 shrink-0 [&_svg]:h-full [&_svg]:w-full [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-width:1] [&_svg_*]:[stroke-width:1]"
         dangerouslySetInnerHTML={{ __html: svgRaw }}
       />
     )
@@ -322,6 +403,7 @@ export function UserAccountMoreTab({
   matchHeightPx = null,
   overlayClipPath,
   onOpenSystemFeedback,
+  onOpenDataUploadRequest,
   pendingApproveCount = 0,
   onOpenApproveTab,
 }: Props) {
@@ -427,10 +509,17 @@ export function UserAccountMoreTab({
         ser_svg: null,
       })
     }
+    if (!map.has(DATA_UPLOAD_REQUEST_ENG)) {
+      map.set(DATA_UPLOAD_REQUEST_ENG, {
+        ser_eng: DATA_UPLOAD_REQUEST_ENG,
+        ser_kor: '데이터 업로드 요청',
+        ser_svg: null,
+      })
+    }
     const dataReqExisting = map.get(DATA_REQUEST_ENG)
     map.set(DATA_REQUEST_ENG, {
       ser_eng: DATA_REQUEST_ENG,
-      ser_kor: '데이터 요청/승인',
+      ser_kor: '데이터 다운로드 요청',
       ser_svg: dataReqExisting?.ser_svg ?? null,
     })
     return map
@@ -518,6 +607,11 @@ export function UserAccountMoreTab({
       if (eng === SYSTEM_FEEDBACK_ENG) {
         onClosePanel()
         onOpenSystemFeedback?.()
+        return
+      }
+      if (eng === DATA_UPLOAD_REQUEST_ENG) {
+        onClosePanel()
+        onOpenDataUploadRequest?.()
         return
       }
       const portal = PORTAL_LINKS[eng]
@@ -664,9 +758,9 @@ export function UserAccountMoreTab({
           </button>
         </div>
       ) : null}
-      <div className="shrink-0 border-b border-border px-2.5 pb-1.5 pt-1.5">
+      <div className="shrink-0 border-b border-[#e7e7e7] px-2.5 pb-1.5 pt-1.5">
         <div className="mb-1 flex items-center justify-between">
-          <p className="text-[11px] font-normal text-muted-foreground">즐겨찾기</p>
+          <p className="text-[11px] font-medium text-[#8a8a8a]">즐겨찾기</p>
           <button
             type="button"
             onClick={openSettings}
@@ -682,10 +776,10 @@ export function UserAccountMoreTab({
             aria-busy
             aria-label="즐겨찾기 불러오는 중"
           >
-            {Array.from({ length: 4 }).map((_, i) => (
+            {Array.from({ length: 5 }).map((_, i) => (
               <div
                 key={i}
-                className={`${FAVORITE_SLOT} w-[25%] min-w-[25%] shrink-0 border-transparent`}
+                className={`${FAVORITE_SLOT} ${STRIP_SLOT_W} shrink-0 border-transparent`}
                 aria-hidden
               >
                 <span className="h-8 w-8 animate-pulse rounded bg-muted" />
@@ -709,32 +803,23 @@ export function UserAccountMoreTab({
         )}
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <p className="shrink-0 px-[10px] py-[6px] text-[11px] font-normal text-muted-foreground">공통</p>
-        {basicItems.length === 0 ? (
-          <p className="flex min-h-0 flex-1 items-center justify-center px-3 text-center text-xs text-muted-foreground">
-            표시할 기능이 없습니다.
-          </p>
-        ) : (
-          <div className="min-h-0 flex-1 overflow-y-auto px-[10px] pt-[4px] pb-[15px]">
-            <div className="flex flex-wrap gap-x-2 gap-y-2">
-              {basicItems.map((item) => (
-                <button
-                  key={item.ser_eng}
-                  type="button"
-                  onClick={() => openService(item.ser_eng)}
-                  className={COMMON_ITEM}
-                  title={item.ser_kor}
-                >
-                  <span className="flex h-[43px] w-[43px] shrink-0 items-center justify-center [&_svg]:h-6 [&_svg]:w-6">
-                    <ServiceGlyph item={item} />
-                  </span>
-                  <span className={COMMON_MENU_LABEL}>{item.ser_kor}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-b border-[#e7e7e7]">
+        <div className="shrink-0 px-2.5 pb-1.5 pt-1.5">
+          <p className="mb-1 text-[11px] font-medium text-[#8a8a8a]">공통</p>
+          {basicItems.length === 0 ? (
+            <p className={`${FAVORITE_ROW_H} flex items-center justify-center text-center text-xs text-muted-foreground`}>
+              표시할 기능이 없습니다.
+            </p>
+          ) : (
+            <IconStrip
+              items={basicItems}
+              onOpen={(token) => openService(token)}
+              labelPrev="이전 공통"
+              labelNext="다음 공통"
+              keyOf={(item) => item.ser_eng}
+            />
+          )}
+        </div>
       </div>
     </div>
   )
