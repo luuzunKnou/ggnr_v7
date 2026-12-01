@@ -21,19 +21,56 @@ export const PROTO_NOTIFS: ProtoNotifItem[] = []
 export const PROTO_NOTIF_CHANGED_EVENT = 'ggnr-proto-notifs-changed'
 
 let protoNotifItems: ProtoNotifItem[] = [...PROTO_NOTIFS]
+let protoPastNotifItems: ProtoNotifItem[] = []
 
-export function getProtoNotifs(): ProtoNotifItem[] {
-  return protoNotifItems
-}
-
-export function setProtoNotifs(items: ProtoNotifItem[]) {
-  if (items === protoNotifItems) return
-  protoNotifItems = items
+function emitNotifsChanged() {
   if (typeof window !== 'undefined') {
     queueMicrotask(() => {
       window.dispatchEvent(new CustomEvent(PROTO_NOTIF_CHANGED_EVENT))
     })
   }
+}
+
+function notifKeyOf(item: ProtoNotifItem): string {
+  return String(item.notifKey || item.id).trim()
+}
+
+export function getProtoNotifs(): ProtoNotifItem[] {
+  return protoNotifItems
+}
+
+export function getProtoPastNotifs(): ProtoNotifItem[] {
+  return protoPastNotifItems
+}
+
+export function archiveProtoNotifs(items: ProtoNotifItem[]) {
+  if (items.length === 0) return
+  const seen = new Set(protoPastNotifItems.map(notifKeyOf))
+  const next = [...protoPastNotifItems]
+  for (const item of items) {
+    const key = notifKeyOf(item)
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    next.unshift(item)
+  }
+  if (next.length === protoPastNotifItems.length) return
+  protoPastNotifItems = next
+  emitNotifsChanged()
+}
+
+export function removeProtoPastNotifs(items: ProtoNotifItem[]) {
+  const drop = new Set(items.map(notifKeyOf).filter(Boolean))
+  if (drop.size === 0) return
+  const next = protoPastNotifItems.filter((n) => !drop.has(notifKeyOf(n)))
+  if (next.length === protoPastNotifItems.length) return
+  protoPastNotifItems = next
+  emitNotifsChanged()
+}
+
+export function setProtoNotifs(items: ProtoNotifItem[]) {
+  if (items === protoNotifItems) return
+  protoNotifItems = items
+  emitNotifsChanged()
 }
 
 export function hasProtoUnreadNotifications(): boolean {

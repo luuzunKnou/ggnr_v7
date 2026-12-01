@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { ChevronDown, ChevronRight, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronRight, ChevronUp, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { BIZ_NOTIF_WITHIN_DAYS } from '../bizNotif/bizNotifClient'
 import type { ProtoNotifItem } from '../bizNotif/bizNotifStore'
@@ -37,6 +37,9 @@ type Props = {
   onOpenLedger: (item: ProtoNotifItem) => void
   onOpenFee: (item: ProtoNotifItem) => void
   onOpenMissingGeom?: (item: ProtoNotifItem) => void
+  /** 내 정보 안쪽 — 상단 총건수 막 숨김 */
+  embedded?: boolean
+  emptyMessage?: string
 }
 
 export function UserAccountProtoNotifTab({
@@ -47,6 +50,8 @@ export function UserAccountProtoNotifTab({
   onOpenLedger,
   onOpenFee,
   onOpenMissingGeom,
+  embedded = false,
+  emptyMessage = '받은 알림이 없습니다.',
 }: Props) {
   const [expiryExpanded, setExpiryExpanded] = useState(true)
   const [feeExpanded, setFeeExpanded] = useState(true)
@@ -80,10 +85,111 @@ export function UserAccountProtoNotifTab({
   const unreadCount = items.filter((n) => !n.read).length
 
   const openItem = (item: ProtoNotifItem) => {
-    onMarkRead(item)
+    if (item.category !== '위치없음') onMarkRead(item)
     if (item.target === 'fee') onOpenFee(item)
     else if (item.target === 'aerial') onOpenMissingGeom?.(item)
     else onOpenLedger(item)
+  }
+
+  const handleDismissAll = () => {
+    if (totalCount === 0) return
+    onDismissAll()
+  }
+
+  const groups = [
+    {
+      key: 'alert',
+      list: alertList,
+      summary: `미인지 경보가 ${alertList.length}건입니다`,
+      expanded: alertExpanded,
+      onToggle: () => setAlertExpanded((prev) => !prev),
+    },
+    {
+      key: 'geom',
+      list: geomList,
+      summary: `위치가 없는 사진·동영상이 ${geomList.length}건입니다`,
+      expanded: geomExpanded,
+      onToggle: () => setGeomExpanded((prev) => !prev),
+    },
+    {
+      key: 'expiry',
+      list: expiryList,
+      summary: embedded
+        ? `점용 만료임박이 ${expiryList.length}건입니다`
+        : `점용종료일이 ${BIZ_NOTIF_WITHIN_DAYS}일 이내인 건이 ${expiryList.length}건입니다`,
+      expanded: expiryExpanded,
+      onToggle: () => setExpiryExpanded((prev) => !prev),
+    },
+    {
+      key: 'fee',
+      list: feeList,
+      summary: embedded
+        ? `점사용료 미납임박이 ${feeList.length}건입니다`
+        : `납기일이 ${BIZ_NOTIF_WITHIN_DAYS}일 이내인 미납이 ${feeList.length}건입니다`,
+      expanded: feeExpanded,
+      onToggle: () => setFeeExpanded((prev) => !prev),
+    },
+    {
+      key: 'cons',
+      list: consList,
+      summary: embedded
+        ? `상·하수도 공사대장 공사알림이 ${consList.length}건입니다`
+        : `공사 알림이 ${consList.length}건입니다`,
+      expanded: consExpanded,
+      onToggle: () => setConsExpanded((prev) => !prev),
+    },
+  ]
+
+  const body = (
+    <>
+      {groups.map((group) =>
+        group.list.length === 0 ? null : (
+          <NotifGroup
+            key={group.key}
+            summary={group.summary}
+            expanded={group.expanded}
+            onToggle={group.onToggle}
+            compact={embedded}
+          >
+            {group.list.map((item) => (
+              <NotifListRow
+                key={item.id}
+                item={item}
+                onOpen={() => openItem(item)}
+                onDelete={() => onDismiss(item)}
+                compact={embedded}
+              />
+            ))}
+          </NotifGroup>
+        )
+      )}
+    </>
+  )
+
+  if (embedded) {
+    return (
+      <div className="flex h-full min-h-full flex-col bg-white">
+        <div className="flex h-8 shrink-0 items-center justify-between border-b border-[#e7e7e7] px-2.5">
+          <p className="text-xs text-[#8a8a8a]">
+            총 <span className="font-medium tabular-nums text-[#0f91b2]">{totalCount}</span>건
+          </p>
+          <button
+            type="button"
+            className="px-1 py-1 text-xs text-[#8a8a8a] hover:text-black"
+            onClick={handleDismissAll}
+          >
+            모두 지우기
+          </button>
+        </div>
+        {totalCount === 0 ? (
+          <div className="flex min-h-0 flex-1 items-center justify-center px-3 text-center text-xs text-[#8a8a8a]">
+            {emptyMessage}
+          </div>
+        ) : (
+          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden scrollbar-thin">{body}</div>
+        )}
+      </div>
+    )
   }
 
   if (totalCount === 0) {
@@ -107,96 +213,12 @@ export function UserAccountProtoNotifTab({
             </>
           ) : null}
         </span>
-        <button type="button" className={BTN_CLEAR} onClick={onDismissAll}>
+        <button type="button" className={BTN_CLEAR} onClick={handleDismissAll}>
           모두 지우기
         </button>
       </div>
-
       <div className="scrollbar-thin min-h-0 flex-1 divide-y divide-border overflow-y-auto overflow-x-hidden bg-background">
-        {alertList.length > 0 ? (
-          <NotifGroup
-            summary={`미인지 경보가 ${alertList.length}건입니다`}
-            expanded={alertExpanded}
-            onToggle={() => setAlertExpanded((prev) => !prev)}
-          >
-            {alertList.map((item) => (
-              <NotifListRow
-                key={item.id}
-                item={item}
-                onOpen={() => openItem(item)}
-                onDelete={() => onDismiss(item)}
-              />
-            ))}
-          </NotifGroup>
-        ) : null}
-
-        {expiryList.length > 0 ? (
-          <NotifGroup
-            summary={`점용종료일이 ${BIZ_NOTIF_WITHIN_DAYS}일 이내인 건이 ${expiryList.length}건입니다`}
-            expanded={expiryExpanded}
-            onToggle={() => setExpiryExpanded((prev) => !prev)}
-          >
-            {expiryList.map((item) => (
-              <NotifListRow
-                key={item.id}
-                item={item}
-                onOpen={() => openItem(item)}
-                onDelete={() => onDismiss(item)}
-              />
-            ))}
-          </NotifGroup>
-        ) : null}
-
-        {geomList.length > 0 ? (
-          <NotifGroup
-            summary={`위치가 없는 사진·동영상이 ${geomList.length}건입니다`}
-            expanded={geomExpanded}
-            onToggle={() => setGeomExpanded((prev) => !prev)}
-          >
-            {geomList.map((item) => (
-              <NotifListRow
-                key={item.id}
-                item={item}
-                onOpen={() => openItem(item)}
-                onDelete={() => onDismiss(item)}
-              />
-            ))}
-          </NotifGroup>
-        ) : null}
-
-        {consList.length > 0 ? (
-          <NotifGroup
-            summary={`공사 알림이 ${consList.length}건입니다`}
-            expanded={consExpanded}
-            onToggle={() => setConsExpanded((prev) => !prev)}
-          >
-            {consList.map((item) => (
-              <NotifListRow
-                key={item.id}
-                item={item}
-                onOpen={() => openItem(item)}
-                onDelete={() => onDismiss(item)}
-              />
-            ))}
-          </NotifGroup>
-        ) : null}
-
-        {feeList.length > 0 ? (
-          <NotifGroup
-            summary={`납기일이 ${BIZ_NOTIF_WITHIN_DAYS}일 이내인 미납이 ${feeList.length}건입니다`}
-            expanded={feeExpanded}
-            onToggle={() => setFeeExpanded((prev) => !prev)}
-          >
-            {feeList.map((item) => (
-              <NotifListRow
-                key={item.id}
-                item={item}
-                onOpen={() => openItem(item)}
-                onDelete={() => onDismiss(item)}
-              />
-            ))}
-          </NotifGroup>
-        ) : null}
+        {body}
       </div>
     </>
   )
@@ -207,31 +229,47 @@ function NotifGroup({
   expanded,
   onToggle,
   children,
+  compact = false,
 }: {
   summary: string
   expanded: boolean
   onToggle: () => void
   children: React.ReactNode
+  compact?: boolean
 }) {
   return (
-    <section className="border-b border-border last:border-b-0">
+    <section>
       <button
         type="button"
-        className="flex w-full items-center gap-2 bg-background px-3 py-2 text-left transition-colors hover:bg-muted/50"
+        className={cn(
+          'flex w-full items-center justify-between border-b border-[#e7e7e7] text-left hover:bg-muted/30',
+          compact ? 'px-2.5 py-1.5' : 'gap-2 bg-background px-3 py-2'
+        )}
         onClick={onToggle}
         aria-expanded={expanded}
       >
-        <span className="min-w-0 flex-1 text-left text-xs font-medium leading-snug text-foreground">
+        <span
+          className={cn(
+            'min-w-0 flex-1 text-left leading-snug',
+            compact ? 'text-xs font-normal text-[#1a1a1a]' : 'text-xs font-medium text-foreground'
+          )}
+        >
           {summary}
         </span>
-        {expanded ? (
+        {compact ? (
+          expanded ? (
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#8a8a8a]" />
+          ) : (
+            <ChevronUp className="h-3.5 w-3.5 shrink-0 text-[#8a8a8a]" />
+          )
+        ) : expanded ? (
           <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
         ) : (
           <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
         )}
       </button>
       {expanded ? (
-        <ul className="border-t border-border/80 bg-background pb-1">{children}</ul>
+        <ul className={compact ? 'bg-white' : 'border-t border-border/80 bg-background pb-1'}>{children}</ul>
       ) : null}
     </section>
   )
@@ -241,12 +279,39 @@ function NotifListRow({
   item,
   onOpen,
   onDelete,
+  compact = false,
 }: {
   item: ProtoNotifItem
   onOpen: () => void
   onDelete: () => void
+  compact?: boolean
 }) {
   const { useName, key } = parseNotifListFields(item)
+
+  if (compact) {
+    return (
+      <li className="flex items-center gap-1.5 border-b border-[#e7e7e7] px-2.5 py-1.5">
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+          onClick={onOpen}
+          title={`${useName} | ${key}`}
+        >
+          <span className="truncate text-xs text-[#8a8a8a]">{useName}</span>
+          <span className="h-2 w-px shrink-0 bg-[#e3e3e3]" aria-hidden />
+          <span className="shrink-0 truncate text-xs text-[#8a8a8a]">{key}</span>
+        </button>
+        <button
+          type="button"
+          className="shrink-0 p-0.5 text-[#8a8a8a] hover:text-black"
+          onClick={onDelete}
+          aria-label="삭제"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
+      </li>
+    )
+  }
 
   return (
     <li className={cn(NOTIF_ROW, item.read ? 'bg-sky-50/30' : 'bg-background')}>

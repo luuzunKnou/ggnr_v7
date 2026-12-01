@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useSyncExternalStore } from 'react';
+import { X } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -29,6 +30,8 @@ type Props = {
   detailId?: string | null;
   /** 신청 접수 후 생성된 id */
   onCreated?: (newId: string) => void;
+  /** 조회 시 하단 «상세정보» — 신청 상세 패널로 */
+  onOpenDetail?: (id: string) => void;
 };
 
 /** 촬영요청 신청서 — 신규 작성·내 정보 조회 공용 모달 */
@@ -37,6 +40,7 @@ export function ShootingRequestFormModal({
   onOpenChange,
   detailId = SHOOTING_REQUEST_NEW_ID,
   onCreated,
+  onOpenDetail,
 }: Props) {
   useSyncExternalStore(subscribeShootingRequests, getShootingRequests, getShootingRequests);
 
@@ -62,42 +66,52 @@ export function ShootingRequestFormModal({
         {!isNew && existing ? (
           <div
             className={cn(
-              'shrink-0 border-b px-3 py-2.5',
+              'flex shrink-0 items-start justify-between gap-2 border-b px-2.5 py-2',
               existing.status === 'rejected'
                 ? 'border-rose-200 bg-rose-50'
                 : canStartMediaRegister(existing.status)
                   ? 'border-emerald-100 bg-emerald-50/80'
-                  : 'border-border bg-muted/30'
+                  : 'border-border bg-background'
             )}
           >
-            <div className="flex flex-wrap items-center gap-2 text-[10px]">
-              <span className="font-medium text-muted-foreground">처리 상태</span>
-              <span
-                className={cn(
-                  'rounded-full bg-background px-2 py-0.5 font-medium ring-1',
-                  existing.status === 'approved' || existing.status === 'registering'
-                    ? 'text-emerald-700 ring-emerald-200'
-                    : existing.status === 'registered'
-                      ? 'text-foreground ring-border'
-                      : existing.status === 'rejected'
-                        ? 'text-rose-700 ring-rose-200'
-                        : 'text-amber-800 ring-amber-200'
-                )}
-              >
-                {REQUEST_STATUS_LABEL[existing.status]}
-              </span>
-              {existing.decidedAt ? (
-                <span className="text-muted-foreground">처리일 {existing.decidedAt}</span>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1 text-xs">
+                <span className="font-semibold text-muted-foreground">처리 상태</span>
+                <span
+                  className={cn(
+                    'inline-flex items-center rounded-[10px] px-1.5 py-0.5 text-[9px] font-normal ring-1 ring-inset',
+                    existing.status === 'approved' || existing.status === 'registering'
+                      ? 'bg-emerald-50 text-emerald-800 ring-emerald-200'
+                      : existing.status === 'registered'
+                        ? 'bg-muted text-foreground ring-border'
+                        : existing.status === 'rejected'
+                          ? 'bg-rose-50 text-rose-800 ring-rose-200'
+                          : 'bg-[rgba(254,230,133,0.22)] text-[#973c00] ring-[#fee685]'
+                  )}
+                >
+                  {REQUEST_STATUS_LABEL[existing.status]}
+                </span>
+                {existing.decidedAt ? (
+                  <span className="text-[10px] text-muted-foreground">처리일 {existing.decidedAt}</span>
+                ) : null}
+              </div>
+              {existing.status === 'rejected' ? (
+                <div className="mt-2 rounded-md border border-rose-200 bg-background px-2.5 py-2">
+                  <p className="text-[10px] font-semibold text-rose-800">반려 사유</p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-rose-900">
+                    {existing.rejectReason?.trim() || '사유가 등록되지 않았습니다.'}
+                  </p>
+                </div>
               ) : null}
             </div>
-            {existing.status === 'rejected' ? (
-              <div className="mt-2 rounded-md border border-rose-200 bg-background px-2.5 py-2">
-                <p className="text-[10px] font-semibold text-rose-800">반려 사유</p>
-                <p className="mt-1 text-[11px] leading-relaxed text-rose-900">
-                  {existing.rejectReason?.trim() || '사유가 등록되지 않았습니다.'}
-                </p>
-              </div>
-            ) : null}
+            <button
+              type="button"
+              onClick={() => onOpenChange(false)}
+              className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+              aria-label="닫기"
+            >
+              <X className="size-[11px]" strokeWidth={2} />
+            </button>
           </div>
         ) : null}
 
@@ -119,7 +133,13 @@ export function ShootingRequestFormModal({
               initial={isNew ? null : existing}
               readOnly={!isNew}
               closeLabel="닫기"
+              hideHeaderClose={!isNew}
               onClose={() => onOpenChange(false)}
+              onOpenDetail={
+                !isNew && existing && onOpenDetail
+                  ? () => onOpenDetail(existing.id)
+                  : undefined
+              }
               onSubmit={
                 isNew
                   ? async (draft) => {

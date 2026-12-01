@@ -85,7 +85,7 @@ function projectHintFromBasePath(): string {
 /** 추가 단추 테두리까지 포함한 칸 높이 — 비었을 때·있을 때 줄이 흔들리지 않게 */
 const FAVORITE_SLOT =
   'box-border flex flex-col items-center justify-center gap-0.5 rounded-sm border px-0.5 py-1.5'
-const ICON_LABEL = 'w-full truncate text-center text-[11px] leading-tight'
+const ICON_LABEL = 'w-full truncate text-center text-[11px] leading-tight text-[#1a1a1a]'
 
 function loadFavorites(): string[] {
   try {
@@ -215,7 +215,7 @@ function FavoriteStrip({
             className={`${FAVORITE_SLOT} w-[25%] min-w-[25%] shrink-0 select-none border-transparent text-foreground hover:bg-muted/50`}
             title={item.ser_kor}
           >
-            <span className="flex h-8 w-8 items-center justify-center text-foreground">
+            <span className="flex size-6 items-center justify-center text-foreground">
               <ServiceGlyph item={item} />
             </span>
             <span className={ICON_LABEL}>{item.ser_kor}</span>
@@ -464,7 +464,7 @@ export function UserAccountMoreTab({
               onClick={() => setSettingOpen(false)}
             />
             <div
-              className="fixed bottom-[7px] left-[419px] z-[130] flex w-[400px] flex-col overflow-hidden rounded-[5px] border border-border bg-background shadow-2xl"
+              className="fixed bottom-[7px] left-[420px] z-[130] flex w-[400px] flex-col overflow-hidden rounded-[5px] border border-border bg-background shadow-2xl"
               style={matchHeightPx ? { height: matchHeightPx } : undefined}
               role="dialog"
               aria-label="바로가기 설정"
@@ -476,14 +476,14 @@ export function UserAccountMoreTab({
               <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin px-3 py-1.5">
                 {settingGroups.map((group) => (
                   <section key={group.key} className="mb-2 last:mb-0">
-                    <h3 className="py-1 text-[11px] font-medium text-muted-foreground">{group.title}</h3>
+                    <h3 className="py-1 text-xs font-medium text-muted-foreground">{group.title}</h3>
                     <ul className="grid grid-cols-2 gap-x-1">
                       {group.items.map((item) => {
                         const token = settingFavToken(group.key, item.ser_eng)
                         const checked = draft.includes(token)
                         return (
                           <li key={token}>
-                            <label className="flex cursor-pointer items-center gap-2 rounded-sm px-1 py-1 text-[11px] hover:bg-muted/50">
+                            <label className="flex cursor-pointer items-center gap-2 rounded-sm px-1 py-1 text-xs hover:bg-muted/50">
                               <input
                                 type="checkbox"
                                 checked={checked}
@@ -503,7 +503,7 @@ export function UserAccountMoreTab({
                 <button
                   type="button"
                   onClick={() => setDraft([])}
-                  className="inline-flex items-center gap-1 rounded-sm border border-border bg-background px-2 py-1 text-[11px] text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                  className="inline-flex items-center gap-1 rounded-sm border border-border bg-background px-2 py-1 text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   초기화
@@ -512,7 +512,7 @@ export function UserAccountMoreTab({
                   <button
                     type="button"
                     onClick={confirmDraft}
-                    className="inline-flex items-center gap-1 rounded-sm border border-foreground bg-foreground px-2 py-1 text-[11px] text-background"
+                    className="inline-flex items-center gap-1 rounded-sm border border-foreground bg-foreground px-2 py-1 text-xs text-background"
                   >
                     <Check className="h-3.5 w-3.5" />
                     확인
@@ -520,7 +520,7 @@ export function UserAccountMoreTab({
                   <button
                     type="button"
                     onClick={() => setSettingOpen(false)}
-                    className="inline-flex items-center gap-1 rounded-sm border border-border bg-background px-2 py-1 text-[11px] text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                    className="inline-flex items-center gap-1 rounded-sm border border-border bg-background px-2 py-1 text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                   >
                     <X className="h-3.5 w-3.5" />
                     취소
@@ -536,9 +536,9 @@ export function UserAccountMoreTab({
   return (
     <div className="flex shrink-0 flex-col">
       {settingsModal}
-      <div className="shrink-0 border-b border-border px-2.5 pb-1.5 pt-1.5">
+      <div className="shrink-0 border-b border-[#e7e7e7] px-2.5 pb-1.5 pt-1.5">
         <div className="mb-1 flex items-center justify-between">
-          <p className="text-[11px] font-medium text-muted-foreground">즐겨찾기</p>
+          <p className="text-[11px] font-medium text-[#8a8a8a]">즐겨찾기</p>
           <button
             type="button"
             onClick={openSettings}
@@ -554,7 +554,7 @@ export function UserAccountMoreTab({
             onClick={openSettings}
             className={`${FAVORITE_SLOT} w-full border-dashed border-border text-muted-foreground hover:bg-muted/40`}
           >
-            <span className="flex h-8 w-8 items-center justify-center">
+            <span className="flex size-6 items-center justify-center">
               <Plus className="h-5 w-5" />
             </span>
             <span className={ICON_LABEL}>추가</span>
@@ -565,20 +565,20 @@ export function UserAccountMoreTab({
       </div>
 
       <div className="shrink-0">
-        <p className="px-2.5 pt-1.5 text-[11px] font-medium text-muted-foreground">공통</p>
+        <p className="px-2.5 py-1.5 text-[11px] font-medium text-[#8a8a8a]">공통</p>
         {basicItems.length === 0 ? (
           <p className="px-3 py-5 text-center text-xs text-muted-foreground">표시할 기능이 없습니다.</p>
         ) : (
-          <div className="grid grid-cols-4 px-1 py-1.5">
+          <div className="grid grid-cols-4 px-2.5 py-3.5">
             {basicItems.map((item) => (
               <button
                 key={item.ser_eng}
                 type="button"
                 onClick={() => openService(item.ser_eng)}
-                className="flex flex-col items-center gap-0.5 rounded-sm px-0.5 py-1.5 text-foreground hover:bg-muted/50"
+                className="flex flex-col items-center gap-1 rounded-sm px-0.5 text-foreground hover:bg-muted/50"
                 title={item.ser_kor}
               >
-                <span className="flex h-8 w-8 items-center justify-center">
+                <span className="flex size-6 items-center justify-center">
                   <ServiceGlyph item={item} />
                 </span>
                 <span className={ICON_LABEL}>{item.ser_kor}</span>

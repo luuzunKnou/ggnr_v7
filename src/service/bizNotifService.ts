@@ -161,7 +161,7 @@ async function listMissingDroneGeomNotifications(): Promise<Omit<BizNotifItem, '
       WHERE COALESCE(f.fu_is_del, false) = false
         AND COALESCE(w.wu_is_del, false) = false
         AND w.kind = 'drone'
-        AND f.geom IS NULL
+        AND (f.geom IS NULL OR ST_IsEmpty(f.geom))
         AND f.x_5181 IS NULL
         AND f.y_5181 IS NULL
       ORDER BY w.wu_key DESC, f.fu_key
@@ -188,7 +188,7 @@ async function listMissingDroneGeomNotifications(): Promise<Omit<BizNotifItem, '
         important: true,
         target: 'aerial',
         targetId: `wu-${wuKey}:fu-${fuKey}`,
-        systemScope: 'uav',
+        systemScope: resolveNotifSystemScope('aerialDrone', 'uav_view'),
         serEng: 'aerialDrone',
       });
     }
@@ -337,6 +337,32 @@ export async function dismissBizNotif(params?: {
     isDismissed: true,
     isRead: true,
   });
+}
+
+/** 위치 없는 사진·동영상 — 아직 위치를 안 넣었으면 지운 알림을 다시 현재 목록으로 */
+export async function restoreDismissedMissingGeomNotifs(): Promise<{
+  ok: boolean;
+  count?: number;
+  error?: string;
+}> {
+  const usrId = await getSessionUsrId();
+  if (!usrId) return { ok: false, error: '로그인이 필요합니다.' };
+  const candidates = await listMissingDroneGeomNotifications();
+  const stateMap = await loadStateMap(
+    usrId,
+    candidates.map((c) => c.notifKey)
+  );
+  let count = 0;
+  for (const c of candidates) {
+    if (!stateMap.get(c.notifKey)?.dismissed) continue;
+    const r = await upsertState({
+      usrId,
+      notifKey: c.notifKey,
+      isDismissed: false,
+    });
+    if (r.ok) count++;
+  }
+  return { ok: true, count };
 }
 
 /** 현재 목록(시스템 필터 적용) 기준으로 모두 지우기 */

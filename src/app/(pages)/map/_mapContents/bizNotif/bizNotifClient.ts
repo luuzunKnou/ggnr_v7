@@ -2,6 +2,7 @@
 
 import { call } from '@/lib/api';
 import {
+  archiveProtoNotifs,
   getProtoNotifs,
   PROTO_NOTIF_CHANGED_EVENT,
   setProtoNotifs,
@@ -40,6 +41,17 @@ function toProto(item: BizNotifCachedItem): ProtoNotifItem {
   };
 }
 
+function systemScopeMatches(item: BizNotifCachedItem, system: string): boolean {
+  const scope = String(item.systemScope ?? '').trim().toLowerCase();
+  const sys = system.trim().toLowerCase();
+  if (!scope || !sys) return false;
+  if (scope === sys) return true;
+  // 위치 없음 알림은 관리(uav)·조회(uav_view)가 같은 사진·동영상을 씀
+  if (scope === 'uav' && (sys === 'uav' || sys.startsWith('uav_'))) return true;
+  if (sys === 'uav' && (scope === 'uav' || scope.startsWith('uav_'))) return true;
+  return false;
+}
+
 /** 현재 시스템 알림 — 부서업무(serviceList)에 해당 기능이 있을 때만 */
 function notifMatchesActiveSystem(item: BizNotifCachedItem): boolean {
   if (!activeSystem) return true;
@@ -48,9 +60,9 @@ function notifMatchesActiveSystem(item: BizNotifCachedItem): boolean {
   if (activeServiceList != null) {
     if (eng) return activeServiceList.some((s) => String(s).trim() === eng);
     // serEng 없는 구형 항목만 systemScope 로 폴백
-    return String(item.systemScope ?? '').toLowerCase() === activeSystem.toLowerCase();
+    return systemScopeMatches(item, activeSystem);
   }
-  return String(item.systemScope ?? '').toLowerCase() === activeSystem.toLowerCase();
+  return systemScopeMatches(item, activeSystem);
 }
 
 function publishFiltered() {
@@ -106,14 +118,21 @@ export async function refreshBizNotifs(opts?: {
       items?: BizNotifCachedItem[];
       error?: string;
     };
+    const prevRead = new Set(
+      allCached.filter((n) => n.read).map((n) => String(n.notifKey || n.id).trim())
+    )
     allCached = Array.isArray(payload?.items)
-      ? payload.items.map((i) => ({
-          ...i,
-          notifKey: i.notifKey || i.id,
-          systemScope: i.systemScope || 'river',
-          serEng: String(i.serEng ?? '').trim() || undefined,
-          important: true as const,
-        }))
+      ? payload.items.map((i) => {
+          const notifKey = i.notifKey || i.id
+          return {
+            ...i,
+            notifKey,
+            systemScope: i.systemScope || 'river',
+            serEng: String(i.serEng ?? '').trim() || undefined,
+            important: true as const,
+            read: Boolean(i.read) || prevRead.has(String(notifKey).trim()),
+          }
+        })
       : [];
     publishFiltered();
     return allCached;
@@ -141,6 +160,7 @@ export async function markBizNotifRead(item: ProtoNotifItem) {
 export async function dismissBizNotif(item: ProtoNotifItem) {
   const notifKey = String(item.notifKey || item.id).trim();
   if (!notifKey) return;
+  archiveProtoNotifs([item]);
   allCached = allCached.filter((n) => n.notifKey !== notifKey);
   publishFiltered();
   await call('', 'POST', {
@@ -156,6 +176,9 @@ export async function dismissAllBizNotifs() {
     (system ? allCached.filter(notifMatchesActiveSystem) : allCached).map(
       (n) => n.notifKey
     )
+  );
+  archiveProtoNotifs(
+    (system ? allCached.filter(notifMatchesActiveSystem) : allCached).map(toProto)
   );
   allCached = allCached.filter((n) => !toDrop.has(n.notifKey));
   publishFiltered();

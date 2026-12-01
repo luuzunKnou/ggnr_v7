@@ -2681,6 +2681,21 @@ function MapLayoutContent({
     router.push(`/map?${current.toString()}`)
   }, [router, searchParams])
 
+  /** 내 정보·신청서에서 촬영요청 상세 패널로 */
+  const openShootingRequestDetailPanel = useCallback(
+    (id: string) => {
+      setProtoUserAccountOpen(false)
+      setMyInfoShootingModalId(null)
+      setShootingRequestListMode('mine')
+      setShootingRequestDetailId(id)
+      const next = openedWindows.filter(
+        (w) => !(SHOOTING_PANEL_KEYS as readonly string[]).includes(w)
+      )
+      setOpened([...next, SHOOTING_REQUEST_OPENED_KEY])
+    },
+    [openedWindows]
+  )
+
   /** 승인 건 → 촬영형태에 맞는 영상관리 + 활성 신청 연결 */
   const openMediaRegisterFromRequest = useCallback(
     (requestId: string) => {
@@ -3735,6 +3750,7 @@ function MapLayoutContent({
               }
               setShootingRequestDetailId(newId)
             }}
+            onOpenDetail={openShootingRequestDetailPanel}
           />
           {policyMapOpen && (
             <div className="pointer-events-auto shrink-0">
@@ -4825,7 +4841,15 @@ function MapLayoutContent({
               <UserAccountProtoPanel
                 open={protoUserAccountOpen}
                 onClose={() => setProtoUserAccountOpen(false)}
-                onSelectShootingRequest={(id) => setMyInfoShootingModalId(id)}
+                onSelectShootingRequest={openShootingRequestDetailPanel}
+                onOpenApprovals={() => {
+                  setProtoUserAccountOpen(false)
+                  setShootingRequestListMode('mine')
+                  const next = openedWindows.filter(
+                    (w) => !(SHOOTING_PANEL_KEYS as readonly string[]).includes(w)
+                  )
+                  setOpened([...next, SHOOTING_REQUEST_OPENED_KEY])
+                }}
                 onOpenLedger={(item) => {
                   const key = String(item.notifKey ?? "")
                   if (key.startsWith("cons-alert:")) {
