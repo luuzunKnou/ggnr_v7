@@ -25,7 +25,7 @@ type Props = {
 }
 
 /**
- * 지도 기본 모달 상세 — 첨부·연관·데이터이력 탭.
+ * 지도 기본 모달 상세 — 첨부·연관·이력 카드·데이터이력 탭.
  * 관망 상세 탭 UI를 재사용한다.
  */
 export function LayerClickDetailRelatedTabs({

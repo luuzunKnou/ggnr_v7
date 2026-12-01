@@ -13,23 +13,6 @@
           <sld:Title>wtl_wtsa_as</sld:Title>
           <sld:Abstract>Abstract</sld:Abstract>
           <sld:PolygonSymbolizer>
-            <sld:Fill>
-              <sld:CssParameter name="fill">
-                <ogc:Function name="strConcat">
-                  <ogc:Literal>#</ogc:Literal>
-                  <ogc:Function name="env">
-                    <ogc:Literal>wtl_wtsa_as_fill</ogc:Literal>
-                    <ogc:Literal>FF7043</ogc:Literal>
-                  </ogc:Function>
-                </ogc:Function>
-              </sld:CssParameter>
-              <sld:CssParameter name="fill-opacity">
-                <ogc:Function name="env">
-                  <ogc:Literal>wtl_wtsa_as_fill_opacity</ogc:Literal>
-                  <ogc:Literal>0.1</ogc:Literal>
-                </ogc:Function>
-              </sld:CssParameter>
-            </sld:Fill>
             <sld:Stroke>
               <sld:CssParameter name="stroke">
                 <ogc:Function name="strConcat">

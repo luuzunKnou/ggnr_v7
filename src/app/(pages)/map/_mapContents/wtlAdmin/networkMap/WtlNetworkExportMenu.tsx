@@ -258,6 +258,11 @@ export function WtlNetworkExportMenu({
     layerListScrollRef.current?.scrollTo({ top: 0 })
   }, [scope])
 
+  /** «전체»에서는 배경영상 비활성 — 선택값도 비움 */
+  useEffect(() => {
+    if (scope === 'all') setAerialChecked(new Set())
+  }, [scope])
+
   const groups = useMemo(() => {
     const order: string[] = []
     const map = new Map<string, WtlNetworkExportLayerOption[]>()
@@ -281,14 +286,18 @@ export function WtlNetworkExportMenu({
       ),
     [layers, availableKeys]
   )
-  /** 수치지형도·배경영상 — 전체/검색조건 다운로드 모두 선택 가능 */
+  /** 수치지형도 — 전체/검색조건 모두. 배경영상 — 검색조건만(전체는 대용량으로 비활성) */
   const showExtrasInList = showExtraAssets
+  const aerialDisabledForAll = scope === 'all'
   const digitalMapSelectable =
     showExtrasInList && !digitalMapLoading ? digitalMapItems : []
   const aerialSelectable =
-    showExtrasInList && !aerialLoading ? aerialItems : []
+    showExtrasInList && !aerialLoading && !aerialDisabledForAll
+      ? aerialItems
+      : []
   const extrasCheckedCount = showExtrasInList
-    ? digitalMapChecked.size + aerialChecked.size
+    ? digitalMapChecked.size +
+      (aerialDisabledForAll ? 0 : aerialChecked.size)
     : 0
   const canConfirm = checkedCount > 0 || extrasCheckedCount > 0
 
@@ -387,7 +396,8 @@ export function WtlNetworkExportMenu({
       .filter((l) => checked.has(l.key) && isLayerAvailable(l.key))
       .map((l) => l.key)
     const dmFolders = showExtraAssets ? [...digitalMapChecked] : []
-    const aerialIds = showExtraAssets ? [...aerialChecked] : []
+    const aerialIds =
+      showExtraAssets && !aerialDisabledForAll ? [...aerialChecked] : []
     if (keys.length === 0 && dmFolders.length === 0 && aerialIds.length === 0) {
       window.alert('다운로드할 레이어 또는 수치지형도·배경영상을 선택하세요.')
       return
@@ -419,30 +429,52 @@ export function WtlNetworkExportMenu({
     onToggleGroup: (on: boolean) => void
     /** 수치지형도 — 원본/PNG */
     formatRadios?: boolean
+    disabled?: boolean
+    /** 데이터 있을 때 괄호 안내 (전체 비활성·검색조건 안내 등) */
+    statusHint?: string
   }) => {
     const empty = !opts.loading && opts.items.length === 0
+    const disabled = Boolean(opts.disabled)
+    const hint = empty
+      ? '데이터 없음'
+      : opts.statusHint
+        ? opts.statusHint
+        : null
     const allOn =
-      opts.items.length > 0 && opts.items.every((it) => opts.checkedSet.has(it.id))
-    const someOn = opts.items.some((it) => opts.checkedSet.has(it.id))
+      !disabled &&
+      opts.items.length > 0 &&
+      opts.items.every((it) => opts.checkedSet.has(it.id))
+    const someOn =
+      !disabled && opts.items.some((it) => opts.checkedSet.has(it.id))
     return (
-      <div className="mb-3 last:mb-1">
+      <div
+        className={cn('mb-3 last:mb-1', disabled && 'opacity-60')}
+        title={hint ?? undefined}
+      >
         <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
           <input
             type="checkbox"
             className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-40"
-            checked={!empty && allOn}
-            disabled={empty || opts.loading}
+            checked={!empty && !disabled && allOn}
+            disabled={empty || opts.loading || disabled}
             ref={(el) => {
-              if (el) el.indeterminate = !empty && someOn && !allOn
+              if (el) el.indeterminate = !empty && !disabled && someOn && !allOn
             }}
-            title={empty ? `${opts.title} (데이터 없음)` : `${opts.title} 전체`}
-            onChange={() => opts.onToggleGroup(!allOn)}
+            title={
+              hint
+                ? `${opts.title} (${hint})`
+                : `${opts.title} 전체`
+            }
+            onChange={() => {
+              if (disabled) return
+              opts.onToggleGroup(!allOn)
+            }}
           />
           <span className="text-[11px] font-semibold text-muted-foreground">
             {opts.title}
-            {empty ? (
+            {hint ? (
               <span className="ml-1 font-normal text-muted-foreground/80">
-                (데이터 없음)
+                ({hint})
               </span>
             ) : null}
           </span>
@@ -485,7 +517,7 @@ export function WtlNetworkExportMenu({
         {opts.error ? (
           <p className="mb-1 pl-5 text-[11px] text-destructive">{opts.error}</p>
         ) : null}
-        {empty ? null : (
+        {empty || disabled ? null : (
           <ul className="space-y-0.5 pl-5">
             {opts.items.map((it) => (
               <li key={it.id}>
@@ -582,9 +614,9 @@ export function WtlNetworkExportMenu({
           <div className="shrink-0 space-y-2 border-b border-border px-4 py-3">
             {showExtraAssets ? (
               <p className="text-[11px] text-muted-foreground">
-                수치지형도·배경영상(자체항공)은 구역설정 또는 «화면 내 시설만 표시»
-                범위와 겹치는 자료만 ZIP에 넣습니다. «전체 선택»으로 레이어와 함께
-                모두 고를 수 있습니다.
+                «전체 다운로드»는 선택한 수치지형도 원본 전부, «현재 검색
+                조건»의 수치지형도·배경영상은 구역설정이 있으면 그 도형,
+                없으면 현재 화면 범위로 넣습니다.
               </p>
             ) : null}
             <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
@@ -676,6 +708,10 @@ export function WtlNetworkExportMenu({
                   onToggleItem: (id) => toggleExtraSet(setAerialChecked, id),
                   onToggleGroup: (on) =>
                     toggleExtraGroup(setAerialChecked, aerialItems, on),
+                  disabled: aerialDisabledForAll,
+                  statusHint: aerialDisabledForAll
+                    ? "배경영상은 '현재 검색 조건으로 다운로드'시 현재 화면에 대해 요청가능합니다."
+                    : '선택된 구역 도형 또는 현재 화면에 대해 요청됩니다.',
                 })}
               </>
             ) : null}

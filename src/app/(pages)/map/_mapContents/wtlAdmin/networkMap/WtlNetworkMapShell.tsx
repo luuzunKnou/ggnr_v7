@@ -290,14 +290,6 @@ function getLayerShowMode(key: string): WtlNetLayerShowMode {
 
 const SEARCH_TOOLS = ['구역설정', '단면도', 'SHP 다운로드', '엑셀 다운로드'] as const
 
-function allKeysOfDisplayGroup(title: string, sourceId?: string): string[] {
-  if (title === '관로' && sourceId) {
-    return buildGwanroItems(sourceId).map((i) => i.define_table_name)
-  }
-  const g = DISPLAY_GROUPS.find((item) => item.title === title)
-  return g ? g.items.map((i) => i.define_table_name) : []
-}
-
 function allKeysOfAllDisplayGroups(): string[] {
   const keys = new Set<string>()
   for (const g of DISPLAY_GROUPS) {
@@ -1652,13 +1644,19 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
         onlyInViewRef.current && bboxRef.current != null
           ? bboxRef.current
           : null
-      /** 부가자료 범위 — 시설 «화면 내»·전체 다운로드와 무관하게 현재 화면이 있으면 전달 */
-      const extrasBbox =
-        wantExtras && bboxRef.current != null ? bboxRef.current : null
-      /** 부가자료용 구역 — 전체 다운로드여도 겹침 판정에 사용 */
+      /** 부가자료 — 구역설정 도형 우선, 없으면 현재 화면(«화면 내 시설»·행정경계와 무관) */
+      const extrasNeedExtent =
+        !all &&
+        (Boolean(extras?.includeBackgroundImage) ||
+          backgroundAerialIds.length > 0 ||
+          Boolean(extras?.includeDigitalMap) ||
+          digitalMapFolders.length > 0)
+      const zoneWkt = String(zoneWkt5181 ?? '').trim()
       const extrasAreaWkts =
-        wantExtras && effectiveAreaWkts5181.length > 0
-          ? effectiveAreaWkts5181
+        extrasNeedExtent && zoneWkt ? [zoneWkt] : null
+      const extrasBbox =
+        extrasNeedExtent && !zoneWkt && bboxRef.current != null
+          ? bboxRef.current
           : null
       const areaWkts =
         effectiveAreaWkts5181.length > 0 ? effectiveAreaWkts5181 : null
@@ -1668,6 +1666,7 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
         mapSources: mapSourceIds,
         bbox: all ? null : viewBbox,
         extrasBbox,
+        extrasAreaWkts5181: extrasAreaWkts,
         keyword: all ? '' : keyword,
         yearFrom: all ? null : year.from,
         yearTo: all ? null : year.to,
@@ -1677,7 +1676,8 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
         emdCode: all ? null : emdSelected || null,
         riCode: all ? null : riSelected || null,
         supplyBlock: all ? null : supplyBlock || null,
-        areaWkts5181: all ? extrasAreaWkts : areaWkts,
+        /** 시설 필터용(행정·급수·구역). 부가자료 범위는 extrasArea/extrasBbox */
+        areaWkts5181: all ? null : areaWkts,
         ...(targetSrs ? { targetSrs } : {}),
         includeDigitalMap: wantExtras && digitalMapFolders.length > 0,
         includeBackgroundImage: wantExtras && backgroundAerialIds.length > 0,
@@ -1704,6 +1704,7 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
       riSelected,
       supplyBlock,
       effectiveAreaWkts5181,
+      zoneWkt5181,
     ]
   )
 
@@ -1807,13 +1808,13 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
         window.alert('내보낼 시설목록이 없습니다.')
         return
       }
-      if (wantExtras) {
-        const hasArea = effectiveAreaWkts5181.length > 0
-        const hasViewBbox =
-          onlyInViewRef.current && bboxRef.current != null
-        if (!hasArea && !hasViewBbox) {
+      if (wantExtras && scope !== 'all') {
+        /** 구역설정 또는 현재 화면 — «화면 내 시설»·행정경계와 무관 */
+        const hasZone = Boolean(String(zoneWkt5181 ?? '').trim())
+        const hasViewBbox = bboxRef.current != null
+        if (!hasZone && !hasViewBbox) {
           window.alert(
-            '수치지형도·배경영상은 구역설정 또는 «화면 내 시설만 표시»가 필요합니다.'
+            '수치지형도·배경영상은 구역설정 또는 현재 화면 범위가 필요합니다.'
           )
           return
         }
@@ -1838,7 +1839,12 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
       setShpPledgeBody(body)
       setShpPledgeOpen(true)
     },
-    [shpExporting, buildSlotsForKeys, buildExportFilterBody, effectiveAreaWkts5181]
+    [
+      shpExporting,
+      buildSlotsForKeys,
+      buildExportFilterBody,
+      zoneWkt5181,
+    ]
   )
 
   const fetchList = useCallback(
@@ -2916,6 +2922,33 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
     visibleDisplayGroups[0]
   /** 가용 레이어 키 조회 전 — 탭 내 레이어 버튼 스켈레톤 */
   const layerButtonsLoading = availableLayerKeys == null
+
+  /** 현재 탭에서 선택 가능한 레이어 — «전체» 일괄 켜기·끄기 대상 */
+  const currentGroupSelectableKeys = useMemo(() => {
+    if (!currentGroup || layerButtonsLoading) return [] as string[]
+    return currentGroup.items
+      .map((it) => it.define_table_name)
+      .filter((name) => isLayerSelectable(name))
+  }, [currentGroup, isLayerSelectable, layerButtonsLoading])
+
+  const currentGroupAllOn =
+    currentGroupSelectableKeys.length > 0 &&
+    currentGroupSelectableKeys.every((k) => extraOn.has(k))
+  const currentGroupSomeOn = currentGroupSelectableKeys.some((k) =>
+    extraOn.has(k)
+  )
+
+  const toggleCurrentGroupAll = (on: boolean) => {
+    if (currentGroupSelectableKeys.length === 0) return
+    setExtraOn((prev) => {
+      const next = new Set(prev)
+      for (const k of currentGroupSelectableKeys) {
+        if (on) next.add(k)
+        else next.delete(k)
+      }
+      return next
+    })
+  }
   const sourceButtons = availableSourceIds
     .map((id) => getWtlNetMapSource(id))
     .filter((s): s is NonNullable<typeof s> => Boolean(s))
@@ -3103,12 +3136,7 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
                           )}
                           onClick={() => {
                             if (title === group) return
-                            const prevKeys = allKeysOfDisplayGroup(group, activeSourceId)
-                            setExtraOn((prev) => {
-                              const next = new Set(prev)
-                              for (const k of prevKeys) next.delete(k)
-                              return next
-                            })
+                            // 탭은 목록만 전환 — 이미 켠 레이어는 유지
                             setGroup(title)
                           }}
                         >
@@ -3119,6 +3147,31 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
                   </div>
                   ) : null}
                   {currentGroup && (
+                    <div className="space-y-1.5">
+                      {!layerButtonsLoading &&
+                      currentGroupSelectableKeys.length > 0 ? (
+                        <label
+                          className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[5px] px-1 text-[11px] font-medium text-foreground"
+                          title="현재 탭 레이어 전체 켜기/끄기"
+                        >
+                          <input
+                            type="checkbox"
+                            className="h-3.5 w-3.5 shrink-0 cursor-pointer rounded border-border text-primary focus:ring-primary/30"
+                            checked={currentGroupAllOn}
+                            ref={(el) => {
+                              if (el) {
+                                el.indeterminate =
+                                  currentGroupSomeOn && !currentGroupAllOn
+                              }
+                            }}
+                            onChange={(e) =>
+                              toggleCurrentGroupAll(e.target.checked)
+                            }
+                            aria-label="현재 탭 레이어 전체 켜기/끄기"
+                          />
+                          <span>전체</span>
+                        </label>
+                      ) : null}
                     <div
                       className="grid grid-cols-3 gap-1.5"
                       aria-busy={layerButtonsLoading || undefined}
@@ -3177,6 +3230,7 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
                           </button>
                         )
                       })}
+                    </div>
                     </div>
                   )}
                   <div className="space-y-2 mt-[13px]! border-t border-border pt-[13px]">
@@ -3891,7 +3945,7 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
                     body.backgroundAerialIds.length > 0)
                 if (askedDm && hasOther) {
                   const ok = window.confirm(
-                    `${result.error}\n\n수치지형도를 제외하고 요청할까요?`
+                    `${result.error}\n\n수치지형도를 제외하고 관망·배경만 요청할까요?`
                   )
                   if (!ok) return result
                   return submitOnce({

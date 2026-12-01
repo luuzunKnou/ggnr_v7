@@ -50,6 +50,7 @@ import adminTabsJson from '@/config/wtlAdmin/adminTabs.json';
 import { COORDINATE_SYSTEM_OPTIONS } from '@/app/(pages)/map/_mapComponents/landInfo/shared';
 import { exportLayerTableToShp } from '@/service/shpUploadService';
 import { buildCodeKeywordInClauses } from '@/lib/defineLayerCodeKeyword';
+import { isDefineFieldFlagTrue } from '@/app/(pages)/map/_mapComponents/standard/defineLayerRowUtils';
 
 const WTL_SHP_ALLOWED_SRS = new Set(
   COORDINATE_SYSTEM_OPTIONS.map((o) => o.code)
@@ -803,11 +804,10 @@ async function collectListWheres(
   const kw = String(opts.keyword ?? '').trim();
   if (kw) {
     const like = `%${esc(kw)}%`;
-    // 표시식·구경·재질 텍스트 + define CODE 전체(물리 컬럼 있는 것만) 한글명 매칭
-    const parts = [`(${nameExpr}) ILIKE '${like}'`];
-    if (dipCol) parts.push(`COALESCE(t."${dipCol}"::text,'') ILIKE '${like}'`);
-    if (mopCol) parts.push(`COALESCE(t."${mopCol}"::text,'') ILIKE '${like}'`);
-
+    /**
+     * 통합검색 — define show_detail=true 필드를 전부 ::text ILIKE.
+     * CODE는 저장값 문자 검색 + 한글명→코드 IN 매칭.
+     */
     const phys =
       String(physicalTable ?? def.table ?? '')
         .trim() || '';
@@ -817,9 +817,29 @@ async function collectListWheres(
       phys || String(def.table ?? def.defineTable ?? '')
     ).fieldsTable;
     const defineFields = loadDefineFieldRows(fieldsTable);
+    const detailFields = defineFields.filter((f) =>
+      isDefineFieldFlagTrue(f.define_field_show_detail)
+    );
+    const parts: string[] = [];
+    const seenCols = new Set<string>();
+    for (const f of detailFields) {
+      const fn = String(f.define_field_name ?? '').trim();
+      if (!fn) continue;
+      const fnLc = fn.toLowerCase();
+      if (GEOM_LIKE_COLS.has(fnLc)) continue;
+      if (def.hasHjd === false && fnLc === 'hjd_cde') continue;
+      const col = resolvePhysicalColumn(physicalCols, fn);
+      if (!col) continue;
+      const colLc = col.toLowerCase();
+      if (seenCols.has(colLc)) continue;
+      seenCols.add(colLc);
+      parts.push(
+        `COALESCE(t."${col.replace(/"/g, '""')}"::text,'') ILIKE '${like}'`
+      );
+    }
     const codeParts = buildCodeKeywordInClauses({
       fieldsTable,
-      defineFields,
+      defineFields: detailFields,
       keyword: kw,
       esc,
       resolveCol: (fn) => {
@@ -829,6 +849,9 @@ async function collectListWheres(
       skipField: (fnLc) => GEOM_LIKE_COLS.has(fnLc),
     });
     parts.push(...codeParts);
+    if (parts.length === 0) {
+      parts.push(`(${nameExpr}) ILIKE '${like}'`);
+    }
     wheres.push(`(${parts.join(' OR ')})`);
   }
 
@@ -3699,8 +3722,13 @@ export type ExportWtlNetworkShpParams = {
   supplyBlock?: string | null;
   areaWkts5181?: string[] | null;
   /**
+   * 부가자료(수치지형도·배경)용 구역설정 도형 EPSG:5181.
+   * 시설 필터 areaWkts(행정경계·급수블록 포함)와 분리 — 구역설정만.
+   */
+  extrasAreaWkts5181?: string[] | null;
+  /**
    * 부가자료(수치지형도·배경)용 화면 범위 EPSG:3857.
-   * 시설 필터 bbox와 별도 — «화면 내 시설만» 해제여도 전달 가능.
+   * 구역설정이 없을 때 사용. «화면 내 시설만»과 무관.
    */
   extrasBbox?: number[] | null;
   /** ogr2ogr -t_srs (EPSG:xxxx). 미지정·비허용이면 5179 */
@@ -3792,22 +3820,11 @@ async function bbox3857To5181(
   return [minX, minY, maxX, maxY];
 }
 
-function intersectExtent5181(
-  a: [number, number, number, number],
-  b: [number, number, number, number]
-): [number, number, number, number] | null {
-  const minX = Math.max(a[0], b[0]);
-  const minY = Math.max(a[1], b[1]);
-  const maxX = Math.min(a[2], b[2]);
-  const maxY = Math.min(a[3], b[3]);
-  if (!(maxX > minX) || !(maxY > minY)) return null;
-  return [minX, minY, maxX, maxY];
-}
-
 async function resolveExportExtent5181(
   params: ExportWtlNetworkShpParams
 ): Promise<[number, number, number, number] | null> {
-  const wkts = (params.areaWkts5181 ?? [])
+  /** 부가자료는 구역설정 도형만 — 시설용 areaWkts(행정·급수블록)와 섞지 않음 */
+  const wkts = (params.extrasAreaWkts5181 ?? [])
     .map((w) => String(w ?? '').trim())
     .filter(Boolean);
   let fromArea: [number, number, number, number] | null = null;
@@ -3830,18 +3847,13 @@ async function resolveExportExtent5181(
   }
   const extrasRaw = Array.isArray(params.extrasBbox)
     ? params.extrasBbox.map(Number)
-    : Array.isArray(params.bbox)
-      ? params.bbox.map(Number)
-      : null;
+    : null;
   const fromBbox =
     extrasRaw && extrasRaw.length === 4
       ? await bbox3857To5181(extrasRaw)
       : null;
 
-  // 구역·화면이 둘 다 있으면 교집합(과다 도엽 방지). 교집합 없으면 화면 우선.
-  if (fromArea && fromBbox) {
-    return intersectExtent5181(fromArea, fromBbox) ?? fromBbox;
-  }
+  // 구역설정 우선. 없으면 현재 화면. «화면 내 시설»·행정경계와 무관.
   return fromArea ?? fromBbox ?? null;
 }
 
@@ -3852,6 +3864,8 @@ const WTL_SHP_DIGITAL_MAP_MAX_FILES = 40;
 export const WTL_SHP_DIGITAL_MAP_EMPTY_CODE = 'DIGITAL_MAP_EMPTY';
 const WTL_SHP_DIGITAL_MAP_EMPTY_MSG =
   '선택 범위와 겹치는 수치지형도가 없습니다.\n 화면을 해당 도엽 위로 옮기거나 다른 축척 폴더를 선택하세요.';
+const WTL_SHP_DIGITAL_MAP_EMPTY_ALL_MSG =
+  '선택한 수치지형도 폴더에 내려받을 DXF가 없습니다.\n 다른 축척 폴더를 선택하세요.';
 
 /** V6 데이터요청과 동일 — GeoServer WMS GetMap PNG (배경영상) */
 async function fetchBackgroundWmsPngs(
@@ -4023,16 +4037,27 @@ export async function exportWtlNetworkShpZip(
     return { success: false, error: '내보낼 레이어가 없습니다.' };
   }
 
+  /** «전체» 부가자료 = 폴더·타일 원본 전부. 검색 조건·WMS 배경만 범위 필요 */
+  const digitalMapFullFolder = scope === 'all' && includeDigitalMap;
+  const backgroundFullFolder =
+    scope === 'all' && includeBackgroundImage && backgroundAerialIds.length > 0;
+  const extrasNeedExtent =
+    (includeBackgroundImage && !backgroundFullFolder) ||
+    (includeDigitalMap && !digitalMapFullFolder);
+
   let extent5181: [number, number, number, number] | null = null;
-  if (wantExtras) {
+  if (extrasNeedExtent) {
     extent5181 = await resolveExportExtent5181(params);
     if (!extent5181) {
       return {
         success: false,
-        error:
-          '수치지형도·배경영상은 구역설정 또는 화면 범위(검색 조건)가 필요합니다.',
+        error: includeBackgroundImage && !backgroundFullFolder
+          ? '배경영상(검색 조건)은 구역설정 또는 화면 범위가 필요합니다.'
+          : '수치지형도(검색 조건)는 구역설정 또는 화면 범위가 필요합니다.',
       };
     }
+  } else if (wantExtras) {
+    extent5181 = await resolveExportExtent5181(params);
   }
 
   const sources = parseMapSourceIds(params.mapSources)
@@ -4111,7 +4136,8 @@ export async function exportWtlNetworkShpZip(
   );
   report('준비 중…', false);
 
-  const extraFiles: Array<{ name: string; buffer: Buffer }> = [];
+  const extraFiles: Array<{ name: string; buffer?: Buffer; absPath?: string }> =
+    [];
   const digitalMapSheets: Array<{ folder: string; sheetNo: string }> = [];
   const backgroundAerialIdsIncluded: string[] = [];
   let warning: string | undefined;
@@ -4121,20 +4147,24 @@ export async function exportWtlNetworkShpZip(
       : 'original';
 
   /** 수치지형도 — SHP 생성 전에 검사. 없으면 레이어 ZIP을 만들지 않고 중단 */
-  if (extent5181 && includeDigitalMap) {
+  if (includeDigitalMap && (digitalMapFullFolder || extent5181)) {
     report('수치지형도 수집 중…', false);
     try {
       const {
+        collectDigitalMapFilesInFoldersDetailed,
         collectDigitalMapFilesIntersectingBbox5181Detailed,
         formatDigitalMapFolderLabel,
       } = await import('@/service/digitalMapService');
-      const collected = await collectDigitalMapFilesIntersectingBbox5181Detailed(
-        extent5181,
-        {
-          folderNames:
-            digitalMapFolders.length > 0 ? digitalMapFolders : null,
-        }
-      );
+      const folderOpts = {
+        folderNames:
+          digitalMapFolders.length > 0 ? digitalMapFolders : null,
+      };
+      const collected = digitalMapFullFolder
+        ? await collectDigitalMapFilesInFoldersDetailed(folderOpts)
+        : await collectDigitalMapFilesIntersectingBbox5181Detailed(
+            extent5181!,
+            folderOpts
+          );
       const dxfs = collected.files;
       const dmSkipNotes: string[] = [];
       for (const name of collected.unresolvedFolders) {
@@ -4144,7 +4174,9 @@ export async function exportWtlNetworkShpZip(
       }
       for (const name of collected.emptyFolders) {
         dmSkipNotes.push(
-          `${formatDigitalMapFolderLabel(name)}(범위 내 도엽 없음)`
+          digitalMapFullFolder
+            ? `${formatDigitalMapFolderLabel(name)}(도엽 없음)`
+            : `${formatDigitalMapFolderLabel(name)}(범위 내 도엽 없음)`
         );
       }
       if (dxfs.length === 0) {
@@ -4152,12 +4184,16 @@ export async function exportWtlNetworkShpZip(
           dmSkipNotes.length > 0 ? `\n제외: ${dmSkipNotes.join(', ')}` : '';
         return {
           success: false,
-          error: `${WTL_SHP_DIGITAL_MAP_EMPTY_MSG}${detail}`,
+          error: `${
+            digitalMapFullFolder
+              ? WTL_SHP_DIGITAL_MAP_EMPTY_ALL_MSG
+              : WTL_SHP_DIGITAL_MAP_EMPTY_MSG
+          }${detail}`,
           errorCode: WTL_SHP_DIGITAL_MAP_EMPTY_CODE,
         };
       }
 
-      /** 폴더별 상한 — 여러 축척 합산으로 1000만 탈락·전체 실패하지 않게 */
+      /** 폴더별 상한 — «전체»는 폴더 전부, 조건 다운로드만 상한 적용 */
       const byFolder = new Map<string, typeof dxfs>();
       for (const f of dxfs) {
         const parsed = parseDigitalMapDxfEntry(f.entryName);
@@ -4168,7 +4204,10 @@ export async function exportWtlNetworkShpZip(
       }
       const accepted: typeof dxfs = [];
       for (const [folder, files] of byFolder) {
-        if (files.length > WTL_SHP_DIGITAL_MAP_MAX_FILES) {
+        if (
+          !digitalMapFullFolder &&
+          files.length > WTL_SHP_DIGITAL_MAP_MAX_FILES
+        ) {
           dmSkipNotes.push(
             `${formatDigitalMapFolderLabel(folder)}(${files.length}건>상한${WTL_SHP_DIGITAL_MAP_MAX_FILES})`
           );
@@ -4189,7 +4228,12 @@ export async function exportWtlNetworkShpZip(
         const parsed = parseDigitalMapDxfEntry(f.entryName);
         if (parsed) digitalMapSheets.push(parsed);
       }
-      if (digitalMapFormat === 'png') {
+      /** «전체»·원본 — DXF 동봉. 범위 PNG는 조건 다운로드+extent 일 때만 */
+      const usePng =
+        !digitalMapFullFolder &&
+        digitalMapFormat === 'png' &&
+        extent5181 != null;
+      if (usePng) {
         const acceptedFolders = [
           ...new Set(
             accepted
@@ -4232,6 +4276,11 @@ export async function exportWtlNetworkShpZip(
         const dmSteps =
           digitalMapFolders.length > 0 ? digitalMapFolders.length : 1;
         for (let i = 0; i < dmSteps; i += 1) report(undefined, true);
+        if (digitalMapFullFolder && digitalMapFormat === 'png') {
+          const note =
+            '전체 다운로드에서는 수치지형도 범위 PNG 대신 원본 DXF를 담았습니다.';
+          warning = warning ? `${warning}\n${note}` : note;
+        }
       }
       if (dmSkipNotes.length > 0) {
         const note = `수치지형도 일부 제외: ${dmSkipNotes.join(', ')}`;
@@ -4303,11 +4352,36 @@ export async function exportWtlNetworkShpZip(
     );
   })();
   const scopeTag = scope === 'all' ? '전체' : '조건';
-  if (extent5181 && includeBackgroundImage) {
+  if (
+    includeBackgroundImage &&
+    (backgroundFullFolder || extent5181)
+  ) {
     report('배경영상 생성 중…', false);
     try {
       let bgCount = 0;
-      if (backgroundAerialIds.length > 0) {
+      if (backgroundFullFolder) {
+        const { collectCustomAerialTileFiles } = await import(
+          '@/service/orthophotoService'
+        );
+        for (const aerialId of backgroundAerialIds) {
+          const collected = await collectCustomAerialTileFiles(aerialId);
+          if (!collected.ok) {
+            console.warn(
+              '[exportWtlNetworkShpZip] background aerial full',
+              aerialId,
+              collected.error
+            );
+            report(undefined, true);
+            continue;
+          }
+          for (const f of collected.files) {
+            extraFiles.push({ name: f.entryName, absPath: f.absPath });
+          }
+          backgroundAerialIdsIncluded.push(aerialId);
+          bgCount += 1;
+          report(undefined, true);
+        }
+      } else if (backgroundAerialIds.length > 0 && extent5181) {
         const { renderCustomAerialPngForBbox5181 } = await import(
           '@/service/orthophotoService'
         );
@@ -4333,7 +4407,7 @@ export async function exportWtlNetworkShpZip(
           bgCount += 1;
           report(undefined, true);
         }
-      } else {
+      } else if (extent5181) {
         const imgs = await fetchBackgroundWmsPngs(extent5181);
         for (const img of imgs) {
           extraFiles.push({ name: img.entryName, buffer: img.buffer });
@@ -4343,7 +4417,9 @@ export async function exportWtlNetworkShpZip(
         report(undefined, true);
       }
       if (bgCount === 0 && backgroundAerialIds.length > 0) {
-        const msg = '선택 범위와 겹치는 배경영상(자체항공)이 없습니다.';
+        const msg = backgroundFullFolder
+          ? '선택한 배경영상(자체항공) 타일을 담지 못했습니다.'
+          : '선택 범위와 겹치는 배경영상(자체항공)이 없습니다.';
         if (exportTargets.length === 0 && !includeDigitalMap) {
           return { success: false, error: msg };
         }
@@ -4396,7 +4472,11 @@ export async function exportWtlNetworkShpZip(
     }
   }
   for (const file of extraFiles) {
-    archive.append(file.buffer, { name: file.name });
+    if (file.absPath) {
+      archive.file(file.absPath, { name: file.name });
+    } else if (file.buffer) {
+      archive.append(file.buffer, { name: file.name });
+    }
   }
   await archive.finalize();
   await finished(out);

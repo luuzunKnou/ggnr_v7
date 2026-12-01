@@ -12,23 +12,6 @@
           <sld:Title>wtl_wtssa_as</sld:Title>
           <sld:Abstract>Abstract</sld:Abstract>
           <sld:PolygonSymbolizer>
-            <sld:Fill>
-              <sld:CssParameter name="fill">
-                <ogc:Function name="strConcat">
-                  <ogc:Literal>#</ogc:Literal>
-                  <ogc:Function name="env">
-                    <ogc:Literal>wtl_wtssa_as_fill</ogc:Literal>
-                    <ogc:Literal>fcdc00</ogc:Literal>
-                  </ogc:Function>
-                </ogc:Function>
-              </sld:CssParameter>
-              <sld:CssParameter name="fill-opacity">
-                <ogc:Function name="env">
-                  <ogc:Literal>wtl_wtssa_as_fill_opacity</ogc:Literal>
-                  <ogc:Literal>0.1</ogc:Literal>
-                </ogc:Function>
-              </sld:CssParameter>
-            </sld:Fill>
             <sld:Stroke>
               <sld:CssParameter name="stroke">
                 <ogc:Function name="strConcat">

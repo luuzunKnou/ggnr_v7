@@ -9,7 +9,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
-import { Gauge, History, Map as MapIcon, Paperclip } from 'lucide-react'
+import { ClipboardList, Gauge, History, Map as MapIcon, Paperclip } from 'lucide-react'
 import GeoJSON from 'ol/format/GeoJSON'
 import VectorLayer from 'ol/layer/Vector'
 import VectorSource from 'ol/source/Vector'
@@ -26,6 +26,7 @@ import {
   selectDefineLayerListFields,
   type DefineFieldLike,
 } from '../../../_mapComponents/standard/defineLayerRowUtils'
+import { DataHistoryCardSection } from '../../../_mapComponents/dataHistoryCard/DataHistoryCardSection'
 import { WtlFacilityDataHistoryTab } from '../facility/WtlFacilityDataHistoryTab'
 import {
   resolveWtlNetworkRowKeyTarget,
@@ -89,7 +90,13 @@ type Props = {
   serviceName?: string | null
 }
 
-type ActiveTab = 'map' | 'attach' | 'dataHistory' | 'wimsHistory' | string
+type ActiveTab =
+  | 'map'
+  | 'attach'
+  | 'historyCard'
+  | 'dataHistory'
+  | 'wimsHistory'
+  | string
 
 const LIST_SKELETON_COLS = 4
 const LIST_SKELETON_ROWS = 5
@@ -449,6 +456,7 @@ export function WtlNetworkDetailRelatedTabs({
     if (showWimsTab) {
       out.push({ id: 'wimsHistory', label: 'WIMS 검침 이력' })
     }
+    out.push({ id: 'historyCard', label: '이력 카드' })
     out.push({ id: 'dataHistory', label: '데이터 이력관리' })
     return out
   }, [hasMapTab, relatedTabs, showWimsTab])
@@ -473,6 +481,7 @@ export function WtlNetworkDetailRelatedTabs({
     if (
       active === 'map' ||
       active === 'attach' ||
+      active === 'historyCard' ||
       active === 'dataHistory' ||
       active === 'wimsHistory' ||
       !activeTable ||
@@ -490,6 +499,7 @@ export function WtlNetworkDetailRelatedTabs({
     if (
       active === 'map' ||
       active === 'attach' ||
+      active === 'historyCard' ||
       active === 'dataHistory' ||
       active === 'wimsHistory' ||
       !activeTable ||
@@ -656,6 +666,20 @@ export function WtlNetworkDetailRelatedTabs({
         ) : null}
         <button
           type="button"
+          title="이력 카드"
+          className={cn(
+            'inline-flex h-9 min-w-[7.5rem] shrink-0 cursor-pointer items-center justify-center gap-1 border-b-2 px-2 text-[11px] font-medium pointer-events-auto',
+            active === 'historyCard'
+              ? 'border-primary bg-primary/5 text-primary'
+              : 'border-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground'
+          )}
+          onClick={() => setActive('historyCard')}
+        >
+          <ClipboardList className="h-3 w-3 shrink-0" aria-hidden />
+          <span className="truncate">이력 카드</span>
+        </button>
+        <button
+          type="button"
           title="데이터 이력관리"
           className={cn(
             'inline-flex h-9 min-w-[7.5rem] shrink-0 cursor-pointer items-center justify-center gap-1 border-b-2 px-2 text-[11px] font-medium pointer-events-auto',
@@ -686,6 +710,17 @@ export function WtlNetworkDetailRelatedTabs({
             <WtlNetworkWimsHistoryTab
               item={item}
               relatedModalAnchorHostRef={relatedModalAnchorHostRef}
+            />
+          </div>
+        ) : active === 'historyCard' ? (
+          <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card">
+            <DataHistoryCardSection
+              hisGubun={String(
+                historySourceRow.tableName ?? item.layerKey ?? ''
+              ).trim()}
+              ftrIdn={ftrIdn}
+              showAgency
+              variant="panel"
             />
           </div>
         ) : active === 'dataHistory' ? (

@@ -442,6 +442,86 @@ export type CollectDigitalMapResult = {
   emptyFolders: string[];
 };
 
+async function resolveDigitalMapCollectTargets(
+  opts?: { folderNames?: string[] | null }
+): Promise<{ targets: string[]; unresolvedFolders: string[] }> {
+  const folderNames = await listDigitalMapFolderNames();
+  if (!folderNames.length) {
+    const wanted = (opts?.folderNames ?? [])
+      .map((n) => String(n ?? '').trim())
+      .filter(Boolean);
+    return { targets: [], unresolvedFolders: wanted };
+  }
+
+  const wanted = (opts?.folderNames ?? [])
+    .map((n) => String(n ?? '').trim())
+    .filter(Boolean);
+  if (wanted.length > 0) {
+    const resolved = resolveDigitalMapFolderTargets(folderNames, wanted);
+    return {
+      targets: resolved.targets,
+      unresolvedFolders: resolved.unresolved,
+    };
+  }
+  const { pickSmallestNumberFolder } = await import(
+    '@/service/digitalMapElevation'
+  );
+  const preferred = pickSmallestNumberFolder(folderNames);
+  return {
+    targets: preferred ? [preferred] : folderNames,
+    unresolvedFolders: [],
+  };
+}
+
+/**
+ * 선택 폴더의 수치지형도 DXF 전부 (범위 필터 없음).
+ * — 관망조회 SHP «전체 다운로드»용.
+ */
+export async function collectDigitalMapFilesInFoldersDetailed(
+  opts?: { folderNames?: string[] | null }
+): Promise<CollectDigitalMapResult> {
+  const empty: CollectDigitalMapResult = {
+    files: [],
+    unresolvedFolders: [],
+    emptyFolders: [],
+  };
+  const { targets, unresolvedFolders } = await resolveDigitalMapCollectTargets(
+    opts
+  );
+  if (!targets.length) {
+    return { ...empty, unresolvedFolders };
+  }
+
+  const out: DigitalMapExportFile[] = [];
+  const emptyFolders: string[] = [];
+  for (const folderName of targets) {
+    let index: DigitalMapFolderIndex;
+    try {
+      index = await ensureIndex(folderName, false);
+    } catch (e) {
+      console.warn(
+        '[digitalMap] 색인 실패',
+        folderName,
+        e instanceof Error ? e.message : e
+      );
+      emptyFolders.push(folderName);
+      continue;
+    }
+    let folderHit = 0;
+    for (const sheet of index.sheets) {
+      const abs = fileAbs(folderName, sheet.file);
+      if (!existsSync(abs)) continue;
+      folderHit += 1;
+      out.push({
+        entryName: `수치지형도/${folderName}/${sheet.file}`,
+        absPath: abs,
+      });
+    }
+    if (folderHit === 0) emptyFolders.push(folderName);
+  }
+  return { files: out, unresolvedFolders, emptyFolders };
+}
+
 /**
  * EPSG:5181 bbox와 겹치는 수치지형도 DXF 목록.
  * - folderNames 지정: 해당 폴더만 (축척 숫자로 PMTiles명↔DXF폴더 매칭)
@@ -473,28 +553,9 @@ export async function collectDigitalMapFilesIntersectingBbox5181Detailed(
     return empty;
   }
   const query = { minX, minY, maxX, maxY };
-  const folderNames = await listDigitalMapFolderNames();
-  if (!folderNames.length) {
-    const wanted = (opts?.folderNames ?? [])
-      .map((n) => String(n ?? '').trim())
-      .filter(Boolean);
-    return { ...empty, unresolvedFolders: wanted };
-  }
-
-  const wanted = (opts?.folderNames ?? [])
-    .map((n) => String(n ?? '').trim())
-    .filter(Boolean);
-  let targets: string[];
-  let unresolvedFolders: string[] = [];
-  if (wanted.length > 0) {
-    const resolved = resolveDigitalMapFolderTargets(folderNames, wanted);
-    targets = resolved.targets;
-    unresolvedFolders = resolved.unresolved;
-  } else {
-    const { pickSmallestNumberFolder } = await import('@/service/digitalMapElevation');
-    const preferred = pickSmallestNumberFolder(folderNames);
-    targets = preferred ? [preferred] : folderNames;
-  }
+  const { targets, unresolvedFolders } = await resolveDigitalMapCollectTargets(
+    opts
+  );
   if (!targets.length) {
     return { ...empty, unresolvedFolders };
   }
