@@ -93,7 +93,7 @@ function injectFrozenHeaderRows(
 function downloadXlsxBytes(
   data: Uint8Array,
   filename: string,
-  opts?: { tableNames?: string[]; tableKorName?: string }
+  opts?: { tableNames?: string[]; tableKorName?: string; isMulti?: boolean }
 ): void {
   downloadExcelWithPledge({
     data,
@@ -101,6 +101,7 @@ function downloadXlsxBytes(
     tableKorName:
       opts?.tableKorName || filename.replace(/\.xlsx?$/i, '') || '엑셀',
     tableNames: opts?.tableNames,
+    isMulti: opts?.isMulti,
   })
 }
 
@@ -129,6 +130,8 @@ export function writeWtlListExcelWorkbook(args: {
   /** SHP/엑셀 다운로드 권한 조회용 레이어명 */
   tableNames?: string[]
   tableKorName?: string
+  /** 제공 매체 다건(공간정보 EXCEL…) */
+  isMulti?: boolean
 }): void {
   const usable = args.sheets.filter(
     (s) => s.headers.length > 0 || s.rows.length > 0
@@ -155,5 +158,6 @@ export function writeWtlListExcelWorkbook(args: {
   downloadXlsxBytes(frozen, args.fileName, {
     tableNames: args.tableNames,
     tableKorName: args.tableKorName,
+    isMulti: args.isMulti,
   })
 }

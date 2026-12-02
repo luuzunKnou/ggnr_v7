@@ -23,21 +23,25 @@ import {
   buildServiceFilePreviewGalleryItems,
   isServiceFilePreviewableName,
 } from '@/app/(pages)/map/_mapComponents/standard/serviceFilePreviewItems';
+import {
+  SF_MAX_PAYLOAD_BYTES,
+  SF_PAYLOAD_LIMIT_ALERT,
+  formatPayloadBytes,
+  sumFileSizes,
+} from './systemFeedbackPayloadLimit';
 
 const LAYER = 'system_feedback';
+const EDITOR_SUB = 'editor';
 /** 첨부 행 ~3개 분량 */
 const LIST_MAX_H = 'max-h-[12.5rem]';
-
-function formatFileSize(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 type Props = {
   sfKey: number | null;
   canEdit: boolean;
   onLocalFiles?: (files: File[]) => void;
+  /** 본문 이미지·첨부 용량 동기화 (부모 bump) */
+  payloadRefreshNonce?: number;
+  onPayloadChange?: () => void;
   className?: string;
 };
 
@@ -45,10 +49,13 @@ export function SystemFeedbackAttachments({
   sfKey,
   canEdit,
   onLocalFiles,
+  payloadRefreshNonce = 0,
+  onPayloadChange,
   className,
 }: Props) {
   const enabled = sfKey != null && sfKey > 0;
-  const [refreshNonce, setRefreshNonce] = useState(0);
+  const [localRefreshNonce, setLocalRefreshNonce] = useState(0);
+  const refreshNonce = payloadRefreshNonce + localRefreshNonce;
   const [dragOver, setDragOver] = useState(false);
   const [preview, setPreview] = useState<{
     items: ServiceFilePreviewItem[];
@@ -63,6 +70,19 @@ export function SystemFeedbackAttachments({
     keyValue: sfKey,
     refreshNonce,
   });
+  const editorQuery = useServiceFileData({
+    serEng: SER_FILE_ENG.systemFeedback,
+    enabled,
+    layerSegment: LAYER,
+    keyValue: sfKey,
+    subfolder: EDITOR_SUB,
+    refreshNonce,
+  });
+
+  const usedBytes = useMemo(
+    () => sumFileSizes(query.files) + sumFileSizes(editorQuery.files),
+    [query.files, editorQuery.files]
+  );
 
   const previewGalleryItems = useMemo((): ServiceFilePreviewItem[] => {
     if (!enabled || sfKey == null) return [];
@@ -71,11 +91,33 @@ export function SystemFeedbackAttachments({
     );
   }, [enabled, sfKey, query.files]);
 
+  const bumpRefresh = useCallback(() => {
+    setLocalRefreshNonce((n) => n + 1);
+    onPayloadChange?.();
+  }, [onPayloadChange]);
+
   const uploadFiles = useCallback(
     async (fileList: FileList | File[] | null) => {
       if (!fileList || sfKey == null || !canEdit) return;
       const files = Array.from(fileList);
       if (!files.length) return;
+
+      const existingByName = new Map(
+        query.files.map((f) => [f.name, Number(f.size) || 0])
+      );
+      const editorBytes = sumFileSizes(editorQuery.files);
+      let projectedAttach = sumFileSizes(query.files);
+      for (const file of files) {
+        const prev = existingByName.get(file.name) ?? 0;
+        projectedAttach = projectedAttach - prev + (Number(file.size) || 0);
+        existingByName.set(file.name, Number(file.size) || 0);
+      }
+      if (projectedAttach + editorBytes > SF_MAX_PAYLOAD_BYTES) {
+        window.alert(SF_PAYLOAD_LIMIT_ALERT);
+        if (inputRef.current) inputRef.current.value = '';
+        return;
+      }
+
       onLocalFiles?.(files);
       for (const file of files) {
         const result = await chunkUpload.upload({
@@ -86,11 +128,11 @@ export function SystemFeedbackAttachments({
         });
         if (result && 'error' in result && result.error) break;
       }
-      setRefreshNonce((n) => n + 1);
+      bumpRefresh();
       chunkUpload.reset();
       if (inputRef.current) inputRef.current.value = '';
     },
-    [sfKey, canEdit, onLocalFiles, chunkUpload]
+    [sfKey, canEdit, onLocalFiles, chunkUpload, query.files, editorQuery.files, bumpRefresh]
   );
 
   const onDragEnter = (e: React.DragEvent) => {
@@ -168,6 +210,12 @@ export function SystemFeedbackAttachments({
                     업로드 {chunkUpload.state.progress}%
                   </span>
                 ) : null}
+                <span
+                  className="ml-auto shrink-0 px-1 text-xs tabular-nums text-muted-foreground"
+                  title="첨부파일 + 본문 이미지"
+                >
+                  {formatPayloadBytes(usedBytes)} / 18 MB
+                </span>
               </div>
             </>
           ) : null}
@@ -320,7 +368,7 @@ export function SystemFeedbackAttachments({
                             {file.name}
                           </p>
                           <p className="text-xs text-muted-foreground">
-                            {formatFileSize(file.size)} | {dateStr}
+                            {formatPayloadBytes(file.size)} | {dateStr}
                           </p>
                         </div>
                         <div className="flex shrink-0 items-center gap-0.5">
@@ -356,7 +404,7 @@ export function SystemFeedbackAttachments({
                                   keyValue: sfKey,
                                   fileName: file.name,
                                 }).then((r) => {
-                                  if (r.ok) setRefreshNonce((n) => n + 1);
+                                  if (r.ok) bumpRefresh();
                                   else window.alert(r.error);
                                 });
                               }}

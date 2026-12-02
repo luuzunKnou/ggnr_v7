@@ -33,7 +33,7 @@ export function wtlNetworkExcelStamp(date = new Date()): string {
 export function exportWtlNetworkMapExcel(
   sheets: WtlNetworkExcelSheetInput[],
   fileName?: string,
-  opts?: { tableNames?: string[]; tableKorName?: string }
+  opts?: { tableNames?: string[]; tableKorName?: string; isMulti?: boolean }
 ): void {
   const usable = sheets.filter((s) => s.rows.length > 0)
   if (usable.length === 0) return
@@ -76,5 +76,6 @@ export function exportWtlNetworkMapExcel(
     fileName: fileName ?? `${stamp}_관망조회.xlsx`,
     tableNames: opts?.tableNames,
     tableKorName: opts?.tableKorName ?? '관망조회',
+    isMulti: opts?.isMulti,
   })
 }

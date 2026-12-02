@@ -1587,7 +1587,11 @@ export function WtlFacilityShell({
               row={selected}
               schema={selectedSource?.schema}
               showFacilityInfoLink={title === '설비관리' || title === '이력관리'}
-              showHistoryCard={title === '설비관리' || title === '이력관리'}
+              showHistoryCard={
+                title === '시설관리' ||
+                title === '설비관리' ||
+                title === '이력관리'
+              }
               serviceName={title}
               onClose={() => {
                 setSelectedId(null)
@@ -1624,21 +1628,30 @@ export function WtlFacilityShell({
         open={shpPledgeOpen}
         onOpenChange={setShpPledgeOpen}
         tableKorName={facilityKorName}
-        onSubmit={async (pledgeName) => {
+        onSubmit={async (pledgeName, ctx) => {
           if (!selectedSource) return { success: false, error: '대상 없음' }
           setShpExporting(true)
           try {
-            return await postDataRequestJson('/api/data-request/submit-wtl-facility-shp', {
-              pledgeName,
-              table: selectedSource.tableName,
-              schema: selectedSource.schema,
-              tableKorName: facilityKorName,
-              keyword,
-              areaWkts5181:
-                showLocationFilter && effectiveAreaWkts5181.length > 0
-                  ? effectiveAreaWkts5181
-                  : null,
-            })
+            ctx.onProgress({ done: 0, total: 1, message: '시설 SHP 준비 중…' })
+            return await postDataRequestJson(
+              '/api/data-request/submit-wtl-facility-shp',
+              {
+                pledgeName,
+                table: selectedSource.tableName,
+                schema: selectedSource.schema,
+                tableKorName: facilityKorName,
+                keyword,
+                areaWkts5181:
+                  showLocationFilter && effectiveAreaWkts5181.length > 0
+                    ? effectiveAreaWkts5181
+                    : null,
+              },
+              {
+                onProgress: ctx.onProgress,
+                signal: ctx.signal,
+                disconnectSignal: ctx.disconnectSignal,
+              }
+            )
           } finally {
             setShpExporting(false)
           }

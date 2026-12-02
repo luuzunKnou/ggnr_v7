@@ -1,4 +1,14 @@
 import { pgTable, serial, varchar, text, boolean, timestamp } from 'drizzle-orm/pg-core';
+import {
+  SF_TYPE_SYSTEM_FEEDBACK,
+} from '@/lib/systemFeedbackTypes';
+
+export {
+  SF_TYPE_SYSTEM_FEEDBACK,
+  SF_TYPE_DATA_INCONVENIENCE_REQUEST,
+  SF_LABEL_DATA_INCONVENIENCE,
+  resolveSystemFeedbackType,
+} from '@/lib/systemFeedbackTypes';
 
 /** draft: 작성 중 · submitted: 제출 완료 */
 export const SF_STATUS_DRAFT = 'draft';
@@ -11,6 +21,8 @@ export const systemFeedback = pgTable('system_feedback', {
   systemKey: varchar('system_key'),
   serviceEng: varchar('service_eng'),
   serviceKor: varchar('service_kor'),
+  /** SYSTEM_FEEDBACK | DATA_INCONVENIENCE_REQUEST */
+  type: varchar('type').notNull().default(SF_TYPE_SYSTEM_FEEDBACK),
   contentHtml: text('content_html'),
   status: varchar('status').notNull().default(SF_STATUS_DRAFT),
   gnmsSent: boolean('gnms_sent').notNull().default(false),
@@ -32,6 +44,7 @@ export const systemFeedbackColumnComments: Record<string, string> = {
   system_key: '시스템키',
   service_eng: '기능영문명(선택없음 null)',
   service_kor: '기능한글명',
+  type: '유형(SYSTEM_FEEDBACK|DATA_INCONVENIENCE_REQUEST)',
   content_html: '내용HTML',
   status: '상태(draft|submitted)',
   gnms_sent: 'GNMS전송여부',

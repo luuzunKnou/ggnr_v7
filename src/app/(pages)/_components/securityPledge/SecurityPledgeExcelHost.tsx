@@ -13,7 +13,8 @@ import {
 
 async function postExcelPledge(
   req: ExcelPledgeRequest,
-  pledgeName: string
+  pledgeName: string,
+  signal?: AbortSignal
 ): Promise<SecurityPledgeSubmitResult> {
   const form = new FormData()
   form.set('pledgeName', pledgeName)
@@ -41,6 +42,7 @@ async function postExcelPledge(
     method: 'POST',
     body: form,
     credentials: 'include',
+    signal,
   })
   const data = (await res.json().catch(() => ({}))) as SecurityPledgeSubmitResult & {
     error?: string
@@ -77,12 +79,23 @@ export function SecurityPledgeExcelHost() {
       tableKorName={pending?.tableKorName ?? ''}
       mediaLabel={
         pending
-          ? `${(pending.tableKorName || '엑셀').trim()} EXCEL 파일 다운로드`
+          ? pending.isMulti
+            ? '공간정보 EXCEL 파일 다운로드'
+            : `${(pending.tableKorName || '엑셀').trim()} EXCEL 파일 다운로드`
           : 'EXCEL 파일 다운로드'
       }
-      onSubmit={async (pledgeName) => {
+      onSubmit={async (pledgeName, ctx) => {
         if (!pending) return { success: false, error: '대상 없음' }
-        return postExcelPledge(pending, pledgeName)
+        ctx.onProgress({ done: 0, total: 1, message: '엑셀 준비 중…' })
+        const result = await postExcelPledge(
+          pending,
+          pledgeName,
+          typeof AbortSignal.any === 'function'
+            ? AbortSignal.any([ctx.signal, ctx.disconnectSignal])
+            : ctx.signal
+        )
+        if (result.success) ctx.onProgress({ done: 1, total: 1 })
+        return result
       }}
     />
   )

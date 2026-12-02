@@ -1555,7 +1555,7 @@ export function WtlFacilityDetailPanel({
         </section>
 
         <div className="flex min-h-0 shrink-0 flex-col border-t border-border">
-          <div className="flex shrink-0 overflow-x-auto border-b border-border">
+          <div className="flex shrink-0 flex-wrap border-b border-border">
             {tabs.map(({ id, label, icon: TabIcon }) => (
               <button
                 key={id}
@@ -1567,9 +1567,7 @@ export function WtlFacilityDetailPanel({
                 }}
                 className={cn(
                   'inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1 px-2 text-[11px] font-medium transition-colors',
-                  id === 'dataHistory' || id === 'historyCard'
-                    ? 'min-w-[7.5rem]'
-                    : 'w-22',
+                  tabs.length > 6 ? 'w-1/4 basis-1/4' : 'w-1/3 basis-1/3',
                   activeTab === id
                     ? 'border-b-2 border-primary bg-primary/5 text-primary'
                     : 'border-b-2 border-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground'

@@ -9,7 +9,7 @@ import type { ProtoNotifItem } from '../bizNotif/bizNotifStore'
 const NOTIF_ROW =
   'flex items-center gap-2 border-b border-border/80 px-[10px] py-[6px] last:border-b-0 hover:bg-muted/30'
 const BTN_CLEAR =
-  'shrink-0 rounded-sm px-1.5 py-0.5 text-[10px] font-normal leading-none text-[#8A8A8A] hover:text-[#1A1A1A]'
+  'shrink-0 rounded-sm px-1.5 py-0.5 text-[10px] font-normal leading-none text-muted-foreground hover:text-foreground'
 
 function parseNotifListFields(item: ProtoNotifItem): { useName: string; key: string } {
   if (item.category === '위치없음') {
@@ -56,11 +56,11 @@ export function UserAccountProtoNotifTab({
   onOpenMissingGeom,
   onOpenDataRequest,
 }: Props) {
+  const [alertExpanded, setAlertExpanded] = useState(true)
   const [expiryExpanded, setExpiryExpanded] = useState(true)
-  const [feeExpanded, setFeeExpanded] = useState(true)
   const [geomExpanded, setGeomExpanded] = useState(true)
   const [consExpanded, setConsExpanded] = useState(true)
-  const [alertExpanded, setAlertExpanded] = useState(true)
+  const [feeExpanded, setFeeExpanded] = useState(true)
   const [dataReqExpanded, setDataReqExpanded] = useState(true)
 
   const expiryList = useMemo(
@@ -109,22 +109,22 @@ export function UserAccountProtoNotifTab({
   if (totalCount === 0) {
     return (
       <div className="flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-2 px-3 text-center">
-        <Inbox className="h-8 w-8 text-[#B3B3B3]" strokeWidth={1} aria-hidden />
-        <p className="text-[10px] font-normal text-[#8A8A8A]">알림이 없습니다.</p>
+        <Inbox className="h-8 w-8 text-muted-foreground" strokeWidth={1} aria-hidden />
+        <p className="text-[10px] font-normal text-muted-foreground">알림이 없습니다.</p>
       </div>
     )
   }
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="flex shrink-0 items-center justify-between border-b border-border bg-[#FAFAFA] px-[10px] py-2">
-        <span className="text-[10px] font-normal text-[#8A8A8A]">
-          총 <span className="font-normal tabular-nums text-[#1A1A1A]">{totalCount}</span>건
+      <div className="flex shrink-0 items-center justify-between border-b border-border bg-muted px-[10px] py-2">
+        <span className="text-[10px] font-normal text-muted-foreground">
+          총 <span className="font-normal tabular-nums text-foreground">{totalCount}</span>건
           {unreadCount > 0 ? (
             <>
               {' '}
               · 미읽음{' '}
-              <span className="font-normal tabular-nums text-[#1A1A1A]">{unreadCount}</span>
+              <span className="font-normal tabular-nums text-foreground">{unreadCount}</span>
             </>
           ) : null}
         </span>
@@ -259,19 +259,19 @@ function NotifGroup({
         onClick={onToggle}
         aria-expanded={expanded}
       >
-        <span className="min-w-0 flex-1 text-left text-[10px] font-normal leading-snug text-[#1A1A1A]">
+        <span className="min-w-0 flex-1 text-left text-[10px] font-normal leading-snug text-foreground">
           {summary}
         </span>
         <ChevronUp
           className={cn(
-            'h-4 w-4 shrink-0 text-[#696969] transition-transform',
+            'h-4 w-4 shrink-0 text-muted-foreground transition-transform',
             !expanded && 'rotate-180'
           )}
           aria-hidden
         />
       </button>
       {expanded ? (
-        <ul className="border-t border-border/80 bg-[#FAFAFA]">{children}</ul>
+        <ul className="border-t border-border/80 bg-muted">{children}</ul>
       ) : null}
     </section>
   )
@@ -296,20 +296,20 @@ function NotifListRow({
         onClick={onOpen}
         title={`${useName} | ${key}`}
       >
-        <span className="truncate text-[10px] font-normal leading-snug tracking-tight text-[#8A8A8A]">
+        <span className="truncate text-[10px] font-normal leading-snug tracking-tight text-muted-foreground">
           {useName}
         </span>
-        <span className="shrink-0 text-[#8A8A8A]/50" aria-hidden>
+        <span className="shrink-0 text-muted-foreground/50" aria-hidden>
           |
         </span>
-        <span className="shrink-0 truncate text-[10px] font-normal tabular-nums leading-snug text-[#8A8A8A]">
+        <span className="shrink-0 truncate text-[10px] font-normal tabular-nums leading-snug text-muted-foreground">
           {key}
         </span>
       </button>
       <span className="min-w-2 flex-1" aria-hidden />
       <button
         type="button"
-        className="shrink-0 rounded-sm p-1 text-[#8A8A8A] hover:text-[#1A1A1A]"
+        className="shrink-0 rounded-sm p-1 text-muted-foreground hover:text-foreground"
         onClick={onDelete}
         aria-label="삭제"
         title="삭제"

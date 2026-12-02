@@ -95,12 +95,18 @@ export function AerialMediaPointPopup({
       window.alert('다운로드 경로가 없습니다.');
       return;
     }
+    const fuKey =
+      file.id.startsWith('fu-') && Number.isFinite(Number(file.id.slice(3)))
+        ? String(Number(file.id.slice(3)))
+        : undefined;
     if (
       requestAttachmentPledge({
         mode: 'managed',
         source: 'aerial',
         paths: [file.relativePath.replace(/\\/g, '/')],
-        tableKorName: file.name || '정사영상',
+        tableName: 'file_unit',
+        tableKorName: '영상관리',
+        layerKey: fuKey,
       })
     ) {
       return;

@@ -2,6 +2,7 @@
 
 import { call } from '@/lib/api';
 import {
+  archiveProtoNotifs,
   getProtoNotifs,
   PROTO_NOTIF_CHANGED_EVENT,
   setProtoNotifs,
@@ -147,29 +148,21 @@ export async function markBizNotifRead(item: ProtoNotifItem) {
 export async function dismissBizNotif(item: ProtoNotifItem) {
   const notifKey = String(item.notifKey || item.id).trim();
   if (!notifKey) return;
+  // 서버 삭제 대신 지난 알림으로만 이관 (현재 목록에서 숨김)
+  archiveProtoNotifs([item]);
   allCached = allCached.filter((n) => n.notifKey !== notifKey);
   publishFiltered();
-  await call('', 'POST', {
-    service: 'bizNotifService',
-    action: 'dismissBizNotif',
-    params: { notifKey },
-  }).catch(() => undefined);
 }
 
 export async function dismissAllBizNotifs() {
   const system = activeSystem;
-  const toDrop = new Set(
-    (system ? allCached.filter(notifMatchesActiveSystem) : allCached).map(
-      (n) => n.notifKey
-    )
+  const toArchive = (system ? allCached.filter(notifMatchesActiveSystem) : allCached).map(
+    toProto
   );
+  archiveProtoNotifs(toArchive);
+  const toDrop = new Set(toArchive.map((n) => n.notifKey).filter(Boolean));
   allCached = allCached.filter((n) => !toDrop.has(n.notifKey));
   publishFiltered();
-  await call('', 'POST', {
-    service: 'bizNotifService',
-    action: 'dismissAllBizNotifs',
-    params: { system: system || undefined },
-  }).catch(() => undefined);
 }
 
 export { PROTO_NOTIF_CHANGED_EVENT, getProtoNotifs };

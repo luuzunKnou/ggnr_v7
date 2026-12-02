@@ -117,6 +117,23 @@ export function withBasePathNav(pathOrUrl: string): string {
 }
 
 /**
+ * 통합 데이터 요청/승인(`/data-request`) 이동 URL.
+ * `from`이 없으면 현재 브라우저 경로를 넣어 뒤로가기에 쓴다.
+ */
+export function dataRequestNavHref(fromPath?: string | null): string {
+  const from =
+    fromPath != null && String(fromPath).trim() !== ''
+      ? String(fromPath).trim()
+      : typeof window !== 'undefined'
+        ? `${window.location.pathname}${window.location.search}`
+        : '';
+  if (!from.startsWith('/') || from.startsWith('//')) {
+    return withBasePathNav('/data-request');
+  }
+  return withBasePathNav(`/data-request?from=${encodeURIComponent(from)}`);
+}
+
+/**
  * 브라우저 pathname(+query/hash)에서 basePath 제거.
  * `/build_yy` → `/`, `/build_yy/map?x=1` → `/map?x=1`
  * Next router·`next` 파라미터용 (라우터는 basePath 제외 경로).

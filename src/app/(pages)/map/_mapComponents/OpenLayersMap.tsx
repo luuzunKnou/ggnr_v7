@@ -1592,6 +1592,81 @@ export default function OpenLayersMap({
     visibleBuildingRoadLayerNames,
     buildingRoadCatalogLoading ? null : buildingRoadAvailableTableNames,
   );
+  // 계량기위치 — 건물·도로 패널의 건물군만 켜기(전용 WMS 없음). 나갈 때 건물군은 항상 끔
+  // 이때만 건물군 fill/stroke를 파란색으로 (SLD ENV)
+  const meterLocationForceBuildingGroup = mapContext?.meterLocationForceBuildingGroup ?? false;
+  useEffect(() => {
+    if (!meterLocationForceBuildingGroup) return;
+    const TABLE = 'tl_sgco_rnadr_mst';
+    const METER_BLDG_ENV = [
+      'tl_sgco_rnadr_mst_fill:1347db',
+      'tl_sgco_rnadr_mst_fill_opacity:0.25',
+      'tl_sgco_rnadr_mst_stroke:1347db',
+      'tl_sgco_rnadr_mst_stroke_width:1',
+    ].join(';');
+
+    const applyMeterBldgEnv = (env: string | null) => {
+      const map = mapInstanceRef.current;
+      if (!map) return;
+      for (const layer of map.getLayers().getArray()) {
+        if (!layer.get('buildingRoadLayer')) continue;
+        if (layer.get('layerTableName') !== TABLE) continue;
+        const source = (
+          layer as {
+            getSource?: () => {
+              getParams?: () => Record<string, unknown>;
+              updateParams?: (p: Record<string, unknown>) => void;
+            } | null;
+          }
+        ).getSource?.();
+        if (!source?.updateParams) continue;
+        const params = source.getParams?.() ?? {};
+        if (env) {
+          source.updateParams({ ...params, ENV: env, _meterBldg: Date.now() });
+        } else {
+          const next = { ...params };
+          delete next.ENV;
+          delete next._meterBldg;
+          source.updateParams({ ...next, _meterBldgClear: Date.now() });
+        }
+      }
+    };
+
+    setActiveControls((prev) =>
+      prev.includes('building-road') ? prev : [...prev, 'building-road']
+    );
+    setVisibleBuildingRoadLayerNames((prev) => {
+      if (prev == null) return prev; // null = 전체 표시 → 건물군 포함
+      if (prev.has(TABLE)) return prev;
+      const next = new Set(prev);
+      next.add(TABLE);
+      return next;
+    });
+
+    // 레이어 sync 후 ENV 적용
+    const t = window.setTimeout(() => applyMeterBldgEnv(METER_BLDG_ENV), 0);
+
+    return () => {
+      window.clearTimeout(t);
+      applyMeterBldgEnv(null);
+      let remaining = 0;
+      setVisibleBuildingRoadLayerNames((prev) => {
+        let next: Set<string>;
+        if (prev == null) {
+          next = new Set(buildingRoadAvailableTableNames ?? []);
+          next.delete(TABLE);
+        } else {
+          next = new Set(prev);
+          next.delete(TABLE);
+        }
+        remaining = next.size;
+        return next;
+      });
+      setActiveControls((prev) =>
+        remaining === 0 ? prev.filter((id) => id !== 'building-road') : prev
+      );
+    };
+  }, [meterLocationForceBuildingGroup, buildingRoadAvailableTableNames]);
   useSafetyFacBuildingRoadLayerSync(
     mapInstanceRef.current,
     mapReady,

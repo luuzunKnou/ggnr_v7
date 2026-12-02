@@ -5,7 +5,8 @@ import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { call } from '@/lib/api';
 import { Input } from '@/app/shadcnComponents/ui/input';
-import { downloadFlightLogbookDocument } from './flightLogbookDocument';
+import { requestAttachmentPledge } from '@/app/(pages)/_components/securityPledge/attachmentPledgeGate';
+import { buildFlightLogbookPdfBlob } from './flightLogbookDocument';
 
 export type FlightLogbookValues = {
   dateFlightTime: string;
@@ -127,6 +128,8 @@ export const FlightLogbookForm = forwardRef<FlightLogbookFormHandle, Props>(func
 ) {
   const [v, setV] = useState<FlightLogbookValues>(EMPTY);
   const [flKey, setFlKey] = useState<number | null>(null);
+  /** 저장 전 PDF 접수한 file_group_key — 저장 시 fl_key로 관리번호 채움(이미 키 있는 행은 서버에서 제외) */
+  const [pendingPdfGroupKeys, setPendingPdfGroupKeys] = useState<number[]>([]);
   const [downloading, setDownloading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -181,8 +184,34 @@ export const FlightLogbookForm = forwardRef<FlightLogbookFormHandle, Props>(func
   const handleDownload = async () => {
     if (downloading) return;
     setDownloading(true);
+    setNotice(null);
     try {
-      await downloadFlightLogbookDocument(v, { workUnitLabel: workUnitLabel || undefined });
+      const { blob, fileName } = await buildFlightLogbookPdfBlob(v, {
+        workUnitLabel: workUnitLabel || undefined,
+      });
+      const ab = await blob.arrayBuffer();
+      const bytes = new Uint8Array(ab);
+      const hasFlKey = flKey != null && Number.isFinite(flKey);
+      if (
+        requestAttachmentPledge({
+          mode: 'clientFile',
+          fileName,
+          tableName: 'work_unit',
+          tableKorName: '영상작업단위',
+          ...(hasFlKey ? { layerKey: String(flKey) } : {}),
+          bytes,
+          onSubmitted: hasFlKey
+            ? undefined
+            : ({ fileGroupKey }) => {
+                setPendingPdfGroupKeys((prev) =>
+                  prev.includes(fileGroupKey) ? prev : [...prev, fileGroupKey]
+                );
+              },
+        })
+      ) {
+        return;
+      }
+      setNotice('보안서약 화면을 열 수 없습니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.');
     } catch {
       setNotice('PDF 내려받기에 실패했습니다. 잠시 후 다시 시도해 주세요.');
     } finally {
@@ -211,7 +240,31 @@ export const FlightLogbookForm = forwardRef<FlightLogbookFormHandle, Props>(func
         },
       });
       const item = (data?.data ?? data)?.item as Record<string, unknown> | undefined;
-      if (item?.flKey != null) setFlKey(Number(item.flKey));
+      const savedFlKey =
+        item?.flKey != null && Number.isFinite(Number(item.flKey))
+          ? Number(item.flKey)
+          : flKey;
+      if (savedFlKey != null) setFlKey(savedFlKey);
+
+      if (
+        savedFlKey != null &&
+        pendingPdfGroupKeys.length > 0
+      ) {
+        try {
+          await call('', 'POST', {
+            service: 'dataRequestService',
+            action: 'fillDataRequestLayerKeyForGroups',
+            params: {
+              fileGroupKeys: pendingPdfGroupKeys,
+              layerKey: String(savedFlKey),
+            },
+          });
+          setPendingPdfGroupKeys([]);
+        } catch {
+          /* 기록부 저장은 성공 — 관리번호 후처리는 실패해도 저장 흐름 유지 */
+        }
+      }
+
       setNotice('비행기록부가 저장되었습니다.');
       onSaved?.();
     } catch (err) {

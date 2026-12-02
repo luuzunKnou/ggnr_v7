@@ -1,7 +1,8 @@
 'use client'
 
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { DismissableLayerBranch } from '@radix-ui/react-dismissable-layer'
 import { cn } from '@/lib/utils'
 
 type Props = {
@@ -14,11 +15,21 @@ type Props = {
   dataField?: string
   autoFocus?: boolean
   className?: string
+  /**
+   * 포털 목록 z-index. Dialog·플로팅(예: nestedDialog 10100) 안에서 쓸 때
+   * 모달보다 커야 옵션이 가려지지 않는다. 기본 200.
+   */
+  listZIndex?: number
 }
 
 /**
  * 포커스 시 기존 값을 select처럼 전체 표시, 입력 시 자동완성 필터.
  * 목록에 없는 값은 그대로 두고, 저장 후 options(명단 파생)에 반영된다.
+ *
+ * body 포털 목록은 Radix Dialog(modal) 아래서:
+ * - body pointer-events:none → 목록에 pointer-events:auto 필요
+ * - DismissableLayerBranch → 옵션 클릭이 Dialog 바깥 클릭으로 닫히지 않게
+ * - RemoveScroll → 휠을 목록 scrollTop으로 직접 반영
  */
 export function VillagePatrolSuggestInput({
   value,
@@ -29,10 +40,12 @@ export function VillagePatrolSuggestInput({
   dataField,
   autoFocus,
   className,
+  listZIndex = 200,
 }: Props) {
   const listId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
-  const listRef = useRef<HTMLUListElement>(null)
+  const listRef = useRef<HTMLUListElement | null>(null)
+  const wheelCleanupRef = useRef<(() => void) | null>(null)
   const [open, setOpen] = useState(false)
   const [mode, setMode] = useState<'all' | 'filter'>('all')
   const [hi, setHi] = useState(0)
@@ -52,6 +65,26 @@ export function VillagePatrolSuggestInput({
     setBox({ top: r.bottom + 2, left: r.left, width: Math.max(r.width, 120) })
   }
 
+  /** Dialog RemoveScroll이 body 포털 휠을 막으므로 마운트 시점에 직접 scrollTop 반영 */
+  const attachListWheel = useCallback((el: HTMLUListElement | null) => {
+    wheelCleanupRef.current?.()
+    wheelCleanupRef.current = null
+    listRef.current = el
+    if (!el) return
+
+    const onWheel = (e: WheelEvent) => {
+      if (el.scrollHeight <= el.clientHeight) return
+      e.preventDefault()
+      e.stopPropagation()
+      el.scrollTop += e.deltaY
+    }
+    // capture + non-passive: RemoveScroll(document bubble)보다 먼저 스크롤 적용
+    el.addEventListener('wheel', onWheel, { passive: false, capture: true })
+    wheelCleanupRef.current = () => {
+      el.removeEventListener('wheel', onWheel, { capture: true })
+    }
+  }, [])
+
   useLayoutEffect(() => {
     if (!open) return
     updateBox()
@@ -59,7 +92,12 @@ export function VillagePatrolSuggestInput({
 
   useEffect(() => {
     if (!open) return
-    const onScroll = () => updateBox()
+    const onScroll = (e: Event) => {
+      if (listRef.current && e.target instanceof Node && listRef.current.contains(e.target)) {
+        return
+      }
+      updateBox()
+    }
     window.addEventListener('scroll', onScroll, true)
     window.addEventListener('resize', onScroll)
     return () => {
@@ -82,6 +120,18 @@ export function VillagePatrolSuggestInput({
   useEffect(() => {
     setHi(0)
   }, [suggestions, open])
+
+  useEffect(() => {
+    if (open) return
+    attachListWheel(null)
+  }, [open, attachListWheel])
+
+  useEffect(() => {
+    return () => {
+      wheelCleanupRef.current?.()
+      wheelCleanupRef.current = null
+    }
+  }, [])
 
   const pick = (v: string) => {
     onChange(v)
@@ -155,38 +205,49 @@ export function VillagePatrolSuggestInput({
       />
       {open && box && typeof document !== 'undefined'
         ? createPortal(
-            <ul
-              ref={listRef}
-              id={listId}
-              role="listbox"
-              className="fixed z-[200] max-h-48 min-w-max overflow-auto rounded-md border border-border bg-popover py-1 text-xs text-popover-foreground shadow-md scrollbar-thin"
-              style={{ top: box.top, left: box.left, width: 'auto', minWidth: box.width }}
-            >
-              {suggestions.length === 0 ? (
-                <li className="whitespace-nowrap bg-chart-4/15 px-2.5 py-1.5 text-[11px] font-semibold text-chart-4">
-                  {value.trim() ? '새 값으로 저장됩니다' : '등록된 값 없음'}
-                </li>
-              ) : (
-                suggestions.map((opt, i) => (
-                  <li
-                    key={opt}
-                    role="option"
-                    aria-selected={i === hi}
-                    className={cn(
-                      'cursor-pointer truncate px-2.5 py-1.5 text-foreground',
-                      i === hi ? 'bg-muted text-foreground' : 'hover:bg-muted/50'
-                    )}
-                    onMouseEnter={() => setHi(i)}
-                    onMouseDown={(e) => {
-                      e.preventDefault()
-                      pick(opt)
-                    }}
-                  >
-                    {opt}
+            <DismissableLayerBranch asChild>
+              <ul
+                ref={attachListWheel}
+                id={listId}
+                role="listbox"
+                data-vp-suggest-list=""
+                className="pointer-events-auto fixed max-h-48 min-w-max overflow-auto overscroll-contain rounded-md border border-border bg-popover py-1 text-xs text-popover-foreground shadow-md scrollbar-thin"
+                style={{
+                  top: box.top,
+                  left: box.left,
+                  width: 'auto',
+                  minWidth: box.width,
+                  zIndex: listZIndex,
+                }}
+              >
+                {suggestions.length === 0 ? (
+                  <li className="whitespace-nowrap bg-chart-4/15 px-2.5 py-1.5 text-[11px] font-semibold text-chart-4">
+                    {value.trim() ? '새 값으로 저장됩니다' : '등록된 값 없음'}
                   </li>
-                ))
-              )}
-            </ul>,
+                ) : (
+                  suggestions.map((opt, i) => (
+                    <li
+                      key={`${opt}-${i}`}
+                      role="option"
+                      aria-selected={i === hi}
+                      className={cn(
+                        'cursor-pointer truncate px-2.5 py-1.5 text-foreground',
+                        i === hi ? 'bg-muted text-foreground' : 'hover:bg-muted/50'
+                      )}
+                      onMouseEnter={() => setHi(i)}
+                      onPointerDown={(e) => {
+                        // Dialog 바깥 포인터 차단·blur보다 먼저 선택 반영
+                        e.preventDefault()
+                        e.stopPropagation()
+                        pick(opt)
+                      }}
+                    >
+                      {opt}
+                    </li>
+                  ))
+                )}
+              </ul>
+            </DismissableLayerBranch>,
             document.body
           )
         : null}

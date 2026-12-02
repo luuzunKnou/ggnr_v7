@@ -152,8 +152,8 @@ type TableColumnDef =
       alignCenter?: boolean
       shapeType?: boolean
       share?: "read" | "write"
-      /** SHP/엑셀·첨부 다운로드 권한 */
-      downloadAuth?: "shp_excel" | "attachment"
+      /** SHP/엑셀·첨부 다운로드 권한(통합) */
+      downloadAuth?: "shp_excel"
       badge?: "schema" | "source"
     }
   | { id: string; label: string; width: string; kind: "style_legend" }
@@ -186,18 +186,10 @@ const TABLE_COLUMNS: TableColumnDef[] = [
   { id: "define_table_write_share", label: "쓰기", width: "70px", kind: "field", share: "write", alignCenter: true },
   {
     id: "define_table_shp_excel",
-    label: "SHP/엑셀",
+    label: "승인권한",
     width: "96px",
     kind: "field",
     downloadAuth: "shp_excel",
-    alignCenter: true,
-  },
-  {
-    id: "define_table_attachment",
-    label: "첨부파일",
-    width: "96px",
-    kind: "field",
-    downloadAuth: "attachment",
     alignCenter: true,
   },
   { id: "__layer_delete", label: "삭제", width: "56px", kind: "layer_delete" },
@@ -224,13 +216,10 @@ const SHARE_OPTIONS = [
 ] as const
 const SCHEMA_OPTIONS = ["layer", "public_layer"] as const
 
-function defaultDownloadAuthValue(
-  kind: "shp_excel" | "attachment",
-  raw: unknown
-): LayerDownloadAuthValue {
+function defaultDownloadAuthValue(raw: unknown): LayerDownloadAuthValue {
   const v = String(raw ?? "").trim()
   if (v) return normalizeLayerDownloadAuth(v)
-  return kind === "attachment" ? "none" : "auto"
+  return "auto"
 }
 
 const PAGE_SIZE = 50
@@ -549,11 +538,11 @@ export function LayerInfoManager({
     [config]
   )
 
-  /** 다운로드 권한: tables.json 반영 + DB layer_download_auth 동기화 */
+  /** 다운로드 권한: tables.json 반영 + DB layer_download_auth 동기화 (SHP/엑셀/첨부 통합) */
   const updateDownloadAuthCell = useCallback(
     async (
       tableIndex: number,
-      key: "define_table_shp_excel" | "define_table_attachment",
+      key: "define_table_shp_excel",
       value: LayerDownloadAuthValue
     ) => {
       if (!config) return
@@ -566,12 +555,11 @@ export function LayerInfoManager({
         String(row.define_table_schema ?? "layer").trim() === "public_layer"
           ? "public_layer"
           : "layer"
-      const field = key === "define_table_shp_excel" ? "shpExcel" : "attachment"
       try {
         const res = await call("", "POST", {
           service: "layerDownloadAuthService",
           action: "upsertLayerDownloadAuth",
-          params: { schema, tableName, field, value },
+          params: { schema, tableName, field: "shpExcel", value },
         })
         const data = res?.data ?? res
         if (!data?.success) {
@@ -2070,11 +2058,11 @@ export function LayerInfoManager({
                         </select>
                       ) : col.downloadAuth ? (
                         <select
-                          value={defaultDownloadAuthValue(col.downloadAuth, row[key])}
+                          value={defaultDownloadAuthValue(row[key])}
                           onChange={(e) => {
                             void updateDownloadAuthCell(
                               tableIdx,
-                              key as "define_table_shp_excel" | "define_table_attachment",
+                              "define_table_shp_excel",
                               normalizeLayerDownloadAuth(e.target.value)
                             )
                           }}
