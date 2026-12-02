@@ -11,10 +11,7 @@ export const LAYER_CLICK_DETAIL_BLOCKED_OPENED = [
   'wtlFacility',
   'wtlEquipment',
   // 공간분석은 관로·제수변·계량기 속성조회 허용 (차단하지 않음)
-  // 상·하수 공사대장 opened 키(consLedgerVariant) — 기존 플로팅은 유지, 신규만 막음
-  'constructionLedger',
-  'sewerConstructionLedger',
-  'wtlConstructionLedger',
+  // 공사대장은 메뉴가 열려 있어도 지도 클릭 속성 플로팅 허용 (차단 목록에 넣지 않음)
   'swlNetworkMap',
   'wtlComplaint',
   'wtlMemo',

@@ -55,9 +55,9 @@ function displayOrDash(value: string | undefined | null): string {
 
 function AttrRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="grid grid-cols-[96px_1fr] border-b border-slate-100 text-[11px] last:border-b-0">
-      <div className="bg-slate-50 px-2 py-1.5 font-medium text-slate-600">{label}</div>
-      <div className="break-words px-2 py-1.5 text-slate-800">{displayOrDash(value)}</div>
+    <div className="grid grid-cols-[96px_1fr] border-b border-border text-[11px] last:border-b-0">
+      <div className="bg-muted/50 px-2 py-1.5 font-medium text-muted-foreground">{label}</div>
+      <div className="break-words px-2 py-1.5 text-foreground">{displayOrDash(value)}</div>
     </div>
   )
 }
@@ -74,14 +74,14 @@ function AttrPairRow({
   rightValue: string
 }) {
   return (
-    <div className="grid grid-cols-2 border-b border-slate-100 text-[11px] last:border-b-0">
-      <div className="grid min-w-0 grid-cols-[96px_1fr] border-r border-slate-100">
-        <div className="bg-slate-50 px-2 py-1.5 font-medium text-slate-600">{leftLabel}</div>
-        <div className="break-words px-2 py-1.5 text-slate-800">{displayOrDash(leftValue)}</div>
+    <div className="grid grid-cols-2 border-b border-border text-[11px] last:border-b-0">
+      <div className="grid min-w-0 grid-cols-[96px_1fr] border-r border-border">
+        <div className="bg-muted/50 px-2 py-1.5 font-medium text-muted-foreground">{leftLabel}</div>
+        <div className="break-words px-2 py-1.5 text-foreground">{displayOrDash(leftValue)}</div>
       </div>
       <div className="grid min-w-0 grid-cols-[96px_1fr]">
-        <div className="bg-slate-50 px-2 py-1.5 font-medium text-slate-600">{rightLabel}</div>
-        <div className="break-words px-2 py-1.5 text-slate-800">{displayOrDash(rightValue)}</div>
+        <div className="bg-muted/50 px-2 py-1.5 font-medium text-muted-foreground">{rightLabel}</div>
+        <div className="break-words px-2 py-1.5 text-foreground">{displayOrDash(rightValue)}</div>
       </div>
     </div>
   )
@@ -201,15 +201,15 @@ function useConsDetailFields(tableName: string) {
 type Props = {
   work: WtlConsWork
   kind?: ConsLedgerKind
-  /** 급수구역 등 본표 아래 추가 블록 */
-  footer?: ReactNode
+  /** 급수구역 등 — 속성 표 위쪽 배치 */
+  header?: ReactNode
 }
 
 /**
  * 공사정보 속성 표 — defineLayer show_detail·idx·한글명 연동.
  * 사업비·날짜·감독관은 연속이면 2열 유지.
  */
-export function WtlConsWorkAttrTable({ work, kind = 'wtl', footer }: Props) {
+export function WtlConsWorkAttrTable({ work, kind = 'wtl', header }: Props) {
   const tableName = getConsLedgerVariant(kind).mainTable
   const { fields, loading } = useConsDetailFields(tableName)
 
@@ -221,9 +221,10 @@ export function WtlConsWorkAttrTable({ work, kind = 'wtl', footer }: Props) {
   }, [fields, work, loading])
 
   return (
-    <div className="overflow-hidden rounded border border-slate-200">
+    <div className="overflow-hidden rounded border border-border">
+      {header}
       {loading && blocks.length === 0 ? (
-        <p className="px-2 py-3 text-center text-[11px] text-slate-400">속성 불러오는 중…</p>
+        <p className="px-2 py-3 text-center text-[11px] text-muted-foreground">속성 불러오는 중…</p>
       ) : (
         blocks.map((block, index) =>
           block.type === 'pair' ? (
@@ -243,7 +244,6 @@ export function WtlConsWorkAttrTable({ work, kind = 'wtl', footer }: Props) {
           )
         )
       )}
-      {footer}
     </div>
   )
 }

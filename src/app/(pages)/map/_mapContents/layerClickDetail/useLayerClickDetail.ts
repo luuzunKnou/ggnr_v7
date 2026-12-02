@@ -11,6 +11,7 @@ import type {
   IdentifyLayerResult,
   IdentifyPopupState,
 } from '../../_mapComponents/hooks/useFeatureIdentify'
+import { isConsLedgerSoloTableName } from '@/lib/consLedgerVariant'
 import { extractDefineRowKeyValue } from '../../_mapComponents/standard/defineLayerRowUtils'
 import { MAP_CENTER_ANIMATE_EVENT } from '../../_mapComponents/config/mapAutoNavigation'
 import {
@@ -65,8 +66,12 @@ function flattenIdentifyHits(popup: IdentifyPopupState): LayerClickHit[] {
   const out: LayerClickHit[] = []
   ordered.forEach((layer: IdentifyLayerResult, li) => {
     const tableName = String(layer.tableName ?? '').trim()
-    const korName = String(layer.korName ?? '').trim() || tableName
     const physical = String(layer.physicalTable ?? '').trim()
+    // 공사대장_개별 — 레이어선택·상세 목록에서 제외
+    if (isConsLedgerSoloTableName(tableName) || isConsLedgerSoloTableName(physical)) {
+      return
+    }
+    const korName = String(layer.korName ?? '').trim() || tableName
     const fieldsTable = physical || tableName
     layer.features.forEach((feat: IdentifyFeatureItem, fi) => {
       const data =

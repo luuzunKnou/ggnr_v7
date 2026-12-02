@@ -104,7 +104,10 @@ export function matchProjectFilters(
       project.periodLabel.toLowerCase().includes(q) ||
       project.works.some(
         (w) =>
-          w.name.toLowerCase().includes(q) || w.location.toLowerCase().includes(q)
+          w.name.toLowerCase().includes(q) ||
+          w.location.toLowerCase().includes(q) ||
+          w.consCode.toLowerCase().includes(q) ||
+          w.company.toLowerCase().includes(q)
       )
     if (!hit) return false
   }
