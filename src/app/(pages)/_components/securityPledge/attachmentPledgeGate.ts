@@ -285,9 +285,9 @@ export function requestAttachmentPledge(req: AttachmentPledgeRequest): boolean {
           params: { tableName, schema },
         })
         const d = authRes?.data ?? authRes
-        const shpExcel =
-          d?.shpExcel ?? d?.data?.shpExcel ?? null
-        if (d?.success && shpExcel === 'none') {
+        const authType =
+          d?.authType ?? d?.data?.authType ?? d?.shpExcel ?? d?.data?.shpExcel ?? null
+        if (d?.success && authType === 'none') {
           await submitAttachmentPledgeNonePath(req, tableName, schema)
           return
         }

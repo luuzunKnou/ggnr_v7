@@ -3119,67 +3119,158 @@ const LAYER_DOWNLOAD_AUTH_SQL = `
 CREATE TABLE IF NOT EXISTS public.layer_download_auth (
   table_schema varchar NOT NULL,
   table_name varchar NOT NULL,
-  shp_excel varchar NOT NULL DEFAULT 'auto',
+  auth_type varchar NOT NULL DEFAULT 'auto',
+  auth_detail jsonb,
   updated_at timestamp NOT NULL DEFAULT now(),
   PRIMARY KEY (table_schema, table_name)
 );
-COMMENT ON TABLE public.layer_download_auth IS '레이어 다운로드 승인권한(SHP·엑셀·첨부)';
-COMMENT ON COLUMN public.layer_download_auth.table_schema IS '스키마(layer|public_layer)';
-COMMENT ON COLUMN public.layer_download_auth.table_name IS '테이블명';
-COMMENT ON COLUMN public.layer_download_auth.shp_excel IS 'SHP·엑셀·첨부 승인(auto|admin|team|none)';
-COMMENT ON COLUMN public.layer_download_auth.updated_at IS '수정시각';
 `;
 
-/** 레이어 다운로드 권한 테이블 확보 + 누락 컬럼 IF NOT EXISTS · 구 attachment 컬럼 제거 */
+/** 레이어 다운로드 권한 테이블 확보 — 멱등(RENAME 우선·재백필 금지·IF NOT EXISTS) */
 export async function ensureLayerDownloadAuthTable(
   result?: EnsureResult
 ): Promise<EnsureResult> {
   const out: EnsureResult = result ?? { created: [], moved: [], existed: [], errors: [] };
   const fq = 'public.layer_download_auth';
+  const ggnrEnv = (process.env.GGNR_ENV ?? '').trim().toLowerCase();
+
+  const safeExec = async (label: string, fn: () => Promise<void>) => {
+    try {
+      await fn();
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      out.errors.push(`${fq}.${label}: ${msg}`);
+    }
+  };
+
   try {
     const existed = await tableExists('public', 'layer_download_auth');
-    await db.execute(sql.raw(LAYER_DOWNLOAD_AUTH_SQL));
+    await safeExec('create', async () => {
+      await db.execute(sql.raw(LAYER_DOWNLOAD_AUTH_SQL));
+    });
     if (existed === 'BASE TABLE') out.existed.push(fq);
     else out.created.push(fq);
 
-    const cols: Array<{ name: string; ddl: string }> = [
-      { name: 'shp_excel', ddl: `varchar NOT NULL DEFAULT 'auto'` },
-      { name: 'updated_at', ddl: `timestamp NOT NULL DEFAULT now()` },
-    ];
-    for (const col of cols) {
-      if (await columnExists('public', 'layer_download_auth', col.name)) continue;
-      await db.execute(
-        sql.raw(
-          `ALTER TABLE public.layer_download_auth ADD COLUMN IF NOT EXISTS ${col.name} ${col.ddl}`
-        )
-      );
-      out.created.push(`${fq}.${col.name}`);
+    // auth_type 확보: shp만 → RENAME / 둘 다 없음 → ADD / auth 있음 → 스킵(재복사 금지)
+    const hasShp = await columnExists('public', 'layer_download_auth', 'shp_excel');
+    const hasAuth = await columnExists('public', 'layer_download_auth', 'auth_type');
+    if (hasShp && !hasAuth) {
+      await safeExec('rename_shp_excel', async () => {
+        await db.execute(
+          sql.raw(
+            `ALTER TABLE public.layer_download_auth RENAME COLUMN shp_excel TO auth_type`
+          )
+        );
+        out.moved.push(`${fq}.shp_excel->auth_type`);
+      });
+    } else if (!hasShp && !hasAuth) {
+      await safeExec('add_auth_type', async () => {
+        await db.execute(
+          sql.raw(
+            `ALTER TABLE public.layer_download_auth ADD COLUMN IF NOT EXISTS auth_type varchar NOT NULL DEFAULT 'auto'`
+          )
+        );
+        out.created.push(`${fq}.auth_type`);
+      });
     }
 
-    // 구 첨부 전용 권한 컬럼 제거 — dev DB만 (demo/prod는 수동·스크립트)
-    const ggnrEnv = (process.env.GGNR_ENV ?? '').trim().toLowerCase();
+    if (!(await columnExists('public', 'layer_download_auth', 'auth_detail'))) {
+      await safeExec('add_auth_detail', async () => {
+        await db.execute(
+          sql.raw(
+            `ALTER TABLE public.layer_download_auth ADD COLUMN IF NOT EXISTS auth_detail jsonb`
+          )
+        );
+        out.created.push(`${fq}.auth_detail`);
+      });
+    }
+
+    if (!(await columnExists('public', 'layer_download_auth', 'updated_at'))) {
+      await safeExec('add_updated_at', async () => {
+        await db.execute(
+          sql.raw(
+            `ALTER TABLE public.layer_download_auth ADD COLUMN IF NOT EXISTS updated_at timestamp NOT NULL DEFAULT now()`
+          )
+        );
+        out.created.push(`${fq}.updated_at`);
+      });
+    }
+
+    // 구 attachment 제거 — dig/demo
     if (
-      ggnrEnv === 'dev' &&
+      (ggnrEnv === 'dev' || ggnrEnv === 'demo') &&
       (await columnExists('public', 'layer_download_auth', 'attachment'))
     ) {
-      await db.execute(
-        sql.raw(`ALTER TABLE public.layer_download_auth DROP COLUMN IF EXISTS attachment`)
-      );
-      out.moved.push(`${fq}.attachment`);
+      await safeExec('drop_attachment', async () => {
+        await db.execute(
+          sql.raw(`ALTER TABLE public.layer_download_auth DROP COLUMN IF EXISTS attachment`)
+        );
+        out.moved.push(`${fq}.attachment`);
+      });
     }
 
-    // geometry_columns 기준 미등록 레이어 시드 (SHP·엑셀·첨부=auto)
-    await db.execute(
-      sql.raw(`
-        INSERT INTO public.layer_download_auth (table_schema, table_name, shp_excel, updated_at)
-        SELECT g.f_table_schema, g.f_table_name, 'auto', now()
-        FROM geometry_columns g
-        WHERE g.f_table_schema IN ('layer', 'public_layer')
-          AND g.f_table_name !~* '_bak[0-9]*$'
-          AND g.f_table_name !~* '^_(cmp_|sync_|rctmp_)'
-        ON CONFLICT (table_schema, table_name) DO NOTHING
-      `)
-    );
+    // 옛 shp_excel 정리 — dig/demo만 (prod는 방치)
+    if (
+      (ggnrEnv === 'dev' || ggnrEnv === 'demo') &&
+      (await columnExists('public', 'layer_download_auth', 'shp_excel'))
+    ) {
+      await safeExec('drop_shp_excel', async () => {
+        await db.execute(
+          sql.raw(`ALTER TABLE public.layer_download_auth DROP COLUMN IF EXISTS shp_excel`)
+        );
+        out.moved.push(`${fq}.shp_excel`);
+      });
+    }
+
+    await safeExec('comments', async () => {
+      await db.execute(
+        sql.raw(`COMMENT ON TABLE public.layer_download_auth IS '레이어 다운로드 승인권한(SHP·엑셀·첨부)'`)
+      );
+      await db.execute(
+        sql.raw(
+          `COMMENT ON COLUMN public.layer_download_auth.table_schema IS '스키마(layer|public_layer)'`
+        )
+      );
+      await db.execute(
+        sql.raw(`COMMENT ON COLUMN public.layer_download_auth.table_name IS '테이블명'`)
+      );
+      if (await columnExists('public', 'layer_download_auth', 'auth_type')) {
+        await db.execute(
+          sql.raw(
+            `COMMENT ON COLUMN public.layer_download_auth.auth_type IS '승인유형(auto|admin|team|none)'`
+          )
+        );
+      }
+      if (await columnExists('public', 'layer_download_auth', 'auth_detail')) {
+        await db.execute(
+          sql.raw(
+            `COMMENT ON COLUMN public.layer_download_auth.auth_detail IS 'team 시 승인 부서 ug_name 배열(jsonb)'`
+          )
+        );
+      }
+      if (await columnExists('public', 'layer_download_auth', 'updated_at')) {
+        await db.execute(
+          sql.raw(`COMMENT ON COLUMN public.layer_download_auth.updated_at IS '수정시각'`)
+        );
+      }
+    });
+
+    // geometry_columns 기준 미등록 레이어 시드
+    if (await columnExists('public', 'layer_download_auth', 'auth_type')) {
+      await safeExec('seed', async () => {
+        await db.execute(
+          sql.raw(`
+            INSERT INTO public.layer_download_auth (table_schema, table_name, auth_type, auth_detail, updated_at)
+            SELECT g.f_table_schema, g.f_table_name, 'auto', NULL, now()
+            FROM geometry_columns g
+            WHERE g.f_table_schema IN ('layer', 'public_layer')
+              AND g.f_table_name !~* '_bak[0-9]*$'
+              AND g.f_table_name !~* '^_(cmp_|sync_|rctmp_)'
+            ON CONFLICT (table_schema, table_name) DO NOTHING
+          `)
+        );
+      });
+    }
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     out.errors.push(`${fq}: ${msg}`);

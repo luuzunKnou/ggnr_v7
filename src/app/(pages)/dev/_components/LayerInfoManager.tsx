@@ -153,7 +153,7 @@ type TableColumnDef =
       shapeType?: boolean
       share?: "read" | "write"
       /** SHP/엑셀·첨부 다운로드 권한(통합) */
-      downloadAuth?: "shp_excel"
+      downloadAuth?: "auth_type"
       badge?: "schema" | "source"
     }
   | { id: string; label: string; width: string; kind: "style_legend" }
@@ -185,11 +185,11 @@ const TABLE_COLUMNS: TableColumnDef[] = [
   { id: "define_table_read_share", label: "읽기", width: "70px", kind: "field", share: "read", alignCenter: true },
   { id: "define_table_write_share", label: "쓰기", width: "70px", kind: "field", share: "write", alignCenter: true },
   {
-    id: "define_table_shp_excel",
+    id: "define_table_auth_type",
     label: "승인권한",
     width: "96px",
     kind: "field",
-    downloadAuth: "shp_excel",
+    downloadAuth: "auth_type",
     alignCenter: true,
   },
   { id: "__layer_delete", label: "삭제", width: "56px", kind: "layer_delete" },
@@ -542,7 +542,7 @@ export function LayerInfoManager({
   const updateDownloadAuthCell = useCallback(
     async (
       tableIndex: number,
-      key: "define_table_shp_excel",
+      key: "define_table_auth_type",
       value: LayerDownloadAuthValue
     ) => {
       if (!config) return
@@ -559,7 +559,7 @@ export function LayerInfoManager({
         const res = await call("", "POST", {
           service: "layerDownloadAuthService",
           action: "upsertLayerDownloadAuth",
-          params: { schema, tableName, field: "shpExcel", value },
+          params: { schema, tableName, authType: value, value },
         })
         const data = res?.data ?? res
         if (!data?.success) {
@@ -2062,7 +2062,7 @@ export function LayerInfoManager({
                           onChange={(e) => {
                             void updateDownloadAuthCell(
                               tableIdx,
-                              "define_table_shp_excel",
+                              "define_table_auth_type",
                               normalizeLayerDownloadAuth(e.target.value)
                             )
                           }}
