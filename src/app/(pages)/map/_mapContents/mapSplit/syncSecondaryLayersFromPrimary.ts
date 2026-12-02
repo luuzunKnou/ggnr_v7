@@ -59,7 +59,7 @@ export function syncSecondaryLayersFromPrimary(
 ): void {
   const secondaryByKey = new globalThis.Map<string, BaseLayer>();
   let secondaryService: BaseLayer | undefined;
-  let secondaryUfService: BaseLayer | undefined;
+  const secondaryUfByGeom = new globalThis.Map<string, BaseLayer>();
   for (const layer of secondary.getLayers().getArray()) {
     if (layer.get(MAP_SPLIT_MIRROR_TWIN)) continue;
     if (layer.get('serviceLayer')) {
@@ -67,7 +67,10 @@ export function syncSecondaryLayersFromPrimary(
       continue;
     }
     if (layer.get('undergroundFacilityServiceLayer')) {
-      secondaryUfService = layer;
+      const geom = String(layer.get('undergroundFacilityServiceGeom') ?? 'LINE')
+        .trim()
+        .toUpperCase() || 'LINE';
+      secondaryUfByGeom.set(geom, layer);
       continue;
     }
     const key = layerMatchKey(layer);
@@ -84,6 +87,10 @@ export function syncSecondaryLayersFromPrimary(
       continue;
     }
     if (pLayer.get('undergroundFacilityServiceLayer')) {
+      const geom = String(pLayer.get('undergroundFacilityServiceGeom') ?? 'LINE')
+        .trim()
+        .toUpperCase() || 'LINE';
+      const secondaryUfService = secondaryUfByGeom.get(geom);
       if (secondaryUfService) {
         copyVisibility(pLayer, secondaryUfService);
         const pSrc = (pLayer as Layer<Source>).getSource?.() as ParamsSource | null;

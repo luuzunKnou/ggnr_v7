@@ -22,8 +22,9 @@ import {
 import '../../../_mapComponents/config/projections'
 import { WORKSPACE } from '../../../_mapComponents/layerFactory/serviceLayerFactory'
 import {
-  findUndergroundFacilityServiceLayer,
+  findUndergroundFacilityServiceLayers,
   reapplyUndergroundFacilityServiceWms,
+  setUndergroundFacilityServiceShared,
   UNDERGROUND_FACILITY_LAYERS,
 } from '../../../_mapComponents/layerFactory/undergroundFacilityLayerFactory'
 import { useMapContext } from '../../../_mapComponents/MapContext'
@@ -423,8 +424,8 @@ export function useWtlNetworkMapLayer({
       for (const k of enabledLayerKeys) activeKeys.add(k)
     }
 
-    const serviceLayer = findUndergroundFacilityServiceLayer(map)
-    if (serviceLayer) {
+    const serviceLayers = findUndergroundFacilityServiceLayers(map)
+    if (serviceLayers.length > 0) {
       const searchByTable: Record<string, string> = {}
       for (const opt of UNDERGROUND_FACILITY_LAYERS) {
         const t = String(opt.tableName ?? '').trim()
@@ -435,10 +436,10 @@ export function useWtlNetworkMapLayer({
         if (!search || search === 'INCLUDE') continue
         searchByTable[t] = search
       }
-      serviceLayer.set('layerSearchCqlByTable', searchByTable)
+      setUndergroundFacilityServiceShared(map, 'layerSearchCqlByTable', searchByTable)
       reapplyUndergroundFacilityServiceWms(map)
       return () => {
-        serviceLayer.set('layerSearchCqlByTable', {})
+        setUndergroundFacilityServiceShared(map, 'layerSearchCqlByTable', {})
         reapplyUndergroundFacilityServiceWms(map)
       }
     }

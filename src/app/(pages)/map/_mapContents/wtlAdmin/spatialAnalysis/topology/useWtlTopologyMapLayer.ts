@@ -22,8 +22,10 @@ import {
 import { lonLatToView, useMapViewProjection } from './topoMapProjection'
 import {
   createUndergroundFacilityLayers,
-  findUndergroundFacilityServiceLayer,
+  findUndergroundFacilityServiceLayers,
   reapplyUndergroundFacilityServiceWms,
+  setUndergroundFacilityServiceShared,
+  unsetUndergroundFacilityServiceShared,
   UNDERGROUND_FACILITY_LAYERS,
 } from '../../../../_mapComponents/layerFactory/undergroundFacilityLayerFactory'
 import {
@@ -365,9 +367,9 @@ export function useWtlTopologyMapLayer({
     }
 
     // 본 지도 지하시설물 묶음 GetMap에서 동일 테이블만 잠시 제외(선택 상태는 유지)
-    const ufService = findUndergroundFacilityServiceLayer(map)
-    if (ufService) {
-      ufService.set('ufTempHideTables', [...wanted])
+    const ufServices = findUndergroundFacilityServiceLayers(map)
+    if (ufServices.length > 0) {
+      setUndergroundFacilityServiceShared(map, 'ufTempHideTables', [...wanted])
       reapplyUndergroundFacilityServiceWms(map)
     }
     // 레거시 테이블당 레이어는 투명 처리
@@ -388,8 +390,8 @@ export function useWtlTopologyMapLayer({
     return () => {
       cancelled = true
       layers.forEach((layer) => map.removeLayer(layer))
-      if (ufService) {
-        ufService.unset('ufTempHideTables')
+      if (ufServices.length > 0) {
+        unsetUndergroundFacilityServiceShared(map, 'ufTempHideTables')
         reapplyUndergroundFacilityServiceWms(map)
       }
       hidden.forEach((l) => {
