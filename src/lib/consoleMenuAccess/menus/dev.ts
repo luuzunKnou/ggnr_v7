@@ -35,8 +35,6 @@ export const DEV_CONSOLE_MENUS = [
   { id: 'userAccessStats', label: '사용자 접속현황' },
   { id: 'userMgmtHistory', label: '사용자 관리 이력' },
   { id: 'userPermHistory', label: '사용자 권한 관리 이력' },
-  { id: 'threeJs', label: 'ThreeJs' },
-  { id: 'cesium', label: 'Cesium' },
   { id: 'installManual', label: 'V7 설치' },
   { id: 'baseDataManual', label: '기초 데이터' },
 ] as const satisfies readonly ConsoleMenuDef[];
