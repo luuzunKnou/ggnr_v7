@@ -1,19 +1,19 @@
 'use client'
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { CalendarPlus, FileSpreadsheet, Search, X } from 'lucide-react'
+import { FileSpreadsheet, Search, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { LayerRowPanelButton } from '../../../_mapComponents/layerRowEdit/LayerRowPanelButton'
 import { SmallPublicCrudBar } from '../smallPublicUi'
 import {
   PLAN_DB_YEARS,
   planCellsOfRow,
+  planRowBizKey,
   planRowLocation,
   planSheetCellsOf,
   planSheetMid,
   planSheetValuesOf,
   sumPlanSheetCells,
-  type PlanDbPeriod,
   type PlanDbRow,
   type PlanQtyCost,
   type PlanSaveEntry,
@@ -33,11 +33,7 @@ type Props = {
   filter: SmallPublicPlanFilter
   onFilterChange: (patch: Partial<SmallPublicPlanFilter>) => void
   emdOptions: string[]
-  periods: PlanDbPeriod[]
-  planId: number | null
-  onPlanChange: (planId: number) => void
-  onRegisterPeriod: () => void
-  /** 선택한 연도구간의 시작연도 — 연차 머리글 */
+  /** 연차 머리글 시작연도(데이터 행의 start_year) */
   startYear: number
   rows: PlanDbRow[]
   all: PlanDbRow[]
@@ -170,7 +166,7 @@ function YearInputs({
   baselineYears,
   onYears,
 }: {
-  rowId: number
+  rowId: string
   years: PlanQtyCost[]
   formKey: number
   baselineYears?: PlanQtyCost[]
@@ -214,10 +210,6 @@ export function SmallPublicPlanSheet({
   filter,
   onFilterChange,
   emdOptions,
-  periods,
-  planId,
-  onPlanChange,
-  onRegisterPeriod,
   startYear,
   rows,
   all,
@@ -238,15 +230,19 @@ export function SmallPublicPlanSheet({
 
   const patchDraft = useCallback((r: PlanDbRow, patch: (cur: PlanSheetValues) => PlanSheetValues) => {
     setDrafts((prev) => {
-      const key = String(r.id)
+      const key = planRowBizKey(r)
       const existing = prev[key] ?? seedDraft(r)
       return { ...prev, [key]: { baseline: existing.baseline, current: patch(existing.current) } }
     })
   }, [])
 
   const cells = useMemo(
-    () => rows.map((r) => ({ r, c: cellsWithDraft(r, drafts[String(r.id)]), draft: drafts[String(r.id)] })),
-    [rows, drafts]
+    () =>
+      rows.map((r) => {
+        const key = planRowBizKey(r)
+        return { r, key, c: cellsWithDraft(r, drafts[key]), draft: drafts[key] }
+      }),
+    [rows, drafts],
   )
   /** 상단·행 중기 계 — 임시 입력 포함해 즉시 합산 */
   const total = useMemo(() => sumPlanSheetCells(cells.map((x) => x.c)), [cells])
@@ -258,7 +254,12 @@ export function SmallPublicPlanSheet({
 
   const commitSave = useCallback(async () => {
     const latest = draftsRef.current
-    const entries: PlanSaveEntry[] = Object.entries(latest).map(([id, d]) => ({ id: Number(id), ...d.current }))
+    const byKey = new Map(rows.map((r) => [planRowBizKey(r), r]))
+    const entries: PlanSaveEntry[] = Object.entries(latest).flatMap(([key, d]) => {
+      const row = byKey.get(key)
+      if (!row) return []
+      return [{ id: row.id, memberIds: row.memberIds, ...d.current }]
+    })
     if (entries.length === 0) {
       window.alert('저장할 변경이 없습니다.')
       return
@@ -272,7 +273,7 @@ export function SmallPublicPlanSheet({
     }
     setDrafts({})
     setFormKey((k) => k + 1)
-  }, [onSave])
+  }, [onSave, rows])
 
   const handleSave = () => {
     /* 포커스 중 입력도 계·저장에 포함 */
@@ -293,11 +294,7 @@ export function SmallPublicPlanSheet({
         <span className="text-[12px] font-semibold">정비계획</span>
         <span className="text-[11px] text-muted-foreground">중기 정비계획 명세서 (단위: m, 백만원, %)</span>
         <div className="ml-auto flex items-center gap-1.5">
-          <LayerRowPanelButton onClick={onRegisterPeriod} title="중기 연도구간 등록">
-            <CalendarPlus className="h-3 w-3 shrink-0" aria-hidden />
-            연도 등록
-          </LayerRowPanelButton>
-          <LayerRowPanelButton onClick={onExport} title="화면에서 선택한 연도구간·읍면 기준 엑셀">
+          <LayerRowPanelButton onClick={onExport} title="화면에서 선택한 읍면 기준 엑셀">
             <FileSpreadsheet className="h-3 w-3 shrink-0" aria-hidden />
             엑셀
           </LayerRowPanelButton>
@@ -327,19 +324,6 @@ export function SmallPublicPlanSheet({
             </option>
           ))}
         </select>
-        <select
-          className="standard-filter-select h-8 w-[8.5rem] max-w-none text-[11px]"
-          value={planId ?? ''}
-          onChange={(e) => onPlanChange(Number(e.target.value))}
-          aria-label="중기계획 연도"
-          disabled={periods.length === 0}
-        >
-          {periods.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.startYear}~{p.endYear}년
-            </option>
-          ))}
-        </select>
         <div className="relative w-56">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -347,7 +331,7 @@ export function SmallPublicPlanSheet({
             value={filter.keyword}
             onChange={(e) => onFilterChange({ keyword: e.target.value })}
             placeholder="시설명·리명 검색"
-            className="h-8 w-full rounded-md border border-border bg-background pl-8 pr-3 text-xs outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
+            className="h-8 w-full rounded-md border border-border bg-background pl-8 pr-3 text-xs outline-none placeholder:text-muted-foreground focus:border-primary/50 focus:ring-1 focus:ring-primary/25"
           />
         </div>
         <div className="ml-auto flex flex-wrap gap-x-4 text-[12px] text-muted-foreground">
@@ -450,16 +434,16 @@ export function SmallPublicPlanSheet({
                             ? '불러오는 중입니다.'
                             : loadError
                               ? `정비계획을 불러오지 못했습니다. (${loadError})`
-                              : '조건에 맞는 정비계획이 없습니다. 안전점검에서 이관하면 작성중으로 추가됩니다.'}
+                              : '조건에 맞는 정비계획이 없습니다. 안전점검에서 이관하면 추가됩니다.'}
                         </td>
                       </tr>
                     ) : (
-                      cells.map(({ r, c, draft }) => {
+                      cells.map(({ r, key, c, draft }) => {
                         const mid = planSheetMid(c.years)
                         const base = draft?.baseline
                         const cur = draft?.current
                         return (
-                          <tr key={r.id}>
+                          <tr key={key}>
                             <td className="truncate" title={r.consCode}>
                               {r.name}
                             </td>
@@ -467,7 +451,7 @@ export function SmallPublicPlanSheet({
                             <td className="num">{qtyText(c.totalQty)}</td>
                             <td className="num">{costText(c.totalCost)}</td>
                             <SheetNumInput
-                              inputKey={`done-q-${formKey}-${r.id}`}
+                              inputKey={`done-q-${formKey}-${key}`}
                               defaultValue={c.doneQty ? String(c.doneQty) : ''}
                               ariaLabel="정비된 사업량"
                               marked={Boolean(base && cur && isDirtyNum(cur.done.qty, base.done.qty))}
@@ -476,7 +460,7 @@ export function SmallPublicPlanSheet({
                               }
                             />
                             <SheetNumInput
-                              inputKey={`done-c-${formKey}-${r.id}`}
+                              inputKey={`done-c-${formKey}-${key}`}
                               defaultValue={c.doneCost ? String(c.doneCost) : ''}
                               ariaLabel="정비된 사업비(백만원)"
                               marked={Boolean(base && cur && isDirtyNum(cur.done.costMil, base.done.costMil))}
@@ -493,14 +477,14 @@ export function SmallPublicPlanSheet({
                               {rateText(c.midRate)}
                             </td>
                             <YearInputs
-                              rowId={r.id}
+                              rowId={key}
                               years={c.years}
                               formKey={formKey}
                               baselineYears={base?.midYears}
                               onYears={(next) => patchDraft(r, (d) => ({ ...d, midYears: next }))}
                             />
                             <SheetNumInput
-                              inputKey={`eff-p-${formKey}-${r.id}`}
+                              inputKey={`eff-p-${formKey}-${key}`}
                               defaultValue={c.people ? String(c.people) : ''}
                               ariaLabel="수혜자(명)"
                               marked={Boolean(base && cur && isDirtyNum(cur.effect.people, base.effect.people))}
@@ -509,7 +493,7 @@ export function SmallPublicPlanSheet({
                               }
                             />
                             <SheetNumInput
-                              inputKey={`eff-f-${formKey}-${r.id}`}
+                              inputKey={`eff-f-${formKey}-${key}`}
                               defaultValue={c.farmHa ? String(c.farmHa) : ''}
                               ariaLabel="농경지(ha)"
                               marked={Boolean(base && cur && isDirtyNum(cur.effect.farmHa, base.effect.farmHa))}
@@ -518,7 +502,7 @@ export function SmallPublicPlanSheet({
                               }
                             />
                             <SheetNumInput
-                              inputKey={`eff-b-${formKey}-${r.id}`}
+                              inputKey={`eff-b-${formKey}-${key}`}
                               defaultValue={c.buildings ? String(c.buildings) : ''}
                               ariaLabel="건물(동)"
                               marked={Boolean(
@@ -529,7 +513,7 @@ export function SmallPublicPlanSheet({
                               }
                             />
                             <SheetNumInput
-                              inputKey={`after-q-${formKey}-${r.id}`}
+                              inputKey={`after-q-${formKey}-${key}`}
                               defaultValue={c.afterQty ? String(c.afterQty) : ''}
                               ariaLabel="5개년 후 사업량"
                               marked={Boolean(base && cur && isDirtyNum(cur.after.qty, base.after.qty))}
@@ -538,7 +522,7 @@ export function SmallPublicPlanSheet({
                               }
                             />
                             <SheetNumInput
-                              inputKey={`after-c-${formKey}-${r.id}`}
+                              inputKey={`after-c-${formKey}-${key}`}
                               defaultValue={c.afterCost ? String(c.afterCost) : ''}
                               ariaLabel="5개년 후 사업비(백만원)"
                               marked={Boolean(base && cur && isDirtyNum(cur.after.costMil, base.after.costMil))}

@@ -67,9 +67,9 @@ export async function resolveLayerPhysicalRelName(schema: string, tableGuess: st
  * tables.json define_table_div_query를 SQL WHERE에 AND로 붙일 때 사용.
  * 관리자 설정값이지만 기본적인 인젝션 패턴만 차단.
  */
-export function sanitizeDefineLayerRowFilter(raw: string): string | null {
+export function sanitizeDefineLayerRowFilter(raw: string, maxLen = 800): string | null {
   const s = String(raw ?? '').trim();
-  if (!s || s.length > 800) return null;
+  if (!s || s.length > maxLen) return null;
   const probe = s.toLowerCase();
   if (
     /--|\/\*|\*\/|\bunion\b|\bselect\b|\binsert\b|\bupdate\b|\bdelete\b|\bdrop\b|\btruncate\b|\bexec\b|\binto\b\s+outfile\b/i.test(
@@ -99,6 +99,10 @@ async function getLayerListQueryParts(params: {
   spatialWkt?: string;
   spatialSrid?: number;
   rowFilter?: string;
+  /** 행 필터 최대 길이(기본 800). 여러 구간 IN 조건 등 엑셀 내보내기용 — 상한 30000 */
+  rowFilterMaxLen?: number;
+  /** true: 지오메트리 열을 SELECT 에서 제외(엑셀 내보내기 등 속성만 필요할 때) */
+  excludeGeom?: boolean;
 }): Promise<
   | { ok: true; parts: LayerListQueryParts }
   | { ok: false; empty?: true; error?: string }
@@ -115,7 +119,11 @@ async function getLayerListQueryParts(params: {
   const rawRowFilter = String(params?.rowFilter ?? '').trim();
   let rowFilterSql: string | null = null;
   if (rawRowFilter) {
-    rowFilterSql = sanitizeDefineLayerRowFilter(rawRowFilter);
+    const maxLen =
+      typeof params?.rowFilterMaxLen === 'number' && params.rowFilterMaxLen > 800
+        ? Math.min(params.rowFilterMaxLen, 30000)
+        : 800;
+    rowFilterSql = sanitizeDefineLayerRowFilter(rawRowFilter, maxLen);
     if (!rowFilterSql) return { ok: false, error: '유효하지 않은 행 필터입니다.' };
   }
 
@@ -155,6 +163,7 @@ async function getLayerListQueryParts(params: {
 
     const safeGeomCol = geomCol ? geomCol.replace(/"/g, '""') : '';
     const selectList = columns
+      .filter((c) => !(params?.excludeGeom && geomCol && c === geomCol))
       .map((c) => {
         if (geomCol && c === geomCol) {
           return `ST_AsGeoJSON(ST_Transform("${safeGeomCol}", 4326))::json AS "${safeGeomCol}"`;
@@ -231,6 +240,10 @@ export async function getTableData(params: {
   spatialSrid?: number;
   /** define 분할 레이어 등: AND (조건) */
   rowFilter?: string;
+  /** 행 필터 최대 길이(기본 800, 상한 30000) — 엑셀 내보내기용 */
+  rowFilterMaxLen?: number;
+  /** true: 지오메트리 열 제외 — 엑셀 내보내기용 */
+  excludeGeom?: boolean;
 } = { table: '' }) {
   const built = await getLayerListQueryParts(params);
   if (!built.ok) {

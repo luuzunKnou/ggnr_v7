@@ -1,5 +1,7 @@
 /** 자전거도로 프로토타입 — 목 데이터 (제공 이미지 기준) */
 
+import { applyMockMaintenance } from "./bikeRoadMaintenanceSeed";
+
 export type BikeRoadAttachment = {
   id: string;
   name: string;
@@ -17,6 +19,19 @@ export type BikeRoadHistoryItem = {
 
 /** 편측 중앙(C) · 양측 우측(R)/좌측(L) */
 export type BikeRoadSegmentSide = "C" | "R" | "L";
+
+/** 정비내역 표에서 직접 입력하는 항목 */
+export type BikeRoadMaintenanceKey =
+  | "category"
+  | "installSide"
+  | "boundaryPos"
+  | "priority"
+  | "goal"
+  | "safetyCheck"
+  | "history";
+
+/** 구간 1건의 정비내역 입력값 (비어 있으면 미입력) */
+export type BikeRoadSegmentMaintenance = Partial<Record<BikeRoadMaintenanceKey, string>>;
 
 export type BikeRoadSegment = {
   id: string;
@@ -46,6 +61,8 @@ export type BikeRoadSegment = {
   lineCoords?: [number, number][];
   /** 양측일 때 오프셋 원본 중심선 */
   centerLineCoords?: [number, number][];
+  /** 정비내역 표 입력값 */
+  maintenance?: BikeRoadSegmentMaintenance;
 };
 
 export type BikeRoadRoute = {
@@ -709,5 +726,6 @@ const BIKE_ROAD_MOCK_ROUTES_RAW: BikeRoadRoute[] = [
 ];
 
 /** 샘플 2건 — 구간 좌표·위치도(mock 폴더 *_location.png). 저장 시 같은 파일 갱신 */
-export const BIKE_ROAD_MOCK_ROUTES: BikeRoadRoute[] =
-  BIKE_ROAD_MOCK_ROUTES_RAW.map(assignMockSegmentCoords);
+export const BIKE_ROAD_MOCK_ROUTES: BikeRoadRoute[] = BIKE_ROAD_MOCK_ROUTES_RAW.map(
+  assignMockSegmentCoords
+).map(applyMockMaintenance);

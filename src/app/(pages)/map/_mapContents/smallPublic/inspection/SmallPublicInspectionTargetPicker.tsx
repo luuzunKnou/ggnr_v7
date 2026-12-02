@@ -89,7 +89,7 @@ export function SmallPublicInspectionTargetPickerModal({
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="시설명·읍면·리명"
-            className="h-8 w-full rounded-md border border-border bg-background pl-7 pr-2 text-xs outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
+            className="h-8 w-full rounded-md border border-border bg-background pl-7 pr-2 text-xs outline-none placeholder:text-muted-foreground focus:border-primary/50 focus:ring-1 focus:ring-primary/25"
           />
         </div>
       </div>

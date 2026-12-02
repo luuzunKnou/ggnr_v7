@@ -51,6 +51,8 @@ export type DataHistoryListItem = {
   keyValue: string;
   workType: DataHistoryWorkType;
   saveType?: string;
+  /** data_log.dl_contents — 변경 항목 요약 등 */
+  contents?: string;
   canDetail: boolean;
   /** 회차 묶음 키 (excel:… / shp:dh:…) */
   batchKey?: string | null;
@@ -770,6 +772,7 @@ function toListItem(row: RawDlRow): DataHistoryListItem | null {
     keyField: row.dl_key_field ?? '',
     keyValue: row.dl_key_value ?? '',
     workType,
+    contents: contents || undefined,
     canDetail: canDetailFor(workType),
     batchKey: String(row.dl_batch_key ?? '').trim() || null,
   };

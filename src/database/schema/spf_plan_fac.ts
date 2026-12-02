@@ -1,15 +1,20 @@
 import { bigserial, doublePrecision, integer, pgSchema, text } from 'drizzle-orm/pg-core';
 
 /**
- * 소규모 공공시설 — 정비계획 목록.
- * 시설명·위치는 cons_code → 유형별 후보지 조인.
+ * 소규모 공공시설 — 정비계획(단일 테이블).
+ * 소교량은 리 묶음 1행: cons_code·group_name = 통합시설명, sisul_name 비움.
  */
 const layer = pgSchema('layer');
 
 export const spfPlanFac = layer.table('spf_plan_fac', {
   id: bigserial('id', { mode: 'number' }).primaryKey(),
-  planId: integer('plan_id').notNull(),
   consCode: text('cons_code'),
+  facType: text('fac_type'),
+  sisulName: text('sisul_name'),
+  groupName: text('group_name'),
+  checkYear: integer('check_year'),
+  startYear: integer('start_year'),
+  endYear: integer('end_year'),
   finalRank: integer('final_rank'),
   workloadM: doublePrecision('workload_m'),
   costMil: doublePrecision('cost_mil'),
@@ -29,7 +34,6 @@ export const spfPlanFac = layer.table('spf_plan_fac', {
   effectPeople: text('effect_people'),
   effectFarmHa: text('effect_farm_ha'),
   effectBuilding: text('effect_building'),
-  status: text('status'),
 });
 
 export type SpfPlanFac = typeof spfPlanFac.$inferSelect;

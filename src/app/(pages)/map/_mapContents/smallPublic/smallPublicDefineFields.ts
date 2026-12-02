@@ -1,6 +1,6 @@
 /**
  * 소규모공공시설 후보지 — 유형 테이블 공통 필드 라벨(세천 defineLayer 기준).
- * 등급은 시설 필드가 아니라 안전점검(spf_check)에서만 표시한다.
+ * 등급은 시설 필드가 아니라 안전점검(시설 레이어 점검 행)에서만 표시한다.
  */
 
 export const SMALL_PUBLIC_FAC_LAYER = 'spf_creek'
@@ -30,6 +30,7 @@ export const SPF_FAC_FIELD_TO_ATTR: Record<string, string> = {
   ben_area: 'benefitArea',
   risk_date: 'riskDate',
   candidate: 'candidate',
+  len: 'length',
   lne: 'length',
   width: 'width',
   hight: 'height',
@@ -40,11 +41,17 @@ export const SPF_FAC_FIELD_TO_ATTR: Record<string, string> = {
 /** 시설 속성에서 빼는 키 — 등급은 점검만, 부모는 부속시설물 탭 */
 const FAC_ATTR_BLOCKLIST = new Set([
   'id',
+  'ogc_fid',
   'geom',
+  'deleted',
   'risk_rank',
   'risk_score',
   'surv_date',
   'surv_name',
+  'eval_date',
+  'eval_name',
+  'eval_rslt',
+  'eval_note',
   'parent_fac_id',
   'parent_cons_code',
   'parent_fac_name',

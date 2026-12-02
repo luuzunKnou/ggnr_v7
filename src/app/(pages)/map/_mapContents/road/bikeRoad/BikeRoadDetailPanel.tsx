@@ -95,8 +95,6 @@ type Props = {
   onDelete: (id: string) => void;
 };
 
-type BottomTab = "history" | "attachments";
-
 const actionBtn = "standard-detail-action-btn inline-flex h-7 items-center gap-1";
 const actionBtnPrimary =
   "inline-flex h-7 items-center gap-1 rounded border border-primary bg-primary px-2 text-[11px] font-medium text-white hover:bg-primary/90 disabled:opacity-50";
@@ -142,7 +140,7 @@ function AttachmentThumb({
         title={onPreview ? `${att.name} 미리보기` : att.name}
       >
         {isImage && att.url ? (
-          // eslint-disable-next-line @next/next/no-img-element -- 프로토타입 첨부 미리보기
+          // eslint-disable-next-line @next/next/no-img-element -- 프로토타입 현장사진 미리보기
           <img src={att.url} alt={att.name} className="h-full w-full object-cover" />
         ) : (
           <>
@@ -158,8 +156,8 @@ function AttachmentThumb({
           <button
             type="button"
             className="pointer-events-auto inline-flex h-6 w-6 items-center justify-center rounded-md bg-background text-destructive shadow-md ring-1 ring-border/80 hover:bg-destructive/10"
-            title="첨부 삭제"
-            aria-label="첨부 삭제"
+            title="현장사진 삭제"
+            aria-label="현장사진 삭제"
             onClick={(e) => {
               e.stopPropagation();
               onRemove(att.id);
@@ -250,7 +248,6 @@ export function BikeRoadDetailPanel({ route, onClose, onSave, onDelete }: Props)
       }));
     })();
   };
-  const [bottomTab, setBottomTab] = useState<BottomTab>("history");
   const [filePreview, setFilePreview] = useState<{
     items: ServiceFilePreviewItem[];
     index: number;
@@ -389,14 +386,6 @@ export function BikeRoadDetailPanel({ route, onClose, onSave, onDelete }: Props)
     [route.attachments]
   );
 
-  const historyNewestFirst = useMemo(
-    () =>
-      [...(route.history ?? [])].sort((a, b) =>
-        a.at < b.at ? 1 : a.at > b.at ? -1 : 0
-      ),
-    [route.history]
-  );
-
   useEffect(() => {
     setAttrsOpen(true);
     setFilePreview(null);
@@ -404,7 +393,6 @@ export function BikeRoadDetailPanel({ route, onClose, onSave, onDelete }: Props)
     setDraftSegments(route.segments.map((s) => ({ ...s })));
     setAttrEditing(isNewBikeRoadRouteId(route.id));
     setDrawModalOpen(false);
-    setBottomTab("history");
   }, [route.id]);
 
   const refillSegmentAddresses = (snapshot: BikeRoadSegment[]) => {
@@ -641,7 +629,7 @@ export function BikeRoadDetailPanel({ route, onClose, onSave, onDelete }: Props)
 
   const handleRemoveAttachment = (id: string) => {
     const target = route.attachments.find((a) => a.id === id);
-    const label = target?.name ?? "첨부";
+    const label = target?.name ?? "현장사진";
     if (!window.confirm(`«${label}»을(를) 삭제할까요?`)) return;
     const removed = route.attachments.find((a) => a.id === id);
     if (removed?.url?.startsWith("blob:")) {
@@ -729,34 +717,6 @@ export function BikeRoadDetailPanel({ route, onClose, onSave, onDelete }: Props)
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <section className="shrink-0 border-b border-border bg-background">
-          <div className="flex shrink-0 items-center gap-1 px-2 py-1.5">
-            <button
-              type="button"
-              onClick={() => setAttrsOpen((v) => !v)}
-              className="flex min-w-0 flex-1 items-center gap-1 text-left text-xs font-semibold text-foreground/90"
-            >
-              {attrsOpen ? (
-                <ChevronDown className="h-3.5 w-3.5 shrink-0" />
-              ) : (
-                <ChevronRight className="h-3.5 w-3.5 shrink-0" />
-              )}
-              속성정보
-            </button>
-          </div>
-          {attrsOpen ? (
-            <div className="max-h-[30vh] overflow-y-auto px-3 pb-2.5 scrollbar-hide">
-              <BikeRoadAttrTable
-                editing={attrEditing}
-                values={attrValues}
-                onChange={(key, value) =>
-                  setDraft((d) => ({ ...d, [key]: value }))
-                }
-              />
-            </div>
-          ) : null}
-        </section>
-
         <div className="shrink-0 bg-background">
           <BikeRoadSegmentListSection
             segments={displaySegments}
@@ -797,103 +757,37 @@ export function BikeRoadDetailPanel({ route, onClose, onSave, onDelete }: Props)
             </div>
 
             <div className="flex min-h-0 min-w-0 flex-col">
-              <div
-                className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border px-2"
-                role="tablist"
-                aria-label="정비내역·첨부"
-              >
+              <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border px-2">
                 <div className="flex min-w-0 items-stretch gap-0.5 self-stretch">
-                  {(
-                    [
-                      {
-                        id: "history" as const,
-                        label: `정비내역 (${historyNewestFirst.length})`,
-                      },
-                      {
-                        id: "attachments" as const,
-                        label: `첨부 (${route.attachments.length})`,
-                      },
-                    ] as const
-                  ).map((t) => {
-                    const active = bottomTab === t.id;
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => setBottomTab(t.id)}
-                        className={cn(
-                          "relative flex shrink-0 items-center px-2.5 text-[11px] font-medium transition-colors",
-                          active
-                            ? "text-primary"
-                            : "text-muted-foreground hover:text-foreground"
-                        )}
-                      >
-                        {t.label}
-                        {active ? (
-                          <span className="absolute inset-x-1 bottom-0 h-0.5 rounded-full bg-primary" />
-                        ) : null}
-                      </button>
-                    );
-                  })}
+                  <span className="relative flex shrink-0 items-center px-2.5 text-[11px] font-medium text-primary">
+                    현장사진 ({route.attachments.length})
+                    <span className="absolute inset-x-1 bottom-0 h-0.5 rounded-full bg-primary" />
+                  </span>
                 </div>
-                {bottomTab === "attachments" ? (
-                  <>
-                    <input
-                      ref={attachInputRef}
-                      type="file"
-                      multiple
-                      accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv"
-                      className="hidden"
-                      onChange={(e) => handleAddAttachments(e.target.files)}
-                    />
-                    <button
-                      type="button"
-                      className={cn(actionBtnPrimary, "shrink-0")}
-                      disabled={isNew}
-                      title={isNew ? "노선 등록 후 첨부할 수 있습니다" : "첨부 추가"}
-                      onClick={() => attachInputRef.current?.click()}
-                    >
-                      <Plus className="h-3 w-3" />
-                      첨부
-                    </button>
-                  </>
-                ) : null}
+                <input
+                  ref={attachInputRef}
+                  type="file"
+                  multiple
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => handleAddAttachments(e.target.files)}
+                />
+                <button
+                  type="button"
+                  className={cn(actionBtnPrimary, "shrink-0")}
+                  disabled={isNew}
+                  title={isNew ? "노선 등록 후 현장사진을 추가할 수 있습니다" : "현장사진 추가"}
+                  onClick={() => attachInputRef.current?.click()}
+                >
+                  <Plus className="h-3 w-3" />
+                  사진
+                </button>
               </div>
 
               <MapSideDetailScroll className="min-h-0 flex-1 overflow-auto px-2 py-2 text-xs">
-                {bottomTab === "history" ? (
-                  historyNewestFirst.length === 0 ? (
-                    <p className="py-6 text-center text-[11px] text-muted-foreground">
-                      정비내역이 없습니다.
-                    </p>
-                  ) : (
-                    <ul className="space-y-1.5">
-                      {historyNewestFirst.map((h) => (
-                        <li
-                          key={h.id}
-                          className="rounded border border-border bg-muted/20 px-2 py-1.5"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-medium text-foreground">
-                              {h.action}
-                            </span>
-                            <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
-                              {h.at}
-                            </span>
-                          </div>
-                          <p className="mt-0.5 text-[10px] text-muted-foreground">
-                            {h.user}
-                            {h.detail ? ` · ${h.detail}` : ""}
-                          </p>
-                        </li>
-                      ))}
-                    </ul>
-                  )
-                ) : route.attachments.length === 0 ? (
+                {route.attachments.length === 0 ? (
                   <p className="py-6 text-center text-[11px] text-muted-foreground">
-                    첨부파일이 없습니다.
+                    현장사진이 없습니다.
                   </p>
                 ) : (
                   <div className="grid grid-cols-3 gap-1.5">
@@ -923,6 +817,34 @@ export function BikeRoadDetailPanel({ route, onClose, onSave, onDelete }: Props)
             />
           ) : null}
         </div>
+
+        <section className="shrink-0 border-t border-border bg-background">
+          <div className="flex shrink-0 items-center gap-1 px-2 py-1.5">
+            <button
+              type="button"
+              onClick={() => setAttrsOpen((v) => !v)}
+              className="flex min-w-0 flex-1 items-center gap-1 text-left text-xs font-semibold text-foreground/90"
+            >
+              {attrsOpen ? (
+                <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+              )}
+              속성정보
+            </button>
+          </div>
+          {attrsOpen ? (
+            <div className="max-h-[30vh] overflow-y-auto px-3 pb-2.5 scrollbar-hide">
+              <BikeRoadAttrTable
+                editing={attrEditing}
+                values={attrValues}
+                onChange={(key, value) =>
+                  setDraft((d) => ({ ...d, [key]: value }))
+                }
+              />
+            </div>
+          ) : null}
+        </section>
       </div>
 
       <div className="flex shrink-0 items-center justify-end gap-1 border-t border-border bg-background px-3 py-2">

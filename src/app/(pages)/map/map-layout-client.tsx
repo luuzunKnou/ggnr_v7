@@ -33,13 +33,16 @@ import { RoadLedgerFacilityAttrModal } from "./_mapContents/road/roadLedger/Road
 import { RoadNetworkListPanel } from "./_mapContents/road/roadNetwork/RoadNetworkListPanel"
 import { RoadNetworkDetailPanel } from "./_mapContents/road/roadNetwork/RoadNetworkDetailPanel"
 import { clearRoadNetworkWmsLayers } from "./_mapContents/road/roadNetwork/roadNetworkMapSync"
-import { BikeRoadListPanel } from "./_mapContents/road/bikeRoad/BikeRoadListPanel"
+import { BikeRoadListPanel, type BikeRoadListView } from "./_mapContents/road/bikeRoad/BikeRoadListPanel"
 import { BikeRoadDetailPanel } from "./_mapContents/road/bikeRoad/BikeRoadDetailPanel"
+import { BikeRoadMaintenancePanel } from "./_mapContents/road/bikeRoad/BikeRoadMaintenancePanel"
 import { BikeRoadMapOverlay } from "./_mapContents/road/bikeRoad/BikeRoadMapOverlay"
+import { patchBikeRoadSegmentMaintenance } from "./_mapContents/road/bikeRoad/bikeRoadMaintenance"
 import {
   BIKE_ROAD_MOCK_ROUTES,
   createEmptyBikeRoadRoute,
   isNewBikeRoadRouteId,
+  type BikeRoadMaintenanceKey,
   type BikeRoadRoute,
 } from "./_mapContents/road/bikeRoad/bikeRoadMock"
 import { SafetyMapLayerPanel } from "./_mapContents/safty/safetyMap/SafetyMapLayerPanel"
@@ -1100,9 +1103,19 @@ function MapLayoutContent({
   const [bikeRoadRoutes, setBikeRoadRoutes] = useState<BikeRoadRoute[]>(() => [
     ...BIKE_ROAD_MOCK_ROUTES,
   ])
+  /** 목록 기준 — 노선(상세) / 정비내역(처음부터 상세 너비 표) */
+  const [bikeRoadView, setBikeRoadView] = useState<BikeRoadListView>("route")
   const bikeRoadSelectedRoute =
     bikeRoadRoutes.find((r) => r.id === bikeRoadSelectedId) ?? null
-  const bikeRoadDetailOpen = bikeRoadOpen && Boolean(bikeRoadSelectedRoute)
+  const bikeRoadMaintenanceOpen = bikeRoadOpen && bikeRoadView === "maintenance"
+  /** 정비내역 기준에서는 목록 패널 없이 표만 보인다 */
+  const bikeRoadListOpen = bikeRoadOpen && !bikeRoadMaintenanceOpen
+  /** 정비내역은 노선의 목록+상세를 합친 너비 */
+  const bikeRoadDetailPanelWidth = bikeRoadMaintenanceOpen
+    ? bikeRoadListWidth + bikeRoadDetailWidth
+    : bikeRoadDetailWidth
+  const bikeRoadDetailOpen =
+    bikeRoadOpen && (bikeRoadMaintenanceOpen || Boolean(bikeRoadSelectedRoute))
   const [safetyMapPanelWidth, setSafetyMapPanelWidth] = useState(SAFETY_MAP_PANEL_DEFAULT_WIDTH)
   const [safetyInfoPanelWidth, setSafetyInfoPanelWidth] = useState(SAFETY_INFO_PANEL_DEFAULT_WIDTH)
   const [safetyWaterPanelWidth, setSafetyWaterPanelWidth] = useState(SAFETY_WATER_PANEL_DEFAULT_WIDTH)
@@ -1263,8 +1276,8 @@ function MapLayoutContent({
     (roadLedgerDetailOpen ? roadLedgerDetailWidth : 0) +
     (roadNetworkOpen ? roadNetworkListWidth : 0) +
     (roadNetworkDetailOpen ? roadNetworkDetailWidth : 0) +
-    (bikeRoadOpen ? bikeRoadListWidth : 0) +
-    (bikeRoadDetailOpen ? bikeRoadDetailWidth : 0) +
+    (bikeRoadListOpen ? bikeRoadListWidth : 0) +
+    (bikeRoadDetailOpen ? bikeRoadDetailPanelWidth : 0) +
     (buildPublicLandOpen ? buildPublicLandPanelWidth : 0) +
     (buildPublicLandDetailOpen ? buildPublicLandDetailWidth : 0) +
     (roadUseLedgerOpen ? roadUseLedgerPanelWidth : 0) +
@@ -1380,9 +1393,9 @@ function MapLayoutContent({
   const bikeRoadListLeftPx =
     roadNetworkDetailLeftPx + (roadNetworkDetailOpen ? roadNetworkDetailWidth : 0)
   const bikeRoadDetailLeftPx =
-    bikeRoadListLeftPx + (bikeRoadOpen ? bikeRoadListWidth : 0)
+    bikeRoadListLeftPx + (bikeRoadListOpen ? bikeRoadListWidth : 0)
   const buildPublicLandPanelLeftPx =
-    bikeRoadDetailLeftPx + (bikeRoadDetailOpen ? bikeRoadDetailWidth : 0)
+    bikeRoadDetailLeftPx + (bikeRoadDetailOpen ? bikeRoadDetailPanelWidth : 0)
   const buildPublicLandDetailLeftPx =
     buildPublicLandPanelLeftPx + (buildPublicLandOpen ? buildPublicLandPanelWidth : 0)
   const roadUseLedgerPanelLeftPx =
@@ -2015,6 +2028,7 @@ function MapLayoutContent({
   const handleHideBikeRoad = () => {
     setBikeRoadRoutes((prev) => prev.filter((r) => !isNewBikeRoadRouteId(r.id)))
     setBikeRoadSelectedId(null)
+    setBikeRoadView("route")
     const next = openedWindows.filter((w) => w !== BIKE_ROAD_OPENED_KEY)
     setOpened(next)
   }
@@ -2023,8 +2037,28 @@ function MapLayoutContent({
     if (!bikeRoadOpen) {
       setBikeRoadRoutes((prev) => prev.filter((r) => !isNewBikeRoadRouteId(r.id)))
       setBikeRoadSelectedId(null)
+      setBikeRoadView("route")
     }
   }, [bikeRoadOpen])
+
+  /** 노선 ⇄ 정비내역 기준 전환 — 선택·작성 중 임시 노선은 비우고 시작 */
+  const handleChangeBikeRoadView = (view: BikeRoadListView) => {
+    setBikeRoadRoutes((prev) => prev.filter((r) => !isNewBikeRoadRouteId(r.id)))
+    setBikeRoadSelectedId(null)
+    setBikeRoadView(view)
+  }
+
+  /** 정비내역 표 칸 입력 — 노선 선택·상세는 건드리지 않고 구간 값만 갱신 */
+  const handleChangeBikeRoadMaintenance = (
+    routeId: string,
+    segmentId: string,
+    key: BikeRoadMaintenanceKey,
+    value: string
+  ) => {
+    setBikeRoadRoutes((prev) =>
+      patchBikeRoadSegmentMaintenance(prev, routeId, segmentId, key, value)
+    )
+  }
 
   const handleAddBikeRoad = () => {
     const draft = createEmptyBikeRoadRoute()
@@ -3080,7 +3114,7 @@ function MapLayoutContent({
             selectedId={bikeRoadSelectedId}
             routes={bikeRoadRoutes}
           />
-          {bikeRoadOpen && (
+          {bikeRoadListOpen && (
             <div className="pointer-events-auto flex h-full shrink-0 flex-col">
               <MapSideListPanel
                 width={bikeRoadListWidth}
@@ -3102,27 +3136,49 @@ function MapLayoutContent({
                   }}
                   onAdd={handleAddBikeRoad}
                   routes={bikeRoadRoutes}
+                  view={bikeRoadView}
+                  onChangeView={handleChangeBikeRoadView}
                 />
               </MapSideListPanel>
             </div>
           )}
-          {bikeRoadOpen && bikeRoadSelectedRoute && (
+          {bikeRoadDetailOpen && (
             <div className="pointer-events-auto flex h-full shrink-0 flex-col">
               <MapSideListPanel
-                width={bikeRoadDetailWidth}
-                minWidth={BIKE_ROAD_DETAIL_MIN_WIDTH}
-                maxWidth={BIKE_ROAD_DETAIL_MAX_WIDTH}
+                width={bikeRoadDetailPanelWidth}
+                minWidth={
+                  bikeRoadMaintenanceOpen
+                    ? BIKE_ROAD_LIST_MIN_WIDTH + BIKE_ROAD_DETAIL_MIN_WIDTH
+                    : BIKE_ROAD_DETAIL_MIN_WIDTH
+                }
+                maxWidth={
+                  bikeRoadMaintenanceOpen
+                    ? BIKE_ROAD_LIST_MAX_WIDTH + BIKE_ROAD_DETAIL_MAX_WIDTH
+                    : BIKE_ROAD_DETAIL_MAX_WIDTH
+                }
                 leftOffsetPx={bikeRoadDetailLeftPx}
-                onWidthChange={setBikeRoadDetailWidth}
+                onWidthChange={(w) =>
+                  setBikeRoadDetailWidth(bikeRoadMaintenanceOpen ? w - bikeRoadListWidth : w)
+                }
                 contentClassName="overflow-hidden"
                 serEng="bikeRoad"
               >
-                <BikeRoadDetailPanel
-                  route={bikeRoadSelectedRoute}
-                  onClose={() => setBikeRoadSelectedId(null)}
-                  onSave={handleSaveBikeRoad}
-                  onDelete={handleDeleteBikeRoad}
-                />
+                {bikeRoadMaintenanceOpen ? (
+                  <BikeRoadMaintenancePanel
+                    routes={bikeRoadRoutes}
+                    onChangeCell={handleChangeBikeRoadMaintenance}
+                    onShowRoutes={() => handleChangeBikeRoadView("route")}
+                    listWidthPx={bikeRoadListWidth}
+                    onClose={handleHideBikeRoad}
+                  />
+                ) : bikeRoadSelectedRoute ? (
+                  <BikeRoadDetailPanel
+                    route={bikeRoadSelectedRoute}
+                    onClose={() => setBikeRoadSelectedId(null)}
+                    onSave={handleSaveBikeRoad}
+                    onDelete={handleDeleteBikeRoad}
+                  />
+                ) : null}
               </MapSideListPanel>
             </div>
           )}

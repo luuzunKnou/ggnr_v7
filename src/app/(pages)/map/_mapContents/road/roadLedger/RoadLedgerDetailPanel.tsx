@@ -41,12 +41,7 @@ import {
   useServiceFileData,
 } from "../../../_mapComponents/standard/useServiceFileData";
 import {
-  formatRoadLedgerAttrValue,
-  formatRoadLedgerDsgdateDisplay,
   formatRoadLedgerDetailTitleParen,
-  formatRoadLedgerLenthWithUnit,
-  formatRoadLedgerNumericToken,
-  formatRoadLedgerRoadRankDisplay,
   pickRoadLedgerField,
   pickRoadLedgerOgcFid,
 } from "./roadLedgerFormat";
@@ -62,9 +57,15 @@ import {
 } from "./roadLedgerDocLayerMap";
 import {
   fetchRoadLedgerDefineFieldLabels,
-  resolveRoadLedgerFieldLabel,
 } from "./roadLedgerDefineFieldLabels";
 import { RoadLedgerFacilityListSection } from "./RoadLedgerFacilityListSection";
+import { RoadLedgerExcelDownload } from "./RoadLedgerExcelDownload";
+import {
+  buildRoadLedgerMasterEntries,
+  buildRoadLedgerOtherEntries,
+  PRIMARY_TABLE_ROWS,
+  primaryCellDisplay,
+} from "./roadLedgerMasterEntries";
 import dynamic from "next/dynamic";
 import type { RoadLedgerVideoItem } from "./RoadLedgerVideoViewer";
 
@@ -94,54 +95,9 @@ const DOC_ACTION_BUTTONS: { label: RoadLedgerDocButtonKey; icon: LucideIcon }[] 
 const DOC_ACTION_BUTTONS_PRIMARY = DOC_ACTION_BUTTONS.slice(0, 5);
 const DOC_ACTION_BUTTONS_REST = DOC_ACTION_BUTTONS.slice(5);
 
-/** 속성정보·표에 쓰는 필드(상세정보 접기에서 제외) */
-const PRIMARY_ATTR_KEYS = new Set([
-  "road_name",
-  "road_no",
-  "sect",
-  "road_rank",
-  "dsgdate",
-  "lenth",
-  "impopass",
-  "s_point",
-  "e_point",
-]);
-
-const PRIMARY_TABLE_ROWS: { field: string; label: string }[] = [
-  { field: "dsgdate", label: "노선지정(인정)일" },
-  { field: "lenth", label: "노선연장" },
-  { field: "sect", label: "구간" },
-  { field: "road_rank", label: "도로의종류" },
-  { field: "impopass", label: "주요 통과지" },
-  { field: "s_point", label: "위치_시점" },
-  { field: "e_point", label: "위치_종점" },
-];
-
 function str(v: unknown): string {
   if (v == null) return "";
   return String(v).trim();
-}
-
-function cellText(field: string, raw: unknown): string {
-  const t = formatRoadLedgerAttrValue(field, raw);
-  return t === "" ? "—" : t;
-}
-
-function primaryCellDisplay(field: string, raw: unknown, project?: string | null): string {
-  if (field === "dsgdate") {
-    return formatRoadLedgerDsgdateDisplay(raw);
-  }
-  if (field === "lenth") {
-    return formatRoadLedgerLenthWithUnit(raw);
-  }
-  if (field === "road_rank") {
-    return formatRoadLedgerRoadRankDisplay(raw, project);
-  }
-  if (field === "sect") {
-    const t = formatRoadLedgerNumericToken(raw);
-    return t === "" ? "—" : t;
-  }
-  return cellText(field, raw);
 }
 
 function DetailInfoRow({
@@ -567,18 +523,16 @@ export function RoadLedgerDetailPanel({ row, onClose }: Props) {
     };
   }, []);
 
-  const otherEntries = Object.entries(row)
-    .filter(([k]) => {
-      const lk = k.toLowerCase();
-      return lk !== "geom" && lk !== "geometry" && lk !== "the_geom" && lk !== "wkb_geometry" && lk !== "shape";
-    })
-    .filter(([k]) => !PRIMARY_ATTR_KEYS.has(k.toLowerCase()))
-    .map(([key, val]) => ({
-      fieldKey: key,
-      label: resolveRoadLedgerFieldLabel(detailFieldLabels, key),
-      value: cellText(key, val),
-    }))
-    .sort((a, b) => a.label.localeCompare(b.label, "ko"));
+  const otherEntries = useMemo(
+    () => buildRoadLedgerOtherEntries(row, detailFieldLabels),
+    [row, detailFieldLabels]
+  );
+
+  /** 엑셀 «구간속성» 시트용 — 속성정보 표(고정 항목) + 상세정보 항목 전체 */
+  const excelMasterEntries = useMemo(
+    () => buildRoadLedgerMasterEntries(row, detailFieldLabels, bootProject),
+    [row, detailFieldLabels, bootProject]
+  );
 
   return (
     <>
@@ -590,6 +544,11 @@ export function RoadLedgerDetailPanel({ row, onClose }: Props) {
             {titleParen ? <span className="font-medium text-muted-foreground"> {titleParen}</span> : null}
           </p>
         </div>
+        <RoadLedgerExcelDownload
+          rdid={rdid}
+          roadTitle={[roadName, titleParen].filter(Boolean).join(" ")}
+          masterEntries={excelMasterEntries}
+        />
         <button
           type="button"
           onClick={onClose}

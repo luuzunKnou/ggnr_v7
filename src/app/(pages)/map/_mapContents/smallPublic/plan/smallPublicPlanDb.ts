@@ -1,27 +1,30 @@
 /**
- * 정비계획 명세서 — layer.spf_plan_fac DB 행 모델·계산. 사업량 m, 사업비 백만원, 정비율 %.
- * DB에는 «정비된 부분»의 사업량·사업비 칸이 없어 전체 = 정비된 + 중기 + 5개년 후로 저장하고,
+ * 정비계획 명세서 — layer.spf_plan_fac 단일 테이블.
+ * 소교량은 DB에 시설별 행(동일 수치·통합시설명), 화면에서는 통합시설명으로 한 줄.
+ * DB에는 «정비된 부분» 칸이 없어 전체 = 정비된 + 중기 + 5개년 후로 저장하고,
  * 읽을 때 정비된 부분 = 전체 − 중기 − 5개년 후 로 되돌린다.
  */
 
 /** 중기 연차 수(1~5차년) */
 export const PLAN_DB_YEARS = 5
 
-export type PlanDbPeriod = { id: number; startYear: number; endYear: number }
-
 export type PlanQtyCost = { qty: number; costMil: number }
 
-/** 정비계획 목록 한 줄 — 시설명·위치는 관리번호(소교량은 묶음 관리번호)로 조회한 값 */
+/** 정비계획 목록 한 줄(화면 — 소교량 통합은 묶어서 1행) */
 export type PlanDbRow = {
   id: number
-  planId: number
+  /** 소교량 통합 시 같은 묶음의 모든 행 id (저장 시 일괄 반영) */
+  memberIds: number[]
   consCode: string
-  /** 소교량 리 묶음 여부 */
+  groupName: string
   isBridgeGroup: boolean
   name: string
   type: string
   emd: string
   ri: string
+  checkYear: number | null
+  startYear: number | null
+  endYear: number | null
   finalRank: number | null
   workloadM: number
   costMil: number
@@ -32,14 +35,32 @@ export type PlanDbRow = {
   buildings: number
 }
 
-/** 서버가 내려주는 명세서 데이터 — 연도구간 목록과 선택된 구간의 정비계획 목록 */
+/**
+ * 정비계획 업무 키 — 시설명|점검년도.
+ * 소교량은 DB·화면 모두 통합시설명 1행(시설명 칸 비움).
+ */
+export function planBizKey(
+  name: string | null | undefined,
+  checkYear: number | string | null | undefined,
+): string {
+  return `${String(name ?? '').trim()}|${checkYear == null || checkYear === '' ? '' : String(checkYear)}`
+}
+
+/** 행 표시용 업무 키 */
+export function planRowBizKey(
+  row: Pick<PlanDbRow, 'name' | 'checkYear' | 'groupName' | 'isBridgeGroup'>,
+): string {
+  const name = row.isBridgeGroup && row.groupName ? row.groupName : row.name
+  return planBizKey(name, row.checkYear)
+}
+
 export type PlanSheetPayload = {
-  plans: PlanDbPeriod[]
-  planId: number | null
+  /** 데이터에 있는 시작연도(연차 머리글). 없으면 1 */
+  startYear: number
+  endYear: number | null
   rows: PlanDbRow[]
 }
 
-/** 명세서에서 입력하는 값 묶음 */
 export type PlanSheetValues = {
   midYears: PlanQtyCost[]
   done: PlanQtyCost
@@ -47,9 +68,10 @@ export type PlanSheetValues = {
   effect: { people: number; farmHa: number; buildings: number }
 }
 
-/** 저장 요청 한 줄 */
 export type PlanSaveEntry = {
   id: number
+  /** 소교량 통합이면 같은 수치를 넣을 멤버 행 id */
+  memberIds?: number[]
   midYears: PlanQtyCost[]
   done: PlanQtyCost
   after: PlanQtyCost
@@ -73,7 +95,6 @@ export type PlanSheetCells = {
 
 const emptyYears = (): PlanQtyCost[] => Array.from({ length: PLAN_DB_YEARS }, () => ({ qty: 0, costMil: 0 }))
 
-/** DB 행 → 입력값. 정비된 부분은 전체에서 중기·5개년 후를 뺀 나머지(음수는 0) */
 export function planSheetValuesOf(row: PlanDbRow): PlanSheetValues {
   const midYears = emptyYears().map((_, i) => row.years[i] ?? { qty: 0, costMil: 0 })
   const mid = midYears.reduce((a, y) => ({ qty: a.qty + y.qty, costMil: a.costMil + y.costMil }), { qty: 0, costMil: 0 })
@@ -88,17 +109,14 @@ export function planSheetValuesOf(row: PlanDbRow): PlanSheetValues {
   }
 }
 
-/** 부동소수 오차 정리(소수 3자리) */
 function round(n: number): number {
   return Math.round(n * 1000) / 1000
 }
 
-/** 정비율(%) = 사업량 ÷ 전체 사업량 × 100, 소수 1자리 */
 export function planRate(qty: number, totalQty: number): number | null {
   return totalQty > 0 ? Math.round((qty / totalQty) * 1000) / 10 : null
 }
 
-/** 입력값 → 명세서 한 줄 계산(전체 = 정비된 + 중기 + 5개년 후) */
 export function planSheetCellsOf(v: PlanSheetValues): PlanSheetCells {
   const mid = planSheetMid(v.midYears)
   const totalQty = round(v.done.qty + mid.qty + v.after.qty)
@@ -123,12 +141,10 @@ export function planCellsOfRow(row: PlanDbRow): PlanSheetCells {
   return planSheetCellsOf(planSheetValuesOf(row))
 }
 
-/** 중기 계(1~5차년 합) */
 export function planSheetMid(years: PlanQtyCost[]): PlanQtyCost {
   return years.reduce((a, y) => ({ qty: a.qty + y.qty, costMil: a.costMil + y.costMil }), { qty: 0, costMil: 0 })
 }
 
-/** 여러 줄 합계(계) — 정비율은 합계 사업량으로 다시 계산 */
 export function sumPlanSheetCells(list: PlanSheetCells[]): PlanSheetCells {
   const s = list.reduce<PlanSheetCells>(
     (a, c) => ({
@@ -170,7 +186,6 @@ export function sumPlanSheetCells(list: PlanSheetCells[]): PlanSheetCells {
   }
 }
 
-/** 시설명·위치 칸 — 위치는 «읍면 리» */
 export function planRowLocation(row: PlanDbRow): string {
   return [row.emd, row.ri].filter(Boolean).join(' ')
 }

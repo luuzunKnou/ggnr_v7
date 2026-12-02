@@ -7,7 +7,6 @@ import fsSync from 'node:fs'
 import path from 'node:path'
 import iconv from 'iconv-lite'
 import { pool } from '@/database/db'
-import { ensureSpfReportExtras } from './ensureLayerAppTables'
 import { GGNR_DATA_PATHS } from '@/lib/ggnrDataPaths'
 import { withBasePath } from '@/lib/basePath'
 import {
@@ -23,6 +22,13 @@ import {
   spfTypeTableByName,
   spfTypeTableByType,
 } from '@/lib/smallPublicTypeTables'
+import {
+  spfCodesMatchingKeyword,
+  spfEmdCodeOf,
+  spfEmdMatchValues,
+  spfRiCodeOf,
+} from '@/lib/smallPublicEmdRiCode'
+import { loadSpfEmdRiCodes, spfEmdLabelServer, spfRiLabelServer } from '@/lib/smallPublicEmdRiServer'
 import { resolveGgnrDataDir, turbopackOpaquePath } from '@/lib/turbopackFsPath'
 import {
   SMALL_PUBLIC_CANDIDATES,
@@ -48,7 +54,6 @@ import {
 } from '@/app/(pages)/map/_mapContents/smallPublic/smallPublicClassForms'
 import type { SmallPublicCandidateResult } from '@/app/(pages)/map/_mapContents/smallPublic/smallPublicCandidateForms'
 import {
-  smallPublicReportTitle,
   type SmallPublicInspectionReport,
   type SmallPublicReportRow,
 } from '@/app/(pages)/map/_mapContents/smallPublic/inspection/smallPublicInspectionReport'
@@ -293,6 +298,14 @@ type FacDbRow = {
   hight: string | null
   parent_cons_code: string | null
   parent_fac_name: string | null
+  risk_rank?: string | null
+  risk_score?: number | string | null
+  surv_date?: string | null
+  surv_name?: string | null
+  eval_date?: string | null
+  eval_name?: string | null
+  eval_rslt?: string | null
+  eval_note?: string | null
   gj: { type?: string; coordinates?: unknown } | null
 }
 
@@ -310,17 +323,18 @@ function mapFacDbRow(r: FacDbRow): SmallPublicFacility {
     name: label,
     geomCode: String(r.shp_code ?? '').trim(),
     type,
-    emd: String(r.emd ?? '').trim(),
-    ri: String(r.ri ?? '').trim(),
+    /** DB 는 코드(또는 예전 한글명) — 화면은 코드표 한글명 */
+    emd: spfEmdLabelServer(r.emd),
+    ri: spfRiLabelServer(r.ri),
     address: String(r.address ?? '').trim(),
     startXy: String(r.start_xy ?? '').trim(),
     endXy: String(r.end_xy ?? '').trim(),
-    riskRank: '',
-    riskScore: '',
+    riskRank: String(r.risk_rank ?? '').trim(),
+    riskScore: r.risk_score != null && String(r.risk_score).trim() !== '' ? String(r.risk_score) : '',
     benefitArea: String(r.ben_area ?? '').trim(),
     riskDate: String(r.risk_date ?? '').trim(),
-    surveyDate: '',
-    surveyor: '',
+    surveyDate: String(r.surv_date ?? '').trim(),
+    surveyor: String(r.surv_name ?? '').trim(),
     candidate,
     length: String(r.lne ?? '').trim(),
     width: String(r.width ?? '').trim(),
@@ -387,19 +401,28 @@ export function stripInspectionPayloadForms(payload: SmallPublicSeedPayload): Sm
   }
 }
 
-/** 유형 6테이블 UNION — 목록·상세·지도 공통 */
+/**
+ * 유형 6테이블 UNION — SHP 업로드 레이어(ogc_fid·len·점검·평가 컬럼 포함).
+ * 옛 spf_check/spf_eval 조인 없이 시설 행만으로 목록·상세를 채운다.
+ */
 const FAC_UNION_SQL = SPF_TYPE_TABLES.map(
   (t) => `
   SELECT
     '${t.type}'::text AS type,
     '${t.table}'::text AS src_table,
-    id, cons_code, sisul_name, shp_code, emd, ri, address,
-    start_xy, end_xy, ben_area, risk_date, candidate, lne, width, hight,
-    parent_cons_code, parent_fac_name,
+    ogc_fid AS id,
+    cons_code, sisul_name, shp_code, emd, ri, address,
+    start_xy, end_xy, ben_area, risk_date, candidate,
+    len::text AS lne, width::text AS width, hight::text AS hight,
+    NULL::text AS parent_cons_code,
+    NULL::text AS parent_fac_name,
+    risk_rank, risk_score, surv_date, surv_name,
+    eval_date, eval_name, eval_rslt, eval_note,
     CASE WHEN geom IS NULL THEN NULL ELSE ST_X(ST_PointOnSurface(geom)) END AS x,
     CASE WHEN geom IS NULL THEN NULL ELSE ST_Y(ST_PointOnSurface(geom)) END AS y,
     CASE WHEN geom IS NULL THEN NULL ELSE ST_AsGeoJSON(geom)::json END AS gj
-  FROM layer.${t.table}`
+  FROM layer.${t.table}
+  WHERE COALESCE(deleted, false) IS NOT TRUE`
 ).join('\n  UNION ALL\n')
 
 const FAC_SELECT_SQL = `
@@ -408,12 +431,38 @@ const FAC_SELECT_SQL = `
   ) spf_fac_u
 `
 
+/** 시설 식별키 — 관리번호 우선, 없으면 시설명 (누적 행을 한 시설로 묶음) */
+const FAC_GROUP_KEY_EXPR = `COALESCE(NULLIF(btrim(cons_code), ''), NULLIF(btrim(sisul_name), ''), id::text)`
+
+/** 점검일 연도 내림차순 (빈 값 맨 뒤) */
+const FAC_SURV_ORDER = `NULLIF(btrim(COALESCE(surv_date::text, '')), '') DESC NULLS LAST, id DESC`
+
+/**
+ * 현황용 — 시설(관리번호·시설명)당 안전점검일이 가장 늦은 행 1건.
+ * 점검·평가 이력은 FAC_UNION_SQL 전체에서 같은 키로 조회한다.
+ */
+const FAC_LATEST_SQL = `
+  SELECT * FROM (
+    SELECT DISTINCT ON (${FAC_GROUP_KEY_EXPR}) *
+    FROM (
+      ${FAC_UNION_SQL}
+    ) spf_fac_all
+    ORDER BY ${FAC_GROUP_KEY_EXPR}, ${FAC_SURV_ORDER}
+  ) spf_fac_latest
+`
+
+function survYearOf(date: string | null | undefined): string {
+  const s = String(date ?? '').trim()
+  const m = s.match(/(\d{4})/)
+  return m?.[1] ?? ''
+}
+
 async function fetchFacilityByUiId(facilityId: string): Promise<SmallPublicFacility | null> {
   const parsed = parseSpfFacilityUiId(facilityId)
   if (!parsed) return null
   if (parsed.kind === 'cons') {
     const res = await pool.query<FacDbRow>(
-      `${FAC_SELECT_SQL} WHERE cons_code = $1 LIMIT 1`,
+      `${FAC_LATEST_SQL} WHERE cons_code = $1 LIMIT 1`,
       [parsed.consCode]
     )
     return res.rows[0] ? mapFacDbRow(res.rows[0]) : null
@@ -425,17 +474,90 @@ async function fetchFacilityByUiId(facilityId: string): Promise<SmallPublicFacil
     SELECT
       '${meta.type}'::text AS type,
       '${meta.table}'::text AS src_table,
-      id, cons_code, sisul_name, shp_code, emd, ri, address,
-      start_xy, end_xy, ben_area, risk_date, candidate, lne, width, hight,
-      parent_cons_code, parent_fac_name,
+      ogc_fid AS id, cons_code, sisul_name, shp_code, emd, ri, address,
+      start_xy, end_xy, ben_area, risk_date, candidate,
+      len::text AS lne, width::text AS width, hight::text AS hight,
+      NULL::text AS parent_cons_code, NULL::text AS parent_fac_name,
+      risk_rank, risk_score, surv_date, surv_name,
+      eval_date, eval_name, eval_rslt, eval_note,
       CASE WHEN geom IS NULL THEN NULL ELSE ST_AsGeoJSON(geom)::json END AS gj
     FROM layer.${meta.table}
-    WHERE id = $1
+    WHERE ogc_fid = $1
     LIMIT 1
   `,
     [parsed.localId]
   )
   return res.rows[0] ? mapFacDbRow(res.rows[0]) : null
+}
+
+/** 같은 시설의 누적 행(연도별) — 점검·평가 이력 */
+async function fetchFacilityHistoryRows(facility: SmallPublicFacility): Promise<FacDbRow[]> {
+  const cons = facility.mngNo && !facility.mngNo.startsWith('excl:') ? facility.mngNo : ''
+  const name = String(facility.name ?? '').trim()
+  const type = String(facility.type ?? '').trim()
+  if (cons) {
+    const res = await pool.query<FacDbRow>(
+      `
+      ${FAC_SELECT_SQL}
+      WHERE cons_code = $1
+         OR (NULLIF(btrim(sisul_name), '') = $2 AND type = $3)
+      ORDER BY ${FAC_SURV_ORDER}
+      `,
+      [cons, name || null, type || null]
+    )
+    return res.rows
+  }
+  if (name && type) {
+    const res = await pool.query<FacDbRow>(
+      `
+      ${FAC_SELECT_SQL}
+      WHERE NULLIF(btrim(sisul_name), '') = $1 AND type = $2
+      ORDER BY ${FAC_SURV_ORDER}
+      `,
+      [name, type]
+    )
+    return res.rows
+  }
+  return []
+}
+
+function mapLayerRowToInspection(r: FacDbRow, facilityId: string): SmallPublicInspection | null {
+  const date = String(r.surv_date ?? '').trim()
+  if (!date) return null
+  const f = mapFacDbRow(r)
+  const score = Number(r.risk_score)
+  return {
+    id: `insp-layer-${r.src_table}-${r.id}`,
+    facilityId,
+    date,
+    inspector: String(r.surv_name ?? '').trim(),
+    score: Number.isFinite(score) ? score : 0,
+    grade: gradeFromCheck(f.type, r.risk_rank, Number.isFinite(score) ? score : 0),
+    classResult: asClass(String(r.candidate ?? '')),
+    classEval: null,
+    reportId: '',
+    remark: '',
+    form: SLIM_CHECK_FORM,
+    values: EMPTY_CHECK_VALUES,
+    file: null,
+    classFile: null,
+  }
+}
+
+function mapLayerRowToEval(r: FacDbRow, facilityId: string): SmallPublicCandidateEval | null {
+  const date = String(r.eval_date ?? '').trim()
+  const resultRaw = String(r.eval_rslt ?? '').trim()
+  if (!date && !resultRaw) return null
+  const result: SmallPublicCandidateResult = resultRaw.includes('제외') ? '선정제외' : '선정'
+  return {
+    id: `eval-layer-${r.src_table}-${r.id}`,
+    facilityId,
+    date: date || '1970-01-01',
+    evaluator: String(r.eval_name ?? '').trim(),
+    result,
+    remark: String(r.eval_note ?? '').trim(),
+    file: null,
+  }
 }
 
 function classifyAttachment(fileName: string): {
@@ -1162,107 +1284,52 @@ export async function loadFromDb(): Promise<SmallPublicSeedPayload | null> {
     ORDER BY cons_code NULLS LAST, id
   `)
 
-  const checkRes = await pool.query<CheckDbRow>(`
-    SELECT id, cons_code, report_id, risk_score, surv_date, surv_name, risk_rank, candidate, remark
-    FROM layer.spf_check
-    ORDER BY surv_date DESC NULLS LAST, id DESC
-  `)
-
-  const reportRes = await pool.query<{
-    id: number
-    year: number
-    write_date: string | null
-    title: string | null
-    agency: string | null
-    author: string | null
-    target_count: number | null
-  }>(`
-    SELECT id, year, write_date, title, agency, author, target_count
-    FROM layer.spf_report
-    ORDER BY year DESC, id DESC
-  `)
-
-  const evalRes = await pool.query<{
-    id: number
-    cons_code: string | null
-    eval_date: string | null
-    evaluator: string | null
-    result: string | null
-    remark: string | null
-  }>(`
-    SELECT id, cons_code, eval_date, evaluator, result, remark
-    FROM layer.spf_eval
-    ORDER BY eval_date DESC NULLS LAST, id DESC
-  `).catch(() => ({ rows: [] as Array<{
-    id: number
-    cons_code: string | null
-    eval_date: string | null
-    evaluator: string | null
-    result: string | null
-    remark: string | null
-  }> }))
-
   const facilities: SmallPublicFacility[] = facRes.rows.map(mapFacDbRow)
   const facById = new Map(facilities.map((f) => [f.id, f]))
-  const inspections: SmallPublicInspection[] = checkRes.rows.map((c) => mapCheckDbRowSlim(c, facById))
 
-  const candidateEvals: SmallPublicCandidateEval[] = evalRes.rows.map((e) => {
-    const facilityId = String(e.cons_code ?? '').trim()
-    const resultRaw = String(e.result ?? '').trim()
-    const result: SmallPublicCandidateResult = resultRaw.includes('제외') ? '선정제외' : '선정'
-    return {
-      id: String(e.id),
-      facilityId,
-      date: String(e.eval_date ?? '').trim() || '1970-01-01',
-      evaluator: String(e.evaluator ?? '').trim(),
-      result,
-      remark: String(e.remark ?? '').trim(),
-      file: null,
-    }
-  })
+  /** 점검·평가는 시설 레이어 컬럼에서 구성 (spf_check/spf_eval 테이블 미사용) */
+  const inspections: SmallPublicInspection[] = facRes.rows
+    .filter((r) => String(r.surv_date ?? '').trim() !== '')
+    .map((r) => {
+      const f = mapFacDbRow(r)
+      const score = Number(r.risk_score)
+      return {
+        id: `insp-${f.id}`,
+        facilityId: f.id,
+        date: String(r.surv_date ?? '').trim() || '1970-01-01',
+        inspector: String(r.surv_name ?? '').trim(),
+        score: Number.isFinite(score) ? score : 0,
+        grade: gradeFromCheck(f.type, r.risk_rank, Number.isFinite(score) ? score : 0),
+        classResult: asClass(String(r.candidate ?? '')),
+        classEval: null,
+        reportId: '',
+        remark: '',
+        form: SLIM_CHECK_FORM,
+        values: EMPTY_CHECK_VALUES,
+        file: null,
+        classFile: null,
+      }
+    })
 
-  const reports: SmallPublicInspectionReport[] = reportRes.rows.map((r) => {
-    const reportId = String(r.id)
-    const year = Number(r.year)
-    const baseDate = String(r.write_date ?? '').trim() || `${year}-12-31`
-    const rows: SmallPublicReportRow[] = inspections
-      .filter((i) => i.reportId === reportId)
-      .map((i) => {
-        const f = facById.get(i.facilityId)
-        if (!f) return null
-        return {
-          facilityId: f.id,
-          mngNo: f.mngNo,
-          name: f.name,
-          type: f.type,
-          emd: f.emd,
-          ri: f.ri,
-          address: f.address,
-          spec: specText(f),
-          prevClass: asCandidate(i.classResult),
-          prevDate: i.date,
-        } satisfies SmallPublicReportRow
-      })
-      .filter((x): x is SmallPublicReportRow => x != null)
-      .sort(
-        (a, b) =>
-          a.emd.localeCompare(b.emd, 'ko') ||
-          a.type.localeCompare(b.type, 'ko') ||
-          a.name.localeCompare(b.name, 'ko')
-      )
-    return {
-      id: reportId,
-      year,
-      baseDate,
-      title: String(r.title ?? '').trim() || smallPublicReportTitle(year),
-      agency: String(r.agency ?? '').trim(),
-      author: String(r.author ?? '').trim(),
-      summary: '',
-      createdAt: `${baseDate}T00:00:00`,
-      rows,
-      sample: false,
-    }
-  })
+  const candidateEvals: SmallPublicCandidateEval[] = facRes.rows
+    .filter((r) => String(r.eval_date ?? '').trim() !== '' || String(r.eval_rslt ?? '').trim() !== '')
+    .map((r) => {
+      const facilityId = String(r.cons_code ?? '').trim()
+      const resultRaw = String(r.eval_rslt ?? '').trim()
+      const result: SmallPublicCandidateResult = resultRaw.includes('제외') ? '선정제외' : '선정'
+      return {
+        id: `eval-${facilityId || r.id}`,
+        facilityId,
+        date: String(r.eval_date ?? '').trim() || '1970-01-01',
+        evaluator: String(r.eval_name ?? '').trim(),
+        result,
+        remark: String(r.eval_note ?? '').trim(),
+        file: null,
+      }
+    })
+
+  /** 안전점검 보고서는 별도 테이블 없이 화면에서 작성·개요·리스트를 구성 (미점검도 인터페이스) */
+  const reports: SmallPublicInspectionReport[] = []
 
   return {
     facilities,
@@ -1344,8 +1411,8 @@ function mapListDbRow(r: {
     mngNo,
     name: String(r.sisul_name ?? '').trim() || mngNo || '이름없음',
     type,
-    emd: String(r.emd ?? '').trim(),
-    ri: String(r.ri ?? '').trim(),
+    emd: spfEmdLabelServer(r.emd),
+    ri: spfRiLabelServer(r.ri),
     candidate: asCandidate(r.candidate || ''),
     x: r.x != null && Number.isFinite(Number(r.x)) ? round2(Number(r.x)) : null,
     y: r.y != null && Number.isFinite(Number(r.y)) ? round2(Number(r.y)) : null,
@@ -1366,11 +1433,28 @@ function emdOptionsSql(): string {
   ).join('\nUNION\n')
 }
 
-/** 화면 구분 = 평가제외 → 제외, 아니면 최근점검 구분, 없으면 시설 candidate */
+/** 읍면 필터 목록 — 저장값(코드·예전 한글명)을 한글명으로 바꿔 중복 제거 */
+function emdOptionLabels(rows: { emd: string }[]): string[] {
+  const labels = new Set<string>()
+  for (const r of rows) {
+    const label = spfEmdLabelServer(r.emd)
+    if (label) labels.add(label)
+  }
+  return [...labels].sort((a, b) => a.localeCompare(b, 'ko'))
+}
+
+/**
+ * 읍면·리 필터 where — 화면은 한글명, DB 는 코드(또는 예전 한글명)라 둘 다 맞춘다.
+ * 리는 선택한 읍면 소속만(같은 이름의 리 구분).
+ */
+function addEmdWhere(add: (sqlFrag: string, value: unknown) => void, emd: string): void {
+  if (emd) add('f.emd = ANY(?::text[])', spfEmdMatchValues(loadSpfEmdRiCodes(), emd))
+}
+
+/** 화면 구분 = 후보지선정제외 → 제외, 아니면 시설 candidate(SHP 구분) */
 const FAC_LIST_DISPLAY_CLASS_EXPR = `
   CASE
-    WHEN e.result IS NOT NULL AND e.result LIKE '%제외%' THEN '제외'
-    WHEN c.candidate IS NOT NULL AND btrim(c.candidate::text) <> '' THEN btrim(c.candidate::text)
+    WHEN f.eval_rslt IS NOT NULL AND f.eval_rslt::text LIKE '%제외%' THEN '제외'
     ELSE COALESCE(NULLIF(btrim(COALESCE(f.candidate::text, '')), ''), '일반')
   END`
 
@@ -1391,39 +1475,33 @@ function buildFacListFilter(params?: {
     where.push(sqlFrag.replace('?', `$${args.length}`))
   }
   if (type) add('f.type = ?', type)
-  if (emd) add('f.emd = ?', emd)
+  addEmdWhere(add, emd)
   if (keyword) {
     args.push(`%${keyword}%`)
     const p = `$${args.length}`
+    /** 코드로 저장된 읍면·리는 한글명 키워드를 코드로 바꿔 함께 찾는다 */
+    const codes = loadSpfEmdRiCodes()
+    args.push(spfCodesMatchingKeyword(codes.emd, keyword))
+    const emdHit = `$${args.length}`
+    args.push(spfCodesMatchingKeyword(codes.ri, keyword))
+    const riHit = `$${args.length}`
     /** 레이어설정 show_search + 관리번호(매핑키) */
     where.push(
-      `(f.sisul_name ILIKE ${p} OR f.cons_code ILIKE ${p} OR COALESCE(f.ri,'') ILIKE ${p} OR COALESCE(f.emd,'') ILIKE ${p} OR COALESCE(f.address,'') ILIKE ${p} OR COALESCE(f.ben_area,'') ILIKE ${p} OR COALESCE(f.risk_date,'') ILIKE ${p})`
+      `(f.sisul_name ILIKE ${p} OR f.cons_code ILIKE ${p} OR COALESCE(f.ri,'') ILIKE ${p} OR COALESCE(f.emd,'') ILIKE ${p} OR f.emd = ANY(${emdHit}::text[]) OR f.ri = ANY(${riHit}::text[]) OR COALESCE(f.address,'') ILIKE ${p} OR COALESCE(f.ben_area,'') ILIKE ${p} OR COALESCE(f.risk_date,'') ILIKE ${p})`
     )
   }
   if (candidate) {
     args.push(candidate)
     where.push(`(${FAC_LIST_DISPLAY_CLASS_EXPR}) = $${args.length}`)
+  } else {
+    /** 기본 목록 — SHP 구분 «제외» 숨김(필터로만 조회). 삭제 행은 UNION에서 제외 */
+    where.push(`(${FAC_LIST_DISPLAY_CLASS_EXPR}) <> '제외'`)
   }
-  /**
-   * 최근 점검·평가는 관리번호별 1건씩 한 번에 모은 뒤 해시 조인한다.
-   * (행마다 LATERAL 로 찾으면 spf_eval 에 인덱스가 없을 때 6천 행 × 전체 스캔이 된다)
-   */
+  /** 현황 목록 = 시설당 최신 점검일 행 (연도별 누적 행은 상세 이력에서) */
   const joinSql = `
       FROM (
-        ${FAC_UNION_SQL}
+        ${FAC_LATEST_SQL}
       ) f
-      LEFT JOIN (
-        SELECT DISTINCT ON (cons_code) id, cons_code, surv_date, risk_rank, risk_score, candidate
-        FROM layer.spf_check
-        WHERE cons_code IS NOT NULL AND btrim(cons_code) <> ''
-        ORDER BY cons_code, surv_date DESC NULLS LAST, id DESC
-      ) c ON c.cons_code = f.cons_code
-      LEFT JOIN (
-        SELECT DISTINCT ON (cons_code) cons_code, result
-        FROM layer.spf_eval
-        WHERE cons_code IS NOT NULL AND btrim(cons_code) <> ''
-        ORDER BY cons_code, eval_date DESC NULLS LAST, id DESC
-      ) e ON e.cons_code = f.cons_code
       WHERE ${where.join(' AND ')}
     `
   return { where, args, joinSql }
@@ -1470,12 +1548,12 @@ export async function listFacilities(params?: {
         f.candidate,
         f.x,
         f.y,
-        c.id AS insp_id,
-        c.surv_date,
-        c.risk_rank,
-        c.risk_score,
-        c.candidate AS class_result,
-        (e.result IS NOT NULL AND e.result LIKE '%제외%') AS eval_excluded
+        CASE WHEN NULLIF(btrim(COALESCE(f.surv_date::text, '')), '') IS NULL THEN NULL ELSE f.id END AS insp_id,
+        f.surv_date,
+        f.risk_rank,
+        f.risk_score,
+        f.candidate AS class_result,
+        (f.eval_rslt IS NOT NULL AND f.eval_rslt::text LIKE '%제외%') AS eval_excluded
       ${joinSql}
       ORDER BY CASE WHEN (${FAC_LIST_DISPLAY_CLASS_EXPR}) = '제외' THEN 1 ELSE 0 END,
                f.sisul_name NULLS LAST, f.id
@@ -1495,7 +1573,7 @@ export async function listFacilities(params?: {
       total,
       page,
       pageSize,
-      emdOptions: emdRes.rows.map((r) => String(r.emd ?? '').trim()).filter(Boolean),
+      emdOptions: emdOptionLabels(emdRes.rows),
     }
   } catch (e: unknown) {
     return { success: false, error: e instanceof Error ? e.message : String(e) }
@@ -1572,7 +1650,7 @@ export async function listMapFacilities(params?: {
       where.push(sqlFrag.replace('?', `$${args.length}`))
     }
     if (type) add('f.type = ?', type)
-    if (emd) add('f.emd = ?', emd)
+    addEmdWhere(add, emd)
 
     /** 지도는 좌표·시설구분만 — 점검/평가 조인 없이 가볍게 */
     const res = await pool.query(
@@ -1596,10 +1674,11 @@ export async function listMapFacilities(params?: {
         NULL::text AS class_result,
         false AS eval_excluded
       FROM (
-        ${FAC_UNION_SQL}
+        ${FAC_LATEST_SQL}
       ) f
       WHERE ${where.join(' AND ')}
         AND f.gj IS NOT NULL
+        AND COALESCE(NULLIF(btrim(f.candidate), ''), '') <> '제외'
       ORDER BY f.id
     `,
       args
@@ -1613,7 +1692,7 @@ export async function listMapFacilities(params?: {
     return {
       success: true,
       rows: res.rows.map((r) => mapListDbRow(r as Parameters<typeof mapListDbRow>[0])),
-      emdOptions: emdRes.rows.map((r) => String(r.emd ?? '').trim()).filter(Boolean),
+      emdOptions: emdOptionLabels(emdRes.rows),
     }
   } catch (e: unknown) {
     return { success: false, error: e instanceof Error ? e.message : String(e) }
@@ -1741,6 +1820,11 @@ export async function saveFacility(
   const geomWkt = coordsToWkt(meta.geom, params?.coords ?? null)
   if (!geomWkt) return { success: false, error: '위치를 지도에서 찍으세요.' }
 
+  /** 읍면·리는 코드표 코드로 저장(예전 한글명·화면 한글명 모두 코드로 맞춤, 코드표에 없으면 입력 그대로) */
+  const emdRiCodes = loadSpfEmdRiCodes()
+  const emdSave = spfEmdCodeOf(emdRiCodes, params?.emd)
+  const riSave = spfRiCodeOf(emdRiCodes, params?.ri, params?.emd)
+
   const facilityId = String(params?.facilityId ?? '').trim()
   const client = await pool.connect()
   try {
@@ -1756,10 +1840,11 @@ export async function saveFacility(
       }
       if (parsed.kind === 'cons') {
         consCode = parsed.consCode
+        /** 현황과 동일 — 관리번호당 최신 점검일 행을 수정 */
         const cur = await client.query<{ id: number; src_table: string }>(
           `
           SELECT id, src_table FROM (
-            ${FAC_UNION_SQL}
+            ${FAC_LATEST_SQL}
           ) u WHERE cons_code = $1 LIMIT 1
         `,
           [consCode]
@@ -1774,21 +1859,29 @@ export async function saveFacility(
           return { success: false, error: '유형을 바꿀 수 없습니다. 삭제 후 다시 등록하세요.' }
         }
         localId = Number(row.id)
+        const oldSnap = await client.query<Record<string, unknown>>(
+          `SELECT cons_code, sisul_name, shp_code, type, emd, ri, address,
+                  start_xy, end_xy, ben_area, risk_date, candidate, len, width, hight
+           FROM layer.${meta.table} WHERE ogc_fid = $1`,
+          [localId]
+        )
+        const oldData = oldSnap.rows[0] ?? null
         await client.query(
           `
           UPDATE layer.${meta.table} SET
-            sisul_name = $1, shp_code = $2, emd = $3, ri = $4, address = $5,
-            start_xy = $6, end_xy = $7, ben_area = $8, risk_date = $9, candidate = $10,
-            lne = $11, width = $12, hight = $13,
-            parent_cons_code = $14, parent_fac_name = $15,
-            geom = ST_SetSRID(ST_GeomFromText($16), 5187)
-          WHERE id = $17
+            type = $1,
+            sisul_name = $2, shp_code = $3, emd = $4, ri = $5, address = $6,
+            start_xy = $7, end_xy = $8, ben_area = $9, risk_date = $10, candidate = $11,
+            len = $12, width = $13, hight = $14,
+            geom = ST_SetSRID(ST_GeomFromText($15), Find_SRID('layer', $16, 'geom'))
+          WHERE ogc_fid = $17
         `,
           [
+            type,
             name,
             String(params.geomCode ?? '').trim() || null,
-            String(params.emd ?? '').trim() || null,
-            String(params.ri ?? '').trim() || null,
+            emdSave || null,
+            riSave || null,
             String(params.address ?? '').trim() || null,
             String(params.startXy ?? '').trim() || null,
             String(params.endXy ?? '').trim() || null,
@@ -1798,12 +1891,43 @@ export async function saveFacility(
             String(params.length ?? '').trim() || null,
             String(params.width ?? '').trim() || null,
             String(params.height ?? '').trim() || null,
-            String(params.parentFacId ?? '').trim() || null,
-            String(params.parentFacName ?? '').trim() || null,
             geomWkt,
+            meta.table,
             localId,
           ]
         )
+        const newData = {
+          cons_code: consCode,
+          sisul_name: name,
+          shp_code: String(params.geomCode ?? '').trim() || null,
+          type,
+          emd: emdSave || null,
+          ri: riSave || null,
+          address: String(params.address ?? '').trim() || null,
+          start_xy: String(params.startXy ?? '').trim() || null,
+          end_xy: String(params.endXy ?? '').trim() || null,
+          ben_area: String(params.benefitArea ?? '').trim() || null,
+          risk_date: String(params.riskDate ?? '').trim() || null,
+          candidate,
+          len: String(params.length ?? '').trim() || null,
+          width: String(params.width ?? '').trim() || null,
+          hight: String(params.height ?? '').trim() || null,
+        }
+        await client.query('COMMIT')
+        const { recordDataLog } = await import('./dataLogService')
+        const { getSessionUsrId } = await import('@/lib/auth/guard')
+        const usrId = await getSessionUsrId()
+        void recordDataLog({
+          source: '시스템',
+          type: '수정',
+          user: usrId,
+          tableName: meta.table,
+          keyField: 'cons_code',
+          keyValue: consCode,
+          oldData: oldData as Record<string, unknown> | null,
+          newData,
+          contents: `후보지 시설 수정 | ${name}`,
+        })
       } else {
         await client.query('ROLLBACK')
         return { success: false, error: '관리번호 없는 제외 시설은 여기서 수정할 수 없습니다.' }
@@ -1815,24 +1939,25 @@ export async function saveFacility(
         return alloc
       }
       consCode = alloc.consCode
-      const ins = await client.query<{ id: number }>(
+      const ins = await client.query<{ ogc_fid: number }>(
         `
         INSERT INTO layer.${meta.table} (
-          cons_code, sisul_name, shp_code, emd, ri, address,
-          start_xy, end_xy, ben_area, risk_date, candidate, lne, width, hight,
-          parent_cons_code, parent_fac_name, geom
+          cons_code, sisul_name, shp_code, type, emd, ri, address,
+          start_xy, end_xy, ben_area, risk_date, candidate, len, width, hight,
+          geom
         ) VALUES (
-          $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,
-          ST_SetSRID(ST_GeomFromText($17), 5187)
+          $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,
+          ST_SetSRID(ST_GeomFromText($16), Find_SRID('layer', $17, 'geom'))
         )
-        RETURNING id
+        RETURNING ogc_fid
       `,
         [
           consCode,
           name,
           String(params.geomCode ?? '').trim() || null,
-          String(params.emd ?? '').trim() || null,
-          String(params.ri ?? '').trim() || null,
+          type,
+          emdSave || null,
+          riSave || null,
           String(params.address ?? '').trim() || null,
           String(params.startXy ?? '').trim() || null,
           String(params.endXy ?? '').trim() || null,
@@ -1842,15 +1967,37 @@ export async function saveFacility(
           String(params.length ?? '').trim() || null,
           String(params.width ?? '').trim() || null,
           String(params.height ?? '').trim() || null,
-          String(params.parentFacId ?? '').trim() || null,
-          String(params.parentFacName ?? '').trim() || null,
           geomWkt,
+          meta.table,
         ]
       )
-      localId = Number(ins.rows[0]?.id)
+      localId = Number(ins.rows[0]?.ogc_fid)
+      const newData = {
+        cons_code: consCode,
+        sisul_name: name,
+        shp_code: String(params.geomCode ?? '').trim() || null,
+        type,
+        emd: emdSave || null,
+        ri: riSave || null,
+        address: String(params.address ?? '').trim() || null,
+        candidate,
+      }
+      await client.query('COMMIT')
+      const { recordDataLog } = await import('./dataLogService')
+      const { getSessionUsrId } = await import('@/lib/auth/guard')
+      const usrId = await getSessionUsrId()
+      void recordDataLog({
+        source: '시스템',
+        type: '추가',
+        user: usrId,
+        tableName: meta.table,
+        keyField: 'cons_code',
+        keyValue: consCode,
+        newData,
+        contents: `후보지 시설 등록 | ${name}`,
+      })
     }
 
-    await client.query('COMMIT')
     const facility = await fetchFacilityByUiId(spfFacilityUiId(consCode, meta.table, localId))
     if (!facility) return { success: false, error: '저장 후 시설을 읽지 못했습니다.' }
     return { success: true, facility }
@@ -1914,6 +2061,8 @@ export async function getFacilityDetail(params: {
       inspections: SmallPublicInspection[]
       candidateEvals: SmallPublicCandidateEval[]
       relatedFacilities: SmallPublicFacility[]
+      /** 변경이력 조회 키 — cons_code · ogc_fid · 시설명|연도 (SHP sync_log 미러 포함) */
+      historyLogKeys: string[]
     }
   | { success: false; error: string }
 > {
@@ -1923,60 +2072,25 @@ export async function getFacilityDetail(params: {
   try {
     const facility = await fetchFacilityByUiId(facilityId)
     if (!facility) return { success: false, error: '시설을 찾을 수 없습니다.' }
-    const facById = new Map([[facility.id, facility]])
     const cons = facility.mngNo && !facility.mngNo.startsWith('excl:') ? facility.mngNo : ''
 
-    const checkRes = cons
-      ? await pool.query<CheckDbRow>(
-          `
-      SELECT id, cons_code, report_id, risk_score, surv_date, surv_name, risk_rank, candidate, remark
-      FROM layer.spf_check
-      WHERE cons_code = $1
-      ORDER BY surv_date DESC NULLS LAST, id DESC
-    `,
-          [cons]
-        )
-      : { rows: [] as CheckDbRow[] }
-    const inspections = checkRes.rows.map((c) => mapCheckDbRowSlim(c, facById))
+    /** 점검·평가는 시설 레이어 누적 행 컬럼에서 구성 (spf_check/spf_eval 미사용) */
+    const history = await fetchFacilityHistoryRows(facility)
+    const inspections = history
+      .map((r) => mapLayerRowToInspection(r, facility.id))
+      .filter((x): x is SmallPublicInspection => Boolean(x))
 
-    const evalRes = cons
-      ? await pool
-          .query<{
-            id: number
-            cons_code: string | null
-            eval_date: string | null
-            evaluator: string | null
-            result: string | null
-            remark: string | null
-          }>(
-            `
-        SELECT id, cons_code, eval_date, evaluator, result, remark
-        FROM layer.spf_eval
-        WHERE cons_code = $1
-        ORDER BY eval_date DESC NULLS LAST, id DESC
-      `,
-            [cons]
-          )
-          .catch(() => ({
-            rows: [] as Array<{
-              id: number
-              cons_code: string | null
-              eval_date: string | null
-              evaluator: string | null
-              result: string | null
-              remark: string | null
-            }>,
-          }))
-      : {
-          rows: [] as Array<{
-            id: number
-            cons_code: string | null
-            eval_date: string | null
-            evaluator: string | null
-            result: string | null
-            remark: string | null
-          }>,
-        }
+    const evalSeen = new Set<string>()
+    const candidateEvals: SmallPublicCandidateEval[] = []
+    for (const r of history) {
+      const ev = mapLayerRowToEval(r, facility.id)
+      if (!ev) continue
+      /** 같은 평가일(연도)·결과가 여러 행에 반복되면 한 번만 */
+      const dedupe = `${survYearOf(ev.date)}|${ev.result}|${ev.evaluator}`
+      if (evalSeen.has(dedupe)) continue
+      evalSeen.add(dedupe)
+      candidateEvals.push(ev)
+    }
 
     const root = smallPublicRoot()
     const fileEntries = cons ? await listAttachmentEntries(root, cons) : []
@@ -1985,11 +2099,11 @@ export async function getFacilityDetail(params: {
       fileEntries.filter((e) => e.scope === 'common')
     )
     const byYear = mapAttachmentsByYear(cons || facility.id, fileEntries)
-    /** 후보지 평가 첨부는 평가일 연도의 후보지_{연도}/ 폴더 — 안전점검 연도와 겹쳐도 따로 읽는다 */
+    /** 후보지 평가 첨부는 평가일 연도의 후보지_{연도}/ 폴더 */
     const candidateByYear = mapCandidateFilesByYear(cons || facility.id, fileEntries)
 
     const inspectionsWithFiles = inspections.map((insp) => {
-      const y = String(insp.date ?? '').slice(0, 4)
+      const y = survYearOf(insp.date)
       const yearAtt = (y && byYear.get(y)) || byYear.get('') || null
       if (!yearAtt) return insp
       return {
@@ -2001,28 +2115,18 @@ export async function getFacilityDetail(params: {
       }
     })
 
-    const candidateEvals: SmallPublicCandidateEval[] = evalRes.rows.map((e) => {
-      const resultRaw = String(e.result ?? '').trim()
-      const result: SmallPublicCandidateResult = resultRaw.includes('제외') ? '선정제외' : '선정'
-      return {
-        id: String(e.id),
-        facilityId: String(e.cons_code ?? '').trim() || facility.id,
-        date: String(e.eval_date ?? '').trim() || '1970-01-01',
-        evaluator: String(e.evaluator ?? '').trim(),
-        result,
-        remark: String(e.remark ?? '').trim(),
-        /** 평가일 연도 폴더의 첨부, 폴더가 없으면 예전 루트의 후보지평가 파일 */
-        file: candidateByYear.get(String(e.eval_date ?? '').trim().slice(0, 4))?.[0] ?? rootAtt.candidateFile,
-      }
-    })
+    for (const ev of candidateEvals) {
+      const y = survYearOf(ev.date)
+      ev.file = (y && candidateByYear.get(y)?.[0]) || rootAtt.candidateFile
+    }
 
-    /** 평가 이력(DB)이 없어도 후보지 첨부가 있으면 연도별 한 건으로 매핑 — 선정여부는 시설 구분에서 따른다 */
+    /** 평가 이력이 없어도 후보지 첨부가 있으면 연도별 한 건으로 매핑 */
     if (candidateEvals.length === 0) {
       const result: SmallPublicCandidateResult = facility.candidate === '제외' ? '선정제외' : '선정'
       for (const [y, files] of [...candidateByYear.entries()].sort((a, b) => b[0].localeCompare(a[0]))) {
         candidateEvals.push({
           id: `file:${cons || facility.id}:${y}`,
-          facilityId: cons || facility.id,
+          facilityId: facility.id,
           date: '',
           evaluator: '',
           result,
@@ -2033,7 +2137,7 @@ export async function getFacilityDetail(params: {
       if (candidateEvals.length === 0 && rootAtt.candidateFile) {
         candidateEvals.push({
           id: `file:${cons || facility.id}`,
-          facilityId: cons || facility.id,
+          facilityId: facility.id,
           date: '',
           evaluator: '',
           result,
@@ -2049,12 +2153,22 @@ export async function getFacilityDetail(params: {
     }
 
     const relatedFacilities = await fetchRelatedFacilities(facility)
+    /** SHP 업로드 data_log 키는 ogc_fid, 화면 저장은 cons_code, 누적은 시설명|연도 */
+    const historyLogKeys = new Set<string>()
+    if (cons) historyLogKeys.add(cons)
+    for (const r of history) {
+      if (r.id != null && Number.isFinite(Number(r.id))) historyLogKeys.add(String(r.id))
+      const n = String(r.sisul_name ?? '').trim()
+      const y = survYearOf(r.surv_date)
+      if (n && y) historyLogKeys.add(`${n}|${y}`)
+    }
     return {
       success: true,
       facility: facilityWithFiles,
       inspections: inspectionsWithFiles,
       candidateEvals,
       relatedFacilities,
+      historyLogKeys: [...historyLogKeys],
     }
   } catch (e: unknown) {
     return { success: false, error: e instanceof Error ? e.message : String(e) }
@@ -2073,8 +2187,84 @@ export type SmallPublicReportListItem = {
   inspected: number
 }
 
+/** 시설 행 안전점검일 → 연도 (YYYY) */
+const FAC_SURV_YEAR_EXPR = `substring(btrim(COALESCE(surv_date::text, '')), 1, 4)`
+
+function yearReportTitle(year: number): string {
+  return `${year}년 소규모 공공시설 안전점검`
+}
+
+function parseYearReportId(reportId: string): number | null {
+  const raw = String(reportId ?? '').trim().replace(/^year-/i, '')
+  const n = Number(raw)
+  if (!Number.isFinite(n) || n < 1900 || n > 2100) return null
+  return Math.trunc(n)
+}
+
+/** 화면 추가용 연도 메타(제목·기관). 점검 본문은 시설 레이어 행 */
+const SPF_INSP_YEAR_SQL = `
+CREATE TABLE IF NOT EXISTS layer.spf_insp_year (
+  year integer PRIMARY KEY,
+  write_date text,
+  title text NOT NULL,
+  agency text,
+  author text,
+  summary text
+);
+COMMENT ON TABLE layer.spf_insp_year IS '안전점검 연도 메타(보고서명)';
+`
+
+let inspYearMetaReady: Promise<void> | null = null
+async function ensureInspYearMeta(): Promise<void> {
+  if (!inspYearMetaReady) {
+    inspYearMetaReady = pool
+      .query(`CREATE SCHEMA IF NOT EXISTS layer`)
+      .then(() => pool.query(SPF_INSP_YEAR_SQL))
+      .then(() => undefined)
+      .catch((e) => {
+        inspYearMetaReady = null
+        throw e
+      })
+  }
+  await inspYearMetaReady
+}
+
+type InspYearMeta = {
+  year: number
+  write_date: string | null
+  title: string
+  agency: string | null
+  author: string | null
+  summary: string | null
+}
+
+async function loadInspYearMetaMap(): Promise<Map<number, InspYearMeta>> {
+  await ensureInspYearMeta()
+  const res = await pool.query<InspYearMeta>(
+    `SELECT year, write_date, title, agency, author, summary FROM layer.spf_insp_year`
+  )
+  return new Map(res.rows.map((r) => [Number(r.year), r]))
+}
+
+/** 시설 점검일 연도인데 메타가 없으면 기본 제목으로 채움(이미 있는 행은 유지) */
+async function syncInspYearMetaFromSurv(years: number[]): Promise<void> {
+  if (years.length === 0) return
+  await ensureInspYearMeta()
+  for (const year of years) {
+    if (!Number.isInteger(year)) continue
+    await pool.query(
+      `
+      INSERT INTO layer.spf_insp_year (year, write_date, title)
+      VALUES ($1, $2, $3)
+      ON CONFLICT (year) DO NOTHING
+    `,
+      [year, `${year}-12-31`, yearReportTitle(year)]
+    )
+  }
+}
+
 /**
- * 안전점검 보고서 목록 — 시설·점검 본문 없이 헤더·건수만.
+ * 안전점검 목록 — SHP/시설 점검일 연도 + 화면에서 추가한 연도 메타.
  */
 export async function listReports(params?: {
   year?: string | number
@@ -2084,95 +2274,114 @@ export async function listReports(params?: {
   | { success: false; error: string }
 > {
   try {
-    await ensureReportExtras()
-    const year = String(params?.year ?? '').trim()
-    const keyword = String(params?.keyword ?? '').trim()
-    const where: string[] = ['1=1']
-    const args: unknown[] = []
-    if (year) {
-      args.push(Number(year))
-      where.push(`r.year = $${args.length}`)
-    }
-    if (keyword) {
-      args.push(`%${keyword}%`)
-      const p = `$${args.length}`
-      where.push(`(COALESCE(r.title,'') ILIKE ${p} OR COALESCE(r.author,'') ILIKE ${p} OR COALESCE(r.agency,'') ILIKE ${p})`)
-    }
-
-    const res = await pool.query<{
-      id: number
-      year: number
-      write_date: string | null
-      title: string | null
-      agency: string | null
-      author: string | null
-      target_count: number | null
-      inspected: number
-      target_rows: number
-      union_count: number
-    }>(
+    const yearFilter = String(params?.year ?? '').trim()
+    const keyword = String(params?.keyword ?? '').trim().toLowerCase()
+    const survRes = await pool.query<{ y: string; n: number }>(
       `
-      SELECT
-        r.id,
-        r.year,
-        r.write_date,
-        r.title,
-        r.agency,
-        r.author,
-        r.target_count,
-        (SELECT count(*)::int FROM layer.spf_check c WHERE c.report_id = r.id) AS inspected,
-        (SELECT count(*)::int FROM layer.spf_report_target t WHERE t.report_id = r.id) AS target_rows,
-        (SELECT count(*)::int FROM (
-           SELECT cons_code FROM layer.spf_report_target WHERE report_id = r.id
-           UNION
-           SELECT cons_code FROM layer.spf_check WHERE report_id = r.id
-         ) u) AS union_count
-      FROM layer.spf_report r
-      WHERE ${where.join(' AND ')}
-      ORDER BY r.year DESC, r.id DESC
-    `,
-      args
+      SELECT ${FAC_SURV_YEAR_EXPR} AS y, count(*)::int AS n
+      FROM (
+        ${FAC_UNION_SQL}
+      ) u
+      WHERE NULLIF(btrim(COALESCE(surv_date::text, '')), '') IS NOT NULL
+        AND ${FAC_SURV_YEAR_EXPR} ~ '^[0-9]{4}$'
+      GROUP BY 1
+      ORDER BY 1 DESC
+    `
     )
+    const survYears = survRes.rows.map((r) => Number(r.y)).filter((y) => Number.isFinite(y))
+    await syncInspYearMetaFromSurv(survYears)
+    const metaMap = await loadInspYearMetaMap()
 
-    const years = await pool.query<{ year: number }>(`
-      SELECT DISTINCT year FROM layer.spf_report ORDER BY year DESC
-    `)
-
-    const reports: SmallPublicReportListItem[] = res.rows.map((r) => {
-      const y = Number(r.year)
-      const baseDate = String(r.write_date ?? '').trim() || `${y}-12-31`
-      const inspected = Number(r.inspected) || 0
-      /** 대상 목록이 있는 보고서는 대상∪점검 건수, 예전 보고서는 저장된 대상 수 */
-      const targetCount =
-        Number(r.target_rows) > 0
-          ? Number(r.union_count)
-          : r.target_count != null
-            ? Number(r.target_count)
-            : inspected
-      return {
-        id: String(r.id),
-        year: y,
-        baseDate,
-        title: String(r.title ?? '').trim() || smallPublicReportTitle(y),
-        agency: String(r.agency ?? '').trim(),
-        author: String(r.author ?? '').trim(),
-        targetCount: Number.isFinite(targetCount) ? targetCount : inspected,
-        inspected,
-      }
-    })
-
-    return {
-      success: true,
-      reports,
-      yearOptions: years.rows.map((r) => Number(r.year)).filter((n) => Number.isFinite(n)),
+    const byYear = new Map<number, SmallPublicReportListItem>()
+    for (const r of survRes.rows) {
+      const year = Number(r.y)
+      if (!Number.isFinite(year)) continue
+      const n = Number(r.n) || 0
+      const meta = metaMap.get(year)
+      byYear.set(year, {
+        id: String(year),
+        year,
+        baseDate: String(meta?.write_date ?? '').trim() || `${year}-12-31`,
+        title: String(meta?.title ?? '').trim() || yearReportTitle(year),
+        agency: String(meta?.agency ?? '').trim(),
+        author: String(meta?.author ?? '').trim(),
+        targetCount: n,
+        inspected: n,
+      })
     }
+    for (const [year, meta] of metaMap) {
+      if (byYear.has(year)) continue
+      byYear.set(year, {
+        id: String(year),
+        year,
+        baseDate: String(meta.write_date ?? '').trim() || `${year}-12-31`,
+        title: String(meta.title ?? '').trim() || yearReportTitle(year),
+        agency: String(meta.agency ?? '').trim(),
+        author: String(meta.author ?? '').trim(),
+        targetCount: 0,
+        inspected: 0,
+      })
+    }
+
+    /**
+     * 미점검(최신 일반·관리) 대상 추가는 «올해·이후» 보고서만.
+     * 과거 연도는 당시 대상 목록을 모르므로 그해 점검 행 수 = 대상 수.
+     */
+    const currentYear = Number(todaySeoul().slice(0, 4))
+    for (const item of byYear.values()) {
+      if (item.year < currentYear) continue
+      if (!(metaMap.has(item.year) || item.inspected === 0)) continue
+      const pending = await countPendingTargets(item.year)
+      item.targetCount = item.inspected + pending
+    }
+
+    let reports = [...byYear.values()].sort((a, b) => b.year - a.year)
+    const yearOptions = reports.map((r) => r.year)
+    if (yearFilter) reports = reports.filter((r) => String(r.year) === yearFilter)
+    if (keyword) {
+      reports = reports.filter(
+        (r) =>
+          r.title.toLowerCase().includes(keyword) ||
+          String(r.year).includes(keyword) ||
+          r.agency.toLowerCase().includes(keyword) ||
+          r.author.toLowerCase().includes(keyword)
+      )
+    }
+    return { success: true, reports, yearOptions }
   } catch (e: unknown) {
     return { success: false, error: e instanceof Error ? e.message : String(e) }
   }
 }
 
+async function countPendingTargets(year: number): Promise<number> {
+  const res = await pool.query<{ n: number }>(
+    `
+    WITH latest AS (
+      ${FAC_LATEST_SQL}
+    ),
+    year_done AS (
+      SELECT DISTINCT ${FAC_GROUP_KEY_EXPR} AS k
+      FROM (
+        ${FAC_UNION_SQL}
+      ) u
+      WHERE NULLIF(btrim(COALESCE(surv_date::text, '')), '') IS NOT NULL
+        AND ${FAC_SURV_YEAR_EXPR} = $1
+    )
+    SELECT count(*)::int AS n
+    FROM latest f
+    WHERE (${FAC_LIST_DISPLAY_CLASS_EXPR}) IN ('일반', '관리')
+      AND ${FAC_GROUP_KEY_EXPR} NOT IN (SELECT k FROM year_done)
+  `,
+    [String(year)]
+  )
+  return Number(res.rows[0]?.n) || 0
+}
+
 /**
- * 보고서 상세 — 대상 목록 + 해당 점검(양식 제외) + 지도용 시설 좌표.
+ * 연도 상세 — 그해 점검 행.
+ * 올해·이후만 아직 없는 최신 일반·관리(미점검)를 대상에 보탬.
+ * 과거 연도는 당시 대상을 모르므로 점검 행만 = 대상.
+ * reportId = 연도 문자열.
  */
 export async function getReportDetail(params: {
   reportId?: string
@@ -2185,130 +2394,137 @@ export async function getReportDetail(params: {
     }
   | { success: false; error: string }
 > {
-  const reportId = String(params?.reportId ?? '').trim()
-  if (!reportId) return { success: false, error: 'reportId가 필요합니다.' }
-  const idNum = Number(reportId)
-  if (!Number.isFinite(idNum)) return { success: false, error: 'reportId가 올바르지 않습니다.' }
+  const year = parseYearReportId(String(params?.reportId ?? ''))
+  if (year == null) return { success: false, error: '연도가 올바르지 않습니다.' }
 
   try {
-    await ensureReportExtras()
-    const reportRes = await pool.query<{
-      id: number
-      year: number
-      write_date: string | null
-      title: string | null
-      agency: string | null
-      author: string | null
-      target_count: number | null
-      summary: string | null
-    }>(
-      `
-      SELECT id, year, write_date, title, agency, author, target_count, summary
-      FROM layer.spf_report
-      WHERE id = $1
-      LIMIT 1
-    `,
-      [idNum]
-    )
-    const rr = reportRes.rows[0]
-    if (!rr) return { success: false, error: '보고서를 찾을 수 없습니다.' }
+    const metaMap = await loadInspYearMetaMap()
+    const meta = metaMap.get(year)
+    const currentYear = Number(todaySeoul().slice(0, 4))
+    const includePending = year >= currentYear
 
-    const checkRes = await pool.query<CheckDbRow>(
+    const yearRes = await pool.query<FacDbRow>(
       `
-      SELECT
-        c.id, c.cons_code, c.report_id, c.risk_score, c.surv_date, c.surv_name, c.risk_rank, c.candidate, c.remark
-      FROM layer.spf_check c
-      WHERE c.report_id = $1
-      ORDER BY c.surv_date DESC NULLS LAST, c.id DESC
+      ${FAC_SELECT_SQL}
+      WHERE NULLIF(btrim(COALESCE(surv_date::text, '')), '') IS NOT NULL
+        AND ${FAC_SURV_YEAR_EXPR} = $1
+      ORDER BY sisul_name NULLS LAST, id
     `,
-      [idNum]
+      [String(year)]
     )
 
-    /** 작성 시점에 보관한 대상(직전 평가구분 포함) */
-    const targetRes = await pool.query<{ cons_code: string; prev_class: string | null; prev_date: string | null }>(
-      `SELECT cons_code, prev_class, prev_date FROM layer.spf_report_target WHERE report_id = $1`,
-      [idNum]
-    )
-    const targetByCons = new Map(targetRes.rows.map((t) => [String(t.cons_code).trim(), t]))
-    /** 대상 목록이 없는 예전 보고서 — 점검 건마다 그 이전 점검의 평가구분을 직전 구분으로 쓴다 */
-    const prevRes = await pool.query<{ check_id: number; prev_class: string | null; prev_date: string | null }>(
+    const prevRes = await pool.query<FacDbRow>(
       `
-      SELECT DISTINCT ON (c.id) c.id AS check_id, p.candidate AS prev_class, p.surv_date AS prev_date
-      FROM layer.spf_check c
-      LEFT JOIN layer.spf_check p
-        ON p.cons_code = c.cons_code AND p.id <> c.id AND p.surv_date IS NOT NULL AND p.surv_date < c.surv_date
-      WHERE c.report_id = $1
-      ORDER BY c.id, p.surv_date DESC NULLS LAST, p.id DESC
+      SELECT DISTINCT ON (${FAC_GROUP_KEY_EXPR}) *
+      FROM (
+        ${FAC_UNION_SQL}
+      ) u
+      WHERE NULLIF(btrim(COALESCE(surv_date::text, '')), '') IS NOT NULL
+        AND ${FAC_SURV_YEAR_EXPR} = $1
+      ORDER BY ${FAC_GROUP_KEY_EXPR}, ${FAC_SURV_ORDER}
     `,
-      [idNum]
+      [String(year - 1)]
     )
-    const prevByCheck = new Map(prevRes.rows.map((p) => [String(p.check_id), p]))
-
-    const consCodes = [
-      ...new Set([
-        ...checkRes.rows.map((c) => String(c.cons_code ?? '').trim()),
-        ...targetRes.rows.map((t) => String(t.cons_code ?? '').trim()),
-      ].filter(Boolean)),
-    ]
-    let facRows: FacDbRow[] = []
-    if (consCodes.length > 0) {
-      const facRes = await pool.query<FacDbRow>(
-        `
-        ${FAC_SELECT_SQL}
-        WHERE cons_code = ANY($1::text[])
-      `,
-        [consCodes]
-      )
-      facRows = facRes.rows
+    const prevByKey = new Map<string, { candidate: string; date: string }>()
+    for (const r of prevRes.rows) {
+      const f = mapFacDbRow(r)
+      prevByKey.set(f.id, {
+        candidate: String(r.candidate ?? '').trim(),
+        date: String(r.surv_date ?? '').trim(),
+      })
     }
-    const facilities = facRows.map(mapFacDbRow)
-    const facById = new Map(facilities.map((f) => [f.id, f]))
-    /** 첨부는 목록에서 읽지 않는다 — 점검 상세를 열 때 getInspectionFiles 로 가져온다 */
-    const inspections = checkRes.rows.map((c) => mapCheckDbRowSlim(c, facById))
 
-    const year = Number(rr.year)
-    const baseDate = String(rr.write_date ?? '').trim() || `${year}-12-31`
-    const rowOf = (f: SmallPublicFacility, prevClass: string, prevDate: string): SmallPublicReportRow => ({
-      facilityId: f.id,
-      mngNo: f.mngNo,
-      name: f.name,
-      type: f.type,
-      emd: f.emd,
-      ri: f.ri,
-      address: f.address,
-      spec: specText(f),
-      prevClass: asCandidate(prevClass),
-      prevDate,
-    })
-    const rowByFac = new Map<string, SmallPublicReportRow>()
-    for (const t of targetRes.rows) {
-      const f = facById.get(String(t.cons_code).trim())
-      if (!f) continue
-      rowByFac.set(f.id, rowOf(f, String(t.prev_class ?? '').trim() || f.candidate, String(t.prev_date ?? '').trim()))
+    const bestByFac = new Map<string, FacDbRow>()
+    for (const r of yearRes.rows) {
+      const f = mapFacDbRow(r)
+      const cur = bestByFac.get(f.id)
+      if (!cur) {
+        bestByFac.set(f.id, r)
+        continue
+      }
+      const a = String(r.surv_date ?? '')
+      const b = String(cur.surv_date ?? '')
+      if (a > b || (a === b && Number(r.id) > Number(cur.id))) bestByFac.set(f.id, r)
     }
-    /** 대상 목록에 없는데 점검이 있는 시설(예전 보고서·대상 밖 점검)도 줄에 넣는다 */
-    inspections.forEach((i) => {
-      const f = facById.get(i.facilityId)
-      if (!f || rowByFac.has(f.id)) return
-      const prev = targetByCons.size === 0 ? prevByCheck.get(i.id) : undefined
-      rowByFac.set(
-        f.id,
-        rowOf(f, String(prev?.prev_class ?? '').trim() || i.classResult, String(prev?.prev_date ?? '').trim() || i.date)
+
+    const pendingRes = includePending
+      ? await pool.query<FacDbRow>(
+          `
+      WITH latest AS (
+        ${FAC_LATEST_SQL}
+      ),
+      year_done AS (
+        SELECT DISTINCT ${FAC_GROUP_KEY_EXPR} AS k
+        FROM (
+          ${FAC_UNION_SQL}
+        ) u
+        WHERE NULLIF(btrim(COALESCE(surv_date::text, '')), '') IS NOT NULL
+          AND ${FAC_SURV_YEAR_EXPR} = $1
       )
-    })
-    const rows: SmallPublicReportRow[] = [...rowByFac.values()].sort(
+      SELECT f.*
+      FROM latest f
+      WHERE (${FAC_LIST_DISPLAY_CLASS_EXPR}) IN ('일반', '관리')
+        AND ${FAC_GROUP_KEY_EXPR} NOT IN (SELECT k FROM year_done)
+      ORDER BY f.sisul_name NULLS LAST, f.id
+    `,
+          [String(year)]
+        )
+      : { rows: [] as FacDbRow[] }
+
+    const facilities: SmallPublicFacility[] = []
+    const inspections: SmallPublicInspection[] = []
+    const rows: SmallPublicReportRow[] = []
+    const reportId = String(year)
+    const seenFac = new Set<string>()
+
+    const pushRow = (f: SmallPublicFacility, prevClass: string, prevDate: string) => {
+      if (seenFac.has(f.id)) return
+      seenFac.add(f.id)
+      facilities.push(f)
+      rows.push({
+        facilityId: f.id,
+        mngNo: f.mngNo,
+        name: f.name,
+        type: f.type,
+        emd: f.emd,
+        ri: f.ri,
+        address: f.address,
+        spec: specText(f),
+        prevClass: asCandidate(prevClass),
+        prevDate,
+      })
+    }
+
+    for (const r of bestByFac.values()) {
+      const f = mapFacDbRow(r)
+      const insp = mapLayerRowToInspection(r, f.id)
+      if (!insp) continue
+      insp.reportId = reportId
+      inspections.push(insp)
+      const prev = prevByKey.get(f.id)
+      pushRow(f, prev?.candidate || f.candidate, prev?.date || '')
+    }
+
+    for (const r of pendingRes.rows) {
+      const f = mapFacDbRow(r)
+      const prev = prevByKey.get(f.id)
+      pushRow(f, prev?.candidate || f.candidate, prev?.date || String(r.surv_date ?? '').trim())
+    }
+
+    rows.sort(
       (a, b) =>
         a.emd.localeCompare(b.emd, 'ko') || a.type.localeCompare(b.type, 'ko') || a.name.localeCompare(b.name, 'ko')
     )
 
+    const baseDate = String(meta?.write_date ?? '').trim() || `${year}-12-31`
     const report: SmallPublicInspectionReport = {
-      id: String(rr.id),
+      id: reportId,
       year,
       baseDate,
-      title: String(rr.title ?? '').trim() || smallPublicReportTitle(year),
-      agency: String(rr.agency ?? '').trim(),
-      author: String(rr.author ?? '').trim(),
-      summary: String(rr.summary ?? '').trim(),
+      title: String(meta?.title ?? '').trim() || yearReportTitle(year),
+      agency: String(meta?.agency ?? '').trim(),
+      author: String(meta?.author ?? '').trim(),
+      summary: String(meta?.summary ?? '').trim(),
       createdAt: `${baseDate}T00:00:00`,
       rows,
       sample: false,
@@ -2327,119 +2543,15 @@ const svcErr = (e: unknown): SvcFail => ({
   error: e instanceof Error ? e.message : String(e),
 })
 
-const isUniqueViolation = (e: unknown): boolean => (e as { code?: string } | null)?.code === '23505'
-
 function todaySeoul(): string {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date())
 }
 
 const YMD_RE = /^\d{4}-\d{2}-\d{2}$/
 
-/** 보고서 대상 테이블·개요 컬럼 — 프로세스당 한 번만 보장 */
-let reportExtrasReady: Promise<void> | null = null
-function ensureReportExtras(): Promise<void> {
-  if (!reportExtrasReady) {
-    const p = ensureSpfReportExtras().then((r) => {
-      if (r.errors.length > 0) throw new Error(r.errors.join('; '))
-    })
-    reportExtrasReady = p
-    p.catch(() => {
-      if (reportExtrasReady === p) reportExtrasReady = null
-    })
-  }
-  return reportExtrasReady
-}
-
-type TargetCalcRow = { cons_code: string; prev_class: string; prev_date: string | null }
-
 /**
- * 보고서 대상 계산 — 기준일 시점 평가구분 = 기준일 이전 마지막 점검의 평가구분(없으면 시설 구분).
- * onlyCons 가 없으면 일반·관리 시설 + 직전 연도 보고서의 위험(계속 점검) 시설, 평가 제외는 뺀다.
- * onlyCons 가 있으면 그 시설만(대상 밖 추가용).
- */
-async function calcReportTargets(
-  db: PgQueryable,
-  p: { baseDate: string; prevReportId: number | null; excludeReportId: number | null; onlyCons: string[] | null }
-): Promise<TargetCalcRow[]> {
-  const res = await db.query<TargetCalcRow & { excluded: boolean; carried: boolean }>(
-    `
-    WITH fc AS (
-      SELECT cons_code, candidate FROM (${FAC_UNION_SQL}) u
-      WHERE cons_code IS NOT NULL AND btrim(cons_code) <> ''
-    ),
-    lc AS (
-      SELECT DISTINCT ON (cons_code) cons_code, candidate, surv_date
-      FROM layer.spf_check
-      WHERE cons_code IS NOT NULL AND surv_date IS NOT NULL AND surv_date <= $1
-        AND ($3::int IS NULL OR report_id <> $3::int)
-      ORDER BY cons_code, surv_date DESC, id DESC
-    ),
-    ev AS (
-      SELECT DISTINCT ON (cons_code) cons_code, result FROM layer.spf_eval
-      WHERE cons_code IS NOT NULL AND btrim(cons_code) <> ''
-      ORDER BY cons_code, eval_date DESC NULLS LAST, id DESC
-    ),
-    carry AS (
-      SELECT cons_code FROM layer.spf_report_target WHERE report_id = $2::int
-      UNION
-      SELECT cons_code FROM layer.spf_check WHERE report_id = $2::int
-    )
-    SELECT DISTINCT ON (fc.cons_code)
-      fc.cons_code,
-      COALESCE(NULLIF(btrim(lc.candidate), ''), NULLIF(btrim(fc.candidate), ''), '일반') AS prev_class,
-      lc.surv_date AS prev_date,
-      (ev.result IS NOT NULL AND ev.result LIKE '%제외%') AS excluded,
-      (carry.cons_code IS NOT NULL) AS carried
-    FROM fc
-    LEFT JOIN lc ON lc.cons_code = fc.cons_code
-    LEFT JOIN ev ON ev.cons_code = fc.cons_code
-    LEFT JOIN carry ON carry.cons_code = fc.cons_code
-    WHERE ($4::text[] IS NULL OR fc.cons_code = ANY($4::text[]))
-  `,
-    [p.baseDate, p.prevReportId, p.excludeReportId, p.onlyCons]
-  )
-  return res.rows
-    .filter((r) => {
-      if (p.onlyCons) return true
-      if (r.excluded) return false
-      return r.prev_class === '일반' || r.prev_class === '관리' || (r.prev_class === '위험' && r.carried)
-    })
-    .map((r) => ({ cons_code: r.cons_code, prev_class: r.prev_class, prev_date: r.prev_date }))
-}
-
-async function insertReportTargets(db: PgQueryable, reportId: number, rows: TargetCalcRow[]): Promise<void> {
-  if (rows.length === 0) return
-  await db.query(
-    `
-    INSERT INTO layer.spf_report_target (report_id, cons_code, prev_class, prev_date)
-    SELECT $1::int, t.cons_code, t.prev_class, t.prev_date
-    FROM unnest($2::text[], $3::text[], $4::text[]) AS t(cons_code, prev_class, prev_date)
-    ON CONFLICT (report_id, cons_code) DO NOTHING
-  `,
-    [reportId, rows.map((r) => r.cons_code), rows.map((r) => r.prev_class), rows.map((r) => r.prev_date)]
-  )
-}
-
-/** 보고서 대상 수 = 대상 목록 ∪ 점검 건 */
-async function syncReportTargetCount(db: PgQueryable, reportId: number): Promise<void> {
-  await db.query(
-    `
-    UPDATE layer.spf_report r SET target_count = (
-      SELECT count(*)::int FROM (
-        SELECT cons_code FROM layer.spf_report_target WHERE report_id = r.id
-        UNION
-        SELECT cons_code FROM layer.spf_check WHERE report_id = r.id
-      ) u
-    )
-    WHERE r.id = $1
-  `,
-    [reportId]
-  )
-}
-
-/**
- * 안전점검 보고서 저장 — reportId 가 없으면 새 보고서(연도는 하나만).
- * 새 보고서는 지금 일반·관리 시설과 직전 연도 보고서의 위험(계속 점검) 시설을 대상으로 자동 등록한다.
+ * 연도 메타 저장(제목·기관). reportId 는 연도 문자열.
+ * 대상 목록은 저장하지 않고, 상세 조회 시 최신 일반·관리로 만든다.
  */
 export async function saveReport(params: {
   reportId?: string
@@ -2450,7 +2562,8 @@ export async function saveReport(params: {
   author?: string
   summary?: string
 }): Promise<{ success: true; reportId: string; targetCount: number } | SvcFail> {
-  const year = Number(params?.year)
+  const yearFromId = parseYearReportId(String(params?.reportId ?? ''))
+  const year = Number(params?.year ?? yearFromId ?? NaN)
   if (!Number.isInteger(year) || year < 2000 || year > 2100) return { success: false, error: '연도가 올바르지 않습니다.' }
   const title = String(params?.title ?? '').trim()
   if (!title) return { success: false, error: '제목을 넣으세요.' }
@@ -2459,148 +2572,116 @@ export async function saveReport(params: {
   const agency = String(params?.agency ?? '').trim() || null
   const author = String(params?.author ?? '').trim() || null
   const summary = String(params?.summary ?? '').trim() || null
-  const dupMsg = `${year}년 보고서가 이미 있습니다.`
 
   try {
-    await ensureReportExtras()
-    const reportIdRaw = String(params?.reportId ?? '').trim()
-    if (reportIdRaw) {
-      const idNum = Number(reportIdRaw)
-      if (!Number.isFinite(idNum)) return { success: false, error: 'reportId가 올바르지 않습니다.' }
-      try {
-        const upd = await pool.query<{ id: number; target_count: number | null }>(
-          `
-          UPDATE layer.spf_report
-          SET year = $2, write_date = $3, title = $4, agency = $5, author = $6, summary = $7
-          WHERE id = $1
-          RETURNING id, target_count
-        `,
-          [idNum, year, baseDate, title, agency, author, summary]
-        )
-        if (!upd.rows[0]) return { success: false, error: '보고서를 찾을 수 없습니다.' }
-        return { success: true, reportId: String(idNum), targetCount: Number(upd.rows[0].target_count) || 0 }
-      } catch (e) {
-        if (isUniqueViolation(e)) return { success: false, error: dupMsg }
-        throw e
-      }
+    await ensureInspYearMeta()
+    const exists = await pool.query<{ year: number }>(`SELECT year FROM layer.spf_insp_year WHERE year = $1`, [year])
+    const isEdit = Boolean(String(params?.reportId ?? '').trim())
+    if (exists.rows[0] && !isEdit) {
+      return { success: false, error: `${year}년 보고서가 이미 있습니다.` }
     }
-
-    const client = await pool.connect()
-    try {
-      await client.query('BEGIN')
-      const dup = await client.query<{ id: number }>(`SELECT id FROM layer.spf_report WHERE year = $1 LIMIT 1`, [year])
-      if (dup.rows[0]) {
-        await client.query('ROLLBACK')
-        return { success: false, error: dupMsg }
-      }
-      const prev = await client.query<{ id: number }>(
-        `SELECT id FROM layer.spf_report WHERE year < $1 ORDER BY year DESC LIMIT 1`,
-        [year]
-      )
-      const ins = await client.query<{ id: number }>(
-        `
-        INSERT INTO layer.spf_report (year, write_date, title, agency, author, summary, target_count)
-        VALUES ($1, $2, $3, $4, $5, $6, 0)
-        RETURNING id
-      `,
-        [year, baseDate, title, agency, author, summary]
-      )
-      const newId = Number(ins.rows[0]!.id)
-      const targets = await calcReportTargets(client, {
-        baseDate,
-        prevReportId: prev.rows[0] ? Number(prev.rows[0].id) : null,
-        excludeReportId: newId,
-        onlyCons: null,
-      })
-      await insertReportTargets(client, newId, targets)
-      await syncReportTargetCount(client, newId)
-      await client.query('COMMIT')
-      return { success: true, reportId: String(newId), targetCount: targets.length }
-    } catch (e) {
-      await client.query('ROLLBACK').catch(() => undefined)
-      if (isUniqueViolation(e)) return { success: false, error: dupMsg }
-      throw e
-    } finally {
-      client.release()
-    }
+    await pool.query(
+      `
+      INSERT INTO layer.spf_insp_year (year, write_date, title, agency, author, summary)
+      VALUES ($1, $2, $3, $4, $5, $6)
+      ON CONFLICT (year) DO UPDATE SET
+        write_date = EXCLUDED.write_date,
+        title = EXCLUDED.title,
+        agency = EXCLUDED.agency,
+        author = EXCLUDED.author,
+        summary = EXCLUDED.summary
+    `,
+      [year, baseDate, title, agency, author, summary]
+    )
+    const inspectedRes = await pool.query<{ n: number }>(
+      `
+      SELECT count(*)::int AS n FROM (
+        ${FAC_UNION_SQL}
+      ) u
+      WHERE NULLIF(btrim(COALESCE(surv_date::text, '')), '') IS NOT NULL
+        AND ${FAC_SURV_YEAR_EXPR} = $1
+    `,
+      [String(year)]
+    )
+    const inspected = Number(inspectedRes.rows[0]?.n) || 0
+    const currentYear = Number(todaySeoul().slice(0, 4))
+    const pending = year >= currentYear ? await countPendingTargets(year) : 0
+    return { success: true, reportId: String(year), targetCount: inspected + pending }
   } catch (e: unknown) {
     return svcErr(e)
   }
 }
 
-/** 보고서 삭제 — 점검 결과가 있으면 지우지 않는다(점검 기록 보호) */
+/** 연도 메타만 삭제. 시설 레이어 그해 점검 행이 있으면 막음. */
 export async function deleteReport(params: { reportId?: string }): Promise<{ success: true } | SvcFail> {
-  const idNum = Number(String(params?.reportId ?? '').trim())
-  if (!Number.isFinite(idNum)) return { success: false, error: 'reportId가 올바르지 않습니다.' }
+  const year = parseYearReportId(String(params?.reportId ?? ''))
+  if (year == null) return { success: false, error: '연도가 올바르지 않습니다.' }
   try {
-    await ensureReportExtras()
-    const client = await pool.connect()
-    try {
-      await client.query('BEGIN')
-      const chk = await client.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM layer.spf_check WHERE report_id = $1`,
-        [idNum]
-      )
-      const n = chk.rows[0]?.n ?? 0
-      if (n > 0) {
-        await client.query('ROLLBACK')
-        return { success: false, error: `점검 ${n}건이 있는 보고서는 삭제할 수 없습니다.` }
-      }
-      await client.query(`DELETE FROM layer.spf_report_target WHERE report_id = $1`, [idNum])
-      await client.query(`DELETE FROM layer.spf_report WHERE id = $1`, [idNum])
-      await client.query('COMMIT')
-      return { success: true }
-    } catch (e) {
-      await client.query('ROLLBACK').catch(() => undefined)
-      throw e
-    } finally {
-      client.release()
-    }
-  } catch (e: unknown) {
-    return svcErr(e)
-  }
-}
-
-/** 보고서에 대상 밖 시설(위험시설 재점검 등) 추가 — 기준일 시점 직전 평가구분을 함께 보관 */
-export async function addReportTarget(params: {
-  reportId?: string
-  facilityId?: string
-}): Promise<{ success: true; targetCount: number } | SvcFail> {
-  const idNum = Number(String(params?.reportId ?? '').trim())
-  if (!Number.isFinite(idNum)) return { success: false, error: 'reportId가 올바르지 않습니다.' }
-  const parsed = parseSpfFacilityUiId(String(params?.facilityId ?? ''))
-  if (!parsed || parsed.kind !== 'cons') return { success: false, error: '관리번호가 없는 시설은 대상에 넣을 수 없습니다.' }
-  try {
-    await ensureReportExtras()
-    const rep = await pool.query<{ year: number; write_date: string | null }>(
-      `SELECT year, write_date FROM layer.spf_report WHERE id = $1`,
-      [idNum]
+    const chk = await pool.query<{ n: number }>(
+      `
+      SELECT count(*)::int AS n FROM (
+        ${FAC_UNION_SQL}
+      ) u
+      WHERE NULLIF(btrim(COALESCE(surv_date::text, '')), '') IS NOT NULL
+        AND ${FAC_SURV_YEAR_EXPR} = $1
+    `,
+      [String(year)]
     )
-    const rr = rep.rows[0]
-    if (!rr) return { success: false, error: '보고서를 찾을 수 없습니다.' }
-    const baseDate = String(rr.write_date ?? '').trim() || `${Number(rr.year)}-12-31`
-    const calc = await calcReportTargets(pool, {
-      baseDate,
-      prevReportId: null,
-      excludeReportId: idNum,
-      onlyCons: [parsed.consCode],
-    })
-    if (calc.length === 0) return { success: false, error: '시설을 찾을 수 없습니다.' }
-    await insertReportTargets(pool, idNum, calc)
-    await syncReportTargetCount(pool, idNum)
-    const cnt = await pool.query<{ target_count: number | null }>(
-      `SELECT target_count FROM layer.spf_report WHERE id = $1`,
-      [idNum]
-    )
-    return { success: true, targetCount: Number(cnt.rows[0]?.target_count) || 0 }
+    const n = chk.rows[0]?.n ?? 0
+    if (n > 0) return { success: false, error: `점검 ${n}건이 있는 연도는 삭제할 수 없습니다.` }
+    await ensureInspYearMeta()
+    await pool.query(`DELETE FROM layer.spf_insp_year WHERE year = $1`, [year])
+    return { success: true }
   } catch (e: unknown) {
     return svcErr(e)
   }
 }
 
 /**
- * 점검 저장 — layer.spf_check. 보고서당 시설 1건(같은 보고서에 이미 있으면 그 건을 고친다).
- * reportId 가 없으면 점검일 연도의 보고서에 넣는다.
+ * 대상 밖 시설 추가 — 연도 메타만 있으면 되고, 목록은 상세 재조회로 최신 행을 본다.
+ * (위험 재점검 등은 시설 구분이 일반·관리가 아니어도 점검 저장으로 그해 행을 만들 수 있음)
+ */
+export async function addReportTarget(params: {
+  reportId?: string
+  facilityId?: string
+}): Promise<{ success: true; targetCount: number } | SvcFail> {
+  const year = parseYearReportId(String(params?.reportId ?? ''))
+  if (year == null) return { success: false, error: '연도가 올바르지 않습니다.' }
+  const parsed = parseSpfFacilityUiId(String(params?.facilityId ?? ''))
+  if (!parsed || parsed.kind !== 'cons') return { success: false, error: '관리번호가 없는 시설은 대상에 넣을 수 없습니다.' }
+  try {
+    const byCons = await pool.query(`SELECT 1 FROM (${FAC_UNION_SQL}) u WHERE cons_code = $1 LIMIT 1`, [
+      parsed.consCode,
+    ])
+    if (byCons.rows.length === 0) return { success: false, error: '시설을 찾을 수 없습니다.' }
+    await ensureInspYearMeta()
+    await pool.query(
+      `INSERT INTO layer.spf_insp_year (year, write_date, title) VALUES ($1, $2, $3)
+       ON CONFLICT (year) DO NOTHING`,
+      [year, todaySeoul(), yearReportTitle(year)]
+    )
+    /** 실제 대상 반영은 점검 저장 시 그해 행 생성. 여기선 연도만 보장 */
+    const pending = await countPendingTargets(year)
+    return { success: true, targetCount: pending }
+  } catch (e: unknown) {
+    return svcErr(e)
+  }
+}
+
+function parseLayerInspectionId(
+  inspectionId: string
+): { table: string; localId: number } | null {
+  const m = String(inspectionId ?? '').trim().match(/^insp-layer-([a-z0-9_]+)-(\d+)$/i)
+  if (!m) return null
+  const table = m[1]!
+  const localId = Number(m[2])
+  if (!spfTypeTableByName(table) || !Number.isFinite(localId)) return null
+  return { table, localId }
+}
+
+/**
+ * 점검 저장 — 시설 레이어에 그 연도 행을 upsert (시설명|점검년도 누적).
+ * reportId 는 연도 문자열. 없으면 점검일 연도 사용.
  */
 export async function saveInspection(params: {
   inspectionId?: string
@@ -2617,79 +2698,184 @@ export async function saveInspection(params: {
   if (!parsed || parsed.kind !== 'cons') return { success: false, error: '관리번호가 없는 시설은 점검을 저장할 수 없습니다.' }
   const date = normalizeDate(String(params?.date ?? ''))
   if (!YMD_RE.test(date)) return { success: false, error: '점검일이 올바르지 않습니다.' }
+  const year =
+    parseYearReportId(String(params?.reportId ?? '')) ?? Number(date.slice(0, 4))
+  if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+    return { success: false, error: '연도가 올바르지 않습니다.' }
+  }
+  if (!date.startsWith(String(year))) {
+    return { success: false, error: `보고서 연도(${year}년) 안의 조사일을 넣으세요.` }
+  }
   const score = Math.round(Number(params?.score))
   if (!Number.isFinite(score)) return { success: false, error: '평가점수를 숫자로 넣으세요.' }
   const grade = asGrade(String(params?.grade ?? ''))
   const classResult = asClass(String(params?.classResult ?? ''))
   const inspector = String(params?.inspector ?? '').trim() || null
-  const remark = String(params?.remark ?? '').trim() || null
+  const reportId = String(year)
 
   try {
-    await ensureReportExtras()
-    const existingId = Number(String(params?.inspectionId ?? '').trim())
-    if (Number.isFinite(existingId) && String(params?.inspectionId ?? '').trim() !== '') {
-      const upd = await pool.query<{ id: number; report_id: number }>(
+    const latest = await pool.query<{
+      src_table: string
+      ogc_fid: number
+      sisul_name: string | null
+    }>(
+      `
+      SELECT src_table, id AS ogc_fid, sisul_name FROM (
+        ${FAC_LATEST_SQL}
+      ) f
+      WHERE cons_code = $1
+      LIMIT 1
+    `,
+      [parsed.consCode]
+    )
+    const base = latest.rows[0]
+    if (!base) return { success: false, error: '시설을 찾을 수 없습니다.' }
+    const table = String(base.src_table)
+    if (!spfTypeTableByName(table)) return { success: false, error: '시설 유형 테이블을 찾을 수 없습니다.' }
+    const sisulName = String(base.sisul_name ?? '').trim()
+
+    /** 동명·동년도 점검은 관리번호가 달라도 허용하지 않음(본인 관리번호 행은 제외) */
+    if (sisulName) {
+      const dup = await pool.query<{ cons_code: string | null }>(
         `
-        UPDATE layer.spf_check
-        SET risk_score = $2, surv_date = $3, surv_name = $4, risk_rank = $5, candidate = $6, remark = $7
-        WHERE id = $1
-        RETURNING id, report_id
+        SELECT cons_code FROM (
+          ${FAC_UNION_SQL}
+        ) u
+        WHERE btrim(COALESCE(sisul_name, '')) = $1
+          AND NULLIF(btrim(COALESCE(surv_date::text, '')), '') IS NOT NULL
+          AND ${FAC_SURV_YEAR_EXPR} = $2
+          AND COALESCE(NULLIF(btrim(cons_code), ''), '') IS DISTINCT FROM $3
+        LIMIT 1
+        `,
+        [sisulName, String(year), parsed.consCode]
+      )
+      if (dup.rows[0]) {
+        return {
+          success: false,
+          error: `같은 시설명(«${sisulName}»)으로 ${year}년 점검이 이미 있습니다.`,
+        }
+      }
+    }
+
+    const layerId = parseLayerInspectionId(String(params?.inspectionId ?? ''))
+    if (layerId) {
+      const upd = await pool.query<{ ogc_fid: number }>(
+        `
+        UPDATE layer.${layerId.table}
+        SET risk_score = $2, surv_date = $3, surv_name = $4, risk_rank = $5, candidate = $6
+        WHERE ogc_fid = $1
+        RETURNING ogc_fid
       `,
-        [existingId, score, date, inspector, grade, classResult, remark]
+        [layerId.localId, score, date, inspector, grade, classResult]
       )
       if (upd.rows[0]) {
-        return { success: true, inspectionId: String(upd.rows[0].id), reportId: String(upd.rows[0].report_id) }
+        return {
+          success: true,
+          inspectionId: `insp-layer-${layerId.table}-${upd.rows[0].ogc_fid}`,
+          reportId,
+        }
       }
     }
 
-    let reportId = Number(String(params?.reportId ?? '').trim())
-    if (!Number.isFinite(reportId) || String(params?.reportId ?? '').trim() === '') {
-      const byYear = await pool.query<{ id: number }>(`SELECT id FROM layer.spf_report WHERE year = $1 LIMIT 1`, [
-        Number(date.slice(0, 4)),
-      ])
-      if (!byYear.rows[0]) {
-        return { success: false, error: `${date.slice(0, 4)}년 보고서가 없습니다. 안전점검에서 보고서를 먼저 만드세요.` }
-      }
-      reportId = Number(byYear.rows[0].id)
-    } else {
-      const exists = await pool.query(`SELECT 1 FROM layer.spf_report WHERE id = $1`, [reportId])
-      if (exists.rows.length === 0) return { success: false, error: '보고서를 찾을 수 없습니다.' }
-    }
-
-    const ins = await pool.query<{ id: number }>(
+    const yearRow = await pool.query<{ ogc_fid: number }>(
       `
-      INSERT INTO layer.spf_check (cons_code, report_id, risk_score, surv_date, surv_name, risk_rank, candidate, remark)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-      ON CONFLICT (report_id, cons_code) DO UPDATE SET
-        risk_score = EXCLUDED.risk_score, surv_date = EXCLUDED.surv_date, surv_name = EXCLUDED.surv_name,
-        risk_rank = EXCLUDED.risk_rank, candidate = EXCLUDED.candidate, remark = EXCLUDED.remark
-      RETURNING id
+      SELECT ogc_fid FROM layer.${table}
+      WHERE cons_code = $1
+        AND NULLIF(btrim(COALESCE(surv_date::text, '')), '') IS NOT NULL
+        AND ${FAC_SURV_YEAR_EXPR} = $2
+      ORDER BY surv_date DESC NULLS LAST, ogc_fid DESC
+      LIMIT 1
     `,
-      [parsed.consCode, reportId, score, date, inspector, grade, classResult, remark]
+      [parsed.consCode, String(year)]
     )
-    await syncReportTargetCount(pool, reportId)
-    return { success: true, inspectionId: String(ins.rows[0]!.id), reportId: String(reportId) }
+    if (yearRow.rows[0]) {
+      const ogc = Number(yearRow.rows[0].ogc_fid)
+      await pool.query(
+        `
+        UPDATE layer.${table}
+        SET risk_score = $2, surv_date = $3, surv_name = $4, risk_rank = $5, candidate = $6
+        WHERE ogc_fid = $1
+      `,
+        [ogc, score, date, inspector, grade, classResult]
+      )
+      return { success: true, inspectionId: `insp-layer-${table}-${ogc}`, reportId }
+    }
+
+    const ins = await pool.query<{ ogc_fid: number }>(
+      `
+      INSERT INTO layer.${table} (
+        cons_code, sisul_name, shp_code, type, emd, ri, address,
+        start_xy, end_xy, ben_area, risk_date, candidate,
+        len, width, hight,
+        risk_rank, risk_score, surv_date, surv_name,
+        eval_date, eval_name, eval_rslt, eval_note, geom
+      )
+      SELECT
+        cons_code, sisul_name, shp_code, type, emd, ri, address,
+        start_xy, end_xy, ben_area, risk_date, $6,
+        len, width, hight,
+        $5, $2, $3, $4,
+        eval_date, eval_name, eval_rslt, eval_note, geom
+      FROM layer.${table}
+      WHERE ogc_fid = $1
+      RETURNING ogc_fid
+    `,
+      [base.ogc_fid, score, date, inspector, grade, classResult]
+    )
+    const newId = Number(ins.rows[0]?.ogc_fid)
+    if (!Number.isFinite(newId)) return { success: false, error: '점검 행을 만들지 못했습니다.' }
+    await ensureInspYearMeta()
+    await pool.query(
+      `INSERT INTO layer.spf_insp_year (year, write_date, title) VALUES ($1, $2, $3)
+       ON CONFLICT (year) DO NOTHING`,
+      [year, todaySeoul(), yearReportTitle(year)]
+    )
+    return { success: true, inspectionId: `insp-layer-${table}-${newId}`, reportId }
   } catch (e: unknown) {
     return svcErr(e)
   }
 }
 
-/** 점검 삭제 — layer.spf_check 한 건(보고서 대상 목록은 그대로 둔다) */
+/**
+ * 점검 삭제 — 그해 시설 레이어 행을 지운다(같은 시설의 다른 연도 행은 유지).
+ */
 export async function deleteInspection(params: { inspectionId?: string }): Promise<{ success: true } | SvcFail> {
-  const idNum = Number(String(params?.inspectionId ?? '').trim())
-  if (!Number.isFinite(idNum)) return { success: false, error: 'inspectionId가 올바르지 않습니다.' }
+  const layerId = parseLayerInspectionId(String(params?.inspectionId ?? ''))
+  if (!layerId) return { success: false, error: 'inspectionId가 올바르지 않습니다.' }
   try {
-    await ensureReportExtras()
-    const del = await pool.query<{ report_id: number }>(
-      `DELETE FROM layer.spf_check WHERE id = $1 RETURNING report_id`,
-      [idNum]
+    const row = await pool.query<{ cons_code: string | null; surv_date: string | null }>(
+      `SELECT cons_code, surv_date::text AS surv_date FROM layer.${layerId.table} WHERE ogc_fid = $1`,
+      [layerId.localId]
     )
-    if (del.rows[0]) await syncReportTargetCount(pool, Number(del.rows[0].report_id))
+    const cur = row.rows[0]
+    if (!cur) return { success: true }
+    const cons = String(cur.cons_code ?? '').trim()
+    let otherN = 0
+    if (cons) {
+      const others = await pool.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM layer.${layerId.table} WHERE cons_code = $1 AND ogc_fid <> $2`,
+        [cons, layerId.localId]
+      )
+      otherN = Number(others.rows[0]?.n) || 0
+    }
+    if (otherN > 0) {
+      await pool.query(`DELETE FROM layer.${layerId.table} WHERE ogc_fid = $1`, [layerId.localId])
+    } else {
+      await pool.query(
+        `
+        UPDATE layer.${layerId.table}
+        SET risk_score = NULL, surv_date = NULL, surv_name = NULL, risk_rank = NULL
+        WHERE ogc_fid = $1
+      `,
+        [layerId.localId]
+      )
+    }
     return { success: true }
   } catch (e: unknown) {
     return svcErr(e)
   }
 }
+
 
 /**
  * 후보지 평가 저장 — layer.spf_eval. 평가는 5년 주기 등으로 하므로 시설당 연도마다 한 건(평가일 연도).
@@ -2772,86 +2958,94 @@ export async function deleteCandidateEval(params: { evalId?: string }): Promise<
 }
 
 /**
- * 후보지(시설) 삭제 — 유형 테이블 행과 그 시설의 점검·평가·보고서 대상을 함께 지운다.
- * 정비계획에 들어 있는 시설은 지우지 않는다. 부속 시설의 상위 연결은 비운다.
+ * 후보지(시설) 삭제 표시 — 행은 남기고 deleted=true.
+ * 같은 시설명(누적 연도 행 포함)을 유형 테이블에서 모두 표시한다. SHP 구분 «제외»와 별개.
+ * 정비계획에 들어 있는 관리번호는 거절한다.
  */
 export async function deleteFacility(params: { facilityId?: string }): Promise<{ success: true } | SvcFail> {
   const parsed = parseSpfFacilityUiId(String(params?.facilityId ?? ''))
   if (!parsed) return { success: false, error: '시설 id가 올바르지 않습니다.' }
-  const client = await pool.connect()
   try {
-    await ensureReportExtras()
-    await client.query('BEGIN')
     let table = ''
     let localId = 0
     let consCode = ''
+    let sisulName = ''
     if (parsed.kind === 'cons') {
-      const cur = await client.query<{ id: number; src_table: string }>(
-        `SELECT id, src_table FROM (${FAC_UNION_SQL}) u WHERE cons_code = $1 LIMIT 1`,
+      const cur = await pool.query<{ id: number; src_table: string; sisul_name: string | null }>(
+        `SELECT id, src_table, sisul_name FROM (${FAC_UNION_SQL}) u WHERE cons_code = $1 LIMIT 1`,
         [parsed.consCode]
       )
-      if (!cur.rows[0]) {
-        await client.query('ROLLBACK')
-        return { success: false, error: '시설을 찾을 수 없습니다.' }
-      }
+      if (!cur.rows[0]) return { success: false, error: '시설을 찾을 수 없습니다.' }
       table = cur.rows[0].src_table
       localId = Number(cur.rows[0].id)
       consCode = parsed.consCode
+      sisulName = String(cur.rows[0].sisul_name ?? '').trim()
     } else {
-      table = parsed.table
+      const meta0 = spfTypeTableByName(parsed.table)
+      if (!meta0) return { success: false, error: '시설 유형을 알 수 없습니다.' }
+      const cur = await pool.query<{ sisul_name: string | null; cons_code: string | null }>(
+        `SELECT sisul_name, cons_code FROM layer.${meta0.table}
+         WHERE ogc_fid = $1 AND COALESCE(deleted, false) IS NOT TRUE LIMIT 1`,
+        [parsed.localId]
+      )
+      if (!cur.rows[0]) return { success: false, error: '시설을 찾을 수 없습니다.' }
+      table = meta0.table
       localId = parsed.localId
+      consCode = String(cur.rows[0].cons_code ?? '').trim()
+      sisulName = String(cur.rows[0].sisul_name ?? '').trim()
     }
     const meta = spfTypeTableByName(table)
-    if (!meta) {
-      await client.query('ROLLBACK')
-      return { success: false, error: '시설 유형을 알 수 없습니다.' }
-    }
+    if (!meta) return { success: false, error: '시설 유형을 알 수 없습니다.' }
 
-    if (consCode) {
-      const grp = await client.query<{ group_code: string }>(
-        `SELECT group_code FROM layer.spf_bridge_group WHERE cons_code = $1`,
-        [consCode]
-      )
-      const planCodes = [consCode, ...grp.rows.map((g) => g.group_code)]
-      const planned = await client.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM layer.spf_plan_fac WHERE cons_code = ANY($1::text[])`,
-        [planCodes]
+    if (consCode || sisulName) {
+      const groupName =
+        meta.type === '소교량' && sisulName ? bridgeGroupCodeOfRi(bridgeRiOfName(sisulName)) : ''
+      const planned = await pool.query<{ n: number }>(
+        `
+        SELECT count(*)::int AS n FROM layer.spf_plan_fac
+        WHERE ($1 <> '' AND cons_code = $1)
+           OR ($2 <> '' AND (btrim(group_name) = $2 OR btrim(cons_code) = $2))
+        `,
+        [consCode, groupName]
       )
       if ((planned.rows[0]?.n ?? 0) > 0) {
-        await client.query('ROLLBACK')
         return { success: false, error: '정비계획에 포함된 시설은 삭제할 수 없습니다.' }
       }
-      await client.query(`DELETE FROM layer.spf_check WHERE cons_code = $1`, [consCode])
-      await client.query(`DELETE FROM layer.spf_eval WHERE cons_code = $1`, [consCode])
-      await client.query(`DELETE FROM layer.spf_report_target WHERE cons_code = $1`, [consCode])
-      await client.query(`DELETE FROM layer.spf_bridge_group WHERE cons_code = $1`, [consCode])
-      for (const t of SPF_TYPE_TABLES) {
-        await client.query(
-          `UPDATE layer.${t.table} SET parent_cons_code = NULL, parent_fac_name = NULL WHERE parent_cons_code = $1`,
-          [consCode]
-        )
-      }
     }
-    await client.query(`DELETE FROM layer.${meta.table} WHERE id = $1`, [localId])
-    await client.query(
-      `
-      UPDATE layer.spf_report r SET target_count = (
-        SELECT count(*)::int FROM (
-          SELECT cons_code FROM layer.spf_report_target WHERE report_id = r.id
-          UNION
-          SELECT cons_code FROM layer.spf_check WHERE report_id = r.id
-        ) u
+
+    const oldData = {
+      cons_code: consCode || null,
+      sisul_name: sisulName || null,
+      deleted: false,
+    }
+    /** 같은 시설명 누적 행 전부 삭제 표시. 시설명 없으면 해당 행만 */
+    if (sisulName) {
+      await pool.query(
+        `UPDATE layer.${meta.table} SET deleted = true WHERE btrim(COALESCE(sisul_name, '')) = $1`,
+        [sisulName]
       )
-      WHERE EXISTS (SELECT 1 FROM layer.spf_report_target t WHERE t.report_id = r.id)
-    `
-    )
-    await client.query('COMMIT')
+    } else {
+      await pool.query(`UPDATE layer.${meta.table} SET deleted = true WHERE ogc_fid = $1`, [localId])
+    }
+    const { recordDataLog } = await import('./dataLogService')
+    const { getSessionUsrId } = await import('@/lib/auth/guard')
+    const keyField = consCode ? 'cons_code' : 'ogc_fid'
+    const keyValue = consCode || String(localId)
+    const usrId = await getSessionUsrId()
+    void recordDataLog({
+      source: '시스템',
+      type: '삭제',
+      user: usrId,
+      tableName: meta.table,
+      keyField,
+      keyValue,
+      oldData,
+      newData: { ...oldData, deleted: true },
+      contents: `후보지 시설 삭제 표시 | ${sisulName || keyValue}`,
+    })
     return { success: true }
   } catch (e: unknown) {
-    await client.query('ROLLBACK').catch(() => undefined)
     return svcErr(e)
-  } finally {
-    client.release()
   }
 }
 
@@ -2928,47 +3122,13 @@ export async function getFacilitiesByIds(params: {
 }
 
 /**
- * 안전점검 이관 — 위험 소교량을 리 묶음 매핑(spf_bridge_group)에 등록한다.
- * 이미 등록된 소교량은 건너뛴다. 소교량이 아니거나 관리번호가 없는 id 는 무시한다.
+ * @deprecated 소교량 묶음 테이블 제거 — 통합시설명은 spf_plan_fac.group_name 에 둠.
+ * 호환용 no-op (이관은 transferToPlan 에서 개별 행+통합시설명으로 처리).
  */
-export async function registerBridgeGroupMembers(params: {
+export async function registerBridgeGroupMembers(_params?: {
   facilityIds?: string[]
-}): Promise<
-  | { success: true; groups: { groupCode: string; ri: string; added: number }[] }
-  | { success: false; error: string }
-> {
-  const consCodes = [
-    ...new Set(
-      (params?.facilityIds ?? [])
-        .map((x) => String(x).trim())
-        .filter((id) => parseSpfFacilityUiId(id)?.kind === 'cons')
-    ),
-  ]
-  if (consCodes.length === 0) return { success: true, groups: [] }
-  try {
-    const bridges = await pool.query<{ cons_code: string; sisul_name: string }>(
-      `SELECT cons_code, sisul_name FROM layer.spf_bridge WHERE cons_code = ANY($1::text[])`,
-      [consCodes]
-    )
-    const added = new Map<string, { groupCode: string; ri: string; added: number }>()
-    for (const b of bridges.rows) {
-      const ri = bridgeRiOfName(b.sisul_name)
-      if (!ri) continue
-      const groupCode = bridgeGroupCodeOfRi(ri)
-      const ins = await pool.query(
-        `INSERT INTO layer.spf_bridge_group (group_code, ri, cons_code)
-         VALUES ($1, $2, $3)
-         ON CONFLICT (cons_code) DO NOTHING`,
-        [groupCode, ri, b.cons_code]
-      )
-      const cur = added.get(groupCode) ?? { groupCode, ri, added: 0 }
-      cur.added += ins.rowCount ?? 0
-      added.set(groupCode, cur)
-    }
-    return { success: true, groups: [...added.values()] }
-  } catch (e: unknown) {
-    return { success: false, error: e instanceof Error ? e.message : String(e) }
-  }
+}): Promise<{ success: true; groups: { groupCode: string; ri: string; added: number }[] }> {
+  return { success: true, groups: [] }
 }
 
 /** 저장소·데이터 폴더에 두는 시드 JSON (폴더 순회 대신 읽음) */

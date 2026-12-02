@@ -68,6 +68,7 @@ import { MAP_AUTO_NAV_MAX_ZOOM } from '../config/mapDefaults';
 import { scheduleFitMapToExtent3857 } from '../config/mapAutoNavigation';
 import { isFmsFacilityLayerTable } from '@/lib/fmsLinkage/fmsBinding';
 import { getAllRoadLedgerFacilityLayerIds } from '../../_mapContents/road/roadLedger/roadLedgerDocLayerMap';
+import { RoadInfraExcelDownload } from '../../_mapContents/road/roadInfra/RoadInfraExcelDownload';
 import {
   formatRoadLedgerFacilityCellValue,
   getRoadLedgerFacilityColumnKeys,
@@ -2329,6 +2330,22 @@ export function LayerDataPanel({
             <span className="text-[11px] text-muted-foreground">{activeLayer.tableName}</span>
           )}
         </div>
+        {useRoadLedgerFacilityListColumns && !isIdentifyMode && (
+          <RoadInfraExcelDownload
+            layerName={activeLayer.name}
+            tableName={activeLayer.tableName}
+            source={{
+              physicalTableName: activeLayer.physicalTableName,
+              schema: activeLayer.schema,
+              rowFilterSql: activeLayer.rowFilterSql,
+              spatialWkt: spatialFilterWkt,
+            }}
+            fields={detailFields}
+            codesByField={codesByField}
+            total={total}
+            disabled={loading || total === 0 || detailFields.length === 0}
+          />
+        )}
         {(hasDetail || isIdentifyMode) && (
           <button
             type="button"

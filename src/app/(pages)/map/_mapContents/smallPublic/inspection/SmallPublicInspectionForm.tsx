@@ -153,36 +153,38 @@ export function SmallPublicInspectionFormModal({
     if (year && !date.startsWith(String(year))) return setError(`보고서 연도(${year}년) 안의 조사일을 넣으세요.`)
     const scoreNum = Number(score)
     if (!Number.isFinite(scoreNum)) return setError('평가점수를 숫자로 넣으세요.')
-    if (files.length === 0) return setError('평가 첨부 PDF를 한 개 이상 올리세요.')
     const dup = inspections.some(
       (i) => i.facilityId === facility.id && i.date === date && i.id !== initial?.id
     )
     if (dup) return setError('같은 날 점검이 이미 있습니다.')
     const mngNo = String(facility.mngNo ?? '').trim()
-    if (!mngNo || mngNo.startsWith('excl:')) return setError('관리번호가 없는 시설은 첨부를 저장할 수 없습니다.')
+    if (!mngNo || mngNo.startsWith('excl:')) return setError('관리번호가 없는 시설은 점검을 저장할 수 없습니다.')
 
-    /** 서버 폴더 {관리번호}/{점검연도}/ 에 올리고 지운 파일을 정리 — 후보지 상세·보고서도 같은 폴더를 읽는다 */
+    /** 첨부는 선택. 있을 때만 서버 폴더에 올리고 지운 파일을 정리한다. */
     setSaving(true)
     setError(null)
     let finalFiles = files
-    try {
-      for (const f of removedRef.current) await deleteInspectionFile(mngNo, f)
-      removedRef.current = []
-      const pendingFiles = files.filter((f) => pendingRef.current.has(f.id))
-      if (pendingFiles.length > 0) {
-        const uploaded = await uploadInspectionFiles(
-          mngNo,
-          date.slice(0, 4),
-          pendingFiles.map((f) => pendingRef.current.get(f.id)!)
-        )
-        const byOrder = [...uploaded]
-        finalFiles = files.map((f) => (pendingRef.current.has(f.id) ? (byOrder.shift() ?? f) : f))
-        pendingFiles.forEach((f) => f.url && URL.revokeObjectURL(f.url))
-        pendingRef.current.clear()
+    const pendingFiles = files.filter((f) => pendingRef.current.has(f.id))
+    const hasFileOps = pendingFiles.length > 0 || removedRef.current.length > 0
+    if (hasFileOps) {
+      try {
+        for (const f of removedRef.current) await deleteInspectionFile(mngNo, f)
+        removedRef.current = []
+        if (pendingFiles.length > 0) {
+          const uploaded = await uploadInspectionFiles(
+            mngNo,
+            date.slice(0, 4),
+            pendingFiles.map((f) => pendingRef.current.get(f.id)!)
+          )
+          const byOrder = [...uploaded]
+          finalFiles = files.map((f) => (pendingRef.current.has(f.id) ? (byOrder.shift() ?? f) : f))
+          pendingFiles.forEach((f) => f.url && URL.revokeObjectURL(f.url))
+          pendingRef.current.clear()
+        }
+      } catch (e) {
+        setSaving(false)
+        return setError(e instanceof Error ? e.message : '첨부 저장에 실패했습니다.')
       }
-    } catch (e) {
-      setSaving(false)
-      return setError(e instanceof Error ? e.message : '첨부 저장에 실패했습니다.')
     }
     setSaving(false)
 
@@ -339,7 +341,7 @@ export function SmallPublicInspectionFormModal({
 
       <div className="flex min-h-0 flex-1 flex-col px-3 py-2 text-xs">
         <div className="mb-1.5 flex shrink-0 items-center justify-between gap-2">
-          <p className="text-[11px] font-semibold text-foreground/90">첨부 PDF</p>
+          <p className="text-[11px] font-semibold text-foreground/90">첨부 PDF (선택)</p>
           <LayerRowPanelButton onClick={() => fileRef.current?.click()}>
             <Paperclip className="h-3 w-3 shrink-0" aria-hidden />
             파일 추가

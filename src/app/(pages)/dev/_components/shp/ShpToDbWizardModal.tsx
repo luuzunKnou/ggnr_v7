@@ -138,6 +138,8 @@ export function ShpToDbWizardModal({ open, onOpenChange, folderName, relativePat
   const processStartedRef = useRef(false);
 
   const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [accumulateMode, setAccumulateMode] = useState(false);
+  const accumulateModeRef = useRef(false);
   const [syncModalTable, setSyncModalTable] = useState<{ tableName: string; logIndex: number; shpPath?: string } | null>(
     null
   );
@@ -235,7 +237,11 @@ export function ShpToDbWizardModal({ open, onOpenChange, folderName, relativePat
           const cmpRes = await call('', 'POST', {
             service: 'shpUploadService',
             action: 'compareShpWithTable',
-            params: { pathOrResult, ...(dhKey != null ? { dhKey } : {}) },
+            params: {
+              pathOrResult,
+              ...(dhKey != null ? { dhKey } : {}),
+              ...(accumulateModeRef.current ? { accumulate: true } : {}),
+            },
           });
           const cmp = cmpRes?.data ?? cmpRes;
           if (cmp?.success) {
@@ -662,7 +668,20 @@ export function ShpToDbWizardModal({ open, onOpenChange, folderName, relativePat
               SHP to DB — {folderName}
             </DialogTitle>
           </DialogHeader>
-          <div className="flex justify-end">
+          <div className="flex justify-end items-center gap-3">
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={accumulateMode}
+                disabled={postProcessing}
+                onChange={(e) => {
+                  const v = e.target.checked;
+                  setAccumulateMode(v);
+                  accumulateModeRef.current = v;
+                }}
+              />
+              누적 모드 (지난 연도 행 삭제 안 함)
+            </label>
             <button
               type="button"
               onClick={() => setShowOriginalSummaryStyle((prev) => !prev)}

@@ -63,7 +63,6 @@ export * from './spf_eval';
 export * from './spf_plan';
 export * from './spf_plan_fac';
 export * from './spf_report';
-export * from './spf_report_target';
 export * from './spf_type_fac';
 export * from './sync_log';
 export * from './sync_log_geom';

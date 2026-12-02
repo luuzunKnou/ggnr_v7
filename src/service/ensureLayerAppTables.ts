@@ -1913,24 +1913,18 @@ CREATE TABLE IF NOT EXISTS layer.spf_report (
 );
 `
 
-/** 안전점검 보고서 점검 대상 — 보고서 작성 시점의 대상 관리번호·직전 평가구분 */
-const SPF_REPORT_TARGET_SQL = `
-CREATE TABLE IF NOT EXISTS layer.spf_report_target (
-  id bigserial PRIMARY KEY,
-  report_id integer NOT NULL,
-  cons_code text NOT NULL,
-  prev_class text,
-  prev_date text,
-  CONSTRAINT spf_report_target_key UNIQUE (report_id, cons_code)
-);
-CREATE INDEX IF NOT EXISTS spf_report_target_report_idx ON layer.spf_report_target (report_id);
-`
-
+/**
+ * 점검결과 + 보고서 대상. 대상은 status='대상'(미점검)으로, 점검을 마치면 status='점검완료'로 바뀐다.
+ * prev_class·prev_date 는 보고서 작성 시점의 직전 평가구분·점검일(대상 스냅샷).
+ */
 const SPF_CHECK_SQL = `
 CREATE TABLE IF NOT EXISTS layer.spf_check (
   id bigserial PRIMARY KEY,
   cons_code text NOT NULL,
   report_id integer NOT NULL,
+  status text NOT NULL DEFAULT '점검완료',
+  prev_class text,
+  prev_date text,
   risk_score integer,
   surv_date text,
   surv_name text,
@@ -1940,6 +1934,13 @@ CREATE TABLE IF NOT EXISTS layer.spf_check (
   CONSTRAINT spf_check_report_cons_key UNIQUE (report_id, cons_code)
 );
 CREATE INDEX IF NOT EXISTS spf_check_cons_idx ON layer.spf_check (cons_code);
+`
+
+/** 구형 spf_check 에 대상 상태·직전 구분 컬럼 추가 (기존 행은 점검완료로 본다) */
+const SPF_CHECK_PENDING_SQL = `
+ALTER TABLE layer.spf_check ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT '점검완료';
+ALTER TABLE layer.spf_check ADD COLUMN IF NOT EXISTS prev_class text;
+ALTER TABLE layer.spf_check ADD COLUMN IF NOT EXISTS prev_date text;
 `
 
 /** 구형 점검결과 컬럼 → 레이어 영문 코드 */
@@ -2002,15 +2003,6 @@ CREATE TABLE IF NOT EXISTS layer.spf_bridge_group (
 CREATE INDEX IF NOT EXISTS spf_bridge_group_code_idx ON layer.spf_bridge_group (group_code);
 `
 
-const SPF_REPORT_TARGET_COMMENTS_SQL = `
-COMMENT ON TABLE layer.spf_report_target IS '안전점검 보고서 점검 대상';
-COMMENT ON COLUMN layer.spf_report_target.id IS '키';
-COMMENT ON COLUMN layer.spf_report_target.report_id IS '보고서키';
-COMMENT ON COLUMN layer.spf_report_target.cons_code IS '관리번호';
-COMMENT ON COLUMN layer.spf_report_target.prev_class IS '직전 평가구분';
-COMMENT ON COLUMN layer.spf_report_target.prev_date IS '직전 점검일';
-`
-
 /** ERD 한글명 → PostgreSQL COMMENT (테이블 존재 후에도 매번 맞춤) */
 const SPF_COMMENTS_SQL = `
 COMMENT ON TABLE layer.spf_creek IS '세천';
@@ -2036,12 +2028,14 @@ COMMENT ON COLUMN layer.spf_report.title IS '제목(보고서명)';
 COMMENT ON COLUMN layer.spf_report.agency IS '점검기관';
 COMMENT ON COLUMN layer.spf_report.author IS '작성자';
 COMMENT ON COLUMN layer.spf_report.target_count IS '대상 수';
-${SPF_REPORT_TARGET_COMMENTS_SQL}
 
-COMMENT ON TABLE layer.spf_check IS '점검결과';
+COMMENT ON TABLE layer.spf_check IS '점검결과(보고서 대상 포함)';
 COMMENT ON COLUMN layer.spf_check.id IS '키';
 COMMENT ON COLUMN layer.spf_check.cons_code IS '관리번호';
 COMMENT ON COLUMN layer.spf_check.report_id IS '보고서키';
+COMMENT ON COLUMN layer.spf_check.status IS '상태(대상·점검완료)';
+COMMENT ON COLUMN layer.spf_check.prev_class IS '직전 평가구분(보고서 작성 시점)';
+COMMENT ON COLUMN layer.spf_check.prev_date IS '직전 점검일(보고서 작성 시점)';
 COMMENT ON COLUMN layer.spf_check.risk_score IS '합계점수';
 COMMENT ON COLUMN layer.spf_check.surv_date IS '점검일';
 COMMENT ON COLUMN layer.spf_check.surv_name IS '점검자';
@@ -2160,119 +2154,74 @@ async function ensureSpfReportSummaryColumn(out: EnsureResult): Promise<void> {
   }
 }
 
-/** 안전점검 보고서 화면용 — 대상 테이블·개요 컬럼만 보장(서비스에서 지연 호출) */
-export async function ensureSpfReportExtras(result?: EnsureResult): Promise<EnsureResult> {
-  const out: EnsureResult = result ?? { created: [], moved: [], existed: [], errors: [] };
-  await ensureSchemaLayer();
-  await ensureBaseTable({ table: 'spf_report_target', createSql: SPF_REPORT_TARGET_SQL, result: out });
-  await ensureSpfReportSummaryColumn(out);
+/** spf_check 대상 상태·직전 구분 컬럼 보장 */
+async function ensureSpfCheckPendingColumns(out: EnsureResult): Promise<void> {
   try {
-    await execSqlStatements(SPF_REPORT_TARGET_COMMENTS_SQL);
+    await execSqlStatements(SPF_CHECK_PENDING_SQL);
   } catch (e: unknown) {
-    out.errors.push(`spf_report_target comments: ${e instanceof Error ? e.message : String(e)}`);
+    out.errors.push(`spf_check pending columns: ${e instanceof Error ? e.message : String(e)}`);
   }
-  return out;
 }
 
+/** 소규모는 SHP 공통 업로드로 재구성. 옛 spf_* 자동 생성·보강 중지. */
+export async function ensureSpfReportExtras(result?: EnsureResult): Promise<EnsureResult> {
+  return result ?? { created: [], moved: [], existed: [], errors: [] };
+}
+
+/**
+ * 시설 6종 — 삭제 표시 컬럼 + 시설명별 최신 점검년도 뷰(GeoServer nativeName용).
+ * 베이스 테이블 생성은 SHP 업로드에 맡긴다.
+ */
 export async function ensureSpfTables(result?: EnsureResult): Promise<EnsureResult> {
   const out: EnsureResult = result ?? { created: [], moved: [], existed: [], errors: [] };
   await ensureSchemaLayer();
   for (const spec of SPF_TYPE_FAC_SPECS) {
-    await ensureBaseTable({
-      table: spec.table,
-      createSql: spfTypeFacSql(spec.table, spec.geom),
-      result: out,
-    });
-  }
-  const tables: { table: string; createSql: string }[] = [
-    { table: 'spf_eval', createSql: SPF_EVAL_SQL },
-    { table: 'spf_report', createSql: SPF_REPORT_SQL },
-    { table: 'spf_report_target', createSql: SPF_REPORT_TARGET_SQL },
-    { table: 'spf_check', createSql: SPF_CHECK_SQL },
-    { table: 'spf_plan', createSql: SPF_PLAN_SQL },
-    { table: 'spf_plan_fac', createSql: SPF_PLAN_FAC_SQL },
-    { table: 'spf_bridge_group', createSql: SPF_BRIDGE_GROUP_SQL },
-  ];
-  for (const t of tables) {
-    await ensureBaseTable({ table: t.table, createSql: t.createSql, result: out });
-  }
-  await ensureSpfReportSummaryColumn(out);
-  await ensureSpfConsCodeFromFacId('spf_check', out);
-  await ensureSpfConsCodeFromFacId('spf_eval', out);
-  await ensureSpfConsCodeFromFacId('spf_plan_fac', out);
-
-  /** 구 spf_fac → 유형 테이블 1회 이관 후 제거 (이후 SHP import 로 재적재 가능) */
-  try {
-    const legacy = await pool.query<{ n: number }>(`
-      SELECT count(*)::int AS n FROM information_schema.tables
-      WHERE table_schema = 'layer' AND table_name = 'spf_fac'
-    `);
-    if ((legacy.rows[0]?.n ?? 0) > 0) {
-      for (const spec of SPF_TYPE_FAC_SPECS) {
-        const nRes = await pool.query<{ n: number }>(
-          `SELECT count(*)::int AS n FROM layer.${spec.table}`
-        );
-        if ((nRes.rows[0]?.n ?? 0) > 0) continue;
-        const geomExpr =
-          spec.geom === 'Point'
-            ? `CASE WHEN f.geom IS NULL THEN NULL ELSE ST_Multi(ST_CollectionExtract(ST_MakeValid(f.geom), 1)) END`
-            : `CASE
-                 WHEN f.geom IS NULL THEN NULL
-                 WHEN GeometryType(f.geom) IN ('LINESTRING','MULTILINESTRING') THEN ST_LineMerge(f.geom)
-                 ELSE NULL
-               END`;
-        // Point: PointOnSurface 가 안전
-        const geomIns =
-          spec.geom === 'Point'
-            ? `CASE WHEN f.geom IS NULL THEN NULL ELSE ST_PointOnSurface(f.geom) END`
-            : geomExpr;
+    const table = spec.table;
+    try {
+      if ((await tableExists('layer', table)) !== 'BASE TABLE') continue;
+      if (!(await columnExists('layer', table, 'deleted'))) {
         await db.execute(
-          sql.raw(`
-            INSERT INTO layer.${spec.table} (
-              cons_code, sisul_name, shp_code, emd, ri, address,
-              start_xy, end_xy, ben_area, risk_date, candidate, lne, width, hight,
-              parent_cons_code, parent_fac_name, geom
-            )
-            SELECT
-              f.cons_code, f.sisul_name, f.shp_code, f.emd, f.ri, f.address,
-              f.start_xy, f.end_xy, f.ben_area, f.risk_date, f.candidate, f.lne, f.width, f.hight,
-              p.cons_code, f.parent_fac_name,
-              ${geomIns}
-            FROM layer.spf_fac f
-            LEFT JOIN layer.spf_fac p ON p.id = f.parent_fac_id
-            WHERE f.type = '${spec.kor}'
-          `)
+          sql.raw(
+            `ALTER TABLE layer.${table} ADD COLUMN IF NOT EXISTS deleted boolean NOT NULL DEFAULT false`
+          )
         );
-        out.moved.push(`layer.spf_fac→${spec.table}`);
+        await db.execute(
+          sql.raw(`COMMENT ON COLUMN layer.${table}.deleted IS '화면 삭제 표시(행 보존, 목록·지도 숨김)'`)
+        );
+        out.created.push(`layer.${table}.deleted`);
       }
-      await db.execute(sql.raw(`DROP TABLE IF EXISTS layer.spf_fac CASCADE`));
-      out.moved.push('layer.spf_fac(dropped)');
+      /** 시설명(없으면 관리번호)당 최신 점검일 연도 1행 + 삭제·제외 숨김 */
+      const viewName = `${table}_latest`;
+      await db.execute(
+        sql.raw(`
+CREATE OR REPLACE VIEW layer.${viewName} AS
+SELECT DISTINCT ON (
+  COALESCE(NULLIF(btrim(sisul_name), ''), NULLIF(btrim(cons_code), ''), ogc_fid::text)
+) *
+FROM layer.${table}
+WHERE COALESCE(deleted, false) IS NOT TRUE
+  AND COALESCE(NULLIF(btrim(candidate), ''), '') <> '제외'
+ORDER BY
+  COALESCE(NULLIF(btrim(sisul_name), ''), NULLIF(btrim(cons_code), ''), ogc_fid::text),
+  NULLIF(btrim(COALESCE(surv_date::text, '')), '') DESC NULLS LAST,
+  ogc_fid DESC
+`)
+      );
+      out.existed.push(`layer.${viewName}`);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      out.errors.push(`layer.${table}: ${msg}`);
     }
-  } catch (e: unknown) {
-    out.errors.push(`migrate/drop spf_fac: ${e instanceof Error ? e.message : String(e)}`);
   }
-
+  /** GeoServer FeatureType nativeName → *_latest (실패해도 앱 기동은 계속) */
   try {
-    const renameBody = SPF_CHECK_LEGACY_RENAMES.map(
-      ([from, to]) => `
-  IF EXISTS (
-    SELECT 1 FROM information_schema.columns
-    WHERE table_schema = 'layer' AND table_name = 'spf_check' AND column_name = '${from}'
-  ) AND NOT EXISTS (
-    SELECT 1 FROM information_schema.columns
-    WHERE table_schema = 'layer' AND table_name = 'spf_check' AND column_name = '${to}'
-  ) THEN
-    ALTER TABLE layer.spf_check RENAME COLUMN ${from} TO ${to};
-  END IF;`
-    ).join('\n');
-    await pool.query(`DO $$ BEGIN\n${renameBody}\nEND $$;`);
+    const { republishSpfLatestNativeNames } = await import('./smallPublicGeoServerLatest');
+    const gs = await republishSpfLatestNativeNames();
+    for (const e of gs.errors) out.errors.push(`spf_latest_geoserver: ${e}`);
+    for (const u of gs.updated) out.moved.push(`geoserver:${u}`);
   } catch (e: unknown) {
-    out.errors.push(`spf_check rename: ${e instanceof Error ? e.message : String(e)}`);
-  }
-  try {
-    await execSqlStatements(SPF_COMMENTS_SQL);
-  } catch (e: unknown) {
-    out.errors.push(`spf comments: ${e instanceof Error ? e.message : String(e)}`);
+    const msg = e instanceof Error ? e.message : String(e);
+    out.errors.push(`spf_latest_geoserver: ${msg}`);
   }
   return out;
 }

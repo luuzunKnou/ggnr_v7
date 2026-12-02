@@ -112,6 +112,9 @@ export function ShpUploadTab({
 
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [syncModalTable, setSyncModalTable] = useState<{ tableName: string; logIndex: number; shpPath?: string } | null>(null);
+  /** 누적 모드: DB에만 있는 행을 삭제 후보로 올리지 않음 */
+  const [accumulateMode, setAccumulateMode] = useState(false);
+  const accumulateModeRef = useRef(false);
 
   const { upload, cancel, reset, state: uploadState } = useChunkedUpload();
 
@@ -290,7 +293,15 @@ export function ShpUploadTab({
       entry.table = 'running';
       updateFileLog(logIndex, { table: 'running' });
       try {
-        const cmpRes = await call('', 'POST', { service: 'shpUploadService', action: 'compareShpWithTable', params: { pathOrResult, ...(dhKey != null ? { dhKey } : {}) } });
+        const cmpRes = await call('', 'POST', {
+          service: 'shpUploadService',
+          action: 'compareShpWithTable',
+          params: {
+            pathOrResult,
+            ...(dhKey != null ? { dhKey } : {}),
+            ...(accumulateModeRef.current ? { accumulate: true } : {}),
+          },
+        });
         const cmp = cmpRes?.data ?? cmpRes;
         if (cmp?.success) {
           entry.appendCount = cmp.appendCount ?? 0;
@@ -681,6 +692,19 @@ export function ShpUploadTab({
         <Button variant="outline" size="sm" onClick={fetchList} className="gap-1" disabled={isBusy}>
           <RefreshCw className="w-3.5 h-3.5" /> 새로고침
         </Button>
+        <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none whitespace-nowrap">
+          <input
+            type="checkbox"
+            checked={accumulateMode}
+            disabled={isBusy}
+            onChange={(e) => {
+              const v = e.target.checked;
+              setAccumulateMode(v);
+              accumulateModeRef.current = v;
+            }}
+          />
+          누적 모드
+        </label>
         <Button size="sm" onClick={() => setWizardOpen(true)} disabled={isBusy}>
           <Upload className="w-3.5 h-3.5" />
           폴더 업로드

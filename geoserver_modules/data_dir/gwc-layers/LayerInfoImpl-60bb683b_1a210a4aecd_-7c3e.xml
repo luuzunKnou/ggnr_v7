@@ -1,8 +1,8 @@
 <GeoServerTileLayer>
-  <id>LayerInfoImpl-b3cf9b6:1a1e371a7b9:-7be1</id>
+  <id>LayerInfoImpl-60bb683b:1a210a4aecd:-7c3e</id>
   <enabled>true</enabled>
   <inMemoryCached>true</inMemoryCached>
-  <name>ggnr:sd_tsunami_emergency_evac_site</name>
+  <name>ggnr:spf_village</name>
   <mimeFormats>
     <string>image/png</string>
     <string>image/jpeg</string>
@@ -12,10 +12,10 @@
       <gridSetName>EPSG:4326</gridSetName>
       <extent>
         <coords>
-          <double>129.36737980669704</double>
-          <double>36.270876940438086</double>
-          <double>129.45520436251314</double>
-          <double>36.64433714050941</double>
+          <double>129.07723900960983</double>
+          <double>36.66434154141209</double>
+          <double>129.4898057979512</double>
+          <double>37.15105336935954</double>
         </coords>
       </extent>
     </gridSubset>
@@ -42,7 +42,7 @@
       <key>STYLES</key>
       <defaultValue></defaultValue>
       <availableStyles class="sorted-set"/>
-      <defaultStyle>sd_tsunami_emergency_evac_site</defaultStyle>
+      <defaultStyle>spf_village</defaultStyle>
     </styleParameterFilter>
   </parameterFilters>
   <gutter>0</gutter>

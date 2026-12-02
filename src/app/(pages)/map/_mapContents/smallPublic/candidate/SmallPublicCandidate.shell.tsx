@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { call } from '@/lib/api'
 import { MapSideListPanel } from '../../../_mapComponents/MapSideListPanel'
 import { SMALL_PUBLIC_CLASS_COLOR, type SmallPublicFacType } from '../smallPublicConfig'
@@ -59,12 +59,19 @@ function classColor(f: SmallPublicFacility): string {
 }
 
 export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, onClose }: Props) {
-  const { facilities, inspections, candidateEvals } = useSmallPublicStore()
+  const { facilities, inspections, candidateEvals, historyLogKeysByFacilityId } = useSmallPublicStore()
   const [defineFields, setDefineFields] = useState<SmallPublicDefineField[]>([])
   const [listRows, setListRows] = useState<SmallPublicFacility[]>([])
   const [listTotal, setListTotal] = useState(0)
   const [listPage, setListPage] = useState(1)
   const [listLoading, setListLoading] = useState(true)
+  /** 저장·삭제 후 목록·지도 다시 읽기(필터가 같아도) */
+  const [listReloadSeq, setListReloadSeq] = useState(0)
+  const softListReloadRef = useRef(false)
+  const bumpList = useCallback(() => {
+    softListReloadRef.current = true
+    setListReloadSeq((n) => n + 1)
+  }, [])
   const [emdOptions, setEmdOptions] = useState<string[]>([])
   useEffect(() => {
     let cancelled = false
@@ -78,8 +85,6 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
   const [listWidth, setListWidth] = useState(LIST_DEFAULT_WIDTH)
   const [detailWidth, setDetailWidth] = useState(DETAIL_DEFAULT_WIDTH)
   const [detailId, setDetailId] = useState<string | null>(null)
-  /** 부속시설물 행 클릭 — 상세는 유지하고 지도만 강조 */
-  const [annexLocateId, setAnnexLocateId] = useState<string | null>(null)
   const [classEvalId, setClassEvalId] = useState<string | null>(null)
   /** 후보지 평가 등록·수정 */
   const [candidateEvalForm, setCandidateEvalForm] = useState<SmallPublicCandidateEval | null | 'new'>(null)
@@ -105,8 +110,10 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
   /** 메모처럼 서버 페이지·필터만 조회 — 전체 목록 JSON 없음 */
   useEffect(() => {
     let cancelled = false
+    const soft = softListReloadRef.current
+    softListReloadRef.current = false
     const handle = window.setTimeout(() => {
-      setListLoading(true)
+      if (!soft) setListLoading(true)
       void call('', 'POST', {
         service: 'smallPublicService',
         action: 'listFacilities',
@@ -144,12 +151,12 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
         setListTotal(0)
         setListLoading(false)
       })
-    }, filter.keyword ? 250 : 0)
+    }, filter.keyword && !soft ? 250 : 0)
     return () => {
       cancelled = true
       window.clearTimeout(handle)
     }
-  }, [filter.type, filter.candidate, filter.emd, filter.keyword, listPage])
+  }, [filter.type, filter.candidate, filter.emd, filter.keyword, listPage, listReloadSeq])
 
   /** 지도: 유형·읍면만 — 전체면 전 시설, 세천 등이면 유형(+읍면)만 */
   useEffect(() => {
@@ -181,7 +188,7 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
     return () => {
       cancelled = true
     }
-  }, [filter.type, filter.emd])
+  }, [filter.type, filter.emd, listReloadSeq])
 
   /** 지도 선택으로 필터를 풀 때 페이지를 1로 되돌리지 않음 */
   const skipListPageResetRef = useRef(false)
@@ -193,11 +200,30 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
     setListPage(1)
   }, [filter.type, filter.candidate, filter.emd, filter.keyword])
 
+  /** 스토어에 반영된 시설명·구분 등을 목록에 즉시 보여 줌(서버 재조회 전) */
+  const visibleRows = useMemo(() => {
+    const byId = new Map(facilities.map((f) => [f.id, f]))
+    return listRows.map((r) => {
+      const live = byId.get(r.id)
+      if (!live) return r
+      return {
+        ...r,
+        name: live.name,
+        type: live.type,
+        emd: live.emd,
+        ri: live.ri,
+        candidate: live.candidate,
+        riskDate: live.riskDate || r.riskDate,
+        coords: live.coords ?? r.coords,
+      }
+    })
+  }, [listRows, facilities])
+
   const formOpen = creating || editing
   const selected = detailId
     ? (facilities.find((f) => f.id === detailId) ??
         mapFacilities.find((f) => f.id === detailId) ??
-        listRows.find((f) => f.id === detailId) ??
+        visibleRows.find((f) => f.id === detailId) ??
         null)
     : null
   const detail = !formOpen ? selected : null
@@ -222,10 +248,6 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
 
   useEffect(() => () => onTotalWidthChange(0), [onTotalWidthChange])
 
-  const annexLocateFacility = annexLocateId
-    ? (facilities.find((f) => f.id === annexLocateId) ?? null)
-    : null
-
   /** 지도 = 유형·읍면 전체(+선택·부속강조·초안). 구분·검색·목록 페이지는 반영하지 않음 */
   const layerFacilities = useMemo(() => {
     const base = mapFacilities
@@ -233,9 +255,6 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
       detailId && !base.some((f) => f.id === detailId)
         ? [...base, ...(selected ? [selected] : [])]
         : base
-    if (annexLocateFacility && !next.some((f) => f.id === annexLocateFacility.id)) {
-      next = [...next, annexLocateFacility]
-    }
     if (!facilityDraft?.coords) return next
     if (creating) {
       const draft = { id: DRAFT_FACILITY_ID, type: facilityDraft.type, coords: facilityDraft.coords } as SmallPublicFacility
@@ -247,7 +266,7 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
       )
     }
     return next
-  }, [mapFacilities, creating, editing, detailId, facilityDraft, selected, annexLocateFacility])
+  }, [mapFacilities, creating, editing, detailId, facilityDraft, selected])
 
   const fitToRef = useRef<(list: SmallPublicFacility[]) => void>(() => {})
   const filterRef = useRef(filter)
@@ -260,7 +279,6 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
     setCreating(false)
     setEditing(false)
     setFacilityDraft(null)
-    setAnnexLocateId(null)
     setDetailId(id)
     const f =
       mapFacilities.find((x) => x.id === id) ?? listRows.find((x) => x.id === id) ?? facilities.find((x) => x.id === id)
@@ -319,7 +337,6 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
     facilities: layerFacilities,
     colorOf: classColor,
     selectedId: creating ? DRAFT_FACILITY_ID : detailId,
-    highlightId: formOpen ? null : annexLocateId,
     pickEnabled: !formOpen,
     onSelect: select,
   })
@@ -348,7 +365,7 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
             filter={filter}
             onFilterChange={(patch) => setFilter((prev) => ({ ...prev, ...patch }))}
             emdOptions={emdOptions}
-            rows={listRows}
+            rows={visibleRows}
             total={listTotal}
             page={listPage}
             pageSize={LIST_PAGE_SIZE}
@@ -389,6 +406,7 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
                   setFilter({ type: f.type, candidate: '', emd: '', keyword: '' })
                   setDetailId(f.id)
                   fitTo([f])
+                  bumpList()
                 }}
               />
             ) : editing && selected ? (
@@ -404,6 +422,7 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
                   setFilter((prev) => ({ ...prev, type: prev.type && prev.type !== f.type ? f.type : prev.type }))
                   setDetailId(f.id)
                   fitTo([f])
+                  bumpList()
                 }}
               />
             ) : detail ? (
@@ -412,28 +431,21 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
                 inspections={detailInspections}
                 candidateEvals={candidateEvalsOfFacility(candidateEvals, detail.id)}
                 defineDetailFields={detailDefineFields}
+                historyLogKeys={historyLogKeysByFacilityId[detail.id] ?? []}
                 overlayLeftPx={leftOffsetPx}
                 overlayWidthPx={panelTotal}
-                annexLocateId={annexLocateId}
-                onLocateAnnex={(f) => {
-                  if (!f.coords) return
-                  setAnnexLocateId(f.id)
-                  fitTo([f])
-                }}
                 onAddCandidateEval={() => setCandidateEvalForm('new')}
                 onEditCandidateEval={(ev) => setCandidateEvalForm(ev)}
                 onEdit={() => {
                   setCreating(false)
                   setEditing(true)
                   setFacilityDraft(null)
-                  setAnnexLocateId(null)
                 }}
                 onDeleted={() => {
-                  setAnnexLocateId(null)
                   setDetailId(null)
+                  bumpList()
                 }}
                 onClose={() => {
-                  setAnnexLocateId(null)
                   setDetailId(null)
                 }}
               />
@@ -464,6 +476,7 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
                 return
               }
               setClassEvalId(null)
+              bumpList()
             })
           }}
           onClose={() => setClassEvalId(null)}
@@ -477,7 +490,10 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
           overlayLeftPx={leftOffsetPx}
           overlayWidthPx={panelTotal}
           onCancel={() => setCandidateEvalForm(null)}
-          onSaved={() => setCandidateEvalForm(null)}
+          onSaved={() => {
+            setCandidateEvalForm(null)
+            bumpList()
+          }}
         />
       ) : null}
       {safetyDocForm != null && detail ? (
@@ -488,7 +504,10 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
           overlayLeftPx={leftOffsetPx}
           overlayWidthPx={panelTotal}
           onCancel={() => setSafetyDocForm(null)}
-          onSaved={() => setSafetyDocForm(null)}
+          onSaved={() => {
+            setSafetyDocForm(null)
+            bumpList()
+          }}
         />
       ) : null}
       {classEvalForm != null && detail ? (
@@ -499,7 +518,10 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
           overlayLeftPx={leftOffsetPx}
           overlayWidthPx={panelTotal}
           onCancel={() => setClassEvalForm(null)}
-          onSaved={() => setClassEvalForm(null)}
+          onSaved={() => {
+            setClassEvalForm(null)
+            bumpList()
+          }}
         />
       ) : null}
     </>

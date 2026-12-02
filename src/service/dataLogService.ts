@@ -368,9 +368,30 @@ export async function recordDataLog(params: {
       tableKorName: params.tableKorName,
     });
 
-    const contents =
+    /** 변경된 컬럼 한글명을 내용에 붙여 목록에서도 무엇이 바뀌었는지 보이게 */
+    let contents =
       params.contents?.trim() ||
       `${keyField} | ${keyValue}`;
+    if (details.length > 0) {
+      const { loadDefineFieldKorMap, formatAttrDisplayName } = await import(
+        '@/lib/dataLogFieldLabels'
+      );
+      const korMap = loadDefineFieldKorMap(tableName);
+      const commentMap = new Map<string, string>();
+      const labels = details
+        .map((d) => {
+          const eng = String(d.colName || d.item || '').trim();
+          if (!eng) return '';
+          return formatAttrDisplayName(eng, korMap, commentMap);
+        })
+        .filter(Boolean);
+      if (labels.length) {
+        const labelPart = labels.slice(0, 8).join(', ') + (labels.length > 8 ? ' …' : '');
+        contents = contents.includes(labelPart)
+          ? contents
+          : `${contents} · ${labelPart}`;
+      }
+    }
 
     const serviceName =
       params.serviceName?.trim() ||
