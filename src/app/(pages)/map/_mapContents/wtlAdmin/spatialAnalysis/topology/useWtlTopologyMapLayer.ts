@@ -22,7 +22,6 @@ import {
 import { lonLatToView, useMapViewProjection } from './topoMapProjection'
 import {
   createUndergroundFacilityLayers,
-  findUndergroundFacilityServiceLayers,
   reapplyUndergroundFacilityServiceWms,
   setUndergroundFacilityServiceShared,
   unsetUndergroundFacilityServiceShared,
@@ -78,7 +77,6 @@ const DIM_OPACITY_RATIO = 1
 const DIM_PREV_KEY = 'wtlTopoDimPrevOpacity'
 /** 이 탭 전용 배경 WMS 레이어 표식 / 기존 레이어를 가릴 때 원래 투명도를 보관하는 키 */
 const BG_LAYER_KEY = 'wtlTopologyBackground'
-const HIDE_PREV_KEY = 'wtlTopoHidePrevOpacity'
 const BG_Z_INDEX = 40
 /**
  * 급수관 스타일의 라벨 규칙을 끄는 GeoServer ENV (라벨 속성명을 비움)
@@ -366,39 +364,15 @@ export function useWtlTopologyMapLayer({
         })
     }
 
-    // 본 지도 지하시설물 묶음 GetMap에서 동일 테이블만 잠시 제외(선택 상태는 유지)
-    const ufServices = findUndergroundFacilityServiceLayers(map)
-    if (ufServices.length > 0) {
-      setUndergroundFacilityServiceShared(map, 'ufTempHideTables', [...wanted])
-      reapplyUndergroundFacilityServiceWms(map)
-    }
-    // 레거시 테이블당 레이어는 투명 처리
-    const hidden: BaseLayer[] = []
-    map
-      .getLayers()
-      .getArray()
-      .forEach((l) => {
-        if (l.get('undergroundFacilityLayer') !== true) return
-        if (l.get('undergroundFacilityServiceLayer')) return
-        if (!wanted.has(String(l.get('layerTableName') ?? ''))) return
-        if (typeof l.get(HIDE_PREV_KEY) === 'number') return
-        l.set(HIDE_PREV_KEY, l.getOpacity())
-        l.setOpacity(0)
-        hidden.push(l)
-      })
+    // 본 지도 지하시설물 lazy 테이블 WMS에서 동일 테이블만 잠시 숨김(선택 상태는 유지)
+    setUndergroundFacilityServiceShared(map, 'ufTempHideTables', [...wanted])
+    reapplyUndergroundFacilityServiceWms(map)
 
     return () => {
       cancelled = true
       layers.forEach((layer) => map.removeLayer(layer))
-      if (ufServices.length > 0) {
-        unsetUndergroundFacilityServiceShared(map, 'ufTempHideTables')
-        reapplyUndergroundFacilityServiceWms(map)
-      }
-      hidden.forEach((l) => {
-        const prev = l.get(HIDE_PREV_KEY)
-        if (typeof prev === 'number') l.setOpacity(prev)
-        l.unset(HIDE_PREV_KEY)
-      })
+      unsetUndergroundFacilityServiceShared(map, 'ufTempHideTables')
+      reapplyUndergroundFacilityServiceWms(map)
     }
   }, [active, mapContext?.mapReady, mapContext?.mapInstanceRef])
 
