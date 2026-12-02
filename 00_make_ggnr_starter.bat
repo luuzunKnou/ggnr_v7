@@ -463,14 +463,14 @@ echo   ^)
 echo ^)
 echo.
 echo :: build if no BUILD_ID or BASE_PATH mismatch
-echo call npx tsx scripts/check-base-path-build.ts "%%GGNR_PROJECT%%" "%%GGNR_ENV%%"
+echo call node ".\node_modules\tsx\dist\cli.mjs" scripts\check-base-path-build.ts "%%GGNR_PROJECT%%" "%%GGNR_ENV%%"
 echo if errorlevel 1 ^(
-echo   if exist ".next\" ^(
+echo   if exist ".next\." ^(
 echo     echo [경고] 빌드 결과와 기본 경로가 달라 프로젝트 환경으로 다시 빌드합니다.
 echo   ^) else ^(
 echo     echo [확인] 빌드 결과가 없어 프로젝트 환경으로 빌드합니다.
 echo   ^)
-echo   call npx tsx scripts/build-with-project-env.ts "%%GGNR_PROJECT%%" "%%GGNR_ENV%%"
+echo   call node ".\node_modules\tsx\dist\cli.mjs" scripts\build-with-project-env.ts "%%GGNR_PROJECT%%" "%%GGNR_ENV%%"
 echo   if errorlevel 1 goto build_fail
 echo   if not exist ".next\BUILD_ID" goto build_no_id
 echo   echo [확인] 빌드가 끝났습니다.
@@ -541,10 +541,10 @@ echo.
 echo echo.
 echo echo [빌드] 프로젝트: %%GGNR_PROJECT%%
 echo echo [빌드] 구분: %%GGNR_ENV%%
-echo echo npx tsx scripts/build-with-project-env.ts %%GGNR_PROJECT%% %%GGNR_ENV%%
+echo echo node .\node_modules\tsx\dist\cli.mjs scripts\build-with-project-env.ts %%GGNR_PROJECT%% %%GGNR_ENV%%
 echo echo.
 echo.
-echo call npx tsx scripts/build-with-project-env.ts "%%GGNR_PROJECT%%" "%%GGNR_ENV%%"
+echo call node ".\node_modules\tsx\dist\cli.mjs" scripts\build-with-project-env.ts "%%GGNR_PROJECT%%" "%%GGNR_ENV%%"
 echo set "BUILD_EC=%%errorlevel%%"
 echo.
 echo if not "%%BUILD_EC%%"=="0" ^(
@@ -599,8 +599,14 @@ if not exist "%ROOT%\node_modules\next\package.json" (
 echo [실행] 프로젝트 환경으로 빌드합니다. 기본 경로를 빌드에 넣습니다...
 echo        프로젝트=%GGNR_PROJECT%  구분=%GGNR_ENV%
 echo        실패하면 이 창을 닫지 마세요.
+if not exist "%ROOT%\node_modules\tsx\dist\cli.mjs" (
+  echo [오류] tsx 가 설치되지 않아 빌드할 수 없습니다. 의존성 맞춤을 Y 로 다시 실행하세요.
+  set "FAIL_EC=1"
+  exit /b 1
+)
 pushd "%ROOT%"
-call npx tsx scripts/build-with-project-env.ts "%GGNR_PROJECT%" "%GGNR_ENV%"
+rem Use local tsx cli. Avoid npx prompt and npm-run -- parsing quirks in unattended install.
+call node "%ROOT%\node_modules\tsx\dist\cli.mjs" scripts\build-with-project-env.ts "%GGNR_PROJECT%" "%GGNR_ENV%"
 set "BUILD_EC=!errorlevel!"
 popd
 if not "!BUILD_EC!"=="0" (
