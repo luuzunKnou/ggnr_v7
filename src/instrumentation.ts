@@ -7,6 +7,7 @@
  * FMS 안전점검: fmsSync.config 의 FMS_SYNC_SCHEDULE.
  * 사진·동영상 폴더: aerial/drone 아래 폴더를 1분마다 읽어 작업·파일 등록.
  * 도로영상 위치 맞춤: 슈퍼 계정이 영상을 열 때 남긴 분석 요청을 1분마다 확인해 하나씩 이어서 모두 분석.
+ * 데이터요청 ZIP 보관 삭제: runtime.env DATA_REQUEST_KEEP=일수(숫자, 빈값=끔). 매일 0시(KST), 달력 날짜만(시각 무시) n일 전 파일 삭제.
  * nssm 로그 백업: start 전용, 매일 00:00 (C:\\logs → backup). type=demo 이면 백업 후 GNMS 로그 연계.
  * interval(분)은 시계 격자(예 5분→:00,:05,…)에 맞춤. (next dev에서는 5분 interval만 daily 1회로 축소)
  * - process.env DISABLE_*_SCHEDULER=1 또는 runtime.env DISABLED_SCHEDULERS=useFeeSync,kais,…
@@ -149,6 +150,20 @@ export async function register(): Promise<void> {
     } else {
       console.info(
         '[instrumentation] road video track scheduler skipped (DISABLE_ROAD_VIDEO_TRACK_SCHEDULER or DISABLED_SCHEDULERS=roadVideoTrack)'
+      );
+    }
+
+    const skipDataRequestCleanup =
+      process.env.DISABLE_DATA_REQUEST_CLEANUP_SCHEDULER === '1' ||
+      isSchedulerDisabledInRuntime(SCHEDULER_CODES.dataRequestCleanup);
+    if (!skipDataRequestCleanup) {
+      const { startDataRequestCleanupScheduler } = await import(
+        '@/integrations/dataRequestCleanupScheduler'
+      );
+      startDataRequestCleanupScheduler();
+    } else {
+      console.info(
+        '[instrumentation] data request cleanup scheduler skipped (DISABLE_DATA_REQUEST_CLEANUP_SCHEDULER or DISABLED_SCHEDULERS=dataRequestCleanup)'
       );
     }
   }

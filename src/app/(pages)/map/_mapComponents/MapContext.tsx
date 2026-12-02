@@ -503,6 +503,9 @@ export type MapContextValue = {
   /** 불법점용 관리카드 패널 열림 — 지도 식별 시 목록·상세 선택 */
   riverIllegalOccupationPanelOpen: boolean;
   setRiverIllegalOccupationPanelOpen: Dispatch<SetStateAction<boolean>>;
+  /** 급경사지 안전점검 패널 열림 */
+  steepSlopeSafetyPanelOpen: boolean;
+  setSteepSlopeSafetyPanelOpen: Dispatch<SetStateAction<boolean>>;
   /**
    * 지도에서 illegal_usage_as 식별 직후 목록이 키 선택하도록 호출
    * (RiverIllegalOccupationListPanel이 등록)
@@ -588,6 +591,12 @@ export type MapContextValue = {
       cqlByTable: Record<string, string>;
     } | null>
   >;
+  /**
+   * 계량기위치 열림 — 건물·도로 패널의 건물군(tl_sgco_rnadr_mst)을 켠다.
+   * 전용 WMS를 쓰지 않고 우측 «건물·도로»와 동기화.
+   */
+  meterLocationForceBuildingGroup: boolean;
+  setMeterLocationForceBuildingGroup: Dispatch<SetStateAction<boolean>>;
   /** CCTV 패널: 통행 타일 vs 도로대장 총괄 레이어(배타, 기본 통행) */
   roadCctvUnderlayMode: RoadCctvUnderlayMode;
   setRoadCctvUnderlayMode: Dispatch<SetStateAction<RoadCctvUnderlayMode>>;
@@ -930,6 +939,7 @@ export function MapContextProvider({ children }: { children: React.ReactNode }) 
     markerItemId: string;
   } | null>(null);
   const [riverIllegalOccupationPanelOpen, setRiverIllegalOccupationPanelOpen] = useState(false);
+  const [steepSlopeSafetyPanelOpen, setSteepSlopeSafetyPanelOpen] = useState(false);
   const applyRiverIllegalOccupationMapPickRef = useRef<
     | ((pick: {
         ogcFid: string;
@@ -972,6 +982,7 @@ export function MapContextProvider({ children }: { children: React.ReactNode }) 
     visibleTableNames: Set<string>;
     cqlByTable: Record<string, string>;
   } | null>(null);
+  const [meterLocationForceBuildingGroup, setMeterLocationForceBuildingGroup] = useState(false);
   const [roadCctvUnderlayMode, setRoadCctvUnderlayMode] = useState<RoadCctvUnderlayMode>('traffic');
   const [roadCctvExtentWgs84, setRoadCctvExtentWgs84] = useState<RoadCctvExtentWgs84 | null>(null);
   const mapBackgroundMapIdRef = useRef<string>('aerial-2022');
@@ -1197,6 +1208,8 @@ export function MapContextProvider({ children }: { children: React.ReactNode }) 
         setRoadFrontageMarkerDraftPoint,
         riverIllegalOccupationPanelOpen,
         setRiverIllegalOccupationPanelOpen,
+        steepSlopeSafetyPanelOpen,
+        setSteepSlopeSafetyPanelOpen,
         applyRiverIllegalOccupationMapPickRef,
         riverConstructionLedgerRows,
         setRiverConstructionLedgerRows,
@@ -1236,6 +1249,8 @@ export function MapContextProvider({ children }: { children: React.ReactNode }) 
         setRoadLedgerVideoOpen,
         safetyFacBuildingRoadLayerState,
         setSafetyFacBuildingRoadLayerState,
+        meterLocationForceBuildingGroup,
+        setMeterLocationForceBuildingGroup,
         roadCctvUnderlayMode,
         setRoadCctvUnderlayMode,
         roadCctvExtentWgs84,

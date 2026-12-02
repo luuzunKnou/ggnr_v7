@@ -90,6 +90,36 @@ export function mapWtlPipeChildToLogicalKey(tableName: string): string | null {
 }
 
 /**
+ * 관망 통계 리로드 대상 — 상수관로(%wtl_pipe_lm%)·급수관로(%wtl_sply_ls%) 계열.
+ * 밸브·정수장 등 다른 레이어 토글은 통계 effect를 다시 돌리지 않는다.
+ */
+export function isWtlPipeLmRelatedLayerKey(key: string): boolean {
+  const n = String(key ?? '')
+    .trim()
+    .toLowerCase()
+  if (!n) return false
+  if (n.includes('wtl_pipe_lm') || n.includes('wtl_sply_ls')) return true
+  return mapWtlPipeChildToLogicalKey(n) != null
+}
+
+/** 통계 effect 의존 서명 — layerKeys 중 상수·급수관로 계열만 반영 */
+export function wtlNetworkStatusListFilterReloadSig(
+  listFilter: { layerKeys?: string[] | null } | null | undefined
+): string {
+  const f =
+    listFilter && typeof listFilter === 'object' ? listFilter : ({} as { layerKeys?: string[] | null })
+  const keys = Array.isArray(f.layerKeys) ? f.layerKeys : null
+  const pipeKeys =
+    keys == null
+      ? null
+      : keys
+          .map((k) => String(k ?? '').trim())
+          .filter((k) => isWtlPipeLmRelatedLayerKey(k))
+          .sort((a, b) => a.localeCompare(b))
+  return JSON.stringify({ ...f, layerKeys: pipeKeys })
+}
+
+/**
  * 출처 그룹 테이블 중 parents_layer LIKE '%wtl_pipe_lm' 인 분할 레이어.
  * 반환 key = 관망 논리키(카탈로그), kor = 그룹 테이블 한글명.
  */

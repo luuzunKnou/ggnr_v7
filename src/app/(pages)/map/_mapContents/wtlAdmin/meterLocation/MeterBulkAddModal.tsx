@@ -107,19 +107,17 @@ export function MeterBulkAddModal({ open, onClose, onAdd, existingKeys }: Props)
     setSearching(true)
     setError('')
     try {
-      const res = await call('', 'POST', {
-        service: 'wtlMeterLocationService',
-        action: 'locateMetersByNumbers',
-        params: { numbers: pending },
-      })
-      const body = (res as { data?: { rows?: Array<Record<string, unknown>> } })?.data ?? res
-      const hits = Array.isArray((body as { rows?: unknown[] })?.rows)
-        ? (body as { rows: Array<Record<string, unknown>> }).rows
-        : []
-      const added: MeterBulkCandidate[] = []
-      let miss = 0
-      pending.forEach((q, index) => {
-        const hit = hits[index] ?? null
+      const parseHits = (
+        raw: unknown
+      ): Array<Record<string, unknown>> => {
+        const body = (raw as { data?: { rows?: unknown } })?.data ?? raw
+        const rows = (body as { rows?: unknown })?.rows
+        return Array.isArray(rows) ? (rows as Array<Record<string, unknown>>) : []
+      }
+      const toCandidate = (
+        q: string,
+        hit: Record<string, unknown> | null
+      ): MeterBulkCandidate & { found: boolean } => {
         const meterNo = String(hit?.meterNo ?? q).trim() || q
         const address = String(hit?.address ?? '').trim()
         let validPoint: [number, number] | null = null
@@ -130,13 +128,50 @@ export function MeterBulkAddModal({ open, onClose, onAdd, existingKeys }: Props)
           if (Number.isFinite(lon) && Number.isFinite(lat)) validPoint = [lon, lat]
         }
         const found = Boolean(hit && (hit.found === true || validPoint))
-        if (!found) miss += 1
-        added.push({
+        return {
           meterNo,
           address: address || (found ? '' : q),
           point: found ? validPoint : null,
-        })
+          found,
+        }
+      }
+
+      const numRes = await call('', 'POST', {
+        service: 'wtlMeterLocationService',
+        action: 'locateMetersByNumbers',
+        params: { numbers: pending },
       })
+      const numHits = parseHits(numRes)
+      const byQuery = new Map<string, MeterBulkCandidate & { found: boolean }>()
+      pending.forEach((q, index) => {
+        byQuery.set(q, toCandidate(q, numHits[index] ?? null))
+      })
+
+      const addressPending = pending.filter((q) => !byQuery.get(q)?.found)
+      if (addressPending.length > 0) {
+        const addrRes = await call('', 'POST', {
+          service: 'wtlMeterLocationService',
+          action: 'locateMetersByAddresses',
+          params: { addresses: addressPending },
+        })
+        const addrHits = parseHits(addrRes)
+        addressPending.forEach((q, index) => {
+          const next = toCandidate(q, addrHits[index] ?? null)
+          if (next.found) byQuery.set(q, next)
+        })
+      }
+
+      const added: MeterBulkCandidate[] = []
+      let miss = 0
+      for (const q of pending) {
+        const hit = byQuery.get(q) ?? toCandidate(q, null)
+        if (!hit.found) miss += 1
+        added.push({
+          meterNo: hit.meterNo,
+          address: hit.address,
+          point: hit.point,
+        })
+      }
       setRows((prev) => {
         const next = [...prev]
         for (const item of added) {
@@ -154,9 +189,7 @@ export function MeterBulkAddModal({ open, onClose, onAdd, existingKeys }: Props)
       })
       setSearchText('')
       if (miss > 0) {
-        setError(
-          '위치를 찾지 못한 번호도 목록에 추가했습니다. 주소만으로 찾으려면 메인 화면 입력을 이용하세요.'
-        )
+        setError('위치를 찾지 못한 항목도 목록에 추가했습니다.')
       }
     } catch {
       setError('계량기 검색에 실패했습니다.')
@@ -377,7 +410,7 @@ export function MeterBulkAddModal({ open, onClose, onAdd, existingKeys }: Props)
 
   return createPortal(
     <div
-      className="pointer-events-auto fixed z-[80] flex flex-col overflow-hidden rounded-md border border-border bg-card shadow-xl"
+      className="pointer-events-auto fixed z-80 flex flex-col overflow-hidden rounded-md border border-border bg-card shadow-xl"
       style={{ left: pos.x, top: pos.y, width: size.width, height: size.height }}
       role="dialog"
       aria-label="일괄 입력"

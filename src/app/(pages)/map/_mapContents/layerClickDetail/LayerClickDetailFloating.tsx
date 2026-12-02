@@ -12,6 +12,7 @@ import {
 import {
   ChevronLeft,
   Crosshair,
+  GripVertical,
   Pin,
   Search,
   SquareArrowOutUpRight,
@@ -70,12 +71,16 @@ import {
 } from './layerClickFacilityInfo'
 import { resolveWtlNetworkRowEditTarget } from '../wtlAdmin/networkMap/WtlNetworkMapAttachmentSection'
 import { openLayerClickDetailBlank } from './openLayerClickDetailBlank'
+import { recordDataViewLog } from '@/lib/recordDataViewLog'
 
 const DETAIL_WIDTH = 'min(520px, calc(100vw - 2rem))'
 const DETAIL_WIDTH_FALLBACK_PX = 520
-/** 다중 레이어 선택 목록 — 우측 보기 버튼 공간 포함 */
-const PICK_LIST_WIDTH = 'min(256px, calc(100vw - 2rem))'
-const PICK_LIST_WIDTH_FALLBACK_PX = 256
+/** 다중 레이어 선택 목록 — 기본·최소·최대 너비(px). 우측 드래그로 조절 */
+const PICK_LIST_DEFAULT_WIDTH_PX = 256
+const PICK_LIST_MIN_WIDTH_PX = 200
+const PICK_LIST_MAX_WIDTH_PX = 480
+/** 다중 레이어 선택 목록 너비 — localStorage (브라우저 유지) */
+const PICK_LIST_WIDTH_STORAGE_KEY = 'ggnr.mapLayerClickDetail.pickListWidth'
 /** 상세보기/간소화 보기 선택 — 브라우저 유지 */
 const DETAIL_EXPANDED_STORAGE_KEY = 'ggnr.mapLayerClickDetail.expanded'
 /** 최초 닫기 여부 — localStorage (브라우저 유지) */
@@ -138,6 +143,37 @@ function writeDetailExpandedPref(expanded: boolean) {
   if (typeof window === 'undefined') return
   try {
     window.localStorage.setItem(DETAIL_EXPANDED_STORAGE_KEY, expanded ? '1' : '0')
+  } catch {
+    /* ignore */
+  }
+}
+
+function clampPickListWidthPx(raw: number): number {
+  if (!Number.isFinite(raw)) return PICK_LIST_DEFAULT_WIDTH_PX
+  return Math.min(
+    PICK_LIST_MAX_WIDTH_PX,
+    Math.max(PICK_LIST_MIN_WIDTH_PX, Math.round(raw))
+  )
+}
+
+function readPickListWidthPref(): number {
+  if (typeof window === 'undefined') return PICK_LIST_DEFAULT_WIDTH_PX
+  try {
+    const raw = window.localStorage.getItem(PICK_LIST_WIDTH_STORAGE_KEY)
+    if (raw == null || raw === '') return PICK_LIST_DEFAULT_WIDTH_PX
+    return clampPickListWidthPx(Number(raw))
+  } catch {
+    return PICK_LIST_DEFAULT_WIDTH_PX
+  }
+}
+
+function writePickListWidthPref(widthPx: number): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(
+      PICK_LIST_WIDTH_STORAGE_KEY,
+      String(clampPickListWidthPx(widthPx))
+    )
   } catch {
     /* ignore */
   }
@@ -326,6 +362,12 @@ export function LayerClickDetailFloating({
   )
   /** 다중 목록 하이라이트만 — 상세 전환과 분리 */
   const [listHighlightKey, setListHighlightKey] = useState<string | null>(null)
+  /** 다중 레이어 선택 목록 너비 — 우측 드래그 · localStorage 유지 */
+  const [pickListWidthPx, setPickListWidthPx] = useState(readPickListWidthPref)
+  const pickListResizeRafRef = useRef<number | null>(null)
+  const pickListLeftPxRef = useRef(0)
+  const pickListWidthPxRef = useRef(pickListWidthPx)
+  pickListWidthPxRef.current = pickListWidthPx
   /**
    * 상세 펼침·모달 오픈 직후 레이아웃 이동으로 Search가 오클릭되는 것 방지.
    * Date.now() 이전까지 시설 상세보기 클릭 무시.
@@ -346,7 +388,7 @@ export function LayerClickDetailFloating({
   const viewModeKey = !forceListOnly && detailExpanded ? 'd' : 's'
   const pickListModeEarly = hits.length > 1 && !selected
   const panelWEstimatePx = pickListModeEarly
-    ? PICK_LIST_WIDTH_FALLBACK_PX
+    ? pickListWidthPx
     : DETAIL_WIDTH_FALLBACK_PX
   const panelHEstimatePx =
     viewModeKey === 'd' && !pickListModeEarly
@@ -830,6 +872,37 @@ export function LayerClickDetailFloating({
     if (!networkItem || !fields.length) return null
     return resolveWtlNetworkRowEditTarget(networkItem, fields)
   }, [networkItem, fields])
+
+  const viewLogServiceName =
+    writeSerEng === 'wtlNetworkMap' ? '관망조회' : '데이터조회'
+
+  // 데이터 이력관리에 조회 저장을 위해 추가
+  // 레이어명 = 화면 레이어(define). fields 로딩 후 1회(키 확정)
+  useEffect(() => {
+    if (!open || !editTarget || !selected || fieldsLoading) return
+    const logTable = String(selected.tableName ?? '')
+      .trim()
+      .replace(/^.*\./, '')
+      .toLowerCase()
+    if (!logTable) return
+    recordDataViewLog({
+      tableName: logTable,
+      keyField: editTarget.keyField,
+      keyValue: editTarget.keyValue,
+      tableKorName: String(selected.korName ?? '').trim() || undefined,
+      serviceName: viewLogServiceName,
+    })
+  }, [
+    open,
+    fieldsLoading,
+    selected?.key,
+    selected?.tableName,
+    selected?.korName,
+    editTarget?.keyField,
+    editTarget?.keyValue,
+    viewLogServiceName,
+  ])
+
   const showEditButton =
     Boolean(writeSerEng) &&
     canWrite &&
@@ -1067,6 +1140,57 @@ export function LayerClickDetailFloating({
     }
   }, [open, kept, minimized, pickListMode])
 
+  const handlePickListResize = useCallback((e: MouseEvent) => {
+    const viewportCap = Math.max(
+      PICK_LIST_MIN_WIDTH_PX,
+      window.innerWidth - pickListLeftPxRef.current - PANEL_EDGE_PAD
+    )
+    const maxW = Math.min(PICK_LIST_MAX_WIDTH_PX, viewportCap)
+    const next = clampPickListWidthPx(
+      Math.min(maxW, e.clientX - pickListLeftPxRef.current)
+    )
+    if (pickListResizeRafRef.current != null) {
+      cancelAnimationFrame(pickListResizeRafRef.current)
+    }
+    pickListResizeRafRef.current = requestAnimationFrame(() => {
+      pickListResizeRafRef.current = null
+      pickListWidthPxRef.current = next
+      setPickListWidthPx(next)
+    })
+  }, [])
+
+  const handlePickListResizeEnd = useCallback(() => {
+    window.removeEventListener('mousemove', handlePickListResize)
+    document.body.style.cursor = ''
+    document.body.style.userSelect = ''
+    writePickListWidthPref(pickListWidthPxRef.current)
+  }, [handlePickListResize])
+
+  const handlePickListResizeStart = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const rect = panelRef.current?.getBoundingClientRect()
+      if (!rect) return
+      pickListLeftPxRef.current = rect.left
+      document.body.style.cursor = 'col-resize'
+      document.body.style.userSelect = 'none'
+      window.addEventListener('mousemove', handlePickListResize)
+      window.addEventListener('mouseup', handlePickListResizeEnd, { once: true })
+    },
+    [handlePickListResize, handlePickListResizeEnd]
+  )
+
+  useEffect(() => {
+    return () => {
+      if (pickListResizeRafRef.current != null) {
+        cancelAnimationFrame(pickListResizeRafRef.current)
+      }
+      window.removeEventListener('mousemove', handlePickListResize)
+      window.removeEventListener('mouseup', handlePickListResizeEnd)
+    }
+  }, [handlePickListResize, handlePickListResizeEnd])
+
   if (!open || hits.length === 0) return null
 
   const multi = hits.length > 1
@@ -1082,6 +1206,11 @@ export function LayerClickDetailFloating({
 
   const placementReady = placementAsTopLeft || settledTopLeft != null || minimized
 
+  const pickListWidthCss = `${Math.min(
+    pickListWidthPx,
+    Math.max(PICK_LIST_MIN_WIDTH_PX, viewportW - 32)
+  )}px`
+
   const uiTipOverlay =
     uiTipVisible && !minimized && !pickListMode ? (
       <div
@@ -1093,7 +1222,7 @@ export function LayerClickDetailFloating({
             <p className="m-0">제목을 두 번 클릭하면 최소화됩니다</p>
             <p className="m-0">제목을 끌면 창을 옮길 수 있습니다</p>
             <p className="m-0">
-              제목을 우클릭하면 고정 창·새 창으로 열 수 있습니다
+              헤더에서 고정창·새 창으로 열 수 있습니다
             </p>
           </div>
           <button
@@ -1107,6 +1236,29 @@ export function LayerClickDetailFloating({
           </button>
         </div>
       </div>
+    ) : null
+
+  const pickListResizeHandle =
+    pickListMode && !minimized ? (
+      <div
+        role="separator"
+        aria-label="패널 너비 조절"
+        title="너비 조절"
+        onMouseDown={handlePickListResizeStart}
+        className="pointer-events-auto absolute right-0 top-0 bottom-0 z-20 flex w-2.5 cursor-col-resize items-center justify-center group hover:bg-muted/50"
+      >
+        <span className="pointer-events-none text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">
+          <GripVertical className="h-4 w-4" />
+        </span>
+      </div>
+    ) : null
+
+  const panelOverlay =
+    uiTipOverlay || pickListResizeHandle ? (
+      <>
+        {uiTipOverlay}
+        {pickListResizeHandle}
+      </>
     ) : null
 
   return (
@@ -1128,8 +1280,8 @@ export function LayerClickDetailFloating({
       focusToken={focusToken}
       onActivate={handleActivate}
       panelRef={panelRef}
-      overlay={uiTipOverlay}
-      width={pickListMode ? PICK_LIST_WIDTH : DETAIL_WIDTH}
+      overlay={panelOverlay}
+      width={pickListMode ? pickListWidthCss : DETAIL_WIDTH}
       minimizedWidth={MAP_DETAIL_FLOAT_MINIMIZED_WIDTH}
       maxHeight={DETAIL_MAX_HEIGHT}
       defaultPosition={{ top: panelTopLeft.top, left: panelTopLeft.left }}
@@ -1215,7 +1367,7 @@ export function LayerClickDetailFloating({
       }
     >
       {pickListMode ? (
-        <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-1">
+        <div className="scrollbar-thin mr-[10px] max-h-[240px] min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-1">
           <ul className="m-0 list-none p-0" role="listbox" aria-label="레이어 선택">
             {hits.map((hit) => {
               const label = hitLabel(hit)
@@ -1273,8 +1425,8 @@ export function LayerClickDetailFloating({
                     <span className="flex shrink-0 items-center gap-0.5">
                       <button
                         type="button"
-                        title="고정창으로 보기"
-                        aria-label="고정창으로 보기"
+                        title="고정창으로 전환"
+                        aria-label="고정창으로 전환"
                         onClick={(e) => {
                           e.stopPropagation()
                           setListHighlightKey(hit.key)
@@ -1459,6 +1611,7 @@ export function LayerClickDetailFloating({
           fields={fields}
           relatedChildAsModal
           relatedModalAnchorHostRef={panelRef}
+          serviceName={viewLogServiceName}
         />
       ) : null}
       {showOpenFullDetail || canToggleDetail || showEditButton || editing ? (
@@ -1543,6 +1696,7 @@ export function LayerClickDetailFloating({
     {facilityInfo ? (
       <WtlMappedFacilityFloating
         target={facilityInfo}
+        serviceName={viewLogServiceName}
         onClose={() => {
           setFacilityInfo(null)
           setFacilityInfoAnchor(null)

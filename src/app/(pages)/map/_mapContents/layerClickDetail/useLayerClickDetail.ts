@@ -11,6 +11,7 @@ import type {
   IdentifyLayerResult,
   IdentifyPopupState,
 } from '../../_mapComponents/hooks/useFeatureIdentify'
+import { isConsLedgerSoloTableName } from '@/lib/consLedgerVariant'
 import { extractDefineRowKeyValue } from '../../_mapComponents/standard/defineLayerRowUtils'
 import { MAP_CENTER_ANIMATE_EVENT } from '../../_mapComponents/config/mapAutoNavigation'
 import {
@@ -65,8 +66,12 @@ function flattenIdentifyHits(popup: IdentifyPopupState): LayerClickHit[] {
   const out: LayerClickHit[] = []
   ordered.forEach((layer: IdentifyLayerResult, li) => {
     const tableName = String(layer.tableName ?? '').trim()
-    const korName = String(layer.korName ?? '').trim() || tableName
     const physical = String(layer.physicalTable ?? '').trim()
+    // 공사대장_개별 — 레이어선택·상세 목록에서 제외
+    if (isConsLedgerSoloTableName(tableName) || isConsLedgerSoloTableName(physical)) {
+      return
+    }
+    const korName = String(layer.korName ?? '').trim() || tableName
     const fieldsTable = physical || tableName
     layer.features.forEach((feat: IdentifyFeatureItem, fi) => {
       const data =
@@ -87,6 +92,22 @@ function flattenIdentifyHits(popup: IdentifyPopupState): LayerClickHit[] {
   return out
 }
 
+/** OpenLayersMap 리마운트·메뉴 전환 후에도 지하시설물 클릭 상세 유지 */
+type LayerClickDetailRetain = {
+  hits: LayerClickHit[]
+  selectedKey: string | null
+  minimized: boolean
+  focusToken: number
+  placementToken: number
+  anchor: LayerClickScreenAnchor | null
+}
+let layerClickDetailRetain: LayerClickDetailRetain | null = null
+
+/** 하이라이트 cleanup 등 — 메뉴 전환 중 선택 유지 여부 */
+export function peekLayerClickDetailRetain(): LayerClickDetailRetain | null {
+  return layerClickDetailRetain
+}
+
 let keepModalKeySeq = 0
 function nextKeepModalKey(): string {
   keepModalKeySeq += 1
@@ -101,14 +122,21 @@ export function useLayerClickDetail(opts?: {
   const forceClosedRef = useRef(forceClosed)
   forceClosedRef.current = forceClosed
 
-  const [hits, setHits] = useState<LayerClickHit[]>([])
-  const [selectedKey, setSelectedKey] = useState<string | null>(null)
-  const [minimized, setMinimized] = useState(false)
-  const [focusToken, setFocusToken] = useState(0)
+  const retained = layerClickDetailRetain
+  const [hits, setHits] = useState<LayerClickHit[]>(() => retained?.hits ?? [])
+  const [selectedKey, setSelectedKey] = useState<string | null>(
+    () => retained?.selectedKey ?? null
+  )
+  const [minimized, setMinimized] = useState(() => retained?.minimized ?? false)
+  const [focusToken, setFocusToken] = useState(() => retained?.focusToken ?? 0)
   /** 클릭마다 증가 — 플로팅 재마운트로 클릭 위치 반영 */
-  const [placementToken, setPlacementToken] = useState(0)
+  const [placementToken, setPlacementToken] = useState(
+    () => retained?.placementToken ?? 0
+  )
   /** 클릭 화면 좌표 — 플로팅 초기 위치 */
-  const [anchor, setAnchor] = useState<LayerClickScreenAnchor | null>(null)
+  const [anchor, setAnchor] = useState<LayerClickScreenAnchor | null>(
+    () => retained?.anchor ?? null
+  )
   /** 새 창으로 분리된 킵 모달 */
   const [keptModals, setKeptModals] = useState<LayerClickKeptEntry[]>([])
   const hitsRef = useRef(hits)
@@ -118,7 +146,32 @@ export function useLayerClickDetail(opts?: {
   const anchorRef = useRef(anchor)
   anchorRef.current = anchor
 
+  useEffect(() => {
+    layerClickDetailRetain = {
+      hits,
+      selectedKey,
+      minimized,
+      focusToken,
+      placementToken,
+      anchor,
+    }
+  }, [hits, selectedKey, minimized, focusToken, placementToken, anchor])
+
+  /** 메뉴 전환 등으로 hits가 비어도 retain이 있으면 복구 (X로 닫으면 retain=null) */
+  useEffect(() => {
+    if (hits.length > 0) return
+    const kept = layerClickDetailRetain
+    if (!kept?.hits.length) return
+    setHits(kept.hits)
+    setSelectedKey(kept.selectedKey)
+    setMinimized(kept.minimized)
+    setFocusToken(kept.focusToken)
+    setPlacementToken(kept.placementToken)
+    setAnchor(kept.anchor)
+  }, [hits.length])
+
   const close = useCallback(() => {
+    layerClickDetailRetain = null
     setHits([])
     setSelectedKey(null)
     setMinimized(false)
@@ -140,10 +193,8 @@ export function useLayerClickDetail(opts?: {
       if (forceClosedRef.current) return
       const nextHits = flattenIdentifyHits(popup)
       if (nextHits.length === 0) {
-        setHits([])
-        setSelectedKey(null)
-        setMinimized(false)
-        setAnchor(null)
+        // 빈 식별으로 기존 선택을 닫지 않음.
+        // (사이드바 메뉴 클릭이 지도로 새어 빈 identify가 오면 선택이 꺼지던 문제)
         return
       }
       setHits(nextHits)
@@ -208,7 +259,7 @@ export function useLayerClickDetail(opts?: {
     )
   }, [])
 
-  /** origin = 기존(기본) 모달 좌상단 — 새 창은 그보다 약간 오른쪽 */
+  /** origin = 기본 모달 좌상단 — 같은 자리에서 고정창으로 전환 후 기본 모달 닫음 */
   const detachKeep = useCallback(
     (
       origin?: { top: number; left: number } | null,
@@ -221,6 +272,10 @@ export function useLayerClickDetail(opts?: {
         curHits.find((h) => h.key === curKey) ?? curHits[0] ?? null
       if (!cur) return
       const facilityKey = cur.key
+      const base = origin ?? anchorRef.current
+      const sameAnchor = base
+        ? { left: base.left, top: base.top }
+        : { left: 80, top: 72 }
       setKeptModals((prev) => {
         // 같은 시설 고정창이 있으면 앞으로 (형제 행은 새 창)
         const existing = prev.find((m) => m.selectedKey === facilityKey)
@@ -237,9 +292,6 @@ export function useLayerClickDetail(opts?: {
         }
         const stackIndex =
           prev.reduce((max, m) => Math.max(max, m.stackIndex), -1) + 1
-        const base = origin ?? anchorRef.current
-        const offsetX = 28 + stackIndex * 28
-        const offsetY = 14 + stackIndex * 14
         return [
           ...prev,
           {
@@ -247,17 +299,16 @@ export function useLayerClickDetail(opts?: {
             // 고정창은 해당 시설 1건만 — 다중 목록 전체를 넣으면 다른 행 핀이 덮어쓰기 됨
             hits: [{ ...cur, data: { ...cur.data } }],
             selectedKey: cur.key,
-            anchor: base
-              ? { left: base.left + offsetX, top: base.top + offsetY }
-              : { left: 80 + offsetX, top: 72 + offsetY },
+            anchor: sameAnchor,
             stackIndex,
             focusToken: 0,
             minimized: false,
           },
         ]
       })
+      close()
     },
-    []
+    [close]
   )
 
   const closeKeep = useCallback((modalKey: string) => {

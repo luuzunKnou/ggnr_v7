@@ -26,7 +26,7 @@
   },
   {
     "define_field_name": "cons_code",
-    "define_field_kor_name": "cons_code",
+    "define_field_kor_name": "공사코드",
     "define_field_type": "TEXT",
     "define_field_idx": 2,
     "define_field_is_required": false,
@@ -47,11 +47,11 @@
     "define_field_sel_key_field": "",
     "define_field_sel_label_field": "",
     "define_field_default_value": "",
-    "define_field_show_title": false
+    "define_field_show_title": "false"
   },
   {
     "define_field_name": "rd_addr",
-    "define_field_kor_name": "rd_addr",
+    "define_field_kor_name": "공사위치",
     "define_field_type": "TEXT",
     "define_field_idx": 3,
     "define_field_is_required": false,
@@ -72,11 +72,11 @@
     "define_field_sel_key_field": "",
     "define_field_sel_label_field": "",
     "define_field_default_value": "",
-    "define_field_show_title": false
+    "define_field_show_title": "true"
   },
   {
     "define_field_name": "remark",
-    "define_field_kor_name": "remark",
+    "define_field_kor_name": "비고",
     "define_field_type": "TEXT",
     "define_field_idx": 4,
     "define_field_is_required": false,
@@ -101,7 +101,7 @@
   },
   {
     "define_field_name": "solo_code",
-    "define_field_kor_name": "solo_code",
+    "define_field_kor_name": "공사위치 코드",
     "define_field_type": "TEXT",
     "define_field_idx": 5,
     "define_field_is_required": false,
@@ -126,7 +126,7 @@
   },
   {
     "define_field_name": "descript",
-    "define_field_kor_name": "descript",
+    "define_field_kor_name": "설명",
     "define_field_type": "TEXT",
     "define_field_idx": 6,
     "define_field_is_required": false,

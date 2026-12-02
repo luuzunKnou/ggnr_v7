@@ -1,8 +1,11 @@
-/** tables.json 행: excel만 유지, 그 외·누락은 shp */
+/** tables.json 행: excel만 유지, 그 외·누락은 shp. 구 첨부 권한 키 제거(SHP/엑셀과 통합). */
 export function normalizeDefineTableSource(rows: Record<string, unknown>[]) {
   for (const row of rows) {
     const s = String(row.define_table_source ?? "").toLowerCase()
     row.define_table_source = s === "excel" ? "excel" : "shp"
+    if ("define_table_attachment" in row) {
+      delete row.define_table_attachment
+    }
   }
 }
 

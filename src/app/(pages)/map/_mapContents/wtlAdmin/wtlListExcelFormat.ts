@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx'
+import { downloadExcelWithPledge } from '@/app/(pages)/_components/securityPledge/excelPledgeGate'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 
 /** yyyy-MM-dd HH:mm:ss (로컬) */
@@ -89,21 +90,19 @@ function injectFrozenHeaderRows(
   return zipSync(files, { level: 6 })
 }
 
-function downloadXlsxBytes(data: Uint8Array, filename: string): void {
-  const copy = new Uint8Array(data.byteLength)
-  copy.set(data)
-  const blob = new Blob([copy], {
-    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+function downloadXlsxBytes(
+  data: Uint8Array,
+  filename: string,
+  opts?: { tableNames?: string[]; tableKorName?: string; isMulti?: boolean }
+): void {
+  downloadExcelWithPledge({
+    data,
+    fileName: filename,
+    tableKorName:
+      opts?.tableKorName || filename.replace(/\.xlsx?$/i, '') || '엑셀',
+    tableNames: opts?.tableNames,
+    isMulti: opts?.isMulti,
   })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.rel = 'noopener'
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  URL.revokeObjectURL(url)
 }
 
 function sanitizeSheetName(raw: string, used: Set<string>): string {
@@ -128,6 +127,11 @@ export function writeWtlListExcelWorkbook(args: {
   sheets: WtlListExcelSheetInput[]
   fileName: string
   asOf?: Date
+  /** SHP/엑셀 다운로드 권한 조회용 레이어명 */
+  tableNames?: string[]
+  tableKorName?: string
+  /** 제공 매체 다건(공간정보 EXCEL…) */
+  isMulti?: boolean
 }): void {
   const usable = args.sheets.filter(
     (s) => s.headers.length > 0 || s.rows.length > 0
@@ -151,5 +155,9 @@ export function writeWtlListExcelWorkbook(args: {
   const raw = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as Uint8Array
   // 1~3행 고정 → 데이터는 A4부터 스크롤
   const frozen = injectFrozenHeaderRows(new Uint8Array(raw), 3, 'A4')
-  downloadXlsxBytes(frozen, args.fileName)
+  downloadXlsxBytes(frozen, args.fileName, {
+    tableNames: args.tableNames,
+    tableKorName: args.tableKorName,
+    isMulti: args.isMulti,
+  })
 }

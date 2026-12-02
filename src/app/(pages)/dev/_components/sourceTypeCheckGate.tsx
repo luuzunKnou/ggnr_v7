@@ -1,7 +1,54 @@
 'use client';
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Check, Copy } from 'lucide-react';
 import { Button } from '@/app/shadcnComponents/ui/button';
+import { copyTextToClipboard } from '@/lib/utils';
+
+const TSC_COMMAND = 'npx tsc --noEmit';
+
+/** 클릭 시 클립보드 복사 (install-manual CodeBlock과 동일 패턴) */
+function CodeBlock({ children }: { children: string }) {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const handleCopy = useCallback(async () => {
+    const ok = await copyTextToClipboard(children);
+    if (!ok) return;
+    setCopied(true);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => setCopied(false), 1500);
+  }, [children]);
+
+  return (
+    <button
+      type="button"
+      onClick={() => void handleCopy()}
+      title={copied ? '복사됨' : '클릭하여 복사'}
+      className="flex w-full cursor-pointer items-start gap-2 rounded border border-border bg-muted/40 px-3 py-2 text-left text-[11px] leading-relaxed text-foreground transition-colors hover:border-primary/40 hover:bg-muted/60"
+    >
+      <pre className="m-0 min-w-0 flex-1 overflow-x-auto whitespace-pre-wrap break-all font-mono">
+        <code>{children}</code>
+      </pre>
+      <span
+        className="mt-0.5 inline-flex shrink-0 items-center justify-center rounded p-0.5 text-muted-foreground"
+        aria-hidden
+      >
+        {copied ? (
+          <Check className="h-3.5 w-3.5 text-primary" />
+        ) : (
+          <Copy className="h-3.5 w-3.5" />
+        )}
+      </span>
+    </button>
+  );
+}
 
 export type TypeCheckFetchResult = {
   ok: boolean;
@@ -109,10 +156,16 @@ export function TypeCheckErrorModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
       <div className="flex w-full max-w-3xl flex-col rounded border bg-background p-4 shadow-lg">
         <div className="mb-2 text-sm font-medium">타입 오류 발견</div>
+        <div className="mb-3 space-y-1.5 border-b border-border pb-3">
+          <div className="text-xs text-muted-foreground">
+            터미널에서 동일 검사를 다시 실행하려면 아래 명령을 복사하세요.
+          </div>
+          <CodeBlock>{TSC_COMMAND}</CodeBlock>
+        </div>
         <textarea
           readOnly
           className="mb-3 w-full resize-none rounded border bg-muted/30 p-2 font-mono text-xs"
-          style={{ height: 500 }}
+          style={{ height: 440 }}
           value={output}
           title="타입 오류 메시지"
         />

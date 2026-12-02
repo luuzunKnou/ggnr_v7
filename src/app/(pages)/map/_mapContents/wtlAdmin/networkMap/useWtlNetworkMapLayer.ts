@@ -21,6 +21,11 @@ import {
 } from '@/lib/mapLayerGeometryOrder'
 import '../../../_mapComponents/config/projections'
 import { WORKSPACE } from '../../../_mapComponents/layerFactory/serviceLayerFactory'
+import {
+  patchUndergroundFacilityLayerSearchCql,
+  setUndergroundFacilityServiceShared,
+  UNDERGROUND_FACILITY_LAYERS,
+} from '../../../_mapComponents/layerFactory/undergroundFacilityLayerFactory'
 import { useMapContext } from '../../../_mapComponents/MapContext'
 import {
   buildWtlNetSearchCql,
@@ -401,10 +406,11 @@ export function useWtlNetworkMapLayer({
   }, [mapContext?.mapInstanceRef, mapContext?.mapReady])
 
   /**
-   * 지하시설물 WMS에 검색 CQL 적용.
-   * 분할 레이어는 layerCqlFilter(div_query)와 AND.
-   * Set/객체 deps 대신 서명 문자열로 무한 갱신 방지.
+   * 지하시설물 테이블당 WMS에 검색 CQL만 패치.
+   * 레이어 체크(enabledKeys) 변경 때마다 전체 reapply·cleanup 재요청을 하면
+   * 지하시설물 패널 다건 ON보다 관망이 훨씬 느려지므로, CQL 내용이 바뀔 때만 updateParams.
    */
+  const searchCqlSigRef = useRef('')
   useEffect(() => {
     const map = mapContext?.mapInstanceRef?.current
     if (!map || !mapContext?.mapReady) return
@@ -418,26 +424,22 @@ export function useWtlNetworkMapLayer({
       for (const k of enabledLayerKeys) activeKeys.add(k)
     }
 
-    const touched: ImageLayer<ImageWMS>[] = []
-    for (const raw of map.getLayers().getArray()) {
-      if (!raw.get('undergroundFacilityLayer')) continue
-      const layer = raw as ImageLayer<ImageWMS>
-      const tableName = String(layer.get('layerTableName') ?? '').trim()
-      if (!tableName) continue
-      const baseCql = String(layer.get('layerCqlFilter') ?? '').trim() || undefined
-      const def = matchWtlNetLayerDefForTable(tableName, activeKeys)
+    const searchByTable: Record<string, string> = {}
+    for (const opt of UNDERGROUND_FACILITY_LAYERS) {
+      const t = String(opt.tableName ?? '').trim()
+      if (!t) continue
+      const def = matchWtlNetLayerDefForTable(t, activeKeys)
       if (!def) continue
       const search = buildWtlNetSearchCql(def, searchFilter)
-      const nextCql = combineLayerCql(baseCql, search === 'INCLUDE' ? undefined : search)
-      applyCqlToImageWms(layer, nextCql)
-      touched.push(layer)
+      if (!search || search === 'INCLUDE') continue
+      searchByTable[t] = search
     }
-
-    return () => {
-      for (const layer of touched) {
-        const baseCql = String(layer.get('layerCqlFilter') ?? '').trim() || undefined
-        applyCqlToImageWms(layer, baseCql)
-      }
+    const sig = JSON.stringify(searchByTable)
+    setUndergroundFacilityServiceShared(map, 'layerSearchCqlByTable', searchByTable)
+    // 맵에 먼저 올려 두어 UF sync lazy 생성이 첫 GetMap에 검색 CQL을 포함하게 함
+    if (sig !== searchCqlSigRef.current) {
+      searchCqlSigRef.current = sig
+      patchUndergroundFacilityLayerSearchCql(map)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 서명 문자열로 안정화
   }, [
@@ -447,6 +449,18 @@ export function useWtlNetworkMapLayer({
     layersBySourceSig,
     mapContext?.mapReady,
   ])
+
+  /** 관망 메뉴 종료 시에만 검색 CQL 제거 (체크 토글 cleanup으로는 재요청하지 않음) */
+  useEffect(() => {
+    const mapRef = mapContext?.mapInstanceRef
+    return () => {
+      const map = mapRef?.current
+      if (!map) return
+      setUndergroundFacilityServiceShared(map, 'layerSearchCqlByTable', {})
+      patchUndergroundFacilityLayerSearchCql(map)
+      searchCqlSigRef.current = ''
+    }
+  }, [mapContext?.mapInstanceRef])
 
   /** 선택 시 강조만 — 공통 선택자 레이어. 맵 이동(fit)하지 않음 */
   useEffect(() => {

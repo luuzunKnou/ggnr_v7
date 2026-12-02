@@ -10,7 +10,11 @@ import path from 'node:path';
 import { ensureDbUser } from './create-db-user';
 import { loadProjectEnv } from './load-project-env';
 import { resolveGeoServerInternalUrl } from './resolve-geoserver-url';
-import { NPM_INSTALL_DEV_ARGS, resolveNpmInstallEnv } from '../src/lib/npmApplyEnv';
+import {
+  NPM_INSTALL_DEV_ARGS,
+  resolveNpmBuildEnv,
+  resolveNpmInstallEnv,
+} from '../src/lib/npmApplyEnv';
 import { reloadProjectRuntimeEnv } from '../src/lib/projectEnvReload';
 
 const COMMAND = process.argv[2]; // dev | start
@@ -117,8 +121,17 @@ async function setupDb(): Promise<void> {
   }
 
   // start(ggnr_start/nssm): 고정 정책 additive — DROP 대화형 Abort로 기동 실패 방지
-  // dev: 기존 대화형 drizzle-kit push
-  if (COMMAND === 'start') {
+  // dev: TTY면 기존 대화형 drizzle-kit push, 비TTY·스킵 플래그는 additive (에이전트/백그라운드 기동 멈춤 방지)
+  const skipInteractivePush =
+    process.env.GGNR_SKIP_DRIZZLE_PUSH === '1' ||
+    process.env.GGNR_SKIP_DRIZZLE_PUSH === 'true' ||
+    !process.stdin.isTTY;
+  if (COMMAND === 'start' || skipInteractivePush) {
+    if (COMMAND === 'dev' && skipInteractivePush) {
+      console.log(
+        '[run] drizzle-kit push 대화형 생략 — additive sync (stdin non-TTY 또는 GGNR_SKIP_DRIZZLE_PUSH)'
+      );
+    }
     try {
       const { runAdditiveSchemaSync } = await import('./drizzle-push-additive');
       await runAdditiveSchemaSync();
@@ -270,12 +283,15 @@ function runNpmInstallSync(): void {
 }
 
 function runNpmBuildSync(): void {
-  console.log('[SourceCodeUpload] npm run build (앱 중지 상태)');
+  const buildEnv = resolveNpmBuildEnv();
+  console.log(
+    `[SourceCodeUpload] npm run build (앱 중지 상태) NODE_OPTIONS=${buildEnv.NODE_OPTIONS ?? ''}`
+  );
   execFileSync('npm', ['run', 'build'], {
     cwd: process.cwd(),
     stdio: 'inherit',
     shell: true,
-    env: process.env,
+    env: buildEnv,
   });
   console.log('[SourceCodeUpload] npm run build OK');
 }
