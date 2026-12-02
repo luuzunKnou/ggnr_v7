@@ -2959,26 +2959,22 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
   /** 가용 레이어 키 조회 전 — 탭 내 레이어 버튼 스켈레톤 */
   const layerButtonsLoading = availableLayerKeys == null
 
-  /** 현재 탭에서 선택 가능한 레이어 — «전체» 일괄 켜기·끄기 대상 */
-  const currentGroupSelectableKeys = useMemo(() => {
-    if (!currentGroup || layerButtonsLoading) return [] as string[]
-    return currentGroup.items
-      .map((it) => it.define_table_name)
-      .filter((name) => isLayerSelectable(name))
-  }, [currentGroup, isLayerSelectable, layerButtonsLoading])
-
-  const currentGroupAllOn =
-    currentGroupSelectableKeys.length > 0 &&
-    currentGroupSelectableKeys.every((k) => extraOn.has(k))
-  const currentGroupSomeOn = currentGroupSelectableKeys.some((k) =>
-    extraOn.has(k)
+  /** 탭(그룹)별 선택 가능 레이어 — 탭 라벨 옆 일괄 켜기·끄기 대상 */
+  const selectableKeysForGroupItems = useCallback(
+    (items: { define_table_name: string }[]) => {
+      if (layerButtonsLoading) return [] as string[]
+      return items
+        .map((it) => it.define_table_name)
+        .filter((name) => isLayerSelectable(name))
+    },
+    [isLayerSelectable, layerButtonsLoading]
   )
 
-  const toggleCurrentGroupAll = (on: boolean) => {
-    if (currentGroupSelectableKeys.length === 0) return
+  const toggleGroupAll = (keys: string[], on: boolean) => {
+    if (keys.length === 0) return
     setExtraOn((prev) => {
       const next = new Set(prev)
-      for (const k of currentGroupSelectableKeys) {
+      for (const k of keys) {
         if (on) next.add(k)
         else next.delete(k)
       }
@@ -3163,59 +3159,61 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
                   <div className="flex border-b border-border">
                       {visibleDisplayGroups.map(({ title, items }) => {
                       const on = group === title
-                      const hasActiveLayer = items.some((it) =>
-                        extraOn.has(it.define_table_name)
-                      )
+                      const selectableKeys = selectableKeysForGroupItems(items)
+                      const allOn =
+                        selectableKeys.length > 0 &&
+                        selectableKeys.every((k) => extraOn.has(k))
+                      const someOn = selectableKeys.some((k) => extraOn.has(k))
                       return (
-                        <button
+                        <div
                           key={title}
-                          type="button"
                           className={cn(
-                            'h-7 min-w-0 flex-1 truncate px-0.5 text-center text-[11px] border-b-2 -mb-px',
+                            'flex h-7 min-w-0 flex-1 items-center justify-center gap-0.5 border-b-2 -mb-px px-0.5',
                             on
-                              ? 'border-primary font-semibold text-primary'
-                              : hasActiveLayer
-                                ? 'border-transparent font-medium text-[color-mix(in_srgb,var(--primary)_62%,white)] dark:text-[color-mix(in_srgb,var(--primary)_78%,white)]'
-                                : 'border-transparent text-muted-foreground hover:text-foreground'
+                              ? 'border-primary'
+                              : 'border-transparent'
                           )}
-                          onClick={() => {
-                            if (title === group) return
-                            // 탭은 목록만 전환 — 이미 켠 레이어는 유지
-                            setGroup(title)
-                          }}
                         >
-                          {title}
-                        </button>
+                          {selectableKeys.length > 0 ? (
+                            <input
+                              type="checkbox"
+                              className="h-3 w-3 shrink-0 cursor-pointer rounded border-border text-primary focus:ring-primary/30"
+                              title={`${title} 레이어 전체 켜기/끄기`}
+                              aria-label={`${title} 레이어 전체 켜기/끄기`}
+                              checked={allOn}
+                              ref={(el) => {
+                                if (el) {
+                                  el.indeterminate = someOn && !allOn
+                                }
+                              }}
+                              onChange={(e) =>
+                                toggleGroupAll(selectableKeys, e.target.checked)
+                              }
+                              onClick={(e) => e.stopPropagation()}
+                            />
+                          ) : null}
+                          <button
+                            type="button"
+                            className={cn(
+                              'min-w-0 truncate text-center text-[11px]',
+                              on
+                                ? 'font-semibold text-primary'
+                                : 'text-muted-foreground hover:text-foreground'
+                            )}
+                            onClick={() => {
+                              if (title === group) return
+                              // 탭은 목록만 전환 — 이미 켠 레이어는 유지
+                              setGroup(title)
+                            }}
+                          >
+                            {title}
+                          </button>
+                        </div>
                       )
                     })}
                   </div>
                   ) : null}
                   {currentGroup && (
-                    <div className="space-y-1.5">
-                      {!layerButtonsLoading &&
-                      currentGroupSelectableKeys.length > 0 ? (
-                        <label
-                          className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[5px] px-1 text-[11px] font-medium text-foreground"
-                          title="현재 탭 레이어 전체 켜기/끄기"
-                        >
-                          <input
-                            type="checkbox"
-                            className="h-3.5 w-3.5 shrink-0 cursor-pointer rounded border-border text-primary focus:ring-primary/30"
-                            checked={currentGroupAllOn}
-                            ref={(el) => {
-                              if (el) {
-                                el.indeterminate =
-                                  currentGroupSomeOn && !currentGroupAllOn
-                              }
-                            }}
-                            onChange={(e) =>
-                              toggleCurrentGroupAll(e.target.checked)
-                            }
-                            aria-label="현재 탭 레이어 전체 켜기/끄기"
-                          />
-                          <span>전체</span>
-                        </label>
-                      ) : null}
                     <div
                       className="grid grid-cols-3 gap-1.5"
                       aria-busy={layerButtonsLoading || undefined}
@@ -3237,24 +3235,24 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
                             )
                             if (!selectable) return null
                             const on = extraOn.has(item.define_table_name)
-                        const eng = resolveLayerEngName(
-                          item.define_table_name,
-                          activeSourceId
-                        )
-                        const titleBase = dualTitle(
-                          item.define_table_kor_name,
-                          eng,
-                          showFieldKeys
-                        )
-                        return (
-                          <button
-                            key={item.define_table_name}
-                            type="button"
-                            title={titleBase}
-                            className={cn(
-                              GROUP_BTN,
-                              on ? GROUP_BTN_ON : GROUP_BTN_OFF
-                            )}
+                            const eng = resolveLayerEngName(
+                              item.define_table_name,
+                              activeSourceId
+                            )
+                            const titleBase = dualTitle(
+                              item.define_table_kor_name,
+                              eng,
+                              showFieldKeys
+                            )
+                            return (
+                              <button
+                                key={item.define_table_name}
+                                type="button"
+                                title={titleBase}
+                                className={cn(
+                                  GROUP_BTN,
+                                  on ? GROUP_BTN_ON : GROUP_BTN_OFF
+                                )}
                                 onClick={() =>
                                   toggleLayer(item.define_table_name)
                                 }
@@ -3268,13 +3266,12 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
                                     ] ?? null
                                   }
                                 />
-                            <span className="min-w-0 truncate break-keep">
-                              {item.define_table_kor_name}
-                            </span>
-                          </button>
-                        )
-                      })}
-                    </div>
+                                <span className="min-w-0 truncate break-keep">
+                                  {item.define_table_kor_name}
+                                </span>
+                              </button>
+                            )
+                          })}
                     </div>
                   )}
                   <div className="space-y-2 mt-[13px]! border-t border-border pt-[13px]">
