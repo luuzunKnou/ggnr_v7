@@ -10,7 +10,7 @@ export const LAYER_CLICK_DETAIL_BLOCKED_OPENED = [
   'wtlNetworkMap',
   'wtlFacility',
   'wtlEquipment',
-  // 공간분석·공사대장은 자체 클릭 모달 없음 → 전역 레이어 클릭 상세 허용 (차단하지 않음)
+  // 공간분석·공사대장은 차단하지 않음 — 전역 레이어 클릭 상세(속성 플로팅) 허용
   'swlNetworkMap',
   'wtlComplaint',
   'wtlMemo',

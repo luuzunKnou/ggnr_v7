@@ -6,6 +6,7 @@ import { parseSerEngForServiceFileData } from '@/lib/serviceFileDataPolicy';
 import {
   listServiceFileDataFiles,
   listServiceFileDataFolders,
+  summarizeServiceFileDataCounts,
 } from '@/service/fileManagerService';
 
 export const dynamic = 'force-dynamic';
@@ -31,6 +32,16 @@ export async function GET(req: NextRequest) {
 
   if (assertSafeFileDataSegment(layer) == null || assertSafeFileDataSegment(key) == null) {
     return NextResponse.json({ error: '유효하지 않은 layer 또는 key 입니다.' }, { status: 400 });
+  }
+
+  const summaryOnly = req.nextUrl.searchParams.get('summary') === '1';
+  if (summaryOnly) {
+    const summary = await summarizeServiceFileDataCounts({
+      layerName: layer,
+      keyValue: key,
+      rootFolderLabel: ROOT_FOLDER_LABEL,
+    });
+    return NextResponse.json(summary, { headers: { 'Cache-Control': 'no-store' } });
   }
 
   const foldersOnly = req.nextUrl.searchParams.get('folders') === '1';

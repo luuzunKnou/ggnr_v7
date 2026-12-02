@@ -268,6 +268,12 @@ type ListParams = {
   supplyBlock?: string | null;
   /** EPSG:5181 위치 도형(읍면동·리·급수블록). 있으면 ST_Intersects */
   areaWkts5181?: string[] | null;
+  /**
+   * areaWkts5181 공간 판정.
+   * - containPoint(기본): 급수블록은 대표점이 영역 안(행정경계 필터용)
+   * - intersects: 도형 겹침(공사 본표↔급수구역·분구·블록)
+   */
+  areaMatch?: 'intersects' | 'containPoint';
   /** 행 도형 포함. 공사대장 관련시설 지도 강조용 */
   withGeom?: boolean;
   limit?: number;
@@ -609,6 +615,7 @@ type ListFilterOpts = {
   riCode?: string | null;
   supplyBlock?: string | null;
   areaWkts5181?: string[] | null;
+  areaMatch?: 'intersects' | 'containPoint';
 };
 
 const GEOM_LIKE_COLS = new Set([
@@ -769,14 +776,21 @@ async function collectListWheres(
       }
     }
   } else if (areaWkts.length > 0 && isSupplyBlockTable) {
-    // 급수블록 + 읍면동/리:
-    // - ST_Within(블록, 행정) → 경계 미세차로 본인 블록도 탈락
-    // - ST_Intersects / NOT TOUCHES → 인접 블록 미세 중첩까지 남음
-    // → 블록 대표점(PointOnSurface)이 행정경계 안이면 소속
     const geomOf = (wkt: string) =>
       `ST_Transform(ST_GeomFromText('${esc(wkt)}', 5181), ST_SRID(t.geom))`;
-    for (const wkt of areaWkts) {
-      wheres.push(`ST_Within(ST_PointOnSurface(t.geom), ${geomOf(wkt)})`);
+    if (opts.areaMatch === 'intersects') {
+      // 공사 본표 등과 겹치는 급수블록 (대표점∈영역이면 부분겹침 블록 탈락)
+      for (const wkt of areaWkts) {
+        wheres.push(`(t.geom && ${geomOf(wkt)} AND ST_Intersects(t.geom, ${geomOf(wkt)}))`);
+      }
+    } else {
+      // 급수블록 + 읍면동/리(기본):
+      // - ST_Within(블록, 행정) → 경계 미세차로 본인 블록도 탈락
+      // - ST_Intersects / NOT TOUCHES → 인접 블록 미세 중첩까지 남음
+      // → 블록 대표점(PointOnSurface)이 행정경계 안이면 소속
+      for (const wkt of areaWkts) {
+        wheres.push(`ST_Within(ST_PointOnSurface(t.geom), ${geomOf(wkt)})`);
+      }
     }
   } else if (areaWkts.length > 0) {
     for (const wkt of areaWkts) {
@@ -876,6 +890,7 @@ async function buildSelect(
     riCode?: string | null;
     supplyBlock?: string | null;
     areaWkts5181?: string[] | null;
+    areaMatch?: 'intersects' | 'containPoint';
     withGeom: boolean;
     /** null이면 내부 LIMIT 생략(바깥 페이지 처리) */
     limit?: number | null;
@@ -897,7 +912,25 @@ async function buildSelect(
   const lenCol = def.lengthCol;
   const yearCol = def.yearCol;
   const { fieldsTable, fieldsTableFallback } = resolveFieldsTableKeys(def, opts.physicalTable);
-  const wheres = await collectListWheres(def, opts, opts.physicalTable);
+  const wheres = await collectListWheres(
+    def,
+    {
+      bbox: opts.bbox,
+      keyword: opts.keyword,
+      yearFrom: opts.yearFrom,
+      yearTo: opts.yearTo,
+      diameterFrom: opts.diameterFrom,
+      diameterTo: opts.diameterTo,
+      materials: opts.materials,
+      materialBundle: opts.materialBundle,
+      emdCode: opts.emdCode,
+      riCode: opts.riCode,
+      supplyBlock: opts.supplyBlock,
+      areaWkts5181: opts.areaWkts5181,
+      areaMatch: opts.areaMatch,
+    },
+    opts.physicalTable
+  );
   const fidList = (opts.ogcFids ?? []).filter((n) => Number.isFinite(n));
   if (fidList.length > 0) {
     wheres.push(`t.ogc_fid IN (${fidList.map((n) => Math.trunc(n)).join(',')})`);
@@ -1101,6 +1134,7 @@ export async function getWtlNetworkList(params: ListParams = {}): Promise<{
         riCode: params.riCode,
         supplyBlock: params.supplyBlock,
         areaWkts5181: params.areaWkts5181,
+        areaMatch: params.areaMatch,
         withGeom: params.withGeom === true,
         limit: usePaging && slotCount === 1 ? pageSize : limitPer,
         offset: usePaging && slotCount === 1 ? offset : undefined,
@@ -1182,6 +1216,7 @@ export async function getWtlNetworkList(params: ListParams = {}): Promise<{
         riCode: params.riCode,
         supplyBlock: params.supplyBlock,
         areaWkts5181: params.areaWkts5181,
+        areaMatch: params.areaMatch,
         withGeom: false,
         ogcFids: fids,
       });

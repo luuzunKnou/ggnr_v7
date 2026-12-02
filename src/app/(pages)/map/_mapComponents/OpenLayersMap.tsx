@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import 'ol/ol.css';
 import { fromLonLat } from 'ol/proj';
 import { call } from '@/lib/api';
+import { isConsLedgerSoloTableName } from '@/lib/consLedgerVariant';
 import {
   MapControlPanel,
   mapControlGroupsForSystem,
@@ -1315,13 +1316,12 @@ export default function OpenLayersMap({
     if (!restored || undergroundFacilityCatalogLoading || !setVisibleLayerNames) return;
     if (visibleUndergroundFacilityLayerNames == null) return;
     const selected = visibleUndergroundFacilityLayerNames;
-    setVisibleLayerNames((prev) =>
-      mirrorUndergroundFacilityIntoVisible(
-        prev,
-        undergroundFacilityAvailableTableNames,
-        selected
-      )
-    );
+    const available = undergroundFacilityAvailableTableNames;
+    setVisibleLayerNames((prev) => {
+      const next = mirrorUndergroundFacilityIntoVisible(prev, available, selected);
+      // 내용 동일하면 prev 반환 — 불필요 setState 로 sync 루프 방지
+      return next === prev ? prev : next;
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- content signatures
   }, [
     restored,
@@ -1851,16 +1851,42 @@ export default function OpenLayersMap({
     (mapContext?.mapDrawInputSuspended ?? false) ||
     (mapContext?.mapFeatureIdentifyDisabled ?? false) ||
     activeControls.some((id) => MEASUREMENT_IDS.includes(id));
-  /** 범례 visible + 공간분석 탭이 켠 레이어(범례 미체크여도 속성조회) */
+  /** 범례 visible + 공간분석 탭이 켠 레이어(범례 미체크여도 속성조회). 공사대장_개별은 제외 */
   const identifyLayerNames = useMemo(() => {
     const extra = mapContext?.spatialIdentifyTableNames;
-    if (!extra || extra.size === 0) return visibleLayerNames;
-    const next = new Set(visibleLayerNames);
-    for (const name of extra) {
-      const t = String(name ?? '').trim();
-      if (t) next.add(t);
+    /** extra가 비었거나 visible에 이미 있으면 기존 Set 재사용(참조 안정) */
+    let base = visibleLayerNames;
+    if (extra && extra.size > 0) {
+      let needsMerge = false;
+      for (const name of extra) {
+        const t = String(name ?? '').trim();
+        if (t && !visibleLayerNames.has(t)) {
+          needsMerge = true;
+          break;
+        }
+      }
+      if (needsMerge) {
+        const next = new Set(visibleLayerNames);
+        for (const name of extra) {
+          const t = String(name ?? '').trim();
+          if (t) next.add(t);
+        }
+        base = next;
+      }
     }
-    return next;
+    let hasSolo = false;
+    for (const name of base) {
+      if (isConsLedgerSoloTableName(name)) {
+        hasSolo = true;
+        break;
+      }
+    }
+    if (!hasSolo) return base;
+    const filtered = new Set<string>();
+    for (const name of base) {
+      if (!isConsLedgerSoloTableName(name)) filtered.add(name);
+    }
+    return filtered;
   }, [visibleLayerNames, mapContext?.spatialIdentifyTableNames]);
 
   const { popupState, popupElRef, closePopup } = useFeatureIdentify(

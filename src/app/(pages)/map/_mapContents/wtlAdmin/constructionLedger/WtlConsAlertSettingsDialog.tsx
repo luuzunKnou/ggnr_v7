@@ -212,10 +212,10 @@ export function WtlConsAlertSettingsDialog({
 
         <div className="space-y-4 px-4 py-3 text-[12px]">
           <section className="space-y-2">
-            <h3 className="text-[11px] font-semibold text-slate-700">알림 반복 주기</h3>
+            <h3 className="text-[11px] font-semibold text-foreground">알림 반복 주기</h3>
             <label
               className={cn(
-                'flex flex-wrap items-center gap-x-3 gap-y-2 text-slate-700',
+                'flex flex-wrap items-center gap-x-3 gap-y-2 text-foreground',
                 !draft.cycleOn && 'opacity-55'
               )}
             >
@@ -252,15 +252,15 @@ export function WtlConsAlertSettingsDialog({
                   value={draft.cycleEnd}
                   aria-label="반복 종료일자"
                   onChange={(e) => setDraft((prev) => ({ ...prev, cycleEnd: e.target.value }))}
-                  className="h-7 rounded border border-slate-200 bg-white px-1.5 text-[12px] outline-none focus:border-primary disabled:bg-slate-50 disabled:text-slate-400"
+                  className="h-7 rounded border border-border bg-background px-1.5 text-[12px] outline-none focus:border-primary disabled:bg-muted/50 disabled:text-muted-foreground"
                 />
               </span>
             </label>
-            <p className="text-[10px] text-slate-400">종료일이 없으면 오늘로부터 5년까지 남습니다.</p>
+            <p className="text-[10px] text-muted-foreground">종료일이 없으면 오늘로부터 5년까지 남습니다.</p>
           </section>
 
-          <section className="space-y-2 border-t border-slate-100 pt-3">
-            <h3 className="text-[11px] font-semibold text-slate-700">준공일 알림</h3>
+          <section className="space-y-2 border-t border-border pt-3">
+            <h3 className="text-[11px] font-semibold text-foreground">준공일 알림</h3>
             <DayOffsetRow
               label="준공일"
               baseDate={doneDate}
@@ -275,8 +275,8 @@ export function WtlConsAlertSettingsDialog({
             />
           </section>
 
-          <section className="space-y-2 border-t border-slate-100 pt-3">
-            <h3 className="text-[11px] font-semibold text-slate-700">착수일 알림</h3>
+          <section className="space-y-2 border-t border-border pt-3">
+            <h3 className="text-[11px] font-semibold text-foreground">착수일 알림</h3>
             <DayOffsetRow
               label="착수일"
               baseDate={startDate}
@@ -293,7 +293,7 @@ export function WtlConsAlertSettingsDialog({
         </div>
 
         <DialogFooter className="gap-2 border-t border-border px-4 py-3 sm:justify-end">
-          {saveError ? <p className="mr-auto text-xs text-red-600">{saveError}</p> : null}
+          {saveError ? <p className="mr-auto text-xs text-destructive">{saveError}</p> : null}
           <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
             취소
           </Button>
@@ -323,7 +323,7 @@ function NumInput({
       value={value}
       aria-label={ariaLabel}
       onChange={(e) => onChange(e.target.value)}
-      className="h-7 w-14 rounded border border-slate-200 bg-white px-1.5 text-center text-[12px] tabular-nums outline-none focus:border-primary"
+      className="h-7 w-14 rounded border border-border bg-background px-1.5 text-center text-[12px] tabular-nums outline-none focus:border-primary"
     />
   )
 }
@@ -365,7 +365,7 @@ function DayOffsetRow({
         <span>{label}</span>
         <NumInput value={beforeDays} onChange={onBeforeDays} aria-label={`${label} n일 전`} />
         <span>일 전 알림</span>
-        {beforeWhen ? <span className="text-slate-400">({beforeWhen})</span> : null}
+        {beforeWhen ? <span className="text-muted-foreground">({beforeWhen})</span> : null}
       </label>
       <label className={cn('flex flex-wrap items-center gap-1.5', !afterOn && 'opacity-55')}>
         <input
@@ -377,7 +377,7 @@ function DayOffsetRow({
         <span>{label}</span>
         <NumInput value={afterDays} onChange={onAfterDays} aria-label={`${label} n일 후`} />
         <span>일 후 알림</span>
-        {afterWhen ? <span className="text-slate-400">({afterWhen})</span> : null}
+        {afterWhen ? <span className="text-muted-foreground">({afterWhen})</span> : null}
       </label>
     </div>
   )
