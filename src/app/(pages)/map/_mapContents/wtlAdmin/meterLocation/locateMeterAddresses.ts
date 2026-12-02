@@ -18,6 +18,10 @@ export type MeterLocateResult = {
   point4326: [number, number] | null
   /** public_layer.jijuk PNU — 필지 건수(고유) 집계용 */
   pnu: string | null
+  /** 급수전계량기 수용가주소 설명(hom_adr). 지도 라벨용 */
+  homAdr?: string | null
+  /** 급수전계량기 번호(met_num). WMS CQL용 */
+  metNum?: string | null
 }
 
 export function parseMeterAddressLines(text: string): string[] {
@@ -277,10 +281,14 @@ async function locateOneByNumber(
       geometry4326: null,
       point4326: null,
       pnu: null,
+      homAdr: null,
+      metNum: null,
     }
   }
   const point4326 = row.point
-  const detail = (row.address || row.meterNo || row.input).trim()
+  const homAdr = String(row.address ?? '').trim() || null
+  const metNum = String(row.meterNo ?? '').trim() || null
+  const detail = (homAdr || metNum || row.input).trim()
   const hitParcel = await parcelAtPoint(point4326[0], point4326[1], '')
   if (!hitParcel) {
     return {
@@ -291,6 +299,8 @@ async function locateOneByNumber(
       geometry4326: null,
       point4326,
       pnu: null,
+      homAdr,
+      metNum,
     }
   }
   return {
@@ -301,6 +311,8 @@ async function locateOneByNumber(
     geometry4326: hitParcel.geometry4326,
     point4326,
     pnu: hitParcel.pnu,
+    homAdr,
+    metNum,
   }
 }
 
@@ -400,7 +412,9 @@ export async function locateMetersFromKnown(args: {
       point.length >= 2 &&
       Number.isFinite(point[0]) &&
       Number.isFinite(point[1])
-    const detail = (String(m.address ?? '').trim() || meterNo).trim()
+    const homAdr = String(m.address ?? '').trim() || null
+    const metNum = meterNo || null
+    const detail = (homAdr || meterNo).trim()
     if (!hasPoint) {
       return {
         id,
@@ -410,6 +424,8 @@ export async function locateMetersFromKnown(args: {
         geometry4326: null,
         point4326: null,
         pnu: null,
+        homAdr: null,
+        metNum: null,
       }
     }
     const hit = resolved[index]
@@ -423,6 +439,8 @@ export async function locateMetersFromKnown(args: {
         geometry4326: null,
         point4326: [point![0], point![1]],
         pnu,
+        homAdr,
+        metNum,
       }
     }
     return {
@@ -433,6 +451,8 @@ export async function locateMetersFromKnown(args: {
       geometry4326: null,
       point4326: [point![0], point![1]],
       pnu: null,
+      homAdr,
+      metNum,
     }
   })
 }

@@ -24,6 +24,7 @@ import type {
   WtlNetworkSaaMatrix,
   WtlNetworkStatusListFilter,
 } from './wtlNetworkTypes'
+import { wtlNetworkStatusListFilterReloadSig } from './wtlNetworkMapSources'
 
 ChartJS.register(
   CategoryScale,
@@ -166,11 +167,12 @@ export function WtlNetworkStatusCombinedChart({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 서명으로 안정화
     [mapSourcesSig]
   )
-  const listFilterSig = JSON.stringify(listFilter ?? {})
+  /** 상수·급수관로(%wtl_pipe_lm%·%wtl_sply_ls%) 계열 키·검색조건만 — 타 레이어 토글은 차트 리로드하지 않음 */
+  const listFilterReloadSig = wtlNetworkStatusListFilterReloadSig(listFilter)
   const listFilterParam = useMemo(
     () => listFilter,
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 서명으로 안정화
-    [listFilterSig]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 관로 계열 서명으로 안정화
+    [listFilterReloadSig]
   )
 
   useEffect(() => {

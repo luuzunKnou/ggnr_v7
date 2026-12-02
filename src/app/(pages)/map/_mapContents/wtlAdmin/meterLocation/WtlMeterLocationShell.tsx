@@ -51,6 +51,7 @@ function inputKey(value: string): string {
 
 export function WtlMeterLocationShell({ leftOffsetPx, onTotalWidthChange, onClose }: Props) {
   const mapContext = useMapContext()
+  const setMeterLocationForceBuildingGroup = mapContext?.setMeterLocationForceBuildingGroup
   const theme = useResolvedThemeSafe()
   const [width, setWidth] = useState(DEFAULT_WIDTH)
   const [input, setInput] = useState('')
@@ -187,6 +188,11 @@ export function WtlMeterLocationShell({ leftOffsetPx, onTotalWidthChange, onClos
       reportAllRef.current.indeterminate = reportSomeChecked
     }
   }, [reportSomeChecked])
+
+  useEffect(() => {
+    setMeterLocationForceBuildingGroup?.(true)
+    return () => setMeterLocationForceBuildingGroup?.(false)
+  }, [setMeterLocationForceBuildingGroup])
 
   useMeterParcelLayer(
     rows,
@@ -383,6 +389,8 @@ export function WtlMeterLocationShell({ leftOffsetPx, onTotalWidthChange, onClos
       let failCount = 0
 
       const addressOf = (row: MeterLocateResult): string => {
+        const hom = String(row.homAdr ?? '').trim()
+        if (hom) return hom
         const d = String(row.detail ?? '').trim()
         if (
           !d ||
@@ -422,6 +430,8 @@ export function WtlMeterLocationShell({ leftOffsetPx, onTotalWidthChange, onClos
             point4326: row.point4326 as [number, number],
             pnu: row.pnu,
             index,
+            homAdr: String(row.homAdr ?? '').trim() || addressOf(row),
+            metNum: String(row.metNum ?? '').trim() || null,
           }))
         const captured = zone.extent3857
           ? await session.captureZone(zone.extent3857, points, abort.signal)

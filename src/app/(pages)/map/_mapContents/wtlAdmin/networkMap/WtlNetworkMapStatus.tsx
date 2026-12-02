@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils'
 import { CheckboxSelectDropdown } from './CheckboxSelectDropdown'
 export type WtlNetworkStatsViewMode = 'table' | 'graph'
 import { WtlNetworkStatusCombinedChart } from './WtlNetworkStatusCombinedChart'
+import { wtlNetworkStatusListFilterReloadSig } from './wtlNetworkMapSources'
 import type {
   WtlNetworkAxisMode,
   WtlNetworkDipFilterOption,
@@ -1245,11 +1246,12 @@ export function WtlNetworkMapStatus({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 서명으로 안정화
     [mapSourcesSig]
   )
-  const listFilterSig = JSON.stringify(listFilter ?? {})
+  /** 상수·급수관로(%wtl_pipe_lm%·%wtl_sply_ls%) 계열 키·검색조건만 — 타 레이어 토글은 통계 리로드하지 않음 */
+  const listFilterReloadSig = wtlNetworkStatusListFilterReloadSig(listFilter)
   const listFilterParam = useMemo(
     () => listFilter ?? EMPTY_LIST_FILTER,
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 서명으로 안정화
-    [listFilterSig]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 관로 계열 서명으로 안정화
+    [listFilterReloadSig]
   )
 
   useEffect(() => {

@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -929,13 +930,21 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
     if (!section.panelOpen) setSectionMinimized(false)
   }, [section.panelOpen])
 
-  useEffect(() => {
-    onTotalWidthChange(total)
-  }, [total, onTotalWidthChange])
+  /** 부모 setter 참조만 ref — deps에 넣으면 리렌더 루프. 페인트 전 통지해 주소검색 지연 밀림 방지 */
+  const onTotalWidthChangeRef = useRef(onTotalWidthChange)
+  onTotalWidthChangeRef.current = onTotalWidthChange
+
+  const notifyTotalWidth = useCallback((open: boolean, lw = listWidth, rw = resultWidth) => {
+    onTotalWidthChangeRef.current(lw + (open ? rw : 0))
+  }, [listWidth, resultWidth])
+
+  useLayoutEffect(() => {
+    onTotalWidthChangeRef.current(total)
+  }, [total])
 
   useEffect(() => {
-    return () => onTotalWidthChange(0)
-  }, [onTotalWidthChange])
+    return () => onTotalWidthChangeRef.current(0)
+  }, [])
 
   /**
    * 관망 전용 WMS는 쓰지 않고 지하시설물 WMS만 표시한다.
@@ -3091,7 +3100,12 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
         title={resultOpen ? '시설목록 접기' : '시설목록 펼치기'}
         aria-label={resultOpen ? '시설목록 접기' : '시설목록 펼치기'}
         aria-pressed={resultOpen}
-        onClick={() => setResultOpen((v) => !v)}
+        onClick={() => {
+          const next = !resultOpen
+          // 패널·주소검색 left를 같은 클릭 배치에서 갱신 (useEffect면 한 프레임 늦게 밀림)
+          notifyTotalWidth(next)
+          setResultOpen(next)
+        }}
         className={cn(
           'flex h-7 min-w-0 flex-1 cursor-pointer items-center justify-center gap-0.5 whitespace-nowrap rounded-[5px] px-0.5 text-[11px] font-semibold leading-none',
           resultOpen
@@ -3195,10 +3209,10 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
                           <button
                             type="button"
                             className={cn(
-                              'min-w-0 truncate text-center text-[11px]',
+                              'min-w-0 truncate rounded-sm px-0.5 text-center text-[11px]',
                               on
                                 ? 'font-semibold text-primary'
-                                : 'text-muted-foreground hover:text-foreground'
+                                : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
                             )}
                             onClick={() => {
                               if (title === group) return
@@ -3383,7 +3397,7 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
                         초기화
                       </button>
                     </div>
-                    <label className="-mx-3 flex cursor-pointer items-center gap-1 border-t border-border px-3 pt-2 text-[11px] text-foreground">
+                    <label className="-mx-3 flex cursor-pointer items-center gap-1 border-t border-border px-3 pt-2 text-[11px] text-red-600">
                       <input
                         type="checkbox"
                         className="cursor-pointer"
@@ -3425,7 +3439,10 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
                   type="button"
                   className="standard-detail-section-toggle"
                   title="시설목록 접기"
-                  onClick={() => setResultOpen(false)}
+                  onClick={() => {
+                    notifyTotalWidth(false)
+                    setResultOpen(false)
+                  }}
                 >
                   <ChevronLeft className="standard-detail-section-chevron" />
                   <span className="standard-detail-section-toggle-label">시설목록</span>
