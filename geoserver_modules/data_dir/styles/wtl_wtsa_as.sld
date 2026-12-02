@@ -1,4 +1,4 @@
-<?xml version='1.0' encoding='UTF-8'?>
+<?xml version="1.0" encoding="UTF-8"?>
 <sld:StyledLayerDescriptor xmlns="http://www.opengis.net/sld" xmlns:sld="http://www.opengis.net/sld" xmlns:gml="http://www.opengis.net/gml" xmlns:ogc="http://www.opengis.net/ogc" version="1.0.0">
   <sld:NamedLayer>
     <sld:Name>Default Styler</sld:Name>
@@ -13,6 +13,7 @@
           <sld:Title>wtl_wtsa_as</sld:Title>
           <sld:Abstract>Abstract</sld:Abstract>
           <sld:PolygonSymbolizer>
+            <!-- 면 채우기 비활성 (요청: 배경색 삭제)
             <sld:Fill>
               <sld:CssParameter name="fill">
                 <ogc:Function name="strConcat">
@@ -30,6 +31,7 @@
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Fill>
+            -->
             <sld:Stroke>
               <sld:CssParameter name="stroke">
                 <ogc:Function name="strConcat">
@@ -40,16 +42,10 @@
                   </ogc:Function>
                 </ogc:Function>
               </sld:CssParameter>
-              <sld:CssParameter name="stroke-opacity">
-                <ogc:Function name="env">
-                  <ogc:Literal>wtl_wtsa_as_stroke_opacity</ogc:Literal>
-                  <ogc:Literal>1</ogc:Literal>
-                </ogc:Function>
-              </sld:CssParameter>
               <sld:CssParameter name="stroke-width">
                 <ogc:Function name="env">
                   <ogc:Literal>wtl_wtsa_as_stroke_width</ogc:Literal>
-                  <ogc:Literal>1</ogc:Literal>
+                  <ogc:Literal>3</ogc:Literal>
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Stroke>
@@ -84,14 +80,14 @@
               <sld:CssParameter name="font-size">
                 <ogc:Function name="env">
                   <ogc:Literal>wtl_wtsa_as_label_size</ogc:Literal>
-                  <ogc:Literal>15</ogc:Literal>
+                  <ogc:Literal>18</ogc:Literal>
                 </ogc:Function>
               </sld:CssParameter>
               <sld:CssParameter name="font-style">normal</sld:CssParameter>
               <sld:CssParameter name="font-weight">
                 <ogc:Function name="env">
                   <ogc:Literal>wtl_wtsa_as_label_font_weight</ogc:Literal>
-                  <ogc:Literal>normal</ogc:Literal>
+                  <ogc:Literal>bold</ogc:Literal>
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Font>
@@ -116,7 +112,7 @@
                     <ogc:Literal>#</ogc:Literal>
                     <ogc:Function name="env">
                       <ogc:Literal>wtl_wtsa_as_label_halo_color</ogc:Literal>
-                      <ogc:Literal>FFFFFF</ogc:Literal>
+                      <ogc:Literal>D84315</ogc:Literal>
                     </ogc:Function>
                   </ogc:Function>
                 </sld:CssParameter>
@@ -128,11 +124,11 @@
                   <ogc:Literal>#</ogc:Literal>
                   <ogc:Function name="env">
                     <ogc:Literal>wtl_wtsa_as_label_color</ogc:Literal>
-                    <ogc:Literal>000000</ogc:Literal>
+                    <ogc:Literal>FFFFFF</ogc:Literal>
                   </ogc:Function>
                 </ogc:Function>
               </sld:CssParameter>
-            </sld:Fill>
+            </sld:Fill> 
             <sld:VendorOption name="maxDisplacement">0</sld:VendorOption>
             <sld:VendorOption name="autoWrap">500</sld:VendorOption>
             <sld:VendorOption name="spaceAround">2</sld:VendorOption>
