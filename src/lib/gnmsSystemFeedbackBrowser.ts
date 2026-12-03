@@ -16,6 +16,8 @@ export type GnmsSystemFeedbackPayload = {
   systemKey: string | null;
   serviceEng: string | null;
   serviceKor: string | null;
+  /** SYSTEM_FEEDBACK | DATA_INCONVENIENCE_REQUEST */
+  type?: string | null;
   contentHtml: string;
   /** runtime.env SYSTEM_NAME */
   systemName?: string;
@@ -50,6 +52,7 @@ export async function submitSystemFeedbackToGnms(options: {
   form.append('systemKey', options.payload.systemKey ?? '');
   form.append('serviceEng', options.payload.serviceEng ?? '');
   form.append('serviceKor', options.payload.serviceKor ?? '');
+  form.append('type', options.payload.type ?? 'SYSTEM_FEEDBACK');
   form.append('contentHtml', options.payload.contentHtml ?? '');
   form.append('systemName', options.payload.systemName ?? '');
   form.append('systemKorName', options.payload.systemKorName ?? '');

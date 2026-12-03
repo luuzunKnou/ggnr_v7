@@ -24,6 +24,7 @@ import type {
   WtlNetworkSaaMatrix,
   WtlNetworkStatusListFilter,
 } from './wtlNetworkTypes'
+import { wtlNetworkStatusListFilterReloadSig } from './wtlNetworkMapSources'
 
 ChartJS.register(
   CategoryScale,
@@ -33,6 +34,21 @@ ChartJS.register(
   Tooltip,
   Legend
 )
+
+/** 메뉴 이탈 등 상위 abort 시 자식 요청도 끊는다. */
+function followAbortSignal(
+  parent: AbortSignal | undefined,
+  child: AbortController
+): () => void {
+  if (!parent) return () => {}
+  if (parent.aborted) {
+    child.abort()
+    return () => {}
+  }
+  const onAbort = () => child.abort()
+  parent.addEventListener('abort', onAbort)
+  return () => parent.removeEventListener('abort', onAbort)
+}
 
 export type WtlNetworkStatusChartKind = 'diameter' | 'year' | 'saa'
 
@@ -107,6 +123,10 @@ type Props = {
   onExpand?: (kind: WtlNetworkStatusChartKind) => void
   /** 외곽 «관로 통계» 헤더 안에 넣을 때 — 자체 테두리·제목 숨김 */
   embedded?: boolean
+  /** false면 교차표 API 호출 안 함 */
+  queryEnabled?: boolean
+  /** 메뉴 전환·닫기 시 상위가 abort — 차트 요청 커넥션을 즉시 해제 */
+  abortSignal?: AbortSignal
 }
 
 /**
@@ -126,6 +146,8 @@ export function WtlNetworkStatusCombinedChart({
   seriesMode = 'material',
   onExpand,
   embedded = false,
+  queryEnabled = true,
+  abortSignal,
 }: Props) {
   const theme = useResolvedThemeSafe()
   const isDark = theme === 'dark'
@@ -145,15 +167,22 @@ export function WtlNetworkStatusCombinedChart({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 서명으로 안정화
     [mapSourcesSig]
   )
-  const listFilterSig = JSON.stringify(listFilter ?? {})
+  /** 상수·급수관로(%wtl_pipe_lm%·%wtl_sply_ls%) 계열 키·검색조건만 — 타 레이어 토글은 차트 리로드하지 않음 */
+  const listFilterReloadSig = wtlNetworkStatusListFilterReloadSig(listFilter)
   const listFilterParam = useMemo(
     () => listFilter,
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 서명으로 안정화
-    [listFilterSig]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 관로 계열 서명으로 안정화
+    [listFilterReloadSig]
   )
 
   useEffect(() => {
-    let cancelled = false
+    /** 상위가 이미 abort 한 죽은 signal 이면 조회하지 않고 새 signal 을 기다린다 */
+    if (!queryEnabled || abortSignal?.aborted) {
+      setLoading(true)
+      return
+    }
+    const ac = new AbortController()
+    const unfollow = followAbortSignal(abortSignal, ac)
     setLoading(true)
     setDipMatrix(null)
     setYearMatrix(null)
@@ -166,23 +195,38 @@ export function WtlNetworkStatusCombinedChart({
     ;(async () => {
       try {
         const [dipRes, yearRes, saaRes] = await Promise.all([
-          call('', 'POST', {
-            service: 'wtlNetworkService',
-            action: 'getWtlNetworkStatusDipMatrix',
-            params: baseParams,
-          }),
-          call('', 'POST', {
-            service: 'wtlNetworkService',
-            action: 'getWtlNetworkStatusYearMatrix',
-            params: baseParams,
-          }),
-          call('', 'POST', {
-            service: 'wtlNetworkService',
-            action: 'getWtlNetworkStatusSaaMatrix',
-            params: baseParams,
-          }),
+          call(
+            '',
+            'POST',
+            {
+              service: 'wtlNetworkService',
+              action: 'getWtlNetworkStatusDipMatrix',
+              params: baseParams,
+            },
+            { signal: ac.signal }
+          ),
+          call(
+            '',
+            'POST',
+            {
+              service: 'wtlNetworkService',
+              action: 'getWtlNetworkStatusYearMatrix',
+              params: baseParams,
+            },
+            { signal: ac.signal }
+          ),
+          call(
+            '',
+            'POST',
+            {
+              service: 'wtlNetworkService',
+              action: 'getWtlNetworkStatusSaaMatrix',
+              params: baseParams,
+            },
+            { signal: ac.signal }
+          ),
         ])
-        if (cancelled) return
+        if (ac.signal.aborted) return
         const dipData = dipRes?.data ?? dipRes
         const yearData = yearRes?.data ?? yearRes
         const saaData = saaRes?.data ?? saaRes
@@ -190,19 +234,20 @@ export function WtlNetworkStatusCombinedChart({
         setYearMatrix(isDipMatrix(yearData) ? yearData : null)
         setSaaMatrix(isSaaMatrix(saaData) ? saaData : null)
       } catch {
-        if (!cancelled) {
+        if (!ac.signal.aborted) {
           setDipMatrix(null)
           setYearMatrix(null)
           setSaaMatrix(null)
         }
       } finally {
-        if (!cancelled) setLoading(false)
+        if (!ac.signal.aborted) setLoading(false)
       }
     })()
     return () => {
-      cancelled = true
+      unfollow()
+      ac.abort()
     }
-  }, [mapSourcesParam, listFilterParam])
+  }, [queryEnabled, mapSourcesParam, listFilterParam, abortSignal])
 
   const useTotalOnly = seriesMode === 'total'
 

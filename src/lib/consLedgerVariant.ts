@@ -74,3 +74,16 @@ export function consLedgerKindFromOpened(openedTokens: readonly string[]): ConsL
   }
   return null;
 }
+
+/** 공사대장_개별(solo) 테이블 — 범례 identify·레이어선택 모달에서 제외 */
+export function isConsLedgerSoloTableName(name: string | null | undefined): boolean {
+  const t = String(name ?? '')
+    .trim()
+    .replace(/^.*\./, '')
+    .toLowerCase();
+  if (!t) return false;
+  for (const kind of CONS_LEDGER_KINDS) {
+    if (CONS_LEDGER_VARIANTS[kind].soloTable.toLowerCase() === t) return true;
+  }
+  return false;
+}

@@ -1,5 +1,5 @@
 <featureType>
-  <id>FeatureTypeInfoImpl--142a32cb:1a0f5eeadac:-7ff8</id>
+  <id>FeatureTypeInfoImpl--1b21d4aa:1a216b699d4:-7df5</id>
   <name>sd_earthquake_outdoor_evac_site</name>
   <nativeName>sd_earthquake_outdoor_evac_site</nativeName>
   <namespace>
@@ -10,19 +10,38 @@
     <string>features</string>
     <string>sd_earthquake_outdoor_evac_site</string>
   </keywords>
+  <nativeCRS class="projected">PROJCS[&quot;Korea 2000 / Central Belt&quot;, &#xd;
+  GEOGCS[&quot;Korea 2000&quot;, &#xd;
+    DATUM[&quot;Geocentric_datum_of_Korea&quot;, &#xd;
+      SPHEROID[&quot;GRS 1980&quot;, 6378137.0, 298.257222101], &#xd;
+      TOWGS84[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]], &#xd;
+    PRIMEM[&quot;Greenwich&quot;, 0.0], &#xd;
+    UNIT[&quot;degree&quot;, 0.017453292519943295], &#xd;
+    AXIS[&quot;Longitude&quot;, EAST], &#xd;
+    AXIS[&quot;Latitude&quot;, NORTH]], &#xd;
+  PROJECTION[&quot;Transverse_Mercator&quot;], &#xd;
+  PARAMETER[&quot;central_meridian&quot;, 127.0], &#xd;
+  PARAMETER[&quot;latitude_of_origin&quot;, 38.0], &#xd;
+  PARAMETER[&quot;scale_factor&quot;, 1.0], &#xd;
+  PARAMETER[&quot;false_easting&quot;, 200000.0], &#xd;
+  PARAMETER[&quot;false_northing&quot;, 500000.0], &#xd;
+  UNIT[&quot;m&quot;, 1.0], &#xd;
+  AXIS[&quot;x&quot;, EAST], &#xd;
+  AXIS[&quot;y&quot;, NORTH], &#xd;
+  AUTHORITY[&quot;EPSG&quot;,&quot;5181&quot;]]</nativeCRS>
   <srs>EPSG:5181</srs>
   <nativeBoundingBox>
-    <minx>384000.4897358967</minx>
-    <maxx>396791.1707332111</maxx>
-    <miny>341434.5413297458</miny>
-    <maxy>365266.6219339484</maxy>
+    <minx>321461.753485709</minx>
+    <maxx>363126.6880479045</maxx>
+    <miny>304780.0089550142</miny>
+    <maxy>335467.1930823901</maxy>
     <crs class="projected">EPSG:5181</crs>
   </nativeBoundingBox>
   <latLonBoundingBox>
-    <minx>129.05506771964744</minx>
-    <maxx>129.20394410721278</maxx>
-    <miny>36.55100207771839</miny>
-    <maxy>36.76816924892833</maxy>
+    <minx>128.35508449580274</minx>
+    <maxx>128.81462</maxx>
+    <miny>36.22815127050643</miny>
+    <maxy>36.509782754567496</maxy>
     <crs>EPSG:4326</crs>
   </latLonBoundingBox>
   <projectionPolicy>FORCE_DECLARED</projectionPolicy>

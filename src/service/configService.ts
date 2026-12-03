@@ -8,6 +8,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "fs"
 import { join } from "path"
 import { unstable_noStore as noStore } from "next/cache"
+import { invalidateDataRequestKeepCache } from "@/lib/dataRequestKeep"
 import { getGeoServerInternalBase } from "@/lib/geoserverUrl"
 import { buildFeatureListReportBuffer } from "@/service/featureListReportExcel"
 
@@ -184,7 +185,9 @@ export function saveRuntimeEnvRows(params: { rows: { key: string; value: string 
   if (!project) {
     throw new Error("GGNR_PROJECT가 설정되어 있지 않습니다.")
   }
-  return { saved: writeEnvRowsToFile(runtimeEnvPath, rows) }
+  const saved = writeEnvRowsToFile(runtimeEnvPath, rows)
+  invalidateDataRequestKeepCache()
+  return { saved }
 }
 
 /**
@@ -1157,7 +1160,9 @@ function patchRuntimeEnvKeys(
     if (seen.has(k)) continue
     next.push({ key: k, value: v })
   }
-  return { saved: writeEnvRowsToFile(runtimeEnvPath, next) }
+  const saved = writeEnvRowsToFile(runtimeEnvPath, next)
+  invalidateDataRequestKeepCache()
+  return { saved }
 }
 
 export type ProjectComposeServiceItem = {

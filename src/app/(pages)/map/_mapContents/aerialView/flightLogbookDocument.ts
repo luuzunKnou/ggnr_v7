@@ -1,5 +1,10 @@
 import type { FlightLogbookValues } from './FlightLogbookForm';
-import { downloadHtmlAsPdf, escHtml, formalDocSharedCss } from '../_lib/formalDocPdf';
+import {
+  buildHtmlAsPdfBlob,
+  downloadHtmlAsPdf,
+  escHtml,
+  formalDocSharedCss,
+} from '../_lib/formalDocPdf';
 
 /**
  * 별지 제5호서식 «무인비행장치 비행기록부(제19조제4항 관련)»
@@ -115,18 +120,37 @@ function safeFileBase(name: string): string {
   return name.replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_').slice(0, 80);
 }
 
-/** 별지 제5호서식 PDF 내려받기 */
-export async function downloadFlightLogbookDocument(
-  v: FlightLogbookValues,
+function flightLogbookFileBase(
   opts?: { workUnitLabel?: string; fileName?: string }
-): Promise<void> {
+): string {
   const stamp = new Date();
   const ymd = `${stamp.getFullYear()}${String(stamp.getMonth() + 1).padStart(2, '0')}${String(
     stamp.getDate()
   ).padStart(2, '0')}`;
-  const base = safeFileBase(
+  return safeFileBase(
     opts?.fileName?.trim() || `무인비행장치_비행기록부_${opts?.workUnitLabel?.trim() || ymd}`
   );
+}
+
+/** 별지 제5호서식 PDF Blob (서약 접수용) */
+export async function buildFlightLogbookPdfBlob(
+  v: FlightLogbookValues,
+  opts?: { workUnitLabel?: string; fileName?: string }
+): Promise<{ blob: Blob; fileName: string }> {
+  const base = flightLogbookFileBase(opts);
+  const fileName = base.toLowerCase().endsWith('.pdf') ? base : `${base}.pdf`;
+  const blob = await buildHtmlAsPdfBlob(buildFlightLogbookHtml(v), {
+    title: '무인비행장치 비행기록부(제19조제4항 관련)',
+  });
+  return { blob, fileName };
+}
+
+/** 별지 제5호서식 PDF 내려받기 (서약 없이 직접 저장 — 폴백·테스트용) */
+export async function downloadFlightLogbookDocument(
+  v: FlightLogbookValues,
+  opts?: { workUnitLabel?: string; fileName?: string }
+): Promise<void> {
+  const base = flightLogbookFileBase(opts);
   await downloadHtmlAsPdf(buildFlightLogbookHtml(v), base, {
     title: '무인비행장치 비행기록부(제19조제4항 관련)',
   });

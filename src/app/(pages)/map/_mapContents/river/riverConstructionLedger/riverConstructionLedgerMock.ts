@@ -13,7 +13,8 @@ export type RiverConstructionLedgerPreviewKind = "image" | "pdf" | "excel" | "ot
 /** 첨부 폴더명(=탭). 루트 파일은 «기타» */
 export type RiverConstructionLedgerAttachmentCategory = string;
 
-export const CONS_ATTACH_ROOT_FOLDER = "기타";
+/** @deprecated 공통 SERVICE_FILE_ATTACH_ROOT_FOLDER 사용 */
+export { SERVICE_FILE_ATTACH_ROOT_FOLDER as CONS_ATTACH_ROOT_FOLDER } from '../../../_mapComponents/standard/ServiceFileFolderAttachPanel'
 /** 목록에 넣지 않는 신규 등록 화면용 고정 id (점용·보상편입과 동일 패턴) */
 export const CONS_DATA_AS_NEW_ID = "rcl-new";
 /** 예전 timestamp 임시 행 호환 */

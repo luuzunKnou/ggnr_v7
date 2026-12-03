@@ -1,22 +1,23 @@
-import { Suspense } from 'react'
-import { SiteIndexShell } from '@/app/(pages)/(index)/site-index-shell'
-import { DataRequestApproveClient } from './DataRequestApproveClient'
+import { redirect } from 'next/navigation'
 
 export const dynamic = 'force-dynamic'
 
-export default function DataRequestApprovePage() {
-  return (
-    <SiteIndexShell
-      fillViewport
-      mainClassName="container mx-auto px-4 py-4 pb-24 flex flex-1 flex-col min-h-0"
-    >
-      <Suspense
-        fallback={
-          <div className="py-8 text-center text-sm text-muted-foreground">불러오는 중…</div>
-        }
-      >
-        <DataRequestApproveClient />
-      </Suspense>
-    </SiteIndexShell>
-  )
+/** 구 승인 주소 → 통합 데이터 요청/승인 */
+export default async function DataRequestApprovePage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
+  const sp = await searchParams
+  const qs = new URLSearchParams()
+  for (const [key, value] of Object.entries(sp)) {
+    if (value == null) continue
+    if (Array.isArray(value)) {
+      for (const v of value) qs.append(key, v)
+    } else {
+      qs.set(key, value)
+    }
+  }
+  const q = qs.toString()
+  redirect(q ? `/data-request?${q}` : '/data-request')
 }

@@ -107,23 +107,27 @@ function uniqueZipEntryName(fileName: string, used: Set<string>): string {
 /** 미리보기 목록 전체를 ZIP으로 저장 (첨부 API는 보안서약 경유) */
 export async function downloadServiceFilePreviewItemsZip(
   items: { url: string; fileName: string }[],
-  zipFileName: string
+  zipFileName: string,
+  signal?: AbortSignal
 ): Promise<void> {
   if (items.length === 0) throw new Error('empty');
   const multi = parseServiceFileUrlsToMultiPledge(items, zipFileName);
   if (multi && requestAttachmentPledge(multi)) return;
 
+  if (signal?.aborted) throw new DOMException('The operation was aborted', 'AbortError');
   const { zipSync } = await import('fflate');
   const zipEntries: Record<string, Uint8Array> = {};
   const usedNames = new Set<string>();
 
   for (const item of items) {
-    const res = await fetch(item.url, { credentials: 'include' });
+    if (signal?.aborted) throw new DOMException('The operation was aborted', 'AbortError');
+    const res = await fetch(item.url, { credentials: 'include', signal });
     if (!res.ok) throw new Error('download failed');
     const buf = new Uint8Array(await res.arrayBuffer());
     zipEntries[uniqueZipEntryName(item.fileName, usedNames)] = buf;
   }
 
+  if (signal?.aborted) throw new DOMException('The operation was aborted', 'AbortError');
   const zipped = zipSync(zipEntries);
   const blob = new Blob([zipped], { type: 'application/zip' });
   const objectUrl = URL.createObjectURL(blob);
