@@ -2,6 +2,7 @@
  * VWorld Address API — 서버 역지오코딩 (필지 jibun) · 주소→좌표
  */
 import { formatAddressStripSidoSigungu } from '@/lib/formatAddressStripAdmin';
+import { isUnsafeVworldSearchQuery } from '@/lib/vworldSearchQueryGuard';
 import { getMapConfig } from '@/service/configService';
 
 type AddressApiResponse = {
@@ -196,7 +197,7 @@ export async function fetchCoordFromPlace(
   query: string
 ): Promise<{ lon: number; lat: number } | null> {
   const trimmed = String(query ?? '').trim();
-  if (!trimmed) return null;
+  if (!trimmed || isUnsafeVworldSearchQuery(trimmed)) return null;
 
   const { VWORLD_API_KEY } = getMapConfig();
   if (!VWORLD_API_KEY) return null;
@@ -247,6 +248,7 @@ async function fetchVWorldSearchItems(
   category: 'road' | 'parcel',
   apiKey: string
 ): Promise<VWorldSearchItemRaw[]> {
+  if (isUnsafeVworldSearchQuery(query)) return [];
   const params = new URLSearchParams({
     service: 'search',
     request: 'search',
