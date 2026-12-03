@@ -644,6 +644,13 @@ async function main(): Promise<void> {
 
   loadProjectEnv(PROJECT, TYPE);
   loadRuntimeEnv(PROJECT);
+  {
+    const { syncGeoServerPortFromEnv } = await import('../src/lib/syncGeoServerPort');
+    const sync = syncGeoServerPortFromEnv();
+    if (sync.changed || process.env.GEOSERVER_PORT?.trim()) {
+      console.log(`[run] GeoServer port sync: ${sync.message}`);
+    }
+  }
   if (!process.env.GEOSERVER_URL?.trim()) {
     process.env.GEOSERVER_URL = resolveGeoServerInternalUrl();
   }

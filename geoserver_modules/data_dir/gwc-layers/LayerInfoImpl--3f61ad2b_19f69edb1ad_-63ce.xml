@@ -1,7 +1,6 @@
 <GeoServerTileLayer>
   <id>LayerInfoImpl--3f61ad2b:19f69edb1ad:-63ce</id>
   <enabled>true</enabled>
-  <inMemoryCached>true</inMemoryCached>
   <name>ggnr:elevation</name>
   <mimeFormats>
     <string>image/png</string>

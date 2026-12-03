@@ -1729,6 +1729,33 @@ function logProcessStreams(
   }
 }
 
+/** 타일링(gdal2tiles) 병렬 프로세스 수. env GGNR_ORTHO_TILE_PROCESSES (1~8, 기본 4) */
+function getOrthoTileProcesses(): number {
+  const raw = Number((process.env.GGNR_ORTHO_TILE_PROCESSES ?? '').trim());
+  if (Number.isFinite(raw) && raw >= 1 && raw <= 8) return Math.floor(raw);
+  return 4;
+}
+
+/**
+ * 이전 실패 작업에서 보존된 warp TIF 재사용.
+ * env GGNR_ORTHO_REUSE_WARP = 기존 warp_3857.tif 절대 경로. 있으면 좌표 변환을 건너뛴다.
+ */
+async function tryReuseOrthoWarp(dest: string): Promise<boolean> {
+  const src = (process.env.GGNR_ORTHO_REUSE_WARP ?? '').trim();
+  if (!src) return false;
+  try {
+    const st = await fsPromises.stat(src);
+    if (!st.isFile() || st.size <= 0) return false;
+    await fsPromises.rename(src, dest).catch(async () => {
+      await fsPromises.copyFile(src, dest);
+    });
+    console.log(`[orthophoto] 기존 warp 재사용: ${src} -> ${dest}`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function runOrthophotoJob(params: {
   absSource: string;
   sourceRelativePath: string;
@@ -1937,6 +1964,10 @@ async function runOrthophotoJob(params: {
       absSource,
       warp3857,
     ];
+    const reusedWarp = await tryReuseOrthoWarp(warp3857);
+    if (reusedWarp) {
+      orthoJobLog(logCtx, '1/3 gdalwarp 재사용(기존 warp)', warp3857);
+    } else {
     setOrthoPhase(groupName, 'warp', 0, '좌표 변환 중');
     orthoJobLog(logCtx, '1/3 gdalwarp 시작', `${gdalwarp} ${sourceCrs} -> EPSG:3857`);
 
@@ -1978,6 +2009,7 @@ async function runOrthophotoJob(params: {
       return;
     }
     orthoJobLog(logCtx, '1/3 gdalwarp 완료', `${warpMs}ms -> ${warp3857}`);
+    }
 
     try {
       const box = await getSourceCornerBoxFromTif(warp3857);
@@ -2000,7 +2032,7 @@ async function runOrthophotoJob(params: {
       '--webviewer=none',
       `--tiledriver=${tileDriver}`,
       ...(tileDriver === 'JPEG' ? [`--jpeg-quality=${String(jpegQuality)}`] : []),
-      '--processes=4',
+      `--processes=${getOrthoTileProcesses()}`,
       warp3857,
       tilesStaging,
     ];

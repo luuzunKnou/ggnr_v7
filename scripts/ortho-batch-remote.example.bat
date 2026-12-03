@@ -1,16 +1,16 @@
 @echo off
 setlocal
-cd /d D:\20260608 ggnr_v7
+cd /d D:\workspace\ggnr_v7
 if errorlevel 1 (
   echo [ERROR] cannot cd to project
   pause
   exit /b 1
 )
-echo Running Andong ortho batch year=2025...
-echo Source is set in scripts/ortho-batch-andong.ts (LOCAL 2025)
-echo Optional dry-run: npx tsx scripts/ortho-batch-andong.ts --year=2025 --dry-run
+set GGNR_ORTHO_TILE_PROCESSES=2
+set GGNR_ORTHO_REUSE_WARP=E:\temp\ortho_work\ortho_xyz_satellite_2012_5186_25cm_2012_0019_east_36803_36803080_1796172497876\warp_3857.tif
+echo Retry year=2012 CRS=5186, reuse preserved warp, tile processes=2
 echo.
-call npx --yes tsx scripts/ortho-batch-andong.ts --year=2025 --continue-on-error
+call npx --yes tsx scripts/ortho-batch-andong.ts --year=2012 --force --continue-on-error
 echo.
 echo EXITCODE=%ERRORLEVEL%
 echo.
