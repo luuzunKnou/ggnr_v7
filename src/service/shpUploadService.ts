@@ -28,7 +28,7 @@ import { resolveGgnrDataDir } from '@/lib/turbopackFsPath';
 import { SPF_TYPE_TABLES } from '@/lib/smallPublicTypeTables';
 
 /** 소규모 공공시설 누적 업로드 — 물리 키 컬럼 없이 시설명|안전점검일(연도)로 비교 */
-const SPF_ACCUM_TABLE_SET = new Set(SPF_TYPE_TABLES.map((t) => t.table));
+const SPF_ACCUM_TABLE_SET = new Set<string>(SPF_TYPE_TABLES.map((t) => t.table));
 
 function isSpfAccumTable(tableName: string): boolean {
   return SPF_ACCUM_TABLE_SET.has(String(tableName ?? '').trim().toLowerCase());

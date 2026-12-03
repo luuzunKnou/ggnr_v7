@@ -1277,7 +1277,6 @@ export function RiverConstructionLedgerDetailPanel({ kind = "river", row, onClos
       setDraftParcels(savedParcels);
       parcelsSnapshotRef.current = [...savedParcels];
       setEditing(false);
-      setFoldersRefreshNonce((n) => n + 1);
       if (consCode) {
         await refreshConsDataAsMapView({
           map: mapContext?.mapInstanceRef?.current,

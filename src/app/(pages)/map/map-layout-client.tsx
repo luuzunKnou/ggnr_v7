@@ -338,6 +338,15 @@ import {
   MY_MAP_PANEL_MIN_WIDTH,
   matchMyMapDropFiles,
 } from "./_mapContents/myMap/myMapConfig"
+import { PopulationChangePanel } from "./_mapContents/populationChange/PopulationChangePanel"
+import { PopulationChangeProvider } from "./_mapContents/populationChange/populationChangeContext"
+import { PopulationChangeMapLegend } from "./_mapContents/populationChange/PopulationChangeMapLegend"
+import {
+  POPULATION_CHANGE_OPENED_KEY,
+  POPULATION_CHANGE_PANEL_DEFAULT_WIDTH,
+  POPULATION_CHANGE_PANEL_MAX_WIDTH,
+  POPULATION_CHANGE_PANEL_MIN_WIDTH,
+} from "./_mapContents/populationChange/populationChangeConfig"
 import { DrawingDisplayControl } from "./_mapContents/drawingDisplay/DrawingDisplayControl"
 import {
   DRAWING_DISPLAY_OPENED_KEY,
@@ -975,6 +984,10 @@ function MapLayoutContent({
   const myMapOpen = openedWindows.includes(MY_MAP_OPENED_KEY)
   const [myMapPanelWidth, setMyMapPanelWidth] = useState(MY_MAP_PANEL_DEFAULT_WIDTH)
   const [myMapDetailWidth, setMyMapDetailWidth] = useState(MY_MAP_DETAIL_DEFAULT_WIDTH)
+  const populationChangeOpen = openedWindows.includes(POPULATION_CHANGE_OPENED_KEY)
+  const [populationChangePanelWidth, setPopulationChangePanelWidth] = useState(
+    POPULATION_CHANGE_PANEL_DEFAULT_WIDTH
+  )
   const [myMapSelectedTable, setMyMapSelectedTable] = useState<string | null>(null)
   const [myMapListRefreshKey, setMyMapListRefreshKey] = useState(0)
   const [myMapCreateOpen, setMyMapCreateOpen] = useState(false)
@@ -1488,7 +1501,8 @@ function MapLayoutContent({
     (odorAlertView2Open ? odorAlertView2TotalWidth : 0) +
     odorAdminV2TotalWidth +
     (odorReportViewOpen ? odorReportViewTotalWidth : 0) +
-    (odorSystemStatusOpen ? odorSystemStatusTotalWidth : 0)
+    (odorSystemStatusOpen ? odorSystemStatusTotalWidth : 0) +
+    (populationChangeOpen ? populationChangePanelWidth : 0)
   const searchBarOffset = {
     leftPx: SIDEBAR_WIDTH + totalListPanelWidth + SEARCH_BAR_MARGIN,
     topPx: 16,
@@ -1733,6 +1747,8 @@ function MapLayoutContent({
     odorAdminV2PanelLeftPx + odorAdminV2TotalWidth
   const odorSystemStatusPanelLeftPx =
     odorReportViewPanelLeftPx + (odorReportViewOpen ? odorReportViewTotalWidth : 0)
+  const populationChangePanelLeftPx =
+    odorSystemStatusPanelLeftPx + (odorSystemStatusOpen ? odorSystemStatusTotalWidth : 0)
   const mapPaddingLeft = SIDEBAR_WIDTH + totalListPanelWidth
   /** 패딩은 useLayoutEffect — 자식 useEffect(도로대장 fit 등)보다 먼저 적용되어야 함.
    * 거리뷰 ON일 때만 맵 중심(A)을 새 센터마크 위치에 맞춤.
@@ -2532,6 +2548,10 @@ function MapLayoutContent({
     setOpened(openedWindows.filter((w) => w !== USER_DATA_UPLOAD_OPENED_KEY))
   }
 
+  const handleClosePopulationChange = () => {
+    setOpened(openedWindows.filter((w) => w !== POPULATION_CHANGE_OPENED_KEY))
+  }
+
   const handleCloseMyMap = () => {
     setMyMapCreateOpen(false)
     setMyMapSelectedTable(null)
@@ -3147,6 +3167,7 @@ function MapLayoutContent({
 
   return (
     <SearchBarOffsetContext.Provider value={searchBarOffset}>
+      <PopulationChangeProvider open={populationChangeOpen}>
       <div className="relative w-full h-screen overflow-hidden bg-slate-100">
         <HangulSearchIme />
         {mapContext?.layerRowGeomEdit && (
@@ -5234,6 +5255,21 @@ function MapLayoutContent({
               onClose={handleCloseOdorSystemStatus}
             />
           )}
+          {populationChangeOpen && (
+            <div className="pointer-events-auto shrink-0">
+              <MapSideListPanel
+                width={populationChangePanelWidth}
+                minWidth={POPULATION_CHANGE_PANEL_MIN_WIDTH}
+                maxWidth={POPULATION_CHANGE_PANEL_MAX_WIDTH}
+                leftOffsetPx={populationChangePanelLeftPx}
+                onWidthChange={setPopulationChangePanelWidth}
+                serEng="populationChange"
+                contentClassName="overflow-hidden"
+              >
+                <PopulationChangePanel onClose={handleClosePopulationChange} />
+              </MapSideListPanel>
+            </div>
+          )}
           <div className="flex-1 min-w-0 relative">
             <div className="pointer-events-auto">
               <MapSearchBar
@@ -5242,6 +5278,11 @@ function MapLayoutContent({
               />
             </div>
             <div className="absolute inset-0 pointer-events-none p-4">
+              {populationChangeOpen && (
+                <div className="absolute bottom-16 left-4 z-20">
+                  <PopulationChangeMapLegend />
+                </div>
+              )}
               {riverBasicPlanOpen && <RiverBasicPlanMapDrawingFromMapHandler />}
               <RoadLedgerFacilityAttrModal
                 overlayLeftPx={roadLedgerListLeftPx}
@@ -5569,6 +5610,7 @@ function MapLayoutContent({
           </div>
         </div>
       </div>
+      </PopulationChangeProvider>
     </SearchBarOffsetContext.Provider>
   )
 }

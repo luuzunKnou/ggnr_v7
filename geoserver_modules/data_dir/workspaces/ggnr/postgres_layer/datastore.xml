@@ -12,7 +12,7 @@
     <entry key="preparedStatements">false</entry>
     <entry key="database">ggnr_sy</entry>
     <entry key="port">5433</entry>
-    <entry key="passwd">crypt1:ZtctTc+1MBAefSIRE0ylfQ==</entry>
+    <entry key="passwd">crypt1:ezKT+xf3/ZpPOYtHObuIGA==</entry>
     <entry key="validate connections">true</entry>
     <entry key="host">localhost</entry>
     <entry key="dbtype">postgis</entry>

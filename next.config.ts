@@ -1,6 +1,5 @@
 import type { NextConfig } from "next";
 import path from "path";
-import webpack from "webpack";
 import { getProjectEnvVars } from "./scripts/load-project-env";
 import { resolveGeoServerInternalUrl } from "./scripts/resolve-geoserver-url";
 
@@ -130,7 +129,7 @@ const nextConfig: NextConfig = {
   logging: {
     incomingRequests: { ignore: [/\/api/] },
   },
-  webpack: (config, { isServer }) => {
+  webpack: (config, { isServer, webpack }) => {
     // pg는 JS 드라이버만 사용. 선택 모듈 pg-native가 없어 웹팩이 매번 찾아 경고·컴파일 지연이 남
     config.resolve.alias = {
       ...(config.resolve.alias as Record<string, unknown>),
