@@ -1,0 +1,25 @@
+---
+description: VWorld Search API 호출 전 검색어 공용 가드 필수
+alwaysApply: true
+---
+
+# VWorld Search Query Guard
+
+Agent·Plan 모드에서 `https://api.vworld.kr/req/search` (또는 동일 upstream 프록시)를 **새로 호출·수정·추가**할 때, 검색어(`query`)를 보내기 **직전**에 공용 검사를 반드시 넣는다.
+
+## 필수
+
+```ts
+import { isUnsafeVworldSearchQuery } from '@/lib/vworldSearchQueryGuard';
+
+if (isUnsafeVworldSearchQuery(query)) {
+  // 호출하지 않음 (early return / 400 등)
+}
+```
+
+## 규칙
+
+- 인라인 regex·임시 문자열 검사로 **대체 금지**. 위 모듈만 사용.
+- 클라이언트·서버·프록시 route·백필 스크립트 등 **호출 경로 전부** 동일.
+- 가드가 없으면 호출 코드를 먼저 넣지 말고, `src/lib/vworldSearchQueryGuard`를 추가·재사용한 뒤 연동.
+- Plan 작성 시에도 해당 호출이 있으면 `수정추가파일`에 가드 import·분기 반영을 명시.

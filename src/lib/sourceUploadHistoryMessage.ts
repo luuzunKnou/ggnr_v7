@@ -27,7 +27,7 @@ export type UploadHistoryStageReport = {
 const STAGE_LABEL: Record<string, string> = {
   preflight: '대상 서버 상태 확인',
   scan: '소스 스캔/필터링',
-  dbCompare: '스키마 SQL ↔ DB 비교',
+  dbCompare: '앱 테이블 정의 ↔ DB 비교',
   zip: 'ZIP 압축',
   init: '원격 업로드 세션 생성',
   chunk: '청크 전송',
@@ -195,7 +195,7 @@ export function appendHistoryWarnings(body: string, warnings: string[]): string 
 }
 
 export function formatDbSchemaMismatchWarning(diffCount: number): string {
-  return `스키마 SQL ↔ DB 비교: 불일치 ${diffCount}건 — 사용자 확인 후 진행`;
+  return `앱 테이블 정의 ↔ DB 비교: 불일치 ${diffCount}건 — 사용자 확인 후 진행`;
 }
 
 export function buildUploadHistoryPrefix(includeNodeModules?: boolean): string {

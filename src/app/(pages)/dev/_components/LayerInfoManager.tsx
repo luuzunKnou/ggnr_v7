@@ -187,7 +187,7 @@ const TABLE_COLUMNS: TableColumnDef[] = [
   {
     id: "define_table_auth_type",
     label: "승인권한",
-    width: "96px",
+    width: "110px",
     kind: "field",
     downloadAuth: "auth_type",
     alignCenter: true,
@@ -307,7 +307,10 @@ export function LayerInfoManager({
   const [actionLoading, setActionLoading] = useState<string | null>(null)
   const [autoApplyLoading, setAutoApplyLoading] = useState(false)
   const [splitParent, setSplitParent] = useState<string | null>(null)
-
+  /** DB layer_download_auth — 사용자별 승인 시 사용자(usr_id) 목록 포함 */
+  const [authMap, setAuthMap] = useState<
+    Record<string, { authType: LayerDownloadAuthValue; authDetail: string[] | null }>
+  >({})
   const loadFullList = useCallback(async () => {
     setLoading(true)
     setError(null)
@@ -331,7 +334,7 @@ export function LayerInfoManager({
   }, [])
 
   useEffect(() => {
-    loadFullList()
+    void loadFullList()
   }, [loadFullList])
 
   const loadDbTableKeySet = useCallback(async () => {
@@ -538,7 +541,49 @@ export function LayerInfoManager({
     [config]
   )
 
-  /** 다운로드 권한: tables.json 반영 + DB layer_download_auth 동기화 (SHP/엑셀/첨부 통합) */
+  const loadAuthMap = useCallback(async () => {
+    try {
+      const res = await call("", "POST", {
+        service: "layerDownloadAuthService",
+        action: "listLayerDownloadAuth",
+        params: {},
+      })
+      const data = res?.data ?? res
+      const map: Record<
+        string,
+        { authType: LayerDownloadAuthValue; authDetail: string[] | null }
+      > = {}
+      if (data?.success && Array.isArray(data.rows)) {
+        for (const row of data.rows as Array<{
+          tableSchema?: string
+          tableName?: string
+          authType?: string
+          authDetail?: string[] | null
+          shpExcel?: string
+        }>) {
+          const schema =
+            String(row.tableSchema ?? "").trim() === "public_layer"
+              ? "public_layer"
+              : "layer"
+          const name = String(row.tableName ?? "").trim()
+          if (!name) continue
+          const detail = Array.isArray(row.authDetail)
+            ? row.authDetail.map((x) => String(x ?? "").trim()).filter(Boolean)
+            : null
+          map[`${schema}:${name.toLowerCase()}`] = {
+            authType: normalizeLayerDownloadAuth(row.authType ?? row.shpExcel),
+            authDetail: detail?.length ? detail : null,
+          }
+        }
+      }
+      setAuthMap(map)
+    } catch {
+      /* 권한 맵 실패해도 정의 목록 유지 */
+    }
+  }, [])
+
+  /** 다운로드 권한: tables.json 반영 + DB layer_download_auth 동기화 (SHP/엑셀/첨부 통합).
+   * 레이어 설정에서는 승인 유형만 지정. 사용자 목록은 레이어 목록에서만 설정. */
   const updateDownloadAuthCell = useCallback(
     async (
       tableIndex: number,
@@ -555,24 +600,47 @@ export function LayerInfoManager({
         String(row.define_table_schema ?? "layer").trim() === "public_layer"
           ? "public_layer"
           : "layer"
+      const mapKey = `${schema}:${tableName.toLowerCase()}`
+      const nextDetail =
+        value === "team" ? authMap[mapKey]?.authDetail ?? null : null
+      setAuthMap((prev) => ({
+        ...prev,
+        [mapKey]: { authType: value, authDetail: nextDetail },
+      }))
       try {
+        const params: Record<string, unknown> = {
+          schema,
+          tableName,
+          authType: value,
+          value,
+        }
+        if (value !== "team") {
+          params.authDetail = null
+        }
+        // team: authDetail 미전송 → 서버가 기존 detail 보존 또는 null 허용
         const res = await call("", "POST", {
           service: "layerDownloadAuthService",
           action: "upsertLayerDownloadAuth",
-          params: { schema, tableName, authType: value, value },
+          params,
         })
         const data = res?.data ?? res
         if (!data?.success) {
           setError(data?.error ?? "다운로드 권한 저장 실패")
+          void loadAuthMap()
         } else {
           requestLayerManagerListRefresh()
         }
       } catch (e) {
         setError(e instanceof Error ? e.message : "다운로드 권한 저장 실패")
+        void loadAuthMap()
       }
     },
-    [config, updateCell]
+    [authMap, config, loadAuthMap, updateCell]
   )
+
+  useEffect(() => {
+    void loadAuthMap()
+  }, [loadAuthMap])
 
   /** 스타일이 점·심볼이면 목록 «도형»을 POINT로 맞춤 (SYMBOL은 목록에 두지 않음). */
   const syncListShpTypeFromStyle = useCallback((layerName: string | null | undefined, styleKind: StyleFormGeomType) => {
@@ -1985,7 +2053,7 @@ export function LayerInfoManager({
                   return (
                     <div
                       key={col.id}
-                      className={`${cellClass} ${col.alignCenter ? "justify-center text-center" : ""} ${col.downloadAuth ? "p-0" : ""}`}
+                      className={`${cellClass} ${col.alignCenter ? "justify-center text-center" : ""} ${col.downloadAuth ? "p-0 items-stretch" : ""}`}
                       style={cellStyle}
                     >
                       {col.readonly ? (
@@ -2057,24 +2125,41 @@ export function LayerInfoManager({
                           ))}
                         </select>
                       ) : col.downloadAuth ? (
-                        <select
-                          value={defaultDownloadAuthValue(row[key])}
-                          onChange={(e) => {
-                            void updateDownloadAuthCell(
-                              tableIdx,
-                              "define_table_auth_type",
-                              normalizeLayerDownloadAuth(e.target.value)
-                            )
-                          }}
-                          className="h-full min-h-[28px] w-full cursor-pointer border-0 bg-transparent px-1 text-center text-[11px] text-foreground outline-none"
-                          title={col.label}
-                        >
-                          {DOWNLOAD_AUTH_OPTIONS.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
+                        (() => {
+                          const schema =
+                            String(row.define_table_schema ?? "layer").trim() === "public_layer"
+                              ? "public_layer"
+                              : "layer"
+                          const mapKey = `${schema}:${tableName.toLowerCase()}`
+                          const entry = authMap[mapKey]
+                          const current =
+                            entry?.authType ?? defaultDownloadAuthValue(row[key])
+                          return (
+                            <select
+                              value={current}
+                              onChange={(e) => {
+                                const next = normalizeLayerDownloadAuth(e.target.value)
+                                void updateDownloadAuthCell(
+                                  tableIdx,
+                                  "define_table_auth_type",
+                                  next
+                                )
+                              }}
+                              className="h-7 w-full cursor-pointer border-0 bg-transparent px-1 text-center text-[11px] text-foreground outline-none"
+                              title={
+                                current === "team"
+                                  ? "승인 사용자는 레이어 목록에서 지정합니다"
+                                  : col.label
+                              }
+                            >
+                              {DOWNLOAD_AUTH_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          )
+                        })()
                       ) : (
                         <Input
                           value={val}

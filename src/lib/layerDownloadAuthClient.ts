@@ -5,7 +5,7 @@ export type LayerDownloadAuthValue = 'auto' | 'admin' | 'team' | 'none'
 export const DOWNLOAD_AUTH_OPTIONS: { label: string; value: LayerDownloadAuthValue }[] = [
   { label: '자동승인', value: 'auto' },
   { label: '관리자', value: 'admin' },
-  { label: '팀장', value: 'team' },
+  { label: '사용자별', value: 'team' },
   { label: '없음', value: 'none' },
 ]
 

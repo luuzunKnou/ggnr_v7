@@ -2,7 +2,43 @@
  * 데이터요청(보안서약) — SHP 등 요청 접수·목록·승인·다운로드
  */
 import fs from 'fs/promises';
+import fsSync from 'fs';
 import path from 'path';
+
+// #region agent log
+function agentQcLog(
+  hypothesisId: string,
+  location: string,
+  message: string,
+  data: Record<string, unknown>
+) {
+  const payload = {
+    sessionId: '137ab9',
+    runId: 'qc2',
+    hypothesisId,
+    location,
+    message,
+    data,
+    timestamp: Date.now(),
+  };
+  try {
+    fsSync.appendFileSync(
+      'd:\\ggnr_v7\\.cursor\\debug-137ab9.log',
+      `${JSON.stringify(payload)}\n`
+    );
+  } catch {
+    /* ignore */
+  }
+  fetch('http://127.0.0.1:7661/ingest/72b25473-e2a6-4282-95b9-a6babaf12624', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Debug-Session-Id': '137ab9',
+    },
+    body: JSON.stringify(payload),
+  }).catch(() => {});
+}
+// #endregion
 import { and, asc, desc, eq, or, sql, like, inArray } from 'drizzle-orm';
 import { db } from '@/database/db';
 import {
@@ -56,9 +92,11 @@ import {
 } from '@/service/layerCadExportService';
 import {
   getLayerDownloadAuth,
+  mergeAuthDetail,
   normalizeAuthDetail,
   normalizeLayerDownloadAuth,
   normalizeLayerSchema,
+  pickStrictestDownloadAuth,
   resolveStrictestAuthForTables,
 } from '@/service/layerDownloadAuthService';
 import { ensureLayerDownloadAuthTable } from '@/service/ensureLayerAppTables';
@@ -268,20 +306,154 @@ function acceptLabel(accept: string, author: string): string {
   return a || '-';
 }
 
-function authorLabel(
-  author: string,
-  ugNames?: string[] | null
-): string {
+function authorLabel(author: string): string {
   const a = String(author ?? '').trim();
-  if (a === 'team') {
-    const names = (ugNames ?? [])
-      .map((n) => String(n ?? '').trim())
-      .filter(Boolean);
-    if (names.length) return `팀장(${names.join(', ')})`;
-    return '팀장';
-  }
+  if (a === 'team') return '사용자별';
   if (a === 'admin') return '관리자';
   return '';
+}
+
+/** 그룹 승인상태 집계 — N 우선, 전 Y면 승인, 그 외 대기 */
+function aggregateGroupAccept(
+  fileList: Array<{
+    fileAccept?: string | null;
+    fileAcceptAuthor?: string | null;
+    fileAcceptUser?: string | null;
+    fileAcceptDate?: string | null;
+  }>
+): {
+  fileAccept: string;
+  acceptLabel: string;
+  fileAcceptUser: string | null;
+  fileAcceptDate: string | null;
+} {
+  if (!fileList.length) {
+    return {
+      fileAccept: DRF_ACCEPT_P,
+      acceptLabel: '대기중',
+      fileAcceptUser: null,
+      fileAcceptDate: null,
+    };
+  }
+  const accepts = fileList.map((f) => String(f.fileAccept ?? '').trim());
+  const authors = fileList.map((f) => String(f.fileAcceptAuthor ?? '').trim());
+  const allAuto = authors.every((a) => !a);
+  if (allAuto) {
+    return {
+      fileAccept: DRF_ACCEPT_Y,
+      acceptLabel: '자동승인',
+      fileAcceptUser: null,
+      fileAcceptDate: fileList[0]?.fileAcceptDate ?? null,
+    };
+  }
+  const anyN = accepts.some((a) => a === DRF_ACCEPT_N);
+  const allY = accepts.every((a) => a === DRF_ACCEPT_Y);
+  const fileAccept = anyN ? DRF_ACCEPT_N : allY ? DRF_ACCEPT_Y : DRF_ACCEPT_P;
+  const acceptLabel = anyN ? '거부' : allY ? '승인' : '대기중';
+
+  const names: string[] = [];
+  const seen = new Set<string>();
+  for (const f of fileList) {
+    const name = String(f.fileAcceptUser ?? '').trim();
+    if (!name || name === '서약없음') continue;
+    if (seen.has(name)) continue;
+    seen.add(name);
+    names.push(name);
+  }
+
+  let fileAcceptDate: string | null = null;
+  for (const f of fileList) {
+    const d = String(f.fileAcceptDate ?? '').trim();
+    if (!d) continue;
+    if (!fileAcceptDate || d > fileAcceptDate) fileAcceptDate = d;
+  }
+
+  return {
+    fileAccept,
+    acceptLabel,
+    fileAcceptUser: names.length ? names.join(', ') : null,
+    fileAcceptDate,
+  };
+}
+
+export type DataRequestAuthUser = {
+  usrId: string;
+  usrName: string;
+  ugName: string;
+  utName: string;
+  usrTel: string;
+};
+
+/** auth_detail(usr_id[]) → 승인 사용자 표시 정보 */
+async function loadAuthUsersByIds(
+  ids: Array<string | null | undefined>
+): Promise<DataRequestAuthUser[]> {
+  const unique = Array.from(
+    new Set(ids.map((id) => String(id ?? '').trim()).filter(Boolean))
+  );
+  if (!unique.length) return [];
+  try {
+    const rows = await db
+      .select({
+        usrId: usr.usrId,
+        usrName: usr.usrName,
+        ugName: usr.ugName,
+        utName: usr.utName,
+        usrTel: usr.usrTel,
+      })
+      .from(usr)
+      .where(inArray(usr.usrId, unique));
+    const byId = new Map(
+      rows.map((row) => {
+        const id = String(row.usrId ?? '').trim();
+        return [
+          id,
+          {
+            usrId: id,
+            usrName: String(row.usrName ?? '').trim() || id,
+            ugName: String(row.ugName ?? '').trim(),
+            utName: String(row.utName ?? '').trim(),
+            usrTel: String(row.usrTel ?? '').trim(),
+          } satisfies DataRequestAuthUser,
+        ] as const;
+      })
+    );
+    return unique.map(
+      (id) =>
+        byId.get(id) ?? {
+          usrId: id,
+          usrName: id,
+          ugName: '',
+          utName: '',
+          usrTel: '',
+        }
+    );
+  } catch {
+    return unique.map((id) => ({
+      usrId: id,
+      usrName: id,
+      ugName: '',
+      utName: '',
+      usrTel: '',
+    }));
+  }
+}
+
+function authUsersForIds(
+  ids: string[] | null | undefined,
+  byId: Map<string, DataRequestAuthUser>
+): DataRequestAuthUser[] {
+  if (!ids?.length) return [];
+  return ids.map(
+    (id) =>
+      byId.get(id) ?? {
+        usrId: id,
+        usrName: id,
+        ugName: '',
+        utName: '',
+        usrTel: '',
+      }
+  );
 }
 
 /** 서약 모달용 컨텍스트 */
@@ -347,40 +519,58 @@ function acceptFieldsFromAuth(auth: LayerDownloadAuthValue): {
   filePledge: boolean;
 } {
   const mode = normalizeLayerDownloadAuth(auth);
+  let out: {
+    fileAccept: string;
+    fileAcceptAuthor: string;
+    fileAcceptDate: string | null;
+    fileAcceptUser: string | null;
+    filePledge: boolean;
+  };
   if (mode === LDA_AUTH_NONE) {
-    return {
+    out = {
       fileAccept: DRF_ACCEPT_Y,
       fileAcceptAuthor: '',
       fileAcceptDate: formatSeoulDateTime(),
       fileAcceptUser: '서약없음',
       filePledge: false,
     };
-  }
-  if (mode === LDA_AUTH_ADMIN) {
-    return {
+  } else if (mode === LDA_AUTH_ADMIN) {
+    out = {
       fileAccept: DRF_ACCEPT_P,
       fileAcceptAuthor: DRF_AUTHOR_ADMIN,
       fileAcceptDate: null,
       fileAcceptUser: null,
       filePledge: true,
     };
-  }
-  if (mode === LDA_AUTH_TEAM) {
-    return {
+  } else if (mode === LDA_AUTH_TEAM) {
+    out = {
       fileAccept: DRF_ACCEPT_P,
       fileAcceptAuthor: DRF_AUTHOR_TEAM,
       fileAcceptDate: null,
       fileAcceptUser: null,
       filePledge: true,
     };
+  } else {
+    out = {
+      fileAccept: DRF_ACCEPT_Y,
+      fileAcceptAuthor: '',
+      fileAcceptDate: formatSeoulDateTime(),
+      fileAcceptUser: '자동승인',
+      filePledge: true,
+    };
   }
-  return {
-    fileAccept: DRF_ACCEPT_Y,
-    fileAcceptAuthor: '',
-    fileAcceptDate: formatSeoulDateTime(),
-    fileAcceptUser: '자동승인',
-    filePledge: true,
-  };
+  // #region agent log
+  agentQcLog('H4', 'dataRequestService.ts:acceptFieldsFromAuth', 'request accept fields', {
+    authIn: String(auth),
+    mode,
+    fileAccept: out.fileAccept,
+    fileAcceptAuthor: out.fileAcceptAuthor || '(empty)',
+    fileAcceptUser: out.fileAcceptUser,
+    acceptLabelPreview: acceptLabel(out.fileAccept, out.fileAcceptAuthor),
+    authorLabelPreview: authorLabel(out.fileAcceptAuthor) || '(empty)',
+  });
+  // #endregion
+  return out;
 }
 
 /** file_data/{layer}/{key}/... → 레이어(부모)·폴더 pk */
@@ -1409,7 +1599,7 @@ type ListParams = {
   pageSize?: number;
 };
 
-/** 관리자·개발자·슈퍼 — auth_detail(팀장 부서)과 무관하게 승인·조회 */
+/** 관리자·개발자·슈퍼 — auth_detail(팀장 사용자)과 무관하게 승인·조회 */
 function isPrivilegedApprover(user: SessionUser): boolean {
   const ug = String(user.ugName ?? '').trim();
   return (
@@ -1456,7 +1646,7 @@ function visibilityForMergedList(user: SessionUser) {
 /**
  * 승인·알림 가능 여부.
  * 관리자·개발자·슈퍼는 auth_detail과 무관하게 통과.
- * 팀장은 team 건만, auth_detail이 있으면 본인 ug_name 포함 시에만.
+ * 팀장은 team 건만, auth_detail이 있으면 본인 usr_id 포함 시에만.
  */
 function canActOnRow(
   user: SessionUser,
@@ -1473,6 +1663,17 @@ function canActOnRow(
   }
   const auth = String(row.fileAcceptAuthor ?? '').trim();
   if (!(user.isManager && auth === DRF_AUTHOR_TEAM)) {
+    // #region agent log
+    if (auth === DRF_AUTHOR_TEAM) {
+      agentQcLog('H1', 'dataRequestService.ts:canActOnRow', 'team blocked: not manager or wrong auth', {
+        usrId: user.usrId,
+        isManager: user.isManager,
+        ugName: user.ugName,
+        auth,
+        layer: String(row.fileLayer ?? ''),
+      });
+    }
+    // #endregion
     return false;
   }
   // auth_detail null/[] → 레거시(모든 팀장). 목록이 없으면 레거시.
@@ -1483,13 +1684,38 @@ function canActOnRow(
   if (!layerKey) return true;
   const detail = authDetailByLayer.get(layerKey);
   if (detail == null || detail.length === 0) return true;
-  const ug = String(user.ugName ?? '').trim();
-  return Boolean(ug && detail.includes(ug));
+  const uid = String(user.usrId ?? '').trim();
+  const ok = Boolean(uid && detail.includes(uid));
+  // #region agent log
+  if (!ok) {
+    agentQcLog('H5', 'dataRequestService.ts:canActOnRow', 'team blocked: not in auth_detail', {
+      usrId: uid,
+      layer: layerKey,
+      detailLen: detail.length,
+      detailSample: detail.slice(0, 5),
+    });
+  }
+  // #endregion
+  return ok;
+}
+
+/** tables.json 기준 분할 레이어 → 부모 테이블명 (소문자 키) */
+function loadParentLayerMapFromDefine(): Map<string, string> {
+  const map = new Map<string, string>();
+  const rows = (tablesJson as DefineTableRowLite[]) ?? [];
+  for (const row of rows) {
+    const tableName = String(row.define_table_name ?? '').trim();
+    const parent = String(row.define_table_parents_layer ?? '').trim();
+    if (!tableName || !parent) continue;
+    map.set(tableName.toLowerCase(), parent);
+  }
+  return map;
 }
 
 /**
  * team 승인 레이어들의 auth_detail 맵 (소문자 레이어명 키).
  * 레이어마다 get+ensure+시드를 돌리면 목록이 수 초~수십 초 걸림 → 1회 ensure + 배치 SELECT.
+ * 분할 레이어는 부모 권한(team)의 auth_detail을 합친다.
  */
 async function loadTeamAuthDetailByLayers(
   layers: Array<string | null | undefined>
@@ -1506,6 +1732,14 @@ async function loadTeamAuthDetailByLayers(
   if (!unique.length) return map;
   for (const key of unique) map.set(key, null);
 
+  const parentMap = loadParentLayerMapFromDefine();
+  const fetchKeys = new Set(unique);
+  for (const key of unique) {
+    const parent = parentMap.get(key);
+    if (parent) fetchKeys.add(parent.toLowerCase());
+  }
+  const fetchList = Array.from(fetchKeys);
+
   try {
     await ensureLayerDownloadAuthTable();
     const rows = await db
@@ -1517,19 +1751,49 @@ async function loadTeamAuthDetailByLayers(
       .from(layerDownloadAuth)
       .where(
         sql`lower(${layerDownloadAuth.tableName}) in (${sql.join(
-          unique.map((u) => sql`${u}`),
+          fetchList.map((u) => sql`${u}`),
           sql`, `
         )})`
       );
 
+    const rawByKey = new Map<
+      string,
+      { authType: LayerDownloadAuthValue; authDetail: string[] | null }
+    >();
     for (const row of rows) {
       const key = String(row.tableName ?? '')
         .trim()
         .toLowerCase();
-      if (!key || !map.has(key)) continue;
-      if (normalizeLayerDownloadAuth(row.authType) === LDA_AUTH_TEAM) {
-        map.set(key, normalizeAuthDetail(row.authDetail));
+      if (!key) continue;
+      const authType = normalizeLayerDownloadAuth(row.authType);
+      rawByKey.set(key, {
+        authType,
+        authDetail:
+          authType === LDA_AUTH_TEAM ? normalizeAuthDetail(row.authDetail) : null,
+      });
+    }
+
+    for (const key of unique) {
+      const own = rawByKey.get(key);
+      let authType = own?.authType ?? LDA_AUTH_AUTO;
+      let authDetail = own?.authType === LDA_AUTH_TEAM ? own.authDetail : null;
+      const parentName = parentMap.get(key);
+      if (parentName && parentName.toLowerCase() !== key) {
+        const parent = rawByKey.get(parentName.toLowerCase());
+        if (parent) {
+          const next = pickStrictestDownloadAuth([authType, parent.authType]);
+          if (next === LDA_AUTH_TEAM) {
+            authDetail = mergeAuthDetail(
+              authType === LDA_AUTH_TEAM ? authDetail : null,
+              parent.authType === LDA_AUTH_TEAM ? parent.authDetail : null
+            );
+          } else {
+            authDetail = null;
+          }
+          authType = next;
+        }
       }
+      map.set(key, authType === LDA_AUTH_TEAM ? authDetail : null);
     }
   } catch {
     /* 조회 실패 시 null 맵 → 레거시(모든 팀장) */
@@ -1565,10 +1829,9 @@ function dataRequestNotifName(row: {
 
 /**
  * 데이터요청 알림 후보.
- * - pending: 승인 가능한 대기(P) 건
- *   · 팀장: 승인주체 team 전체(부서 무관)
- *   · 관리자·슈퍼: team·admin 전체
- * - result: 본인 요청의 승인·반려(Y/N), 수동승인만, withinDays 이내
+ * - pending: 내가 처리할 수 있는 대기(P) 행이 아직 있는 그룹
+ * - result 승인: 그룹 전 행 Y일 때만
+ * - result 반려: 그룹에 N이 있을 때(전체 거부)
  */
 export async function listDataRequestNotifications(params?: {
   withinDays?: number;
@@ -1598,6 +1861,7 @@ export async function listDataRequestNotifications(params?: {
         : await loadTeamAuthDetailByLayers(pendingRows.map((r) => r.fileLayer));
       const pendingSeen = new Set<number>();
       for (const row of pendingRows) {
+        // 내 담당 P 행이 있을 때만 (이미 내 담당만 끝난 그룹은 제외)
         if (!canActOnRow(user, row, authDetailByLayer)) continue;
         const gk = Number(row.fileGroupKey);
         if (!Number.isFinite(gk) || pendingSeen.has(gk)) continue;
@@ -1615,40 +1879,73 @@ export async function listDataRequestNotifications(params?: {
       }
     }
 
-    const resultRows = await db
-      .select()
+    // 요청자 결과: withinDays 내 처리된 그룹을 골라 전 행을 모아 집계 (부분 Y만으로는 승인 알림 없음)
+    const touched = await db
+      .select({ fileGroupKey: dataRequestFile.fileGroupKey })
       .from(dataRequestFile)
       .where(
         and(
           eq(dataRequestFile.fileIsDel, false),
           eq(dataRequestFile.fileUserId, user.usrId),
-          inArray(dataRequestFile.fileAccept, [DRF_ACCEPT_Y, DRF_ACCEPT_N]),
           inArray(dataRequestFile.fileAcceptAuthor, [DRF_AUTHOR_TEAM, DRF_AUTHOR_ADMIN]),
           sql`${dataRequestFile.fileAcceptDate} IS NOT NULL`,
           sql`${dataRequestFile.fileAcceptDate}::date >= (CURRENT_DATE - ${withinDays}::int)`
         )
+      );
+    const touchedKeys = Array.from(
+      new Set(
+        touched
+          .map((r) => Number(r.fileGroupKey))
+          .filter((gk) => Number.isFinite(gk) && gk > 0)
       )
-      .orderBy(desc(dataRequestFile.fileAcceptDate), desc(dataRequestFile.fileGroupKey));
+    );
 
-    const resultSeen = new Set<string>();
-    for (const row of resultRows) {
-      const gk = Number(row.fileGroupKey);
-      const accept = String(row.fileAccept ?? '').trim();
-      if (!Number.isFinite(gk) || (accept !== DRF_ACCEPT_Y && accept !== DRF_ACCEPT_N)) continue;
-      const dedupe = `${gk}:${accept}`;
-      if (resultSeen.has(dedupe)) continue;
-      resultSeen.add(dedupe);
-      const approved = accept === DRF_ACCEPT_Y;
-      const dateLabel = String(row.fileAcceptDate ?? '').trim().slice(0, 16) || '—';
-      items.push({
-        notifKey: `data-request-result:${gk}:${accept}`,
-        kind: 'result',
-        fileGroupKey: gk,
-        title: approved ? '데이터 요청 승인' : '데이터 요청 반려',
-        name: dataRequestNotifName(row),
-        listKey: dateLabel,
-        target: 'dataRequest',
-      });
+    if (touchedKeys.length) {
+      const groupRows = await db
+        .select()
+        .from(dataRequestFile)
+        .where(
+          and(
+            eq(dataRequestFile.fileIsDel, false),
+            inArray(dataRequestFile.fileGroupKey, touchedKeys)
+          )
+        )
+        .orderBy(desc(dataRequestFile.fileGroupKey), asc(dataRequestFile.drfKey));
+
+      const byGroup = new Map<number, typeof groupRows>();
+      for (const row of groupRows) {
+        const gk = Number(row.fileGroupKey);
+        if (!Number.isFinite(gk)) continue;
+        const list = byGroup.get(gk) ?? [];
+        list.push(row);
+        byGroup.set(gk, list);
+      }
+
+      for (const [gk, fileList] of byGroup) {
+        const agg = aggregateGroupAccept(fileList);
+        if (agg.fileAccept !== DRF_ACCEPT_Y && agg.fileAccept !== DRF_ACCEPT_N) continue;
+        // withinDays: 집계 처리일이 창 밖이면 스킵
+        const acceptDay = String(agg.fileAcceptDate ?? '').trim().slice(0, 10);
+        if (acceptDay) {
+          const cutoff = new Date();
+          cutoff.setHours(0, 0, 0, 0);
+          cutoff.setDate(cutoff.getDate() - withinDays);
+          const acceptDate = new Date(`${acceptDay}T00:00:00`);
+          if (Number.isFinite(acceptDate.getTime()) && acceptDate < cutoff) continue;
+        }
+        const approved = agg.fileAccept === DRF_ACCEPT_Y;
+        const dateLabel = String(agg.fileAcceptDate ?? '').trim().slice(0, 16) || '—';
+        const sample = fileList[0]!;
+        items.push({
+          notifKey: `data-request-result:${gk}:${agg.fileAccept}`,
+          kind: 'result',
+          fileGroupKey: gk,
+          title: approved ? '데이터 요청 승인' : '데이터 요청 반려',
+          name: dataRequestNotifName(sample),
+          listKey: dateLabel,
+          target: 'dataRequest',
+        });
+      }
     }
 
     return { items };
@@ -1701,26 +1998,8 @@ export async function listDataRequests(params: ListParams = {}) {
   const fileUserName = String(params.fileUserName ?? '').trim();
   if (fileUserName) conditions.push(eq(dataRequestFile.fileUserName, fileUserName));
 
-  // 빈 문자열이면 전체. AUTO=승인주체 없음(자동승인), Y=수동승인만(주체 있음).
+  // 승인상태 필터는 그룹 집계 후 적용 (부분 승인 시 행이 잘리면 안 됨)
   const fileAccept = String(params.fileAccept ?? '').trim();
-  if (fileAccept === 'AUTO') {
-    conditions.push(
-      and(
-        eq(dataRequestFile.fileAccept, DRF_ACCEPT_Y),
-        or(
-          eq(dataRequestFile.fileAcceptAuthor, ''),
-          sql`${dataRequestFile.fileAcceptAuthor} IS NULL`
-        )!
-      )!
-    );
-  } else if (fileAccept === DRF_ACCEPT_Y) {
-    conditions.push(eq(dataRequestFile.fileAccept, DRF_ACCEPT_Y));
-    conditions.push(
-      inArray(dataRequestFile.fileAcceptAuthor, [DRF_AUTHOR_TEAM, DRF_AUTHOR_ADMIN])
-    );
-  } else if (fileAccept) {
-    conditions.push(eq(dataRequestFile.fileAccept, fileAccept));
-  }
 
   const startDate = String(params.startDate ?? '').trim();
   const endDate = String(params.endDate ?? '').trim();
@@ -1747,7 +2026,7 @@ export async function listDataRequests(params: ListParams = {}) {
     byGroup.set(g, list);
   }
 
-  // 표시(권한 분류 부서명) + 팀장 canAct 판별용 — 배치 1회
+  // 표시(승인 사용자) + 팀장 canAct 판별용 — 배치 1회
   const authDetailByLayer = await loadTeamAuthDetailByLayers(
     allRows.map((r) => r.fileLayer)
   );
@@ -1755,7 +2034,7 @@ export async function listDataRequests(params: ListParams = {}) {
     ? undefined
     : authDetailByLayer;
 
-  const layerAuthUgNames = (layer: string | null | undefined) => {
+  const layerAuthUsrIds = (layer: string | null | undefined) => {
     const key = String(layer ?? '')
       .trim()
       .toLowerCase();
@@ -1763,20 +2042,33 @@ export async function listDataRequests(params: ListParams = {}) {
     return authDetailByLayer.get(key) ?? null;
   };
 
+  const allAuthUsrIds: string[] = [];
+  for (const detail of authDetailByLayer.values()) {
+    if (!detail?.length) continue;
+    for (const id of detail) allAuthUsrIds.push(id);
+  }
+  const authUserList = await loadAuthUsersByIds(allAuthUsrIds);
+  const authUserById = new Map(authUserList.map((u) => [u.usrId, u]));
+
   const groups = [...byGroup.entries()].map(([fileGroupKey, fileList]) => {
     const first = fileList[0]!;
     const kor = first.fileLayerKor ?? first.fileLayer ?? '';
     const extra = fileList.length > 1 ? ` 외 ${fileList.length - 1}` : '';
-    const canAct = canActOnRow(user, first, authDetailForAct);
-    // 그룹에 여러 레이어면 팀장 부서 합집합
-    const groupUgNames = (() => {
+    const canAct = fileList.some(
+      (f) =>
+        String(f.fileAccept ?? '').trim() === DRF_ACCEPT_P &&
+        canActOnRow(user, f, authDetailForAct)
+    );
+    const groupAgg = aggregateGroupAccept(fileList);
+    // 그룹에 여러 레이어면 승인 사용자 합집합
+    const groupUsrIds = (() => {
       if (String(first.fileAcceptAuthor ?? '').trim() !== DRF_AUTHOR_TEAM) {
         return null;
       }
       const set = new Set<string>();
       for (const f of fileList) {
-        for (const n of layerAuthUgNames(f.fileLayer) ?? []) {
-          set.add(n);
+        for (const id of layerAuthUsrIds(f.fileLayer) ?? []) {
+          set.add(id);
         }
       }
       return set.size ? Array.from(set) : null;
@@ -1793,37 +2085,108 @@ export async function listDataRequests(params: ListParams = {}) {
       fileLayerKey: first.fileLayerKey ?? null,
       fileType: normalizeDataRequestFileType(String(first.fileType ?? '')),
       fileGroupCount: fileList.length,
-      fileAccept: first.fileAccept,
+      fileAccept: groupAgg.fileAccept,
       fileAcceptAuthor: first.fileAcceptAuthor,
-      fileAcceptDate: first.fileAcceptDate ?? null,
-      fileAcceptUser: first.fileAcceptUser ?? null,
-      acceptLabel: acceptLabel(first.fileAccept ?? '', first.fileAcceptAuthor ?? ''),
-      authorLabel: authorLabel(first.fileAcceptAuthor ?? '', groupUgNames),
+      fileAcceptDate: groupAgg.fileAcceptDate,
+      fileAcceptUser: groupAgg.fileAcceptUser,
+      acceptLabel: groupAgg.acceptLabel,
+      authorLabel: authorLabel(first.fileAcceptAuthor ?? ''),
+      authUsers: authUsersForIds(groupUsrIds, authUserById),
       fileSuccess: first.fileSuccess,
       fileIsDel: first.fileIsDel,
       canAct,
-      fileList: fileList.map((f) => ({
-        drfKey: f.drfKey,
-        fileLayer: f.fileLayer,
-        fileLayerKor: f.fileLayerKor,
-        fileLayerKey: f.fileLayerKey ?? null,
-        fileSuccess: f.fileSuccess,
-        fileAccept: f.fileAccept,
-        fileAcceptAuthor: f.fileAcceptAuthor,
-        fileAcceptDate: f.fileAcceptDate ?? null,
-        acceptLabel: acceptLabel(f.fileAccept ?? '', f.fileAcceptAuthor ?? ''),
-        authorLabel: authorLabel(
-          f.fileAcceptAuthor ?? '',
-          layerAuthUgNames(f.fileLayer)
-        ),
-        fileAcceptUser: f.fileAcceptUser,
-      })),
+      fileList: fileList.map((f) => {
+        const layerIds =
+          String(f.fileAcceptAuthor ?? '').trim() === DRF_AUTHOR_TEAM
+            ? layerAuthUsrIds(f.fileLayer)
+            : null;
+        return {
+          drfKey: f.drfKey,
+          fileLayer: f.fileLayer,
+          fileLayerKor: f.fileLayerKor,
+          fileLayerKey: f.fileLayerKey ?? null,
+          fileSuccess: f.fileSuccess,
+          fileAccept: f.fileAccept,
+          fileAcceptAuthor: f.fileAcceptAuthor,
+          fileAcceptDate: f.fileAcceptDate ?? null,
+          acceptLabel: acceptLabel(f.fileAccept ?? '', f.fileAcceptAuthor ?? ''),
+          authorLabel: authorLabel(f.fileAcceptAuthor ?? ''),
+          authUsers: authUsersForIds(layerIds, authUserById),
+          fileAcceptUser: f.fileAcceptUser,
+          canAct:
+            String(f.fileAccept ?? '').trim() === DRF_ACCEPT_P &&
+            canActOnRow(user, f, authDetailForAct),
+        };
+      }),
     };
   });
 
-  const totalCnt = groups.length;
+  const filteredGroups = !fileAccept
+    ? groups
+    : groups.filter((g) => {
+        if (fileAccept === 'AUTO') {
+          return (
+            g.acceptLabel === '자동승인' ||
+            (!String(g.fileAcceptAuthor ?? '').trim() && g.fileAccept === DRF_ACCEPT_Y)
+          );
+        }
+        if (fileAccept === DRF_ACCEPT_Y) {
+          return (
+            g.fileAccept === DRF_ACCEPT_Y &&
+            Boolean(String(g.fileAcceptAuthor ?? '').trim())
+          );
+        }
+        return g.fileAccept === fileAccept;
+      });
+
+  const totalCnt = filteredGroups.length;
   const offset = (page - 1) * pageSize;
-  const pageGroups = groups.slice(offset, offset + pageSize);
+  const pageGroups = filteredGroups.slice(offset, offset + pageSize);
+
+  // #region agent log
+  {
+    const byAuthor: Record<string, number> = {};
+    const byAccept: Record<string, number> = {};
+    let autoDashAuthor = 0;
+    let mixedAuthors = 0;
+    let teamCanAct = 0;
+    let teamNoAct = 0;
+    const labelSamples: string[] = [];
+    for (const g of filteredGroups) {
+      const al = g.authorLabel || '(empty)';
+      byAuthor[al] = (byAuthor[al] ?? 0) + 1;
+      byAccept[g.acceptLabel] = (byAccept[g.acceptLabel] ?? 0) + 1;
+      if (!g.authorLabel && g.acceptLabel === '자동승인') autoDashAuthor += 1;
+      const authors = new Set(
+        (g.fileList ?? []).map((f) => String(f.fileAcceptAuthor ?? '').trim() || 'auto')
+      );
+      if (authors.size > 1) mixedAuthors += 1;
+      if (al === '사용자별') {
+        if (g.canAct) teamCanAct += 1;
+        else teamNoAct += 1;
+      }
+      if (labelSamples.length < 8) {
+        labelSamples.push(`${g.acceptLabel}|${al}|canAct=${g.canAct}`);
+      }
+    }
+    agentQcLog('H2-H4', 'dataRequestService.ts:listDataRequests', 'list QC summary', {
+      usrId: user.usrId,
+      ugName: user.ugName,
+      isManager: user.isManager,
+      privileged: isPrivilegedApprover(user),
+      canApprove: canApproveRole(user),
+      totalCnt,
+      byAuthor,
+      byAccept,
+      autoDashAuthor,
+      mixedAuthors,
+      teamCanAct,
+      teamNoAct,
+      labelSamples,
+      filterAccept: fileAccept || null,
+    });
+  }
+  // #endregion
 
   const pageGroupsWithFile = await Promise.all(
     pageGroups.map(async (g) => {
@@ -2254,11 +2617,11 @@ export async function approveDataRequest(params: {
     ? undefined
     : await loadTeamAuthDetailByLayers(rows.map((r) => r.fileLayer));
 
-  // 권한에 맞는 대기(P) 행만 갱신
-  const keys = rows
+  // 권한에 맞는 대기(P) 행만 갱신 (관리자·개발자·슈퍼는 전 P)
+  const actionable = rows
     .filter((r) => String(r.fileAccept ?? '').trim() === DRF_ACCEPT_P)
-    .filter((r) => canActOnRow(user, r, authDetailByLayer))
-    .map((r) => r.drfKey);
+    .filter((r) => canActOnRow(user, r, authDetailByLayer));
+  const keys = actionable.map((r) => r.drfKey);
 
   if (keys.length === 0) return { success: false as const, error: '처리할 수 있는 항목이 없습니다.' };
 
@@ -2271,7 +2634,68 @@ export async function approveDataRequest(params: {
     })
     .where(inArray(dataRequestFile.drfKey, keys));
 
-  return { success: true as const, updated: keys.length };
+  // 사용자별: 한 레이어라도 반려면 남은 대기(P) 행도 전체 거부
+  let cascadeRejected = 0;
+  if (decision === DRF_ACCEPT_N) {
+    const isTeamGroup = rows.some(
+      (r) => String(r.fileAcceptAuthor ?? '').trim() === DRF_AUTHOR_TEAM
+    );
+    if (isTeamGroup) {
+      const keySet = new Set(keys);
+      const remainP = rows
+        .filter((r) => !keySet.has(r.drfKey))
+        .filter((r) => String(r.fileAccept ?? '').trim() === DRF_ACCEPT_P)
+        .map((r) => r.drfKey);
+      if (remainP.length) {
+        await db
+          .update(dataRequestFile)
+          .set({
+            fileAccept: DRF_ACCEPT_N,
+            fileAcceptDate: now,
+            fileAcceptUser: user.usrName,
+          })
+          .where(inArray(dataRequestFile.drfKey, remainP));
+        cascadeRejected = remainP.length;
+      }
+    }
+  }
+
+  const refreshed = await db
+    .select({
+      fileAccept: dataRequestFile.fileAccept,
+      fileAcceptAuthor: dataRequestFile.fileAcceptAuthor,
+      fileAcceptUser: dataRequestFile.fileAcceptUser,
+      fileAcceptDate: dataRequestFile.fileAcceptDate,
+    })
+    .from(dataRequestFile)
+    .where(
+      and(eq(dataRequestFile.fileGroupKey, fileGroupKey), eq(dataRequestFile.fileIsDel, false))
+    );
+  const group = aggregateGroupAccept(refreshed);
+
+  // #region agent log
+  agentQcLog('H1-H2', 'dataRequestService.ts:approveDataRequest', 'approve result', {
+    usrId: user.usrId,
+    ugName: user.ugName,
+    isManager: user.isManager,
+    privileged: isPrivilegedApprover(user),
+    fileGroupKey,
+    decision,
+    actionable: keys.length,
+    cascadeRejected,
+    groupAccept: group.fileAccept,
+    acceptLabel: group.acceptLabel,
+    rowAuthors: rows.map((r) => String(r.fileAcceptAuthor ?? '') || 'auto'),
+    rowAcceptsBefore: rows.map((r) => String(r.fileAccept ?? '')),
+  });
+  // #endregion
+
+  return {
+    success: true as const,
+    updated: keys.length + cascadeRejected,
+    groupAccept: group.fileAccept,
+    acceptLabel: group.acceptLabel,
+  };
 }
 
 /** 다운로드용 파일 절대경로 해석 (route에서 사용) */

@@ -10,6 +10,12 @@ import { isSuperUser } from '@/lib/auth/superUser'
 import { cn } from '@/lib/utils'
 import { Input } from '@/app/shadcnComponents/ui/input'
 import { Button } from '@/app/shadcnComponents/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/app/shadcnComponents/ui/dialog'
 import { VillagePatrolSuggestInput } from '@/app/(pages)/map/_mapContents/safty/villagePatrol/VillagePatrolSuggestInput'
 import { downloadDataRequestZip } from '@/app/(pages)/_components/securityPledge/downloadDataRequestZip'
 import { DataRequestStatsModal } from '@/app/(pages)/data-request-approve/DataRequestStatsModal'
@@ -28,6 +34,14 @@ const DETAIL_LABEL =
 const DETAIL_VALUE =
   'standard-detail-attr-value standard-detail-attr-cell-border !break-normal overflow-hidden text-ellipsis whitespace-nowrap'
 
+type AuthUser = {
+  usrId: string
+  usrName: string
+  ugName: string
+  utName: string
+  usrTel: string
+}
+
 type FileDetail = {
   drfKey: number
   fileLayer: string | null
@@ -39,7 +53,9 @@ type FileDetail = {
   fileAcceptDate?: string | null
   acceptLabel: string
   authorLabel: string
+  authUsers?: AuthUser[]
   fileAcceptUser: string | null
+  canAct?: boolean
 }
 
 type GroupRow = {
@@ -59,6 +75,7 @@ type GroupRow = {
   fileAcceptUser?: string | null
   acceptLabel: string
   authorLabel: string
+  authUsers?: AuthUser[]
   canAct?: boolean
   fileAvailable?: boolean
   /** ZIP 없음: expired=보관 만료 판별, missing=미생성·경로 문제 등 */
@@ -131,6 +148,68 @@ function AcceptStatusChip({
   )
 }
 
+function isTeamAuthor(author: string | null | undefined): boolean {
+  return String(author ?? '').trim() === 'team'
+}
+
+type AuthUserLayerRow = AuthUser & {
+  layerKey: string
+  layerLabel: string
+}
+
+function buildAuthUserLayerRows(fileList: FileDetail[]): AuthUserLayerRow[] {
+  const byKey = new Map<string, AuthUserLayerRow>()
+  for (const f of fileList) {
+    if (!isTeamAuthor(f.fileAcceptAuthor)) continue
+    const layerKey = String(f.fileLayer ?? '')
+      .trim()
+      .toLowerCase()
+    if (!layerKey) continue
+    const layerLabel = formatLayerDisplayName(f.fileLayerKor, f.fileLayer)
+    for (const u of f.authUsers ?? []) {
+      const uid = String(u.usrId ?? '').trim()
+      if (!uid) continue
+      const rowKey = `${layerKey}::${uid}`
+      if (byKey.has(rowKey)) continue
+      byKey.set(rowKey, {
+        ...u,
+        usrId: uid,
+        layerKey,
+        layerLabel,
+      })
+    }
+  }
+  return Array.from(byKey.values()).sort((a, b) => {
+    const layerCmp = a.layerLabel.localeCompare(b.layerLabel, 'ko')
+    if (layerCmp !== 0) return layerCmp
+    return (a.usrName || a.usrId).localeCompare(b.usrName || b.usrId, 'ko')
+  })
+}
+
+function AuthUsersDetailButton({
+  rows,
+  onOpen,
+}: {
+  rows: AuthUserLayerRow[]
+  onOpen: (rows: AuthUserLayerRow[]) => void
+}) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="h-6 shrink-0 px-2 text-[10px]"
+      title="승인 사용자 상세"
+      onClick={(e) => {
+        e.stopPropagation()
+        onOpen(rows)
+      }}
+    >
+      상세보기
+    </Button>
+  )
+}
+
 type Props = {
   /** 콘솔 임베드 — 뒤로·페이지 제목 숨김 */
   embedded?: boolean
@@ -170,8 +249,28 @@ export function DataRequestApproveClient({ embedded = false }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [selectedGroupKey, setSelectedGroupKey] = useState<number | null>(null)
   const [statsOpen, setStatsOpen] = useState(false)
+  const [authUsersModalRows, setAuthUsersModalRows] = useState<AuthUserLayerRow[] | null>(
+    null
+  )
+  const [authUsersSearch, setAuthUsersSearch] = useState('')
   const [keepNoticeText, setKeepNoticeText] = useState<string | null>(null)
   const showUserFilter = canFilterByUser
+
+  const openAuthUsersModal = useCallback((rows: AuthUserLayerRow[]) => {
+    setAuthUsersSearch('')
+    setAuthUsersModalRows(rows)
+  }, [])
+
+  const filteredAuthUsers = useMemo(() => {
+    const rows = authUsersModalRows ?? []
+    const q = authUsersSearch.trim().toLowerCase()
+    if (!q) return rows
+    return rows.filter((u) => {
+      const hay =
+        `${u.layerLabel} ${u.usrName} ${u.usrId} ${u.ugName} ${u.utName} ${u.usrTel}`.toLowerCase()
+      return hay.includes(q)
+    })
+  }, [authUsersModalRows, authUsersSearch])
 
   const selected = useMemo(
     () => list.find((g) => g.fileGroupKey === selectedGroupKey) ?? null,
@@ -248,6 +347,43 @@ export function DataRequestApproveClient({ embedded = false }: Props) {
           return
         }
         const nextList: GroupRow[] = Array.isArray(d.data?.list) ? d.data.list : []
+        // #region agent log
+        {
+          const rejectish = nextList.filter((g) =>
+            /거부|반려/.test(String(g.acceptLabel ?? ''))
+          )
+          const emptyAuthor = nextList.filter((g) => !String(g.authorLabel ?? '').trim())
+          const payload = {
+            sessionId: '137ab9',
+            runId: 'qc2',
+            hypothesisId: 'H3-H4',
+            location: 'DataRequestApproveClient.tsx:load',
+            message: 'client list labels',
+            data: {
+              count: nextList.length,
+              canApprove: Boolean(d.data?.canApprove),
+              filterAccept: fa || null,
+              rejectLabels: rejectish.map((g) => g.acceptLabel),
+              emptyAuthorCount: emptyAuthor.length,
+              emptyAuthorAccept: emptyAuthor.slice(0, 5).map((g) => g.acceptLabel),
+              sample: nextList.slice(0, 6).map((g) => ({
+                accept: g.acceptLabel,
+                author: g.authorLabel || '(empty)',
+                canAct: g.canAct,
+              })),
+            },
+            timestamp: Date.now(),
+          }
+          fetch('http://127.0.0.1:7661/ingest/72b25473-e2a6-4282-95b9-a6babaf12624', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Debug-Session-Id': '137ab9',
+            },
+            body: JSON.stringify(payload),
+          }).catch(() => {})
+        }
+        // #endregion
         setCanFilterByUser(Boolean(d.data?.canFilterByUser))
         setList(nextList)
         setTotalCnt(Number(d.data?.totalCnt) || 0)
@@ -772,10 +908,23 @@ export function DataRequestApproveClient({ embedded = false }: Props) {
                           </p>
                         ) : (
                           <div className="min-h-0 flex-1 overflow-auto">
+                            {(() => {
+                              const showTeamCols = isTeamAuthor(selected.fileAcceptAuthor)
+                              return (
                             <table className="w-full table-fixed border-collapse text-[11px]">
                               <colgroup>
-                                <col className="w-[60%]" />
-                                <col className="w-[40%]" />
+                                {showTeamCols ? (
+                                  <>
+                                    <col className="w-[42%]" />
+                                    <col className="w-[28%]" />
+                                    <col className="w-[30%]" />
+                                  </>
+                                ) : (
+                                  <>
+                                    <col className="w-[60%]" />
+                                    <col className="w-[40%]" />
+                                  </>
+                                )}
                               </colgroup>
                               <thead className="sticky top-0 z-10">
                                 <tr>
@@ -786,11 +935,19 @@ export function DataRequestApproveClient({ embedded = false }: Props) {
                                     레이어명
                                   </th>
                                   <th
-                                    className="border-b border-border bg-muted px-2 py-1.5 text-left font-semibold text-foreground/90"
+                                    className="border-b border-r border-border bg-muted px-2 py-1.5 text-left font-semibold text-foreground/90"
                                     title="관리번호"
                                   >
                                     관리번호
                                   </th>
+                                  {showTeamCols ? (
+                                    <th
+                                      className="border-b border-border bg-muted px-2 py-1.5 text-center font-semibold text-foreground/90"
+                                      title="승인 상태"
+                                    >
+                                      승인 상태
+                                    </th>
+                                  ) : null}
                                 </tr>
                               </thead>
                               <tbody>
@@ -805,23 +962,54 @@ export function DataRequestApproveClient({ embedded = false }: Props) {
                                       <td
                                         className={cn(
                                           DETAIL_VALUE,
-                                          'border-b border-r border-border'
+                                          'border-b border-r border-border',
+                                          showTeamCols && '!overflow-visible whitespace-normal'
                                         )}
                                         title={layer}
                                       >
-                                        {layer}
+                                        {showTeamCols ? (
+                                          <span className="inline-flex max-w-full items-center gap-1.5">
+                                            <span className="min-w-0 truncate">{layer}</span>
+                                            <AuthUsersDetailButton
+                                              rows={buildAuthUserLayerRows([f])}
+                                              onOpen={openAuthUsersModal}
+                                            />
+                                          </span>
+                                        ) : (
+                                          layer
+                                        )}
                                       </td>
                                       <td
-                                        className={cn(DETAIL_VALUE, 'border-b border-border')}
+                                        className={cn(
+                                          DETAIL_VALUE,
+                                          'border-b border-border',
+                                          showTeamCols && 'border-r'
+                                        )}
                                         title={mgmtNo}
                                       >
                                         {mgmtNo}
                                       </td>
+                                      {showTeamCols ? (
+                                        <td
+                                          className={cn(
+                                            DETAIL_VALUE,
+                                            'border-b border-border text-center'
+                                          )}
+                                          title={f.acceptLabel}
+                                        >
+                                          <AcceptStatusChip
+                                            accept={String(f.fileAccept ?? '')}
+                                            acceptLabel={f.acceptLabel}
+                                          />
+                                        </td>
+                                      ) : null}
                                     </tr>
                                   )
                                 })}
                               </tbody>
                             </table>
+                              )
+                            })()}
                           </div>
                         )}
                       </div>
@@ -830,7 +1018,7 @@ export function DataRequestApproveClient({ embedded = false }: Props) {
 
                   {(selected.fileAccept === 'P' && selected.canAct) ||
                   canShowDownload ? (
-                    <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-[#fff] p-[6px]">
+                    <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-[#fff] px-3 py-1.5">
                       <div className="inline-flex items-center gap-1.5">
                         {selected.fileAccept === 'P' && selected.canAct ? (
                           <>
@@ -891,6 +1079,94 @@ export function DataRequestApproveClient({ embedded = false }: Props) {
           </div>
 
       <DataRequestStatsModal open={statsOpen} onOpenChange={setStatsOpen} />
+
+      <Dialog
+        open={authUsersModalRows != null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setAuthUsersModalRows(null)
+            setAuthUsersSearch('')
+          }
+        }}
+      >
+        <DialogContent className="flex h-[500px] max-h-[calc(100vh-2rem)] max-w-[calc(100%-2rem)] flex-col sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>승인 권한 사용자 목록</DialogTitle>
+          </DialogHeader>
+          <Input
+            value={authUsersSearch}
+            onChange={(e) => setAuthUsersSearch(e.target.value)}
+            placeholder="이름·부서·팀·전화번호 검색"
+            className="h-8 shrink-0 text-sm"
+          />
+          <div className="min-h-0 flex-1 overflow-auto rounded border">
+            {!authUsersModalRows?.length ? (
+              <p className="px-3 py-6 text-center text-xs text-muted-foreground">
+                지정된 승인 사용자가 없습니다.
+              </p>
+            ) : filteredAuthUsers.length === 0 ? (
+              <p className="px-3 py-6 text-center text-xs text-muted-foreground">
+                검색 결과가 없습니다.
+              </p>
+            ) : (
+              <table className="w-full table-fixed border-collapse text-[12px]">
+                <colgroup>
+                  <col className="w-[22%]" />
+                  <col className="w-[28%]" />
+                  <col className="w-[28%]" />
+                  <col className="w-[22%]" />
+                </colgroup>
+                <thead className="sticky top-0 z-10">
+                  <tr>
+                    <th className="border-b border-r bg-muted px-2 py-1.5 text-left font-medium">
+                      이름
+                    </th>
+                    <th className="border-b border-r bg-muted px-2 py-1.5 text-left font-medium">
+                      부서
+                    </th>
+                    <th className="border-b border-r bg-muted px-2 py-1.5 text-left font-medium">
+                      팀명
+                    </th>
+                    <th className="border-b bg-muted px-2 py-1.5 text-left font-medium">
+                      전화번호
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredAuthUsers.map((u) => (
+                    <tr
+                      key={`${u.layerKey}::${u.usrId}`}
+                      className="border-b border-border/50"
+                    >
+                      <td
+                        className="max-w-0 truncate border-r px-2 py-1.5"
+                        title={u.usrName || u.usrId}
+                      >
+                        {u.usrName || u.usrId}
+                      </td>
+                      <td
+                        className="max-w-0 truncate border-r px-2 py-1.5"
+                        title={u.ugName || '-'}
+                      >
+                        {u.ugName || '-'}
+                      </td>
+                      <td
+                        className="max-w-0 truncate border-r px-2 py-1.5"
+                        title={u.utName || '-'}
+                      >
+                        {u.utName || '-'}
+                      </td>
+                      <td className="max-w-0 truncate px-2 py-1.5" title={u.usrTel || '-'}>
+                        {u.usrTel || '-'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

@@ -51,7 +51,7 @@
   },
   {
     "define_field_name": "ftr_idn",
-    "define_field_kor_name": "ftr_idn",
+    "define_field_kor_name": "관리번호",
     "define_field_type": "TEXT",
     "define_field_idx": 3,
     "define_field_is_required": false,
@@ -76,7 +76,7 @@
   },
   {
     "define_field_name": "cons_name",
-    "define_field_kor_name": "cons_name",
+    "define_field_kor_name": "공사명",
     "define_field_type": "TEXT",
     "define_field_idx": 4,
     "define_field_is_required": false,
@@ -101,7 +101,7 @@
   },
   {
     "define_field_name": "ist_ymd",
-    "define_field_kor_name": "ist_ymd",
+    "define_field_kor_name": "설치일자",
     "define_field_type": "TEXT",
     "define_field_idx": 5,
     "define_field_is_required": false,
@@ -126,7 +126,7 @@
   },
   {
     "define_field_name": "mop_cde",
-    "define_field_kor_name": "mop_cde",
+    "define_field_kor_name": "관재질",
     "define_field_type": "TEXT",
     "define_field_idx": 6,
     "define_field_is_required": false,
@@ -151,7 +151,7 @@
   },
   {
     "define_field_name": "std_dip",
-    "define_field_kor_name": "std_dip",
+    "define_field_kor_name": "관경",
     "define_field_type": "NUMBER",
     "define_field_idx": 7,
     "define_field_is_required": false,
@@ -176,7 +176,7 @@
   },
   {
     "define_field_name": "pip_dis",
-    "define_field_kor_name": "pip_dis",
+    "define_field_kor_name": "이격거리",
     "define_field_type": "NUMBER",
     "define_field_idx": 8,
     "define_field_is_required": false,
@@ -201,7 +201,7 @@
   },
   {
     "define_field_name": "pip_dep",
-    "define_field_kor_name": "pip_dep",
+    "define_field_kor_name": "심도",
     "define_field_type": "NUMBER",
     "define_field_idx": 9,
     "define_field_is_required": false,
@@ -226,7 +226,7 @@
   },
   {
     "define_field_name": "remark1",
-    "define_field_kor_name": "remark1",
+    "define_field_kor_name": "비고1",
     "define_field_type": "TEXT",
     "define_field_idx": 10,
     "define_field_is_required": false,
@@ -251,7 +251,7 @@
   },
   {
     "define_field_name": "remark2",
-    "define_field_kor_name": "remark2",
+    "define_field_kor_name": "비고2",
     "define_field_type": "TEXT",
     "define_field_idx": 11,
     "define_field_is_required": false,
@@ -276,7 +276,7 @@
   },
   {
     "define_field_name": "point_x",
-    "define_field_kor_name": "point_x",
+    "define_field_kor_name": "x좌표",
     "define_field_type": "NUMBER",
     "define_field_idx": 12,
     "define_field_is_required": false,
@@ -301,7 +301,7 @@
   },
   {
     "define_field_name": "point_y",
-    "define_field_kor_name": "point_y",
+    "define_field_kor_name": "y좌표",
     "define_field_type": "NUMBER",
     "define_field_idx": 13,
     "define_field_is_required": false,

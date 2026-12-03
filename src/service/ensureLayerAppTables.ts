@@ -3244,7 +3244,7 @@ export async function ensureLayerDownloadAuthTable(
       if (await columnExists('public', 'layer_download_auth', 'auth_detail')) {
         await db.execute(
           sql.raw(
-            `COMMENT ON COLUMN public.layer_download_auth.auth_detail IS 'team 시 승인 부서 ug_name 배열(jsonb)'`
+            `COMMENT ON COLUMN public.layer_download_auth.auth_detail IS 'team 시 승인 사용자 usr_id 배열(jsonb)'`
           )
         );
       }

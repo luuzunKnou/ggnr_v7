@@ -6399,8 +6399,7 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_div_query": "saa_cde IS NULL OR saa_cde NOT IN ('SAA003', 'SAA004')",
-    "define_table_parents_layer": "wtl_pipe_lm",
-    "define_table_auth_type": "auto"
+    "define_table_parents_layer": "wtl_pipe_lm"
   },
   {
     "define_table_name": "wtl_pipe_lm_saa004",
@@ -6414,8 +6413,7 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_div_query": "saa_cde = 'SAA004'",
-    "define_table_parents_layer": "wtl_pipe_lm",
-    "define_table_auth_type": "auto"
+    "define_table_parents_layer": "wtl_pipe_lm"
   },
   {
     "define_table_name": "wtl_pipe_lm_saa003",
@@ -6429,8 +6427,7 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_div_query": "saa_cde = 'SAA003'",
-    "define_table_parents_layer": "wtl_pipe_lm",
-    "define_table_auth_type": "auto"
+    "define_table_parents_layer": "wtl_pipe_lm"
   },
   {
     "define_table_name": "wtl_sply_ls",
@@ -6448,7 +6445,7 @@
   {
     "define_table_name": "wtl_valv_ps",
     "define_table_kor_name": "변류시설",
-    "define_table_shp_type": "POLYGON",
+    "define_table_shp_type": "POINT",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
     "define_table_group": "상수",
@@ -11717,8 +11714,7 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_div_query": "sba_cde IS NULL OR sba_cde NOT IN ('SBA003', 'SBA004')",
-    "define_table_parents_layer": "swl_pipe_lm",
-    "define_table_auth_type": "auto"
+    "define_table_parents_layer": "swl_pipe_lm"
   },
   {
     "define_table_name": "swl_pipe_lm_sba003",
@@ -11732,8 +11728,7 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_div_query": "sba_cde = 'SBA003'",
-    "define_table_parents_layer": "swl_pipe_lm",
-    "define_table_auth_type": "auto"
+    "define_table_parents_layer": "swl_pipe_lm"
   },
   {
     "define_table_name": "swl_pipe_lm_sba004",
@@ -11747,8 +11742,7 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_div_query": "sba_cde = 'SBA004'",
-    "define_table_parents_layer": "swl_pipe_lm",
-    "define_table_auth_type": "auto"
+    "define_table_parents_layer": "swl_pipe_lm"
   },
   {
     "define_table_name": "swl_pipe_lm_gsg",
@@ -11827,8 +11821,7 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_div_query": "smu_cde IS NULL OR smu_cde NOT IN ('SMU001', 'SMU002')",
-    "define_table_parents_layer": "swl_manh_ps",
-    "define_table_auth_type": "auto"
+    "define_table_parents_layer": "swl_manh_ps"
   },
   {
     "define_table_name": "swl_manh_ps_smu001",
@@ -11842,8 +11835,7 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_div_query": "smu_cde = 'SMU001'",
-    "define_table_parents_layer": "swl_manh_ps",
-    "define_table_auth_type": "auto"
+    "define_table_parents_layer": "swl_manh_ps"
   },
   {
     "define_table_name": "swl_manh_ps_smu002",
@@ -11857,8 +11849,7 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_div_query": "smu_cde = 'SMU002'",
-    "define_table_parents_layer": "swl_manh_ps",
-    "define_table_auth_type": "auto"
+    "define_table_parents_layer": "swl_manh_ps"
   },
   {
     "define_table_name": "swl_manh_ps_old",
@@ -11900,8 +11891,7 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_div_query": "sbd_cde IS NULL OR sbd_cde NOT IN ('SBD001', 'SBD002')",
-    "define_table_parents_layer": "swl_spot_ps",
-    "define_table_auth_type": "auto"
+    "define_table_parents_layer": "swl_spot_ps"
   },
   {
     "define_table_name": "swl_spot_ps_sbd001",
@@ -11915,8 +11905,7 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_div_query": "sbd_cde = 'SBD001'",
-    "define_table_parents_layer": "swl_spot_ps",
-    "define_table_auth_type": "auto"
+    "define_table_parents_layer": "swl_spot_ps"
   },
   {
     "define_table_name": "swl_spot_ps_sbd002",
@@ -11930,8 +11919,7 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_div_query": "sbd_cde = 'SBD002'",
-    "define_table_parents_layer": "swl_spot_ps",
-    "define_table_auth_type": "auto"
+    "define_table_parents_layer": "swl_spot_ps"
   },
   {
     "define_table_name": "swl_clay_ps",

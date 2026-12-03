@@ -1,6 +1,6 @@
 /**
  * 레이어별 SHP·엑셀·첨부 다운로드 승인 주체 (layer_download_auth)
- * 첨부파일도 auth_type 권한을 따른다. team이면 auth_detail(ug_name[])로 승인 부서 제한.
+ * 첨부파일도 auth_type 권한을 따른다. team이면 auth_detail(usr_id[])로 승인 사용자 제한.
  */
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from '@/database/db';
@@ -34,10 +34,10 @@ export function normalizeLayerSchema(raw: unknown): 'layer' | 'public_layer' {
     : 'layer';
 }
 
-/** 팀장 승인 부서 선택에서 제외 — 해당 부서는 항상 승인 가능 */
+/** 사용자별 승인 후보에서 제외할 부서 — 해당 부서 사용자는 항상 승인 가능 */
 export const TEAM_AUTH_DETAIL_EXCLUDED_UG = new Set(['관리자', '개발자']);
 
-/** auth_detail jsonb → ug_name 배열 또는 null (파싱 실패·빈값 → null). 관리자·개발자 제외 */
+/** auth_detail jsonb → usr_id 배열 또는 null (파싱 실패·빈값 → null) */
 export function normalizeAuthDetail(raw: unknown): string[] | null {
   if (raw == null) return null;
   let arr: unknown = raw;
@@ -51,10 +51,8 @@ export function normalizeAuthDetail(raw: unknown): string[] | null {
     }
   }
   if (!Array.isArray(arr)) return null;
-  const names = arr
-    .map((x) => String(x ?? '').trim())
-    .filter((n) => n && !TEAM_AUTH_DETAIL_EXCLUDED_UG.has(n));
-  return names.length ? Array.from(new Set(names)) : null;
+  const ids = arr.map((x) => String(x ?? '').trim()).filter(Boolean);
+  return ids.length ? Array.from(new Set(ids)) : null;
 }
 
 export function mergeAuthDetail(
@@ -394,19 +392,25 @@ export async function upsertLayerDownloadAuth(params: {
     let detailToStore: string[] | null = null;
     if (authType === LDA_AUTH_TEAM) {
       if (params.authDetail !== undefined) {
+        // 레이어 목록에서 사용자 지정 저장 시 배열 필수.
+        // 빈 배열·파싱 실패만 거부. null은 레이어 설정(타입만) 허용.
         if (Array.isArray(params.authDetail) && params.authDetail.length === 0) {
-          return { success: false, error: '팀장 승인 시 부서를 1개 이상 선택하세요.' };
+          return { success: false, error: '사용자별 승인 시 사용자를 1개 이상 선택하세요.' };
         }
-        detailToStore = normalizeAuthDetail(params.authDetail);
-        if (!detailToStore?.length) {
-          return { success: false, error: '팀장 승인 시 부서를 1개 이상 선택하세요.' };
+        if (params.authDetail === null) {
+          detailToStore = null;
+        } else {
+          detailToStore = normalizeAuthDetail(params.authDetail);
+          if (!detailToStore?.length) {
+            return { success: false, error: '사용자별 승인 시 사용자를 1개 이상 선택하세요.' };
+          }
         }
       } else if (existing[0]) {
         // type만 변경·유지 시 기존 detail 보존 (레거시 null 허용)
         detailToStore = normalizeAuthDetail(existing[0].authDetail);
       } else {
-        // 신규 insert를 team만으로 — UI가 detail을 함께 보내야 함
-        return { success: false, error: '팀장 승인 시 부서를 1개 이상 선택하세요.' };
+        // 레이어 설정에서 team 타입만 지정 — detail은 레이어 목록에서 나중에 채움
+        detailToStore = null;
       }
     }
 
