@@ -21,6 +21,7 @@ import { UserManager } from "./UserManager"
 import { SignUpApprove } from "./SignUpApprove"
 import { UserMgmtHistory } from "./UserMgmtHistory"
 import { UserAccessStats } from "./UserAccessStats"
+import { FeatureUsageStats } from "./FeatureUsageStats"
 import { RuntimeEnvEditor } from "./RuntimeEnvEditor"
 import { SystemControlContent } from "./SystemControlContent"
 import { ProjectComposeManager } from "./ProjectComposeManager"
@@ -160,7 +161,7 @@ export function getDevMenuDescription(menuId: string): string {
     case "accessRequestQueue":
       return "비공개 리소스 개별 신청 승인·반려"
     case "featureUsageStats":
-      return "기능(서비스)별 사용 횟수·현황 통계 (구현 예정)"
+      return "지도 좌측 메뉴에서 기능을 연 횟수를 기간·시스템별로 집계하고, 기능별 사용자 현황을 조회합니다."
     case "userAccessStats":
       return "로그인 접속 이력·기간별 통계 그래프·도표를 조회합니다."
     case "userMgmtHistory":
@@ -241,6 +242,11 @@ export function renderDevMenuContent(menuId: string): ReactNode {
         </div>
       )
     case "featureUsageStats":
+      return (
+        <div className="flex min-h-0 flex-col">
+          <FeatureUsageStats />
+        </div>
+      )
     case "userPermHistory":
       return (
         <div className="rounded-md border border-dashed border-muted-foreground/25 bg-muted/20 px-4 py-10 text-center">

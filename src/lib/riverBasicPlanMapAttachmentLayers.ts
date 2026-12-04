@@ -177,31 +177,59 @@ function buildRiverBasicPlanRiversIdentityCql(
   return [...new Set(clauses)].join(' OR ');
 }
 
+export type RiverBasicPlanMapPlanFilter = {
+  planYear?: string;
+  planName?: string;
+  planLen?: string;
+  /** 선택 기본계획의 rivp_code — 기본계획도(AS) 필터용 */
+  rivpCode?: string;
+  /**
+   * 하위 레이어(색인도·종단·횡단·구조물) 필터용 코드 목록.
+   * 합본 계획이면 덮인 계획 코드(예: 2013 변경·2016 변경)까지 포함.
+   */
+  rivpCodes?: string[];
+};
+
 /**
  * 선택 하천(+선택 기본계획)에 대한 레이어별 CQL.
- * 기본계획(AS)만 연도·계획명·연장으로 더 좁혀 상세와 지도가 맞도록 함.
+ * - 기본계획도(AS): 연도·계획명·연장·rivp_code 로 선택 계획만.
+ * - 색인도·종단·횡단·구조물: rivp_code 목록으로, 합본이면 덮인 변경 계획들까지.
+ * 제방(WMS)은 rivp_code 컬럼이 없어 하천명 기준 유지.
  */
 export function buildRiverBasicPlanMapCqlByLayer(
   tab: RiverBasicPlanTab,
   riverName: string,
-  plan?: { planYear?: string; planName?: string; planLen?: string } | null,
+  plan?: RiverBasicPlanMapPlanFilter | null,
   riverCode?: string | null
 ): Record<string, string> | null {
   const name = String(riverName ?? '').trim();
   if (!name) return null;
   const riverCql = buildRiverBasicPlanRiverNameCql(name, riverCode);
   if (riverCql === 'INCLUDE') return null;
+
+  const rivpCode = String(plan?.rivpCode ?? '').trim();
+  const planRivpCql = rivpCode ? `rivp_code=${cqlQuote(rivpCode)}` : '';
+  const codes = (plan?.rivpCodes?.length ? plan.rivpCodes : rivpCode ? [rivpCode] : [])
+    .map((c) => String(c ?? '').trim())
+    .filter((c, i, arr) => c && arr.indexOf(c) === i);
+  const subRivpCql =
+    codes.length === 0
+      ? ''
+      : codes.length === 1
+        ? `rivp_code=${cqlQuote(codes[0])}`
+        : `rivp_code IN (${codes.map(cqlQuote).join(', ')})`;
+  const jbLayer = riverBasicPlanJbDefineTable(tab);
+  const asLayer = riverBasicPlanAsDefineTable(tab);
   const out: Record<string, string> = {};
   for (const layer of riverBasicPlanRiverNameFilterableLayers(tab)) {
-    out[layer] = riverCql;
+    out[layer] = subRivpCql && layer !== jbLayer && layer !== asLayer ? `${riverCql} AND ${subRivpCql}` : riverCql;
   }
 
   const year = String(plan?.planYear ?? '').trim();
   const planName = String(plan?.planName ?? '').trim();
   const planLen = String(plan?.planLen ?? '').trim().replace(/,/g, '');
-  if (!year && !planName && !planLen) return out;
-
   const asParts = [riverCql];
+  if (planRivpCql) asParts.push(planRivpCql);
   if (year) asParts.push(`plan_year=${cqlQuote(year)}`);
   if (planName) asParts.push(`plan_name=${cqlQuote(planName)}`);
   if (planLen) {
@@ -211,7 +239,7 @@ export function buildRiverBasicPlanMapCqlByLayer(
       asParts.push(`plan_len=${cqlQuote(planLen)}`);
     }
   }
-  out[riverBasicPlanAsDefineTable(tab)] = asParts.join(' AND ');
+  if (asParts.length > 1) out[riverBasicPlanAsDefineTable(tab)] = asParts.join(' AND ');
   return out;
 }
 

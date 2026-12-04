@@ -24,6 +24,7 @@ import * as permissionService from './permissionService';
 import * as usrService from './usrService';
 import * as userLogService from './userLogService';
 import * as loginLogService from './loginLogService';
+import * as featureUsageService from './featureUsageService';
 import * as riverBasicPlanService from './riverBasicPlanService';
 import * as riverIndexOrientationService from './riverIndexOrientationService';
 import * as riverIllegalOccupationService from './riverIllegalOccupationService';
@@ -45,6 +46,7 @@ import * as roadFrontageBuildingService from './roadFrontageBuildingService';
 import * as roadFrontageMarkerService from './roadFrontageMarkerService';
 import * as radiationShelterService from './radiationShelterService';
 import * as securityLightService from './securityLightService';
+import * as streetLightService from './streetLightService';
 import * as waterPlaySignService from './waterPlaySignService';
 import * as riverUseLedgerService from './riverUseLedgerService';
 import * as usageDataAsService from './usageDataAsService';
@@ -105,6 +107,7 @@ import * as individualLandPriceService from './individualLandPriceService';
 import * as odorSensorService from './odorSensorService';
 import * as realTransactionPriceService from './realTransactionPriceService';
 import * as smallPublicService from './smallPublicService';
+import * as userLayerStyleService from './userLayerStyleService';
 
 export {
   configService,
@@ -132,6 +135,7 @@ export {
   usrService,
   userLogService,
   loginLogService,
+  featureUsageService,
   riverBasicPlanService,
   riverIndexOrientationService,
   riverIllegalOccupationService,
@@ -153,6 +157,7 @@ export {
   roadFrontageMarkerService,
   radiationShelterService,
   securityLightService,
+  streetLightService,
   waterPlaySignService,
   riverUseLedgerService,
   usageDataAsService,
@@ -210,4 +215,5 @@ export {
   odorSensorService,
   realTransactionPriceService,
   smallPublicService,
+  userLayerStyleService,
 };

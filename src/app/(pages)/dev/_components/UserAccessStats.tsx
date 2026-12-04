@@ -10,7 +10,7 @@ import { normalizeClientIp } from '@/lib/normalizeClientIp';
 import { RefreshCw, Search, X } from 'lucide-react';
 import { USER_MANAGER_UI_STYLE, USER_STATS_HISTORY_TABLE } from './userManagerUiVariants';
 
-type DateType = 'month' | 'week' | 'day';
+export type DateType = 'month' | 'week' | 'day';
 
 type AccessRow = {
   llKey: number;
@@ -22,7 +22,7 @@ type AccessRow = {
   utName: string | null;
 };
 
-type ChartPoint = { label: string; count: number };
+export type ChartPoint = { label: string; count: number };
 type PivotRow = {
   loginUser: string;
   ugName: string | null;
@@ -37,18 +37,18 @@ const tableRowClass = statsTable.tableRow;
 const pivotRowClass = statsTable.tableRowPivot;
 const pivotCellClass = cn(statsTable.tableCell, 'border-r-0');
 
-const DATE_TYPE_LABEL: Record<DateType, string> = {
+export const DATE_TYPE_LABEL: Record<DateType, string> = {
   month: '월별',
   week: '주별',
   day: '일별',
 };
 
-function seoulYmd(d: Date): string {
+export function seoulYmd(d: Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(d);
 }
 
 /** V6: 종료일 기준 월 −5 / 주 −5 / 일 −6 */
-function rangeForDateType(endYmd: string, dateType: DateType): { startDate: string; endDate: string } {
+export function rangeForDateType(endYmd: string, dateType: DateType): { startDate: string; endDate: string } {
   const [y, m, d] = endYmd.split('-').map(Number);
   const end = new Date(y, m - 1, d);
   const start = new Date(end);
@@ -63,12 +63,12 @@ function defaultRange() {
   return { ...rangeForDateType(end, 'month'), dateType: 'month' as DateType };
 }
 
-function formatTime(v: string | null | undefined): string {
+export function formatTime(v: string | null | undefined): string {
   if (!v) return '—';
   return formatTimestampWallClock(v) || '—';
 }
 
-function formatDept(ug: string | null | undefined, ut: string | null | undefined): string {
+export function formatDept(ug: string | null | undefined, ut: string | null | undefined): string {
   const a = String(ug ?? '').trim();
   const b = String(ut ?? '').trim();
   if (a && b && a !== b) return `${a} · ${b}`;
@@ -84,7 +84,13 @@ function niceMax(n: number): number {
 }
 
 /** 기간별 접속 합계 — SVG 막대 (수위 현황 SVG 축 패턴 참고, 의존성 없음) */
-function LoginBarChartSvg({ data }: { data: ChartPoint[] }) {
+export function LoginBarChartSvg({
+  data,
+  ariaLabel = '기간별 접속 합계 막대 그래프',
+}: {
+  data: ChartPoint[];
+  ariaLabel?: string;
+}) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(480);
   const [hover, setHover] = useState<number | null>(null);
@@ -135,7 +141,7 @@ function LoginBarChartSvg({ data }: { data: ChartPoint[] }) {
         viewBox={`0 0 ${width} ${height}`}
         className="block max-w-full text-foreground"
         role="img"
-        aria-label="기간별 접속 합계 막대 그래프"
+        aria-label={ariaLabel}
       >
         {yTicks.map((t) => {
           const y = padT + plotH - (t / maxVal) * plotH;

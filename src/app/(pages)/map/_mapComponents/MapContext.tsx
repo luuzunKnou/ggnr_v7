@@ -370,6 +370,23 @@ export type MapContextValue = {
   /** 도로대장 패널(URL opened) 열림 — 지도 식별 시 a0020000만 상세로 보내기 */
   roadLedgerPanelOpen: boolean;
   setRoadLedgerPanelOpen: Dispatch<SetStateAction<boolean>>;
+  /**
+   * 도로 시스템 기본 합쳐보기(메뉴 없이 망도·대장 WMS).
+   * 목록 opened 없이도 지도 클릭 → 상세.
+   */
+  roadDefaultViewActive: boolean;
+  setRoadDefaultViewActive: Dispatch<SetStateAction<boolean>>;
+  /** 시스템 기본 레이어 묶음 모드 (메뉴 없음) */
+  systemDefaultLayersActive: boolean;
+  setSystemDefaultLayersActive: Dispatch<SetStateAction<boolean>>;
+  /** 현재 기본 묶음 종류 — 검색바 아이콘·툴팁 */
+  systemDefaultLayersKind: "road" | "river" | "build" | null;
+  setSystemDefaultLayersKind: Dispatch<
+    SetStateAction<"road" | "river" | "build" | null>
+  >;
+  /** 시스템 기본 레이어 묶음 on/off (검색바 아이콘 1개) */
+  systemDefaultLayersOn: boolean;
+  setSystemDefaultLayersOn: Dispatch<SetStateAction<boolean>>;
   /** 지도 클릭으로 식별된 도로대장(a0020000) 피처 속성 — 상세 패널 표시 */
   roadLedgerIdentifyRow: Record<string, unknown> | null;
   setRoadLedgerIdentifyRow: Dispatch<SetStateAction<Record<string, unknown> | null>>;
@@ -857,6 +874,12 @@ export function MapContextProvider({ children }: { children: React.ReactNode }) 
   >(null);
   const [useFeeMapHitOptions, setUseFeeMapHitOptions] = useState<MapHitOverlapOption[]>([]);
   const [roadLedgerPanelOpen, setRoadLedgerPanelOpen] = useState(false);
+  const [roadDefaultViewActive, setRoadDefaultViewActive] = useState(false);
+  const [systemDefaultLayersActive, setSystemDefaultLayersActive] = useState(false);
+  const [systemDefaultLayersKind, setSystemDefaultLayersKind] = useState<
+    "road" | "river" | "build" | null
+  >(null);
+  const [systemDefaultLayersOn, setSystemDefaultLayersOn] = useState(true);
   const [roadLedgerIdentifyRow, setRoadLedgerIdentifyRow] = useState<Record<string, unknown> | null>(null);
   const [roadLedgerFacilityModal, setRoadLedgerFacilityModal] = useState<{
     row: Record<string, unknown>;
@@ -1154,6 +1177,14 @@ export function MapContextProvider({ children }: { children: React.ReactNode }) 
         setUseFeeMapHitOptions,
         roadLedgerPanelOpen,
         setRoadLedgerPanelOpen,
+        roadDefaultViewActive,
+        setRoadDefaultViewActive,
+        systemDefaultLayersActive,
+        setSystemDefaultLayersActive,
+        systemDefaultLayersKind,
+        setSystemDefaultLayersKind,
+        systemDefaultLayersOn,
+        setSystemDefaultLayersOn,
         roadLedgerIdentifyRow,
         setRoadLedgerIdentifyRow,
         roadLedgerFacilityModal,

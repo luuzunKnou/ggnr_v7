@@ -38,6 +38,10 @@ export type OccupationLedgerBinding = {
   jijukTable: string;
   /** 물건지 */
   mgjTable: string;
+  /** 변동사항 (1:N) — 없으면 상세 섹션 숨김 */
+  changeTable?: string;
+  /** 허가조건·이행상황 (1:N) — 없으면 상세 섹션 숨김 */
+  conditionTable?: string;
   fields: OccupationLedgerFieldMap;
   editPresetKey: string;
   title: string;
@@ -49,6 +53,9 @@ export type OccupationLedgerBinding = {
   /** 자동 채번 첫 번호 (표가 비어 있을 때) */
   autoCodeDefault?: string;
 };
+
+/** 본표·필지·물건지·변동·조건 */
+export type OccupationLedgerTableRole = 'main' | 'jijuk' | 'mgj' | 'change' | 'condition';
 
 export const OCCUPATION_LEDGER_SER_ENGS = [
   'waterOccupationLedger',
@@ -184,6 +191,8 @@ const BINDINGS_BY_SER_ENG: Record<OccupationLedgerSerEng, OccupationLedgerBindin
     mainTable: 'usage_data_as',
     jijukTable: 'usage_data_solo_as',
     mgjTable: 'usage_data_as_mgj',
+    changeTable: 'usage_data_as_chg',
+    conditionTable: 'usage_data_as_cnd',
     fields: { ...COMMON_FIELDS, childAddressField: 'usage_loc' },
     editPresetKey: 'waterOccupationLedger',
     title: '하천점용',
@@ -197,6 +206,8 @@ const BINDINGS_BY_SER_ENG: Record<OccupationLedgerSerEng, OccupationLedgerBindin
     mainTable: 'rdl_occ_as',
     jijukTable: 'rdl_occ_solo_as',
     mgjTable: 'rdl_occ_as_mgj',
+    changeTable: 'rdl_occ_as_chg',
+    conditionTable: 'rdl_occ_as_cnd',
     fields: {
       ...COMMON_FIELDS,
       childAddressField: 'occ_loc',
@@ -214,6 +225,8 @@ const BINDINGS_BY_SER_ENG: Record<OccupationLedgerSerEng, OccupationLedgerBindin
     mainTable: 'public_occupationledger',
     jijukTable: 'public_occupationledger_jijuk',
     mgjTable: 'public_occupationledger_mgj',
+    changeTable: 'public_occupationledger_chg',
+    conditionTable: 'public_occupationledger_cnd',
     fields: LEGACY_FIELDS,
     editPresetKey: 'publicOccupationLedger',
     title: '국공유지',
@@ -269,18 +282,27 @@ export function getOccupationLedgerBinding(params: {
   return null;
 }
 
-/** 본표·필지·물건지 테이블 이름 → 바인딩 */
+/** 본표·필지·물건지·변동·조건 테이블 이름 → 바인딩 */
 export function getOccupationLedgerBindingByTable(
   tableName: string | null | undefined
-): { binding: OccupationLedgerBinding; role: 'main' | 'jijuk' | 'mgj' } | null {
+): { binding: OccupationLedgerBinding; role: OccupationLedgerTableRole } | null {
   const t = String(tableName ?? '').trim().toLowerCase();
   if (!t) return null;
   for (const b of Object.values(BINDINGS_BY_SER_ENG)) {
     if (b.mainTable === t) return { binding: b, role: 'main' };
     if (b.jijukTable === t) return { binding: b, role: 'jijuk' };
     if (b.mgjTable === t) return { binding: b, role: 'mgj' };
+    if (b.changeTable && b.changeTable === t) return { binding: b, role: 'change' };
+    if (b.conditionTable && b.conditionTable === t) return { binding: b, role: 'condition' };
   }
   return null;
+}
+
+/** 삭제·동기화용 — 필지·물건지·변동·조건 표 이름 */
+export function getOccupationLedgerChildTableNames(binding: OccupationLedgerBinding): string[] {
+  return [binding.jijukTable, binding.mgjTable, binding.changeTable, binding.conditionTable]
+    .map((t) => String(t ?? '').trim())
+    .filter(Boolean);
 }
 
 /**
