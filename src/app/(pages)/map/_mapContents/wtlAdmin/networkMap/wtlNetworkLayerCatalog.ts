@@ -538,15 +538,16 @@ export function buildWtlNetSearchCql(
 
   const kw = String(filter.keyword ?? '').trim()
   if (kw) {
-    const like = `'%${escCql(kw)}%'`
+    // ECQL LIKE 우측은 문자열 리터럴만 허용 — strToLowerCase('%…%') 는 파싱 오류
+    const like = `'%${escCql(kw.toLowerCase())}%'`
     const ors: string[] = []
     // nameExpr 기본·ftr_idn 포함 레이어만 — wtl_pipe_ps 등 컬럼 없는 테이블 제외
     const nameExpr = def.nameExpr
     if (nameExpr == null || /\bftr_idn\b/i.test(nameExpr)) {
-      ors.push(`strToLowerCase(ftr_idn) LIKE strToLowerCase(${like})`)
+      ors.push(`strToLowerCase(ftr_idn) LIKE ${like}`)
     }
-    if (dipCol) ors.push(`strToLowerCase(${dipCol}) LIKE strToLowerCase(${like})`)
-    if (mopCol) ors.push(`strToLowerCase(${mopCol}) LIKE strToLowerCase(${like})`)
+    if (dipCol) ors.push(`strToLowerCase(${dipCol}) LIKE ${like}`)
+    if (mopCol) ors.push(`strToLowerCase(${mopCol}) LIKE ${like}`)
     if (ors.length > 0) parts.push(`(${ors.join(' OR ')})`)
   }
 
