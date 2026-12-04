@@ -84,7 +84,8 @@ export function useRoadNetworkOverlayLayer(mapReady: boolean) {
   const pointPickActiveRef = useRef(false);
   const selectedIdRef = useRef<string | null>(null);
 
-  const panelOpen = mapContext?.roadNetworkPanelOpen ?? false;
+  const panelOpen =
+    (mapContext?.roadNetworkPanelOpen || mapContext?.roadDefaultViewActive) ?? false;
   const rows = mapContext?.roadNetworkOverlayRows ?? [];
   const selectedId = mapContext?.roadNetworkSelectedId ?? null;
   const allRows = mapContext?.roadNetworkRows ?? [];

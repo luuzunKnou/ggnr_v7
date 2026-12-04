@@ -1,4 +1,4 @@
-// src/app/(pages)/map/map-layout-client.tsx
+﻿// src/app/(pages)/map/map-layout-client.tsx
 "use client"
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, Suspense } from "react"
@@ -33,7 +33,13 @@ import { RoadLedgerFacilityAttrModal } from "./_mapContents/road/roadLedger/Road
 import { RoadNetworkListPanel } from "./_mapContents/road/roadNetwork/RoadNetworkListPanel"
 import { RoadNetworkDetailPanel } from "./_mapContents/road/roadNetwork/RoadNetworkDetailPanel"
 import { clearRoadNetworkWmsLayers } from "./_mapContents/road/roadNetwork/roadNetworkMapSync"
-import { BikeRoadListPanel, type BikeRoadListView } from "./_mapContents/road/bikeRoad/BikeRoadListPanel"
+import { useSystemDefaultLayers } from "./_mapContents/systemDefaultLayers/useSystemDefaultLayers"
+import {
+  applySystemDefaultLayers,
+  resolveSystemDefaultLayersKind,
+} from "./_mapContents/systemDefaultLayers/systemDefaultLayersConfig"
+import { useRoadDefaultNetworkPick } from "./_mapContents/road/roadDefaultView/useRoadDefaultNetworkPick"
+import { BikeRoadListPanel } from "./_mapContents/road/bikeRoad/BikeRoadListPanel"
 import { BikeRoadDetailPanel } from "./_mapContents/road/bikeRoad/BikeRoadDetailPanel"
 import { BikeRoadMaintenancePanel } from "./_mapContents/road/bikeRoad/BikeRoadMaintenancePanel"
 import { BikeRoadMapOverlay } from "./_mapContents/road/bikeRoad/BikeRoadMapOverlay"
@@ -49,6 +55,8 @@ import { SecurityLightListPanel } from "./_mapContents/road/securityLight/Securi
 import { SecurityLightSupplyDetailPanel } from "./_mapContents/road/securityLight/SecurityLightSupplyDetailPanel"
 import { SecurityLightPublicDetailPanel } from "./_mapContents/road/securityLight/SecurityLightPublicDetailPanel"
 import { parseSecurityLightKey } from "./_mapContents/road/securityLight/securityLightTypes"
+import { StreetLightListPanel } from "./_mapContents/road/streetLight/StreetLightListPanel"
+import { StreetLightDetailPanel } from "./_mapContents/road/streetLight/StreetLightDetailPanel"
 import { SafetyMapLayerPanel } from "./_mapContents/safty/safetyMap/SafetyMapLayerPanel"
 import { SafetyInfoLayerPanel } from "./_mapContents/safty/safetyInfo/SafetyInfoLayerPanel"
 import { SafetyWaterShell } from "./_mapContents/safty/safetyWater/SafetyWaterShell"
@@ -313,6 +321,7 @@ import { ResourceAccessDeniedDialog } from "@/app/(pages)/_components/AccessRequ
 import { MapSidebar } from "./_mapComponents/map-sidebar"
 import { MapSearchBar } from "./_mapComponents/map-search-bar"
 import { MapContextProvider, useMapContext } from "./_mapComponents/MapContext"
+import { useUserLayerStyleSync } from "./_mapContents/layerStyle/useUserLayerStyleSync"
 import { applyViewPaddingPreservingVisualCenter } from "./_mapComponents/config/mapVisualCenter"
 import { MapSideListPanel } from "./_mapComponents/MapSideListPanel"
 import { PrivateLandAnalysisRoot } from "./_mapContents/privateLandAnalysis/PrivateLandAnalysisContext"
@@ -492,6 +501,12 @@ const SECURITY_LIGHT_LIST_MAX_WIDTH = 560
 const SECURITY_LIGHT_DETAIL_DEFAULT_WIDTH = 360
 const SECURITY_LIGHT_DETAIL_MIN_WIDTH = 300
 const SECURITY_LIGHT_DETAIL_MAX_WIDTH = 480
+const STREET_LIGHT_LIST_DEFAULT_WIDTH = 380
+const STREET_LIGHT_LIST_MIN_WIDTH = 320
+const STREET_LIGHT_LIST_MAX_WIDTH = 520
+const STREET_LIGHT_DETAIL_DEFAULT_WIDTH = 360
+const STREET_LIGHT_DETAIL_MIN_WIDTH = 300
+const STREET_LIGHT_DETAIL_MAX_WIDTH = 480
 
 const SAFETY_MAP_PANEL_DEFAULT_WIDTH = 360
 const SAFETY_MAP_PANEL_MIN_WIDTH = 280
@@ -598,6 +613,7 @@ const ROAD_LEDGER_OPENED_KEY = "roadLedger"
 const ROAD_NETWORK_OPENED_KEY = "roadNetwork"
 const BIKE_ROAD_OPENED_KEY = "bikeRoad"
 const SECURITY_LIGHT_OPENED_KEY = "securityLight"
+const STREET_LIGHT_OPENED_KEY = "streetLight"
 const SAFETY_MAP_OPENED_KEY = "safetyMap"
 const SAFETY_INFO_OPENED_KEY = "safetyInfo"
 const SAFETY_WATER_OPENED_KEY = "safetyWater"
@@ -732,7 +748,8 @@ const ROAD_REWARD_DETAIL_MAX_WIDTH = 720
 
 /** serviceList `ser_eng`: unpaidLandCompensation — 미지급용지(목업) */
 const UNPAID_LAND_COMPENSATION_OPENED_KEY = "unpaidLandCompensation"
-const UNPAID_LAND_COMPENSATION_PANEL_DEFAULT_WIDTH = 1120
+/** 표 전체 폭(1144px)+세로 스크롤바가 가로 스크롤 없이 보이도록 — 맨 끝 삭제 열이 가려지지 않게 */
+const UNPAID_LAND_COMPENSATION_PANEL_DEFAULT_WIDTH = 1180
 const UNPAID_LAND_COMPENSATION_PANEL_MIN_WIDTH = 800
 const UNPAID_LAND_COMPENSATION_PANEL_MAX_WIDTH = 1400
 
@@ -766,6 +783,7 @@ function MapLayoutContent({
   const searchParams = useSearchParams()
   const shootingUiEnabled = useShootingRequestUiEnabled()
   const mapContext = useMapContext()
+  useUserLayerStyleSync()
   /** Provider `value`는 매 렌더 새 객체 — effect deps에 `mapContext` 넣으면 visibleLayerNames만 바뀌어도 재실행됨 */
   const mapInstanceRef = mapContext?.mapInstanceRef
   const setMapPaddingLeft = mapContext?.setMapPaddingLeft
@@ -779,6 +797,10 @@ function MapLayoutContent({
   const setOccupationLedgerPanelOpen = mapContext?.setOccupationLedgerPanelOpen
   const setUseFeePanelOpen = mapContext?.setUseFeePanelOpen
   const setRoadLedgerPanelOpen = mapContext?.setRoadLedgerPanelOpen
+  const setRoadDefaultViewActive = mapContext?.setRoadDefaultViewActive
+  const setSystemDefaultLayersActive = mapContext?.setSystemDefaultLayersActive
+  const setSystemDefaultLayersKind = mapContext?.setSystemDefaultLayersKind
+  const setSystemDefaultLayersOn = mapContext?.setSystemDefaultLayersOn
   const setRoadLedgerIdentifyRow = mapContext?.setRoadLedgerIdentifyRow
   const setRoadLedgerFacilityModal = mapContext?.setRoadLedgerFacilityModal
   const setRoadNetworkSelectedId = mapContext?.setRoadNetworkSelectedId
@@ -862,15 +884,52 @@ function MapLayoutContent({
   const map3dDataOpen = openedWindows.includes(MAP_3D_DATA_OPENED_KEY)
   const riverBasicPlanOpen = openedWindows.includes(RIVER_BASIC_PLAN_OPENED_KEY)
   const roadLedgerOpen = openedWindows.includes(ROAD_LEDGER_OPENED_KEY)
-  const roadLedgerDetailOpen =
-    roadLedgerOpen && Boolean(mapContext?.roadLedgerIdentifyRow)
   const roadNetworkOpen = openedWindows.includes(ROAD_NETWORK_OPENED_KEY)
+  const systemDefaultLayersActive = useSystemDefaultLayers({
+    systemKey: systemKeyFromUrl,
+    serviceMenuKey,
+    setVisibleLayerNames,
+    setSystemDefaultLayersActive,
+    setSystemDefaultLayersKind,
+    setRoadDefaultViewActive,
+    layersOn: mapContext?.systemDefaultLayersOn ?? true,
+    setLayersOn: setSystemDefaultLayersOn,
+  })
+  const roadDefaultViewActive =
+    systemDefaultLayersActive && systemKeyFromUrl.trim() === "road"
+  useRoadDefaultNetworkPick(roadDefaultViewActive)
+
+  /** 검색바에서 기본 묶음 끄면 도로 상세·강조도 닫음 */
+  useEffect(() => {
+    if (!roadDefaultViewActive) return
+    if (mapContext?.systemDefaultLayersOn ?? true) return
+    setRoadLedgerIdentifyRow?.(null)
+    setRoadLedgerFacilityModal?.(null)
+    setRoadNetworkSelectedId?.(null)
+    setRoadNetworkOverlayRows?.([])
+  }, [
+    roadDefaultViewActive,
+    mapContext?.systemDefaultLayersOn,
+    setRoadLedgerIdentifyRow,
+    setRoadLedgerFacilityModal,
+    setRoadNetworkSelectedId,
+    setRoadNetworkOverlayRows,
+  ])
+  const roadLedgerDetailOpen =
+    Boolean(mapContext?.roadLedgerIdentifyRow) &&
+    (roadLedgerOpen || roadDefaultViewActive)
   const roadNetworkDetailOpen =
-    roadNetworkOpen && Boolean(mapContext?.roadNetworkSelectedId)
+    Boolean(mapContext?.roadNetworkSelectedId) &&
+    (roadNetworkOpen || roadDefaultViewActive)
   const roadNetworkSelectedRow =
-    mapContext?.roadNetworkRows?.find((r) => r.id === mapContext?.roadNetworkSelectedId) ?? null
+    mapContext?.roadNetworkRows?.find((r) => r.id === mapContext?.roadNetworkSelectedId) ??
+    mapContext?.roadNetworkOverlayRows?.find(
+      (r) => r.id === mapContext?.roadNetworkSelectedId
+    ) ??
+    null
   const bikeRoadOpen = openedWindows.includes(BIKE_ROAD_OPENED_KEY)
   const securityLightOpen = openedWindows.includes(SECURITY_LIGHT_OPENED_KEY)
+  const streetLightOpen = openedWindows.includes(STREET_LIGHT_OPENED_KEY)
   const safetyMapOpen = openedWindows.includes(SAFETY_MAP_OPENED_KEY)
   const safetyInfoOpen = openedWindows.includes(SAFETY_INFO_OPENED_KEY)
   const safetyWaterOpen = openedWindows.includes(SAFETY_WATER_OPENED_KEY)
@@ -1216,6 +1275,12 @@ function MapLayoutContent({
   const [securityLightSelectedKey, setSecurityLightSelectedKey] = useState<string | null>(null)
   const securityLightParsed = parseSecurityLightKey(securityLightSelectedKey)
   const securityLightDetailOpen = securityLightOpen && Boolean(securityLightParsed)
+  const [streetLightListWidth, setStreetLightListWidth] = useState(STREET_LIGHT_LIST_DEFAULT_WIDTH)
+  const [streetLightDetailWidth, setStreetLightDetailWidth] = useState(
+    STREET_LIGHT_DETAIL_DEFAULT_WIDTH
+  )
+  const [streetLightSelectedKey, setStreetLightSelectedKey] = useState<string | null>(null)
+  const streetLightDetailOpen = streetLightOpen && Boolean(streetLightSelectedKey)
   const [bikeRoadSelectedId, setBikeRoadSelectedId] = useState<string | null>(null)
   const [bikeRoadRoutes, setBikeRoadRoutes] = useState<BikeRoadRoute[]>(() => [
     ...BIKE_ROAD_MOCK_ROUTES,
@@ -1409,6 +1474,8 @@ function MapLayoutContent({
     (bikeRoadDetailOpen ? bikeRoadDetailPanelWidth : 0) +
     (securityLightOpen ? securityLightListWidth : 0) +
     (securityLightDetailOpen ? securityLightDetailWidth : 0) +
+    (streetLightOpen ? streetLightListWidth : 0) +
+    (streetLightDetailOpen ? streetLightDetailWidth : 0) +
     (buildPublicLandOpen ? buildPublicLandPanelWidth : 0) +
     (buildPublicLandDetailOpen ? buildPublicLandDetailWidth : 0) +
     (roadUseLedgerOpen ? roadUseLedgerPanelWidth : 0) +
@@ -1540,8 +1607,12 @@ function MapLayoutContent({
     bikeRoadDetailLeftPx + (bikeRoadDetailOpen ? bikeRoadDetailWidth : 0)
   const securityLightDetailLeftPx =
     securityLightListLeftPx + (securityLightOpen ? securityLightListWidth : 0)
-  const buildPublicLandPanelLeftPx =
+  const streetLightListLeftPx =
     securityLightDetailLeftPx + (securityLightDetailOpen ? securityLightDetailWidth : 0)
+  const streetLightDetailLeftPx =
+    streetLightListLeftPx + (streetLightOpen ? streetLightListWidth : 0)
+  const buildPublicLandPanelLeftPx =
+    streetLightDetailLeftPx + (streetLightDetailOpen ? streetLightDetailWidth : 0)
   const buildPublicLandDetailLeftPx =
     buildPublicLandPanelLeftPx + (buildPublicLandOpen ? buildPublicLandPanelWidth : 0)
   const roadUseLedgerPanelLeftPx =
@@ -1834,9 +1905,13 @@ function MapLayoutContent({
     setRoadLedgerPanelOpen?.(roadLedgerOpen)
   }, [setRoadLedgerPanelOpen, roadLedgerOpen])
 
+  const prevRoadNetworkOpenRef = useRef(roadNetworkOpen)
   useEffect(() => {
     setRoadNetworkPanelOpen?.(roadNetworkOpen)
-    if (!roadNetworkOpen) {
+    const wasOpen = prevRoadNetworkOpenRef.current
+    prevRoadNetworkOpenRef.current = roadNetworkOpen
+    /** 목록을 닫을 때만 정리. 기본 합쳐보기 중 false 유지 시 선택·레이어를 지우지 않음 */
+    if (!roadNetworkOpen && wasOpen) {
       setRoadNetworkSelectedId?.(null)
       setRoadNetworkOverlayRows?.([])
       setSpatialDrawRequest?.(null)
@@ -1915,12 +1990,40 @@ function MapLayoutContent({
     setSpatialFilterWkt,
   ])
 
+  const prevRoadLedgerOpenRef = useRef(roadLedgerOpen)
   useEffect(() => {
-    if (!roadLedgerOpen) {
+    const wasOpen = prevRoadLedgerOpenRef.current
+    prevRoadLedgerOpenRef.current = roadLedgerOpen
+    if (!roadLedgerOpen && wasOpen) {
       setRoadLedgerIdentifyRow?.(null)
       setRoadLedgerFacilityModal?.(null)
     }
   }, [roadLedgerOpen, setRoadLedgerIdentifyRow, setRoadLedgerFacilityModal])
+
+  /** 기본 합쳐보기 종료 시 상세·강조만 비움(레이어는 메뉴 전환·시스템 이탈 훅이 처리) */
+  const prevRoadDefaultViewRef = useRef(roadDefaultViewActive)
+  useEffect(() => {
+    const wasActive = prevRoadDefaultViewRef.current
+    prevRoadDefaultViewRef.current = roadDefaultViewActive
+    if (wasActive && !roadDefaultViewActive) {
+      if (!roadLedgerOpen) {
+        setRoadLedgerIdentifyRow?.(null)
+        setRoadLedgerFacilityModal?.(null)
+      }
+      if (!roadNetworkOpen) {
+        setRoadNetworkSelectedId?.(null)
+        setRoadNetworkOverlayRows?.([])
+      }
+    }
+  }, [
+    roadDefaultViewActive,
+    roadLedgerOpen,
+    roadNetworkOpen,
+    setRoadLedgerIdentifyRow,
+    setRoadLedgerFacilityModal,
+    setRoadNetworkSelectedId,
+    setRoadNetworkOverlayRows,
+  ])
 
   useEffect(() => {
     setRoadCctvPanelOpen?.(roadCctvOpen)
@@ -1952,8 +2055,8 @@ function MapLayoutContent({
       setRoadCctvUnderlayMode?.("traffic")
       setRoadCctvExtentWgs84?.(null)
       const id = ROAD_LEDGER_SUMMARY_LAYER_ID.toLowerCase()
-      if (!roadLedgerOpen) {
-        /** 도로대장 목록이 열려 있으면 RoadLedgerListPanel이 총괄 레이어를 관리하므로 건드리지 않음 */
+      if (!roadLedgerOpen && !roadDefaultViewActive) {
+        /** 도로대장 목록·기본 합쳐보기가 총괄 레이어를 쓰는 동안은 건드리지 않음 */
         setVisibleLayerNames?.((prev) => {
           if (!prev.has(id)) return prev
           const next = new Set(prev)
@@ -1965,6 +2068,7 @@ function MapLayoutContent({
   }, [
     roadCctvOpen,
     roadLedgerOpen,
+    roadDefaultViewActive,
     setRoadCctvOverlay,
     setRoadCctvUnderlayMode,
     setRoadCctvExtentWgs84,
@@ -1991,7 +2095,7 @@ function MapLayoutContent({
         if (prev.has(id)) return prev
         return new Set(prev).add(id)
       })
-    } else if (!roadLedgerOpen) {
+    } else if (!roadLedgerOpen && !roadDefaultViewActive) {
       setVisibleLayerNames((prev) => {
         if (!prev.has(id)) return prev
         const next = new Set(prev)
@@ -1999,7 +2103,13 @@ function MapLayoutContent({
         return next
       })
     }
-  }, [roadCctvOpen, roadCctvUnderlayMode, roadLedgerOpen, setVisibleLayerNames])
+  }, [
+    roadCctvOpen,
+    roadCctvUnderlayMode,
+    roadLedgerOpen,
+    roadDefaultViewActive,
+    setVisibleLayerNames,
+  ])
 
   const handleCloseMap3dData = () => {
     const current = new URLSearchParams(Array.from(searchParams.entries()))
@@ -2150,6 +2260,21 @@ function MapLayoutContent({
     if (systemChanged) {
       mapContext?.allLayersOffRef?.current?.()
       if (isOdorSystemKey) odorDefaultOpenedHandledRef.current = false
+      /** allLayersOff 직후 시스템 기본 레이어 다시 켬 → WMS 요청 발생 */
+      const defaultKind = resolveSystemDefaultLayersKind(systemKeyFromUrl)
+      const menuOpen = String(serviceMenuKey ?? "").trim() !== ""
+      if (defaultKind && !menuOpen && setVisibleLayerNames) {
+        setSystemDefaultLayersOn?.(true)
+        applySystemDefaultLayers(defaultKind, setVisibleLayerNames, {
+          roadNetworkSourceMode: "legacy",
+        })
+        window.setTimeout(() => {
+          if (!setVisibleLayerNames) return
+          applySystemDefaultLayers(defaultKind, setVisibleLayerNames, {
+            roadNetworkSourceMode: "legacy",
+          })
+        }, 0)
+      }
     }
     if (!isOdorSystemKey) odorDefaultOpenedHandledRef.current = false
 
@@ -2180,7 +2305,15 @@ function MapLayoutContent({
 
     router.replace(`/map?${current.toString()}`)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- system·opened·목록 기준
-  }, [systemKeyFromUrl, openedParamKey, systemListForOpened, isOdorSystemKey])
+  }, [
+    systemKeyFromUrl,
+    openedParamKey,
+    systemListForOpened,
+    isOdorSystemKey,
+    serviceMenuKey,
+    setVisibleLayerNames,
+    setSystemDefaultLayersOn,
+  ])
 
   const setOpened = (keys: string[]) => {
     updateMapUrl({ opened: keys })
@@ -2266,6 +2399,16 @@ function MapLayoutContent({
   useEffect(() => {
     if (!securityLightOpen) setSecurityLightSelectedKey(null)
   }, [securityLightOpen])
+
+  const handleCloseStreetLight = () => {
+    setStreetLightSelectedKey(null)
+    const next = openedWindows.filter((w) => w !== STREET_LIGHT_OPENED_KEY)
+    setOpened(next)
+  }
+
+  useEffect(() => {
+    if (!streetLightOpen) setStreetLightSelectedKey(null)
+  }, [streetLightOpen])
 
   const handleAddBikeRoad = () => {
     const draft = createEmptyBikeRoadRoute()
@@ -2645,17 +2788,26 @@ function MapLayoutContent({
   }, [roadUseLedgerOpen])
 
   useEffect(() => {
-    if (
-      roadNetworkOpen &&
-      mapContext?.roadNetworkSelectedId &&
-      !(mapContext.roadNetworkRows ?? []).some((r) => r.id === mapContext.roadNetworkSelectedId)
-    ) {
+    if (!mapContext?.roadNetworkSelectedId) return
+    const inRows = (mapContext.roadNetworkRows ?? []).some(
+      (r) => r.id === mapContext.roadNetworkSelectedId
+    )
+    const inOverlay = (mapContext.roadNetworkOverlayRows ?? []).some(
+      (r) => r.id === mapContext.roadNetworkSelectedId
+    )
+    if (roadNetworkOpen && !inRows) {
+      setRoadNetworkSelectedId?.(null)
+      return
+    }
+    if (roadDefaultViewActive && !inRows && !inOverlay) {
       setRoadNetworkSelectedId?.(null)
     }
   }, [
     roadNetworkOpen,
+    roadDefaultViewActive,
     mapContext?.roadNetworkSelectedId,
     mapContext?.roadNetworkRows,
+    mapContext?.roadNetworkOverlayRows,
     setRoadNetworkSelectedId,
   ])
 
@@ -3368,7 +3520,7 @@ function MapLayoutContent({
               </MapSideListPanel>
             </div>
           )}
-          {roadLedgerOpen && mapContext?.roadLedgerIdentifyRow && (
+          {roadLedgerDetailOpen && mapContext?.roadLedgerIdentifyRow && (
             <div className="pointer-events-auto shrink-0">
               <MapSideListPanel
                 width={roadLedgerDetailWidth}
@@ -3397,7 +3549,7 @@ function MapLayoutContent({
               </MapSideListPanel>
             </div>
           )}
-          {roadNetworkOpen && roadNetworkSelectedRow && (
+          {roadNetworkDetailOpen && roadNetworkSelectedRow && (
             <div className="pointer-events-auto flex h-full shrink-0 flex-col">
               <MapSideListPanel
                 width={roadNetworkDetailWidth}
@@ -3408,10 +3560,13 @@ function MapLayoutContent({
                 contentClassName="overflow-hidden" serEng="roadNetwork">
                 <RoadNetworkDetailPanel
                   row={roadNetworkSelectedRow}
-                  onClose={() => setRoadNetworkSelectedId?.(null)}
+                  onClose={() => {
+                    setRoadNetworkSelectedId?.(null)
+                    setRoadNetworkOverlayRows?.([])
+                  }}
                   overlayLeftPx={roadNetworkListLeftPx}
                   overlayWidthPx={
-                    roadNetworkListWidth +
+                    (roadNetworkOpen ? roadNetworkListWidth : 0) +
                     (roadNetworkDetailOpen ? roadNetworkDetailWidth : 0)
                   }
                 />
@@ -3542,6 +3697,43 @@ function MapLayoutContent({
                 <SecurityLightPublicDetailPanel
                   id={securityLightParsed.id}
                   onClose={() => setSecurityLightSelectedKey(null)}
+                />
+              </MapSideListPanel>
+            </div>
+          )}
+          {streetLightOpen && (
+            <div className="pointer-events-auto flex h-full shrink-0 flex-col">
+              <MapSideListPanel
+                width={streetLightListWidth}
+                minWidth={STREET_LIGHT_LIST_MIN_WIDTH}
+                maxWidth={STREET_LIGHT_LIST_MAX_WIDTH}
+                leftOffsetPx={streetLightListLeftPx}
+                onWidthChange={setStreetLightListWidth}
+                contentClassName="overflow-hidden"
+                serEng="streetLight"
+              >
+                <StreetLightListPanel
+                  onClose={handleCloseStreetLight}
+                  selectedKey={streetLightSelectedKey}
+                  onSelectKey={setStreetLightSelectedKey}
+                />
+              </MapSideListPanel>
+            </div>
+          )}
+          {streetLightDetailOpen && (
+            <div className="pointer-events-auto flex h-full shrink-0 flex-col">
+              <MapSideListPanel
+                width={streetLightDetailWidth}
+                minWidth={STREET_LIGHT_DETAIL_MIN_WIDTH}
+                maxWidth={STREET_LIGHT_DETAIL_MAX_WIDTH}
+                leftOffsetPx={streetLightDetailLeftPx}
+                onWidthChange={setStreetLightDetailWidth}
+                contentClassName="overflow-hidden"
+                serEng="streetLight"
+              >
+                <StreetLightDetailPanel
+                  id={streetLightSelectedKey ?? ""}
+                  onClose={() => setStreetLightSelectedKey(null)}
                 />
               </MapSideListPanel>
             </div>
