@@ -2,25 +2,48 @@ import * as XLSX from 'xlsx-js-style';
 import { WIMS_GOJIKIND, type WimsHistoryRow, type WimsListQuery } from '@/lib/wimsTypes';
 import { selectHistory } from '@/service/wimsService';
 
-const COLUMNS: { key: keyof WimsHistoryRow; label: string; right?: boolean; wide?: boolean }[] = [
-  { key: 'ymCustNo', label: '수용가 검침일련번호', wide: true },
-  { key: 'gojikind', label: '종류' },
-  { key: 'meterYm', label: '검침년월' },
-  { key: 'meterMonth', label: '검침월' },
-  { key: 'meterDay', label: '검침일' },
+/** v6 WimsController EXCEL_COLUMNS 순서·라벨 */
+const COLUMNS: {
+  key: keyof WimsHistoryRow;
+  label: string;
+  right?: boolean;
+  wide?: boolean;
+}[] = [
+  { key: 'gojikind', label: '고지종류' },
   { key: 'nabgiDate', label: '납기마감일' },
+  { key: 'ymCustNo', label: '수용가 검침일련번호', wide: true },
+  { key: 'meterYm', label: '검침년월' },
+  { key: 'meterDay', label: '검침일' },
+  { key: 'nowgumDate', label: '당월검침일' },
   { key: 'customerNo', label: '수용가번호' },
   { key: 'meterNo', label: '계량기번호' },
+  { key: 'dongcode', label: '동코드' },
   { key: 'admDong', label: '행정동' },
-  { key: 'areaCd', label: '구역' },
+  { key: 'suname', label: '수용가성명' },
+  { key: 'suytelno', label: '전화번호' },
   { key: 'lostnoAddr', label: '지번주소', wide: true },
   { key: 'roadAddr', label: '도로명주소', wide: true },
-  { key: 'suname', label: '성명' },
-  { key: 'induty', label: '업종' },
-  { key: 'diam', label: '구경', right: true },
+  { key: 'befgumchim', label: '전월지침', right: true },
+  { key: 'nowgumchim', label: '당월지침', right: true },
   { key: 'useQty', label: '사용량', right: true },
+  { key: 'jojQty', label: '조정량', right: true },
   { key: 'freeQty', label: '상수도 사용료', right: true },
-  { key: 'delYn', label: '상태' },
+  { key: 'hfreeQty', label: '하수도 사용료', right: true },
+  { key: 'wfreeQty', label: '물이용부담금 사용료', right: true },
+  { key: 'gafreeQty', label: '상수도 가산금', right: true },
+  { key: 'hgafreeQty', label: '하수도 가산금', right: true },
+  { key: 'wgafreeQty', label: '물이용부담금 가산금', right: true },
+  { key: 'totalQty', label: '총사용료', right: true },
+  { key: 'supcode', label: '업종코드' },
+  { key: 'induty', label: '업종' },
+  { key: 'sgucode', label: '구경코드' },
+  { key: 'diam', label: '구경', right: true },
+  { key: 'areaCd', label: '구역(대블록)코드' },
+  { key: 'blockName', label: '대블록' },
+  { key: 'areaCd2', label: '구역(소블록)코드' },
+  { key: 'blockName2', label: '소블록' },
+  { key: 'jocode', label: '부과코드' },
+  { key: 'delYn', label: '삭제여부' },
 ];
 
 function asNumber(value: string): number | string {
