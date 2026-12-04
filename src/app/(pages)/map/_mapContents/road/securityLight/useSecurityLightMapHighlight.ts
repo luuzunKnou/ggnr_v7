@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Feature from 'ol/Feature';
 import Point from 'ol/geom/Point';
 import VectorLayer from 'ol/layer/Vector';
@@ -10,11 +10,18 @@ import type { Map as OlMap } from 'ol';
 import type { MapBrowserEvent } from 'ol';
 import { unByKey } from 'ol/Observable';
 import {
+  createDataQuerySelectionRowHighlightStyle,
+  DATA_QUERY_SELECTION_PULSE_STEP,
+} from '@/lib/mapDataQueryMapHighlight';
+import { scheduleAnimateMapToCenter3857 } from '../../../_mapComponents/config/mapAutoNavigation';
+import {
   lonLatTo3857,
   type SecurityLightListItem,
 } from './securityLightTypes';
 
 const LAYER_KEY = 'securityLightHighlight';
+/** 선택 1건 레이더 펄스 — 전체 점 레이어(55) 바로 위 */
+const SELECTION_LAYER_KEY = 'securityLightSelection';
 /** 포인터 근접만 — 너무 넓으면 먼 점까지 목록에 섞임 */
 const HIT_RADIUS_MAX_PX = 22;
 const HIT_RADIUS_MIN_PX = 12;
@@ -110,6 +117,59 @@ export function useSecurityLightMapHighlight(
   onMapHitsRef.current = onMapHits;
   const itemsByKeyRef = useRef(new Map<string, SecurityLightListItem>());
   itemsByKeyRef.current = new Map(items.map((it) => [it.key, it]));
+  const selectionSourceRef = useRef<VectorSource | null>(null);
+  const pulsePhaseRef = useRef(0);
+  const [radarActive, setRadarActive] = useState(false);
+
+  // 레이더 펄스 애니메이션 (데이터조회 선택 강조와 동일)
+  useEffect(() => {
+    if (!radarActive) return;
+    let rafId: number;
+    const loop = () => {
+      pulsePhaseRef.current += DATA_QUERY_SELECTION_PULSE_STEP;
+      selectionSourceRef.current?.changed();
+      rafId = requestAnimationFrame(loop);
+    };
+    rafId = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(rafId);
+  }, [radarActive]);
+
+  // 선택 강조 전용 레이어
+  useEffect(() => {
+    if (!map) return;
+    const source = new VectorSource();
+    selectionSourceRef.current = source;
+    const selectionLayer = new VectorLayer({
+      source,
+      zIndex: 56,
+      style: createDataQuerySelectionRowHighlightStyle(() => pulsePhaseRef.current),
+      properties: { [SELECTION_LAYER_KEY]: true },
+    });
+    map.addLayer(selectionLayer);
+    return () => {
+      map.removeLayer(selectionLayer);
+      selectionSourceRef.current = null;
+      setRadarActive(false);
+    };
+  }, [map]);
+
+  // 선택 건 레이더 표시
+  useEffect(() => {
+    const source = selectionSourceRef.current;
+    if (!source) return;
+    source.clear();
+    setRadarActive(false);
+    if (!selectedKey) return;
+    const item = items.find((it) => it.key === selectedKey);
+    if (!item || item.lon == null || item.lat == null) return;
+    if (!Number.isFinite(item.lon) || !Number.isFinite(item.lat)) return;
+    const feature = new Feature({
+      geometry: new Point(lonLatTo3857(item.lon, item.lat)),
+    });
+    feature.set('isRadarPoint', true);
+    source.addFeature(feature);
+    setRadarActive(true);
+  }, [map, items, selectedKey]);
 
   useEffect(() => {
     if (!map) return;
@@ -209,17 +269,22 @@ export function useSecurityLightMapHighlight(
 export function flyToSecurityLight(
   map: OlMap | null | undefined,
   item: Pick<SecurityLightListItem, 'lon' | 'lat'> | null,
-  options?: { minZoom?: number; duration?: number }
+  options?: {
+    minZoom?: number;
+    duration?: number;
+    /** 좌측 목록·상세 패널 폭을 뷰 패딩에 반영 (없으면 패널에 가려질 수 있음) */
+    applyMapViewPadding?: () => void;
+  }
 ) {
   if (!map || !item || item.lon == null || item.lat == null) return;
   if (!Number.isFinite(item.lon) || !Number.isFinite(item.lat)) return;
   const minZoom = options?.minZoom ?? 17;
-  const duration = options?.duration ?? 250;
+  const duration = options?.duration ?? 400;
   const center = lonLatTo3857(item.lon, item.lat);
   const current = map.getView().getZoom() ?? minZoom;
-  map.getView().animate({
-    center,
-    zoom: Math.max(current, minZoom),
+  // 선택 시 상세 패널이 열려 패딩이 바뀌므로 렌더 반영 후 패딩 적용 → 이동
+  scheduleAnimateMapToCenter3857(map, center, Math.max(current, minZoom), {
     duration,
+    applyMapViewPadding: options?.applyMapViewPadding,
   });
 }

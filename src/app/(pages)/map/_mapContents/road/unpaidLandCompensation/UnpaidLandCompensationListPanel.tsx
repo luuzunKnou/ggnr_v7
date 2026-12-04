@@ -81,11 +81,25 @@ type EditTarget = {
   roadType?: UnpaidLandRoadType;
 };
 
+/** 삭제할 행 — 소유자 행 또는 부대비용(수수료) 행 */
+type RowDeleteTarget =
+  | { kind: "owner"; parcelId: string; ownerId: string }
+  | { kind: "fee"; parcelId: string; expenseSetId: string; itemIndex: number };
+
 type RowContextMenu = {
   x: number;
   y: number;
   parcelId: string;
 };
+
+function sameDeleteTarget(a: RowDeleteTarget | null, b: RowDeleteTarget): boolean {
+  if (!a || a.kind !== b.kind) return false;
+  if (a.kind === "owner" && b.kind === "owner") return a.ownerId === b.ownerId;
+  if (a.kind === "fee" && b.kind === "fee") {
+    return a.expenseSetId === b.expenseSetId && a.itemIndex === b.itemIndex;
+  }
+  return false;
+}
 
 function emptyRoadSum(): RoadTypeSum {
   return { parcels: 0, area: 0, amount: 0 };
@@ -152,13 +166,14 @@ function formatSeqList(seqs: number[]): string {
       prev = cur;
       continue;
     }
-    parts.push(start === prev ? String(start) : `${start}~${prev}`);
+    if (prev - start >= 2) parts.push(`${start}~${prev}`);
+    else for (let n = start; n <= prev; n++) parts.push(String(n));
     if (cur != null) {
       start = cur;
       prev = cur;
     }
   }
-  return parts.join("·");
+  return parts.join(", ");
 }
 
 const EXPENSE_GROUP_ROW = [
@@ -290,6 +305,8 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
   const [newYearDraft, setNewYearDraft] = useState("");
   const [edit, setEdit] = useState<EditTarget | null>(null);
   const [rowMenu, setRowMenu] = useState<RowContextMenu | null>(null);
+  /** 마지막으로 클릭·우클릭한 행 — Delete 키로 지울 대상 */
+  const [activeRow, setActiveRow] = useState<RowDeleteTarget | null>(null);
   /** 부대비용 묶음용 필지 체크 */
   const [checkedParcelIds, setCheckedParcelIds] = useState<string[]>([]);
   const [expenseError, setExpenseError] = useState<string | null>(null);
@@ -573,16 +590,50 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
     setEdit(null);
   };
 
-  const openRowMenu = (e: ReactMouseEvent, parcelId: string) => {
+  const openRowMenu = (
+    e: ReactMouseEvent,
+    parcelId: string,
+    deleteTarget?: RowDeleteTarget
+  ) => {
     e.preventDefault();
     e.stopPropagation();
     selectParcel(parcelId);
+    setActiveRow(deleteTarget ?? null);
     const pad = 8;
     const menuW = 160;
     const menuH = 120;
     const x = Math.min(e.clientX, window.innerWidth - menuW - pad);
     const y = Math.min(e.clientY, window.innerHeight - menuH - pad);
     setRowMenu({ x: Math.max(pad, x), y: Math.max(pad, y), parcelId });
+  };
+
+  /** 소유자 행·수수료 행 삭제 (휴지통 버튼·우클릭 메뉴·Delete 키 공통) */
+  const deleteRow = (target: RowDeleteTarget) => {
+    if (target.kind === "owner") {
+      if (selectedParcelId === target.parcelId) clearLocate();
+      deleteOwner(target.ownerId);
+    } else {
+      deleteExpenseItem(target.expenseSetId, target.itemIndex);
+    }
+    setEdit(null);
+    setActiveRow(null);
+    setRowMenu(null);
+  };
+
+  /** 입력 중이 아닐 때 Delete 키로 마지막 클릭한 행 삭제 */
+  const handlePanelKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Delete" || !activeRow || edit) return;
+    const el = e.target as HTMLElement;
+    if (
+      el.tagName === "INPUT" ||
+      el.tagName === "TEXTAREA" ||
+      el.tagName === "SELECT" ||
+      el.isContentEditable
+    ) {
+      return;
+    }
+    e.preventDefault();
+    deleteRow(activeRow);
   };
 
   const handleAddParcelBelow = (afterParcelId: string | null) => {
@@ -625,7 +676,11 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
+    <div
+      className="flex h-full min-h-0 flex-col bg-background outline-none"
+      tabIndex={-1}
+      onKeyDown={handlePanelKeyDown}
+    >
       <div className="flex shrink-0 items-center gap-2 border-b border-border px-2.5 py-2">
         <span className="standard-panel-title min-w-0 flex-1 truncate">
           미지급용지
@@ -952,12 +1007,14 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
                   };
                   const multi = line.memberSeqs.length > 1;
                   const seqHint = multi
-                    ? `연번 ${formatSeqList(line.memberSeqs)}${
-                        line.contiguous
-                          ? ""
-                          : " · 비연속"
-                      } (${line.memberSeqs.length}필지)`
+                    ? `연번 ${formatSeqList(line.memberSeqs)}에 대한 수수료`
                     : "";
+                  const feeDeleteTarget: RowDeleteTarget = {
+                    kind: "fee",
+                    parcelId: line.parcelId,
+                    expenseSetId: line.expenseSetId,
+                    itemIndex: line.itemIndex,
+                  };
                   return (
                     <tr
                       key={line.key}
@@ -966,23 +1023,25 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
                         multi
                           ? EXPENSE_GROUP_FEE[line.groupTone % 4]
                           : "bg-muted/30",
-                        selectedParcelId === line.parcelId && "bg-primary/10"
+                        selectedParcelId === line.parcelId && "bg-primary/10",
+                        sameDeleteTarget(activeRow, feeDeleteTarget) &&
+                          "ring-1 ring-inset ring-primary/60"
                       )}
                       title={seqHint || undefined}
                       onClick={() => {
+                        setActiveRow(feeDeleteTarget);
                         if (selectedParcelId === line.parcelId) clearLocate();
                         else selectParcel(line.parcelId);
                       }}
-                      onContextMenu={(e) => openRowMenu(e, line.parcelId)}
+                      onContextMenu={(e) =>
+                        openRowMenu(e, line.parcelId, feeDeleteTarget)
+                      }
                     >
                       <td className="px-0.5 py-1.5" />
                       <td className="px-2 py-1.5" />
-                      <td className="px-2 py-1.5 text-center align-middle text-[10px] text-muted-foreground">
-                        {multi ? "묶" : ""}
-                      </td>
                       <td
                         className="px-2 py-1.5 align-middle text-[10px] text-muted-foreground"
-                        colSpan={4}
+                        colSpan={5}
                       >
                         {seqHint}
                       </td>
@@ -1025,10 +1084,7 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
                           type="button"
                           className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-rose-50 hover:text-rose-600"
                           title="부대비용 행 삭제"
-                          onClick={() => {
-                            deleteExpenseItem(line.expenseSetId, line.itemIndex);
-                            setEdit(null);
-                          }}
+                          onClick={() => deleteRow(feeDeleteTarget)}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -1152,7 +1208,13 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
                   );
                 };
 
+                const ownerDeleteTarget: RowDeleteTarget = {
+                  kind: "owner",
+                  parcelId: line.parcelId,
+                  ownerId: line.owner.id,
+                };
                 const goMap = () => {
+                  setActiveRow(ownerDeleteTarget);
                   if (selectedParcelId === line.parcelId) {
                     clearLocate();
                     return;
@@ -1179,10 +1241,14 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
                       "cursor-pointer border-b border-border text-foreground hover:bg-muted/40",
                       groupToneClass,
                       selected && "bg-primary/10",
-                      checked && "bg-amber-50/80"
+                      checked && "bg-amber-50/80",
+                      sameDeleteTarget(activeRow, ownerDeleteTarget) &&
+                        "ring-1 ring-inset ring-primary/60"
                     )}
                     onClick={goMap}
-                    onContextMenu={(e) => openRowMenu(e, line.parcelId)}
+                    onContextMenu={(e) =>
+                      openRowMenu(e, line.parcelId, ownerDeleteTarget)
+                    }
                     title={
                       inExpenseGroup
                         ? `부대비용 묶음 ${line.expenseGroupSize}필지 · 클릭=선택·지도(다시=해제)`
@@ -1220,17 +1286,7 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
                     )}
                     <td className="px-2 py-1.5 text-center tabular-nums align-middle whitespace-nowrap">
                       {line.showParcelMeta ? (
-                        <span className="inline-flex items-center gap-0.5">
-                          {line.seq}
-                          {inExpenseGroup ? (
-                            <span
-                              className="rounded bg-foreground/10 px-0.5 text-[9px] font-medium text-muted-foreground"
-                              title={`부대비용 묶음 ${line.expenseGroupSize}필지`}
-                            >
-                              묶
-                            </span>
-                          ) : null}
-                        </span>
+                        line.seq
                       ) : (
                         ""
                       )}
@@ -1322,11 +1378,7 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
                         type="button"
                         className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-rose-50 hover:text-rose-600"
                         title="소유자 행 삭제"
-                        onClick={() => {
-                          if (selectedParcelId === line.parcelId) clearLocate();
-                          deleteOwner(line.owner.id);
-                          setEdit(null);
-                        }}
+                        onClick={() => deleteRow(ownerDeleteTarget)}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>

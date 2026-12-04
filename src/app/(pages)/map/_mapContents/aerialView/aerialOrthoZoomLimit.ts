@@ -1,8 +1,7 @@
 /** 드론영상 표시 줌 제한 — 타일만 캡하고 View 줌은 유지(overzoom) */
-import { VWORLD_MAX_ZOOM_INDEX } from '../../_mapComponents/layerFactory/backgroundLayerFactory';
 
-/** 제한 OFF일 때 타일 최대 줌(변환·기존과 동일) */
-export const AERIAL_ORTHO_TILE_FULL_MAX_ZOOM = VWORLD_MAX_ZOOM_INDEX;
+/** 제한 OFF일 때 타일 최대 줌 — 드론영상 변환 타일은 23레벨까지 제공(배경지도 VWorld 최대 줌과 별개) */
+export const AERIAL_ORTHO_TILE_FULL_MAX_ZOOM = 23;
 
 /** 제한 ON일 때 타일 최대 줌 — 그 위는 이 줌을 확대만 */
 export const AERIAL_ORTHO_TILE_LIMIT_MAX_ZOOM = 16;

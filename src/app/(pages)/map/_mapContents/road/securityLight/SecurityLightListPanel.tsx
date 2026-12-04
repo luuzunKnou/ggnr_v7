@@ -128,13 +128,18 @@ export function SecurityLightListPanel({
     onSelectKey(null);
   }, [filtered, selectedKey, onSelectKey]);
 
+  const applyMapViewPaddingRef = mapContext?.applyMapViewPaddingRef;
+  const applyMapViewPadding = useCallback(() => {
+    applyMapViewPaddingRef?.current?.();
+  }, [applyMapViewPaddingRef]);
+
   const applyHit = useCallback(
     (key: string, flyOpts?: { minZoom?: number; duration?: number }) => {
       onSelectKey(key);
       const hit = filtered.find((r) => r.key === key) ?? null;
-      flyToSecurityLight(map, hit, flyOpts);
+      flyToSecurityLight(map, hit, { ...flyOpts, applyMapViewPadding });
     },
-    [filtered, map, onSelectKey]
+    [filtered, map, onSelectKey, applyMapViewPadding]
   );
 
   useSecurityLightMapHighlight(map, filtered, selectedKey, {
@@ -154,7 +159,7 @@ export function SecurityLightListPanel({
   const handleSelect = (row: SecurityLightListItem) => {
     clearMapHitPopup();
     onSelectKey(row.key);
-    flyToSecurityLight(map, row);
+    flyToSecurityLight(map, row, { applyMapViewPadding });
   };
 
   const handlePopupSelect = (key: string) => {
