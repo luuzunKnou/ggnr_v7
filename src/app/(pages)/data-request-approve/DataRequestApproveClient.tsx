@@ -125,7 +125,7 @@ function formatAcceptUser(raw: string | null | undefined): string {
   return s
 }
 
-/** 승인상태 칩 — 거부=빨강, 대기=회색, 승인·자동승인=파랑 (standard-status-badge) */
+/** 승인상태 칩 — 반려=빨강, 대기=회색, 승인·자동승인=파랑 (standard-status-badge) */
 function AcceptStatusChip({
   accept,
   acceptLabel,
@@ -355,7 +355,7 @@ export function DataRequestApproveClient({ embedded = false }: Props) {
           const emptyAuthor = nextList.filter((g) => !String(g.authorLabel ?? '').trim())
           const payload = {
             sessionId: '137ab9',
-            runId: 'qc2',
+            runId: 'post-fix',
             hypothesisId: 'H3-H4',
             location: 'DataRequestApproveClient.tsx:load',
             message: 'client list labels',

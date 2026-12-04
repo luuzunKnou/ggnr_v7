@@ -14,7 +14,7 @@ function agentQcLog(
 ) {
   const payload = {
     sessionId: '137ab9',
-    runId: 'qc2',
+    runId: 'post-fix',
     hypothesisId,
     location,
     message,
@@ -301,7 +301,7 @@ function acceptLabel(accept: string, author: string): string {
   const auth = String(author ?? '').trim();
   if (!auth) return '자동승인';
   if (a === DRF_ACCEPT_P) return '대기중';
-  if (a === DRF_ACCEPT_N) return '거부';
+  if (a === DRF_ACCEPT_N) return '반려';
   if (a === DRF_ACCEPT_Y) return '승인';
   return a || '-';
 }
@@ -310,6 +310,8 @@ function authorLabel(author: string): string {
   const a = String(author ?? '').trim();
   if (a === 'team') return '사용자별';
   if (a === 'admin') return '관리자';
+  // 자동승인·서약없음 — 권한 분류 빈칸('-') 방지
+  if (!a) return '자동승인';
   return '';
 }
 
@@ -349,7 +351,7 @@ function aggregateGroupAccept(
   const anyN = accepts.some((a) => a === DRF_ACCEPT_N);
   const allY = accepts.every((a) => a === DRF_ACCEPT_Y);
   const fileAccept = anyN ? DRF_ACCEPT_N : allY ? DRF_ACCEPT_Y : DRF_ACCEPT_P;
-  const acceptLabel = anyN ? '거부' : allY ? '승인' : '대기중';
+  const acceptLabel = anyN ? '반려' : allY ? '승인' : '대기중';
 
   const names: string[] = [];
   const seen = new Set<string>();
@@ -1625,28 +1627,49 @@ function canFilterByUserRole(user: SessionUser): boolean {
 }
 
 /**
- * 통합 목록 가시성: 요청 목록 ∪ 승인자가 볼 수 있는 건
+ * 통합 목록 SQL 가시성 (1차).
  * - 전체 조회자: 제한 없음
- * - 일반: 본인
  * - 팀장: 본인 + 동일부서 + 승인주체 team
+ * - 일반: 본인 + 사용자별(team) — 이후 그룹 단계에서
+ *   «본인 요청 ∪ 본인 지정(auth_detail) 건»만 남김
  */
 function visibilityForMergedList(user: SessionUser) {
   if (isFullViewer(user)) return null;
+  const own = eq(dataRequestFile.fileUserId, user.usrId);
+  const teamAuth = eq(dataRequestFile.fileAcceptAuthor, DRF_AUTHOR_TEAM);
   if (!user.isManager) {
-    return eq(dataRequestFile.fileUserId, user.usrId);
+    // team까지 가져온 뒤 listDataRequests에서 지정 건만 필터
+    return or(own, teamAuth);
   }
-  const parts = [eq(dataRequestFile.fileUserId, user.usrId)];
+  const parts = [own, teamAuth];
   if (user.ugName) {
     parts.push(eq(dataRequestFile.fileUgName, user.ugName));
   }
-  parts.push(eq(dataRequestFile.fileAcceptAuthor, DRF_AUTHOR_TEAM));
   return or(...parts);
+}
+
+/** 지정 일반 사용자: 본인 요청 또는 본인이 auth_detail에 있는 사용자별 건만 */
+function isOwnOrAssignedGroup(
+  user: SessionUser,
+  group: {
+    fileUserId?: string | null;
+    fileList?: Array<{
+      fileAcceptAuthor?: string | null;
+      fileLayer?: string | null;
+    }>;
+  },
+  authDetailForAct?: Map<string, string[] | null>
+): boolean {
+  if (String(group.fileUserId ?? '').trim() === user.usrId) return true;
+  return (group.fileList ?? []).some((f) => canActOnRow(user, f, authDetailForAct));
 }
 
 /**
  * 승인·알림 가능 여부.
- * 관리자·개발자·슈퍼는 auth_detail과 무관하게 통과.
- * 팀장은 team 건만, auth_detail이 있으면 본인 usr_id 포함 시에만.
+ * 관리자·개발자·슈퍼: 승인주체·auth_detail 무관.
+ * 사용자별(team): auth_detail에 본인 usr_id가 있으면 팀장 여부 무관 통과.
+ * auth_detail 비어 있으면 관리자(admin)와 동일 — 특권 계정만.
+ * 관리자(admin) 승인주체: 특권 계정만.
  */
 function canActOnRow(
   user: SessionUser,
@@ -1662,39 +1685,52 @@ function canActOnRow(
     return true;
   }
   const auth = String(row.fileAcceptAuthor ?? '').trim();
-  if (!(user.isManager && auth === DRF_AUTHOR_TEAM)) {
+  if (auth === DRF_AUTHOR_ADMIN) {
     // #region agent log
-    if (auth === DRF_AUTHOR_TEAM) {
-      agentQcLog('H1', 'dataRequestService.ts:canActOnRow', 'team blocked: not manager or wrong auth', {
-        usrId: user.usrId,
-        isManager: user.isManager,
-        ugName: user.ugName,
-        auth,
-        layer: String(row.fileLayer ?? ''),
-      });
-    }
+    agentQcLog('H1', 'dataRequestService.ts:canActOnRow', 'admin author blocked for non-privileged', {
+      usrId: user.usrId,
+      isManager: user.isManager,
+      ugName: user.ugName,
+      auth,
+      layer: String(row.fileLayer ?? ''),
+    });
     // #endregion
     return false;
   }
-  // auth_detail null/[] → 레거시(모든 팀장). 목록이 없으면 레거시.
-  if (!authDetailByLayer) return true;
+  if (auth !== DRF_AUTHOR_TEAM) {
+    return false;
+  }
+  // 지정 없음 → 관리자와 동일(특권만). 여기까지 온 비특권은 불가
+  if (!authDetailByLayer) {
+    return false;
+  }
   const layerKey = String(row.fileLayer ?? '')
     .trim()
     .toLowerCase();
-  if (!layerKey) return true;
+  if (!layerKey) {
+    return false;
+  }
   const detail = authDetailByLayer.get(layerKey);
-  if (detail == null || detail.length === 0) return true;
+  if (detail == null || detail.length === 0) {
+    // #region agent log
+    agentQcLog('H1', 'dataRequestService.ts:canActOnRow', 'team empty detail → admin-like', {
+      usrId: user.usrId,
+      isManager: user.isManager,
+      layer: layerKey,
+    });
+    // #endregion
+    return false;
+  }
   const uid = String(user.usrId ?? '').trim();
   const ok = Boolean(uid && detail.includes(uid));
   // #region agent log
-  if (!ok) {
-    agentQcLog('H5', 'dataRequestService.ts:canActOnRow', 'team blocked: not in auth_detail', {
-      usrId: uid,
-      layer: layerKey,
-      detailLen: detail.length,
-      detailSample: detail.slice(0, 5),
-    });
-  }
+  agentQcLog('H1', 'dataRequestService.ts:canActOnRow', 'team detail membership', {
+    usrId: uid,
+    isManager: user.isManager,
+    layer: layerKey,
+    detailLen: detail.length,
+    inDetail: ok,
+  });
   // #endregion
   return ok;
 }
@@ -1843,7 +1879,8 @@ export async function listDataRequestNotifications(params?: {
   const items: DataRequestNotifCandidate[] = [];
 
   try {
-    if (canApproveRole(user)) {
+    // 특권·팀장·사용자별 지정 사용자(일반 포함) — canActOnRow로 걸러냄
+    {
       const pendingRows = await db
         .select()
         .from(dataRequestFile)
@@ -2121,9 +2158,15 @@ export async function listDataRequests(params: ListParams = {}) {
     };
   });
 
+  // 일반(비팀장·비특권): 본인 요청 + 본인에게 지정된 사용자별 건만
+  const scopedGroups =
+    isFullViewer(user) || user.isManager
+      ? groups
+      : groups.filter((g) => isOwnOrAssignedGroup(user, g, authDetailForAct));
+
   const filteredGroups = !fileAccept
-    ? groups
-    : groups.filter((g) => {
+    ? scopedGroups
+    : scopedGroups.filter((g) => {
         if (fileAccept === 'AUTO') {
           return (
             g.acceptLabel === '자동승인' ||
@@ -2593,9 +2636,7 @@ export async function approveDataRequest(params: {
 }) {
   const user = await resolveSessionUser();
   if (!user) return { success: false as const, error: 'Unauthorized' };
-  if (!canApproveRole(user)) {
-    return { success: false as const, error: '승인 권한이 없습니다.' };
-  }
+  // 특권·팀장·사용자별 지정 사용자 — 실제 처리 가능 여부는 canActOnRow(actionable)로 판정
 
   const fileGroupKey = Number(params.fileGroupKey);
   if (!Number.isFinite(fileGroupKey) || fileGroupKey <= 0) {
@@ -2743,7 +2784,7 @@ export async function resolveDownloadZip(params: {
     const anyRejected = rows.some((r) => r.fileAccept === DRF_ACCEPT_N);
     return {
       success: false,
-      error: anyRejected ? '승인 절차가 거부되었습니다.' : '승인 절차가 대기중입니다.',
+      error: anyRejected ? '승인 절차가 반려되었습니다.' : '승인 절차가 대기중입니다.',
       status: 403,
     };
   }
