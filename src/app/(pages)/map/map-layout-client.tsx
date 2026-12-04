@@ -245,15 +245,14 @@ import {
   SmallPublicFacShell,
 } from "./_mapContents/rdc/smallPublicFac/SmallPublicFac.shell"
 import {
+  SMALL_PUBLIC_BUDGET_OPENED_KEY,
   SMALL_PUBLIC_CANDIDATE_OPENED_KEY,
   SMALL_PUBLIC_INSPECTION_OPENED_KEY,
   SMALL_PUBLIC_PLAN_OPENED_KEY,
-  SMALL_PUBLIC_BUDGET_OPENED_KEY,
 } from "./_mapContents/smallPublic/smallPublicConfig"
 import { SmallPublicCandidateShell } from "./_mapContents/smallPublic/candidate/SmallPublicCandidate.shell"
 import { SmallPublicInspectionShell } from "./_mapContents/smallPublic/inspection/SmallPublicInspection.shell"
 import { SmallPublicPlanShell } from "./_mapContents/smallPublic/plan/SmallPublicPlan.shell"
-import { SmallPublicBudgetShell } from "./_mapContents/smallPublic/budget/SmallPublicBudget.shell"
 import {
   WORKS_REGISTER_OPENED_KEY,
   WorksRegisterShell,
@@ -264,19 +263,33 @@ import {
 import { OdorAlertShell } from "./_mapContents/odorAlert/OdorAlert.shell"
 import { OdorAlertPopupHost } from "./_mapContents/odorAlert/OdorAlertPopupHost"
 import {
-  ODOR_DASHBOARD_OPENED_KEY,
-} from "./_mapContents/odorDashboard/odorDashboardConfig"
-import { OdorDashboardShell } from "./_mapContents/odorDashboard/OdorDashboard.shell"
+  ODOR_DASHBOARD2_OPENED_KEY,
+} from "./_mapContents/odorDashboard2/odorDashboard2Config"
+import { OdorDashboard2Shell } from "./_mapContents/odorDashboard2/OdorDashboard2.shell"
 import {
   ODOR_ALERT_VIEW2_OPENED_KEY,
 } from "./_mapContents/odorAlertView2/odorAlertView2Config"
 import { OdorAlertView2Shell } from "./_mapContents/odorAlertView2/OdorAlertView2.shell"
+import { OdorAdminV2Host } from "./_mapContents/odorAdminV2/OdorAdminV2Host"
+import {
+  applyOdorSystemDefaultOpened,
+  ODOR_SYSTEM_KEYS,
+} from "@/lib/odorSystemDefaultOpened"
+import {
+  ODOR_REPORT_VIEW_OPENED_KEY,
+} from "./_mapContents/odorReportView/odorReportViewMapConfig"
+import { OdorReportViewShell } from "./_mapContents/odorReportView/OdorReportView.shell"
+import {
+  ODOR_SYSTEM_STATUS_OPENED_KEY,
+} from "./_mapContents/odorSystemStatus/odorSystemStatusConfig"
+import { OdorSystemStatusShell } from "./_mapContents/odorSystemStatus/OdorSystemStatus.shell"
 import { FmsLinkageListPanel } from "./_mapContents/fmsLinkage/FmsLinkageListPanel"
 import { FmsLinkageDetailPanel } from "./_mapContents/fmsLinkage/FmsLinkageDetailPanel"
 import { isFmsOpenedToken } from "@/lib/fmsLinkage/fmsBinding"
 import {
   UserAccountProtoPanel,
 } from "./_mapContents/prototypes/UserAccountProtoPanel"
+import { SystemFeedbackModal } from "./_mapContents/systemFeedback/SystemFeedbackModal"
 // import { PROTO_LEDGERS, type ProtoLedgerRow } from "./_mapContents/prototypes/dummyData"
 // import { flyToProtoLedger } from "./_mapContents/prototypes/protoMapNavigation"
 import { ROAD_LEDGER_SUMMARY_LAYER_ID } from "./_mapContents/road/roadLedger/roadLedgerDocLayerMap"
@@ -299,6 +312,9 @@ import {
   writeLastMapSystemKey,
 } from "./_mapComponents/hooks/useMapStatePersist"
 import { call } from "@/lib/api"
+import { dataRequestNavHref, withBasePathNav } from "@/lib/basePath"
+import { useSystemAccessGate } from "@/hooks/useSystemAccessGate"
+import { ResourceAccessDeniedDialog } from "@/app/(pages)/_components/AccessRequest"
 import { MapSidebar } from "./_mapComponents/map-sidebar"
 import { MapSearchBar } from "./_mapComponents/map-search-bar"
 import { MapContextProvider, useMapContext } from "./_mapComponents/MapContext"
@@ -315,6 +331,19 @@ import {
   USER_DATA_UPLOAD_PANEL_MAX_WIDTH,
   USER_DATA_UPLOAD_PANEL_MIN_WIDTH,
 } from "./_mapContents/userDataUpload/userDataUploadConfig"
+import { MyMapListPanel } from "./_mapContents/myMap/MyMapListPanel"
+import { MyMapCreatePanel } from "./_mapContents/myMap/MyMapCreatePanel"
+import { MyMapDetailPanel } from "./_mapContents/myMap/MyMapDetailPanel"
+import {
+  MY_MAP_DETAIL_DEFAULT_WIDTH,
+  MY_MAP_DETAIL_MAX_WIDTH,
+  MY_MAP_DETAIL_MIN_WIDTH,
+  MY_MAP_OPENED_KEY,
+  MY_MAP_PANEL_DEFAULT_WIDTH,
+  MY_MAP_PANEL_MAX_WIDTH,
+  MY_MAP_PANEL_MIN_WIDTH,
+  matchMyMapDropFiles,
+} from "./_mapContents/myMap/myMapConfig"
 import { DrawingDisplayControl } from "./_mapContents/drawingDisplay/DrawingDisplayControl"
 import {
   DRAWING_DISPLAY_OPENED_KEY,
@@ -978,9 +1007,11 @@ function MapLayoutContent({
   const smallPublicInspectionOpen = openedWindows.includes(SMALL_PUBLIC_INSPECTION_OPENED_KEY)
   const smallPublicPlanOpen = openedWindows.includes(SMALL_PUBLIC_PLAN_OPENED_KEY)
   const smallPublicBudgetOpen = openedWindows.includes(SMALL_PUBLIC_BUDGET_OPENED_KEY)
-  const odorDashboardOpen = openedWindows.includes(ODOR_DASHBOARD_OPENED_KEY)
+  const odorDashboard2Open = openedWindows.includes(ODOR_DASHBOARD2_OPENED_KEY)
   const odorAlertOpen = openedWindows.includes(ODOR_ALERT_OPENED_KEY)
   const odorAlertView2Open = openedWindows.includes(ODOR_ALERT_VIEW2_OPENED_KEY)
+  const odorReportViewOpen = openedWindows.includes(ODOR_REPORT_VIEW_OPENED_KEY)
+  const odorSystemStatusOpen = openedWindows.includes(ODOR_SYSTEM_STATUS_OPENED_KEY)
   const worksRegisterOpen = openedWindows.includes(WORKS_REGISTER_OPENED_KEY)
   const wtlAdminEmptySerEng = findOpenedWtlAdminEmptySerEng(openedWindows)
   const wtlAdminEmptyOpen = Boolean(wtlAdminEmptySerEng)
@@ -997,6 +1028,15 @@ function MapLayoutContent({
   )
   const userDataUploadOpen = openedWindows.includes(USER_DATA_UPLOAD_OPENED_KEY)
   const [userDataUploadPanelWidth, setUserDataUploadPanelWidth] = useState(USER_DATA_UPLOAD_PANEL_DEFAULT_WIDTH)
+  const myMapOpen = openedWindows.includes(MY_MAP_OPENED_KEY)
+  const [myMapPanelWidth, setMyMapPanelWidth] = useState(MY_MAP_PANEL_DEFAULT_WIDTH)
+  const [myMapDetailWidth, setMyMapDetailWidth] = useState(MY_MAP_DETAIL_DEFAULT_WIDTH)
+  const [myMapSelectedTable, setMyMapSelectedTable] = useState<string | null>(null)
+  const [myMapListRefreshKey, setMyMapListRefreshKey] = useState(0)
+  const [myMapCreateOpen, setMyMapCreateOpen] = useState(false)
+  const [myMapSeedFiles, setMyMapSeedFiles] = useState<File[] | null>(null)
+  const [myMapCreateKey, setMyMapCreateKey] = useState(0)
+  const myMapDetailOpen = myMapOpen && Boolean(myMapSelectedTable)
   const drawingDisplayOpen = openedWindows.includes(DRAWING_DISPLAY_OPENED_KEY)
   const [drawingDisplayPanelWidth, setDrawingDisplayPanelWidth] = useState(DRAWING_DISPLAY_PANEL_DEFAULT_WIDTH)
   const cadastralResurveyOpen = openedWindows.includes(CADASTRAL_RESURVEY_OPENED_KEY)
@@ -1130,12 +1170,18 @@ function MapLayoutContent({
   const [smallPublicInspectionTotalWidth, setSmallPublicInspectionTotalWidth] = useState(0)
   const [smallPublicPlanTotalWidth, setSmallPublicPlanTotalWidth] = useState(0)
   const [smallPublicBudgetTotalWidth, setSmallPublicBudgetTotalWidth] = useState(0)
-  const [odorDashboardTotalWidth, setOdorDashboardTotalWidth] = useState(0)
+  const [odorDashboard2TotalWidth, setOdorDashboard2TotalWidth] = useState(0)
   const [odorAlertTotalWidth, setOdorAlertTotalWidth] = useState(0)
   const [odorAlertView2TotalWidth, setOdorAlertView2TotalWidth] = useState(0)
+  const [odorAdminV2TotalWidth, setOdorAdminV2TotalWidth] = useState(0)
+  const [odorReportViewTotalWidth, setOdorReportViewTotalWidth] = useState(0)
+  const [odorSystemStatusTotalWidth, setOdorSystemStatusTotalWidth] = useState(0)
   const [worksRegisterTotalWidth, setWorksRegisterTotalWidth] = useState(0)
   const [wtlAdminEmptyTotalWidth, setWtlAdminEmptyTotalWidth] = useState(0)
   const [protoUserAccountOpen, setProtoUserAccountOpen] = useState(false)
+  const [systemFeedbackKind, setSystemFeedbackKind] = useState<
+    null | 'systemFeedback' | 'dataUploadRequest'
+  >(null)
 
   const [memoDetailId, setMemoDetailId] = useState<string | null>(null)
   const [gcpDetailId, setGcpDetailId] = useState<string | null>(null)
@@ -1467,7 +1513,6 @@ function MapLayoutContent({
     (smallPublicCandidateOpen ? smallPublicCandidateTotalWidth : 0) +
     (smallPublicInspectionOpen ? smallPublicInspectionTotalWidth : 0) +
     (smallPublicPlanOpen ? smallPublicPlanTotalWidth : 0) +
-    (smallPublicBudgetOpen ? smallPublicBudgetTotalWidth : 0) +
     (worksRegisterOpen ? worksRegisterTotalWidth : 0) +
     (wtlAdminEmptyOpen ? wtlAdminEmptyTotalWidth : 0) +
     (fmsLinkageOpen ? fmsLinkagePanelWidth : 0) +
@@ -1475,6 +1520,8 @@ function MapLayoutContent({
     (privateLandAnalysisOpen ? privateLandAnalysisPanelWidth : 0) +
     (privateLandAnalysisDetailOpen ? privateLandAnalysisDetailWidth : 0) +
     (userDataUploadOpen ? userDataUploadPanelWidth : 0) +
+    (myMapOpen ? myMapPanelWidth : 0) +
+    (myMapDetailOpen ? myMapDetailWidth : 0) +
     (drawingDisplayOpen ? drawingDisplayPanelWidth : 0) +
     (cadastralResurveyOpen ? cadastralResurveyPanelWidth : 0) +
     (cadastralResurveyDetailOpen ? cadastralResurveyDetailWidth : 0) +
@@ -1490,9 +1537,12 @@ function MapLayoutContent({
     (cadastralControlPointDetailOpen ? cadastralControlPointDetailWidth : 0) +
     (riverIllegalOccupationOpen ? riverIllegalOccupationPanelWidth : 0) +
     (riverIllegalOccupationDetailOpen ? riverIllegalOccupationDetailWidth : 0) +
-    (odorDashboardOpen ? odorDashboardTotalWidth : 0) +
+    (odorDashboard2Open ? odorDashboard2TotalWidth : 0) +
     (odorAlertOpen ? odorAlertTotalWidth : 0) +
-    (odorAlertView2Open ? odorAlertView2TotalWidth : 0)
+    (odorAlertView2Open ? odorAlertView2TotalWidth : 0) +
+    odorAdminV2TotalWidth +
+    (odorReportViewOpen ? odorReportViewTotalWidth : 0) +
+    (odorSystemStatusOpen ? odorSystemStatusTotalWidth : 0)
   const searchBarOffset = {
     leftPx: SIDEBAR_WIDTH + totalListPanelWidth + SEARCH_BAR_MARGIN,
     topPx: 16,
@@ -1674,10 +1724,8 @@ function MapLayoutContent({
   const smallPublicPlanPanelLeftPx =
     smallPublicInspectionPanelLeftPx +
     (smallPublicInspectionOpen ? smallPublicInspectionTotalWidth : 0)
-  const smallPublicBudgetPanelLeftPx =
-    smallPublicPlanPanelLeftPx + (smallPublicPlanOpen ? smallPublicPlanTotalWidth : 0)
   const worksRegisterPanelLeftPx =
-    smallPublicBudgetPanelLeftPx + (smallPublicBudgetOpen ? smallPublicBudgetTotalWidth : 0)
+    smallPublicPlanPanelLeftPx + (smallPublicPlanOpen ? smallPublicPlanTotalWidth : 0)
   const wtlAdminEmptyPanelLeftPx =
     worksRegisterPanelLeftPx + (worksRegisterOpen ? worksRegisterTotalWidth : 0)
   const fmsLinkagePanelLeftPx =
@@ -1690,8 +1738,11 @@ function MapLayoutContent({
     privateLandAnalysisPanelLeftPx + (privateLandAnalysisOpen ? privateLandAnalysisPanelWidth : 0)
   const userDataUploadPanelLeftPx =
     privateLandAnalysisDetailLeftPx + (privateLandAnalysisDetailOpen ? privateLandAnalysisDetailWidth : 0)
-  const drawingDisplayPanelLeftPx =
+  const myMapPanelLeftPx =
     userDataUploadPanelLeftPx + (userDataUploadOpen ? userDataUploadPanelWidth : 0)
+  const myMapDetailLeftPx = myMapPanelLeftPx + (myMapOpen ? myMapPanelWidth : 0)
+  const drawingDisplayPanelLeftPx =
+    myMapDetailLeftPx + (myMapDetailOpen ? myMapDetailWidth : 0)
   const cadastralResurveyPanelLeftPx =
     drawingDisplayPanelLeftPx + (drawingDisplayOpen ? drawingDisplayPanelWidth : 0)
   const cadastralResurveyDetailLeftPx =
@@ -1727,13 +1778,19 @@ function MapLayoutContent({
   const riverIllegalOccupationDetailLeftPx =
     riverIllegalOccupationPanelLeftPx +
     (riverIllegalOccupationOpen ? riverIllegalOccupationPanelWidth : 0)
-  const odorDashboardPanelLeftPx =
+  const odorDashboard2PanelLeftPx =
     riverIllegalOccupationDetailLeftPx +
     (riverIllegalOccupationDetailOpen ? riverIllegalOccupationDetailWidth : 0)
   const odorAlertPanelLeftPx =
-    odorDashboardPanelLeftPx + (odorDashboardOpen ? odorDashboardTotalWidth : 0)
+    odorDashboard2PanelLeftPx + (odorDashboard2Open ? odorDashboard2TotalWidth : 0)
   const odorAlertView2PanelLeftPx =
     odorAlertPanelLeftPx + (odorAlertOpen ? odorAlertTotalWidth : 0)
+  const odorAdminV2PanelLeftPx =
+    odorAlertView2PanelLeftPx + (odorAlertView2Open ? odorAlertView2TotalWidth : 0)
+  const odorReportViewPanelLeftPx =
+    odorAdminV2PanelLeftPx + odorAdminV2TotalWidth
+  const odorSystemStatusPanelLeftPx =
+    odorReportViewPanelLeftPx + (odorReportViewOpen ? odorReportViewTotalWidth : 0)
   const mapPaddingLeft = SIDEBAR_WIDTH + totalListPanelWidth
   /** 패딩은 useLayoutEffect — 자식 useEffect(도로대장 fit 등)보다 먼저 적용되어야 함.
    * 거리뷰 ON일 때만 맵 중심(A)을 새 센터마크 위치에 맞춤.
@@ -2096,20 +2153,34 @@ function MapLayoutContent({
     pushMapQuery(current)
   }
 
-  /** 현재 시스템 serviceList — opened 유효성·전환 scrub 용 */
+  /** 현재 시스템 serviceList — opened 유효성·전환 scrub·접속권한 용 */
   const [systemListForOpened, setSystemListForOpened] = useState<
-    { sys_key: string; serviceList?: string[] }[]
+    { sys_key: string; serviceList?: string[]; sys_is_private?: boolean | null }[]
   >([])
+  const {
+    ensureSystemAccess,
+    deniedOpen: notifAccessDeniedOpen,
+    setDeniedOpen: setNotifAccessDeniedOpen,
+    deniedSysKey: notifAccessDeniedSysKey,
+  } = useSystemAccessGate(systemListForOpened)
   useEffect(() => {
     call("", "POST", { service: "configService", action: "getSystemList", params: {} })
       .then((res) => {
         const data = res?.data ?? res
         const systems = Array.isArray(data?.systems) ? data.systems : []
         setSystemListForOpened(
-          systems.map((s: { sys_key?: string; serviceList?: string[] }) => ({
-            sys_key: String(s?.sys_key ?? "").trim(),
-            serviceList: Array.isArray(s?.serviceList) ? s.serviceList : [],
-          }))
+          systems.map(
+            (s: {
+              sys_key?: string
+              serviceList?: string[]
+              sys_is_private?: boolean | null
+            }) => ({
+              sys_key: String(s?.sys_key ?? "").trim(),
+              serviceList: Array.isArray(s?.serviceList) ? s.serviceList : [],
+              sys_is_private:
+                s?.sys_is_private === true ? true : s?.sys_is_private === false ? false : null,
+            })
+          )
         )
       })
       .catch(() => setSystemListForOpened([]))
@@ -2138,6 +2209,9 @@ function MapLayoutContent({
    */
   const prevSystemKeyRef = useRef<string | undefined>(undefined)
   const seededLastSystemRef = useRef(false)
+  /** V2만 기본 대시보드 — 닫은 뒤에는 같은 세션에서 재강제 오픈하지 않음 */
+  const odorDefaultOpenedHandledRef = useRef(false)
+  const isOdorSystemKey = ODOR_SYSTEM_KEYS.includes(systemKeyFromUrl)
   const openedParamKey = searchParams.get("opened") ?? ""
   useEffect(() => {
     if (!seededLastSystemRef.current) {
@@ -2156,6 +2230,7 @@ function MapLayoutContent({
 
     if (systemChanged) {
       mapContext?.allLayersOffRef?.current?.()
+      if (isOdorSystemKey) odorDefaultOpenedHandledRef.current = false
       /** allLayersOff 직후 시스템 기본 레이어 다시 켬 → WMS 요청 발생 */
       const defaultKind = resolveSystemDefaultLayersKind(systemKeyFromUrl)
       const menuOpen = String(serviceMenuKey ?? "").trim() !== ""
@@ -2172,6 +2247,7 @@ function MapLayoutContent({
         }, 0)
       }
     }
+    if (!isOdorSystemKey) odorDefaultOpenedHandledRef.current = false
 
     if (systemListForOpened.length === 0) return
 
@@ -2182,15 +2258,33 @@ function MapLayoutContent({
 
     if (systemChanged) {
       scrubMapSearchParamsOnSystemSwitch(current, systemKeyFromUrl, serviceList)
+      applyOdorSystemDefaultOpened(current, systemKeyFromUrl)
+      if (isOdorSystemKey) odorDefaultOpenedHandledRef.current = true
     } else {
       scrubOpenedNotAllowedForSystem(current, systemKeyFromUrl, serviceList)
+      if (isOdorSystemKey && !odorDefaultOpenedHandledRef.current) {
+        if (openedParamKey) {
+          odorDefaultOpenedHandledRef.current = true
+        } else {
+          applyOdorSystemDefaultOpened(current, systemKeyFromUrl)
+          odorDefaultOpenedHandledRef.current = true
+        }
+      }
     }
 
     if (current.toString() === before) return
 
     router.replace(`/map?${current.toString()}`)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- system·opened·목록 기준
-  }, [systemKeyFromUrl, openedParamKey, systemListForOpened, serviceMenuKey, setVisibleLayerNames, setSystemDefaultLayersOn])
+  }, [
+    systemKeyFromUrl,
+    openedParamKey,
+    systemListForOpened,
+    isOdorSystemKey,
+    serviceMenuKey,
+    setVisibleLayerNames,
+    setSystemDefaultLayersOn,
+  ])
 
   const setOpened = (keys: string[]) => {
     updateMapUrl({ opened: keys })
@@ -2496,20 +2590,15 @@ function MapLayoutContent({
     setOpened(openedWindows.filter((w) => w !== SMALL_PUBLIC_PLAN_OPENED_KEY))
   }
 
-  const handleCloseSmallPublicBudget = () => {
-    setSmallPublicBudgetTotalWidth(0)
-    setOpened(openedWindows.filter((w) => w !== SMALL_PUBLIC_BUDGET_OPENED_KEY))
-  }
-
   const handleCloseWorksRegister = () => {
     setWorksRegisterTotalWidth(0)
     const next = openedWindows.filter((w) => w !== WORKS_REGISTER_OPENED_KEY)
     setOpened(next)
   }
 
-  const handleCloseOdorDashboard = () => {
-    setOdorDashboardTotalWidth(0)
-    setOpened(openedWindows.filter((w) => w !== ODOR_DASHBOARD_OPENED_KEY))
+  const handleCloseOdorDashboard2 = () => {
+    setOdorDashboard2TotalWidth(0)
+    setOpened(openedWindows.filter((w) => w !== ODOR_DASHBOARD2_OPENED_KEY))
   }
 
   const handleCloseOdorAlert = () => {
@@ -2522,9 +2611,19 @@ function MapLayoutContent({
     setOpened(openedWindows.filter((w) => w !== ODOR_ALERT_VIEW2_OPENED_KEY))
   }
 
-  const handleOpenOdorAlertFromDashboard = () => {
-    setOdorDashboardTotalWidth(0)
-    setOpened([ODOR_ALERT_OPENED_KEY])
+  const handleCloseOdorReportView = () => {
+    setOdorReportViewTotalWidth(0)
+    setOpened(openedWindows.filter((w) => w !== ODOR_REPORT_VIEW_OPENED_KEY))
+  }
+
+  const handleCloseOdorSystemStatus = () => {
+    setOdorSystemStatusTotalWidth(0)
+    setOpened(openedWindows.filter((w) => w !== ODOR_SYSTEM_STATUS_OPENED_KEY))
+  }
+
+  const handleOpenOdorAlertFromDashboard2 = () => {
+    setOdorDashboard2TotalWidth(0)
+    setOpened([ODOR_ALERT_VIEW2_OPENED_KEY])
   }
 
   const handleCloseFmsLinkage = () => {
@@ -2542,6 +2641,55 @@ function MapLayoutContent({
   const handleCloseUserDataUpload = () => {
     setOpened(openedWindows.filter((w) => w !== USER_DATA_UPLOAD_OPENED_KEY))
   }
+
+  const handleCloseMyMap = () => {
+    setMyMapCreateOpen(false)
+    setMyMapSelectedTable(null)
+    setMyMapSeedFiles(null)
+    setOpened(openedWindows.filter((w) => w !== MY_MAP_OPENED_KEY))
+  }
+
+  const handleCloseMyMapCreate = () => {
+    setMyMapCreateOpen(false)
+    setMyMapSeedFiles(null)
+  }
+
+  const currentSystemHasMyMap = useMemo(() => {
+    const serviceList =
+      systemListForOpened.find((s) => s.sys_key === systemKeyFromUrl)?.serviceList ?? []
+    return serviceList.includes("myMap")
+  }, [systemListForOpened, systemKeyFromUrl])
+
+  const handleMyMapMapDrop = useCallback(
+    (event: React.DragEvent) => {
+      event.preventDefault()
+      event.stopPropagation()
+      const matched = matchMyMapDropFiles(event.dataTransfer.files)
+      if (!matched) {
+        const n = event.dataTransfer.files?.length ?? 0
+        if (n > 0) {
+          window.alert("shp·shx·dbf 파일 혹은 Excel 파일 업로드를 지원합니다.")
+        }
+        return
+      }
+      if (!currentSystemHasMyMap) {
+        window.alert("이 시스템에서는 나의지도를 사용할 수 없습니다.")
+        return
+      }
+      setMyMapSeedFiles(matched)
+      setMyMapCreateKey((k) => k + 1)
+      setMyMapCreateOpen(true)
+      if (!openedWindows.includes(MY_MAP_OPENED_KEY)) {
+        setOpened([...openedWindows, MY_MAP_OPENED_KEY])
+      }
+    },
+    [currentSystemHasMyMap, openedWindows, setOpened]
+  )
+
+  const handleMyMapMapDragOver = useCallback((event: React.DragEvent) => {
+    event.preventDefault()
+    event.stopPropagation()
+  }, [])
 
   const handleCloseDrawingDisplay = () => {
     setOpened(openedWindows.filter((w) => w !== DRAWING_DISPLAY_OPENED_KEY))
@@ -2761,16 +2909,12 @@ function MapLayoutContent({
   }, [smallPublicPlanOpen])
 
   useEffect(() => {
-    if (!smallPublicBudgetOpen) setSmallPublicBudgetTotalWidth(0)
-  }, [smallPublicBudgetOpen])
-
-  useEffect(() => {
     if (!worksRegisterOpen) setWorksRegisterTotalWidth(0)
   }, [worksRegisterOpen])
 
   useEffect(() => {
-    if (!odorDashboardOpen) setOdorDashboardTotalWidth(0)
-  }, [odorDashboardOpen])
+    if (!odorDashboard2Open) setOdorDashboard2TotalWidth(0)
+  }, [odorDashboard2Open])
 
   useEffect(() => {
     if (!odorAlertOpen) setOdorAlertTotalWidth(0)
@@ -2779,6 +2923,14 @@ function MapLayoutContent({
   useEffect(() => {
     if (!odorAlertView2Open) setOdorAlertView2TotalWidth(0)
   }, [odorAlertView2Open])
+
+  useEffect(() => {
+    if (!odorReportViewOpen) setOdorReportViewTotalWidth(0)
+  }, [odorReportViewOpen])
+
+  useEffect(() => {
+    if (!odorSystemStatusOpen) setOdorSystemStatusTotalWidth(0)
+  }, [odorSystemStatusOpen])
 
   useEffect(() => {
     if (!cadastralResurveyOpen) setCadastralResurveyDistrictId(null)
@@ -3118,11 +3270,17 @@ function MapLayoutContent({
         <HangulSearchIme />
         {mapContext?.layerRowGeomEdit && (
           <div
-            className="pointer-events-none fixed inset-0 z-[100] box-border border-2 border-primary/40"
+            className="pointer-events-none fixed inset-0 z-100 box-border border-2 border-primary/40"
             aria-hidden
           />
         )}
-        <div className="absolute inset-0 z-0">{children}</div>
+        <div
+          className="absolute inset-0 z-0"
+          onDragOver={handleMyMapMapDragOver}
+          onDrop={handleMyMapMapDrop}
+        >
+          {children}
+        </div>
 
         <MapSidebar indexLogoSrc={indexLogoSrc} />
         <UsageDataAsNotifBootstrap />
@@ -3740,7 +3898,7 @@ function MapLayoutContent({
             qgisLayerPortalReady &&
             createPortal(
               <div
-                className="pointer-events-auto fixed inset-y-0 right-0 z-[55] flex flex-col border-l border-border bg-background shadow-lg"
+                className="pointer-events-auto fixed inset-y-0 right-0 z-55 flex flex-col border-l border-border bg-background shadow-lg"
                 style={{ left: qgisLayerControlPanelLeftPx }}
               >
                 <SerWriteAccessProvider serEng="qgisLayerControl">
@@ -4190,6 +4348,18 @@ function MapLayoutContent({
                 return
               }
               setShootingRequestDetailId(newId)
+            }}
+            onOpenDetail={(id) => {
+              setMyInfoShootingModalId(null)
+              setProtoUserAccountOpen(false)
+              const current = new URLSearchParams(Array.from(searchParams.entries()))
+              if (!isUavAdminSystemKey(systemKeyFromUrl)) {
+                current.set("system", "uav")
+              }
+              current.set("opened", SHOOTING_APPROVAL_OPENED_KEY)
+              pushMapQuery(current)
+              setShootingRequestDetailId(id)
+              setShootingRequestListMode("approval")
             }}
           />
           {policyMapOpen && (
@@ -4722,17 +4892,6 @@ function MapLayoutContent({
               leftOffsetPx={smallPublicPlanPanelLeftPx}
               onTotalWidthChange={setSmallPublicPlanTotalWidth}
               onClose={handleCloseSmallPublicPlan}
-              onOpenBudget={() => {
-                setSmallPublicPlanTotalWidth(0)
-                setOpened([SMALL_PUBLIC_BUDGET_OPENED_KEY])
-              }}
-            />
-          )}
-          {smallPublicBudgetOpen && (
-            <SmallPublicBudgetShell
-              leftOffsetPx={smallPublicBudgetPanelLeftPx}
-              onTotalWidthChange={setSmallPublicBudgetTotalWidth}
-              onClose={handleCloseSmallPublicBudget}
             />
           )}
           {worksRegisterOpen && (
@@ -4833,6 +4992,64 @@ function MapLayoutContent({
                 onWidthChange={setUserDataUploadPanelWidth}
               >
                 <UserDataUploadPanel onClose={handleCloseUserDataUpload} />
+              </MapSideListPanel>
+            </div>
+          )}
+          {myMapOpen && (
+            <div className="pointer-events-auto shrink-0">
+              <MapSideListPanel
+                width={myMapPanelWidth}
+                minWidth={MY_MAP_PANEL_MIN_WIDTH}
+                maxWidth={MY_MAP_PANEL_MAX_WIDTH}
+                leftOffsetPx={myMapPanelLeftPx}
+                onWidthChange={setMyMapPanelWidth}
+                serEng="myMap"
+              >
+                <MyMapListPanel
+                  onClose={handleCloseMyMap}
+                  onAdd={() => {
+                    setMyMapSelectedTable(null)
+                    setMyMapSeedFiles(null)
+                    setMyMapCreateKey((k) => k + 1)
+                    setMyMapCreateOpen(true)
+                  }}
+                  selectedTableName={myMapSelectedTable}
+                  onSelectTableName={setMyMapSelectedTable}
+                  refreshKey={myMapListRefreshKey}
+                />
+              </MapSideListPanel>
+            </div>
+          )}
+          {myMapCreateOpen && (
+            <MyMapCreatePanel
+              key={myMapCreateKey}
+              open={myMapCreateOpen}
+              initialFiles={myMapSeedFiles}
+              onClose={handleCloseMyMapCreate}
+              onCreated={() => {
+                handleCloseMyMapCreate()
+                setMyMapListRefreshKey((k) => k + 1)
+                if (!openedWindows.includes(MY_MAP_OPENED_KEY)) {
+                  setOpened([...openedWindows, MY_MAP_OPENED_KEY])
+                }
+              }}
+            />
+          )}
+          {myMapDetailOpen && myMapSelectedTable && (
+            <div className="pointer-events-auto shrink-0">
+              <MapSideListPanel
+                width={myMapDetailWidth}
+                minWidth={MY_MAP_DETAIL_MIN_WIDTH}
+                maxWidth={MY_MAP_DETAIL_MAX_WIDTH}
+                leftOffsetPx={myMapDetailLeftPx}
+                onWidthChange={setMyMapDetailWidth}
+                serEng="myMap"
+              >
+                <MyMapDetailPanel
+                  tableName={myMapSelectedTable}
+                  onClose={() => setMyMapSelectedTable(null)}
+                  onChanged={() => setMyMapListRefreshKey((k) => k + 1)}
+                />
               </MapSideListPanel>
             </div>
           )}
@@ -5111,12 +5328,12 @@ function MapLayoutContent({
               </MapSideListPanel>
             </div>
           )}
-          {odorDashboardOpen && (
-            <OdorDashboardShell
-              leftOffsetPx={odorDashboardPanelLeftPx}
-              onTotalWidthChange={setOdorDashboardTotalWidth}
-              onClose={handleCloseOdorDashboard}
-              onOpenAlertList={handleOpenOdorAlertFromDashboard}
+          {odorDashboard2Open && (
+            <OdorDashboard2Shell
+              leftOffsetPx={odorDashboard2PanelLeftPx}
+              onTotalWidthChange={setOdorDashboard2TotalWidth}
+              onClose={handleCloseOdorDashboard2}
+              onOpenAlertList={handleOpenOdorAlertFromDashboard2}
             />
           )}
           {odorAlertOpen && (
@@ -5133,7 +5350,27 @@ function MapLayoutContent({
               onClose={handleCloseOdorAlertView2}
             />
           )}
+          <OdorAdminV2Host
+            openedWindows={openedWindows}
+            setOpened={setOpened}
+            leftOffsetPx={odorAdminV2PanelLeftPx}
+            onTotalWidthChange={setOdorAdminV2TotalWidth}
+          />
           <OdorAlertPopupHost enabled={systemKeyFromUrl === "odorAdmin"} />
+          {odorReportViewOpen && (
+            <OdorReportViewShell
+              leftOffsetPx={odorReportViewPanelLeftPx}
+              onTotalWidthChange={setOdorReportViewTotalWidth}
+              onClose={handleCloseOdorReportView}
+            />
+          )}
+          {odorSystemStatusOpen && (
+            <OdorSystemStatusShell
+              leftOffsetPx={odorSystemStatusPanelLeftPx}
+              onTotalWidthChange={setOdorSystemStatusTotalWidth}
+              onClose={handleCloseOdorSystemStatus}
+            />
+          )}
           <div className="flex-1 min-w-0 relative">
             <div className="pointer-events-auto">
               <MapSearchBar
@@ -5279,106 +5516,191 @@ function MapLayoutContent({
               <MapRightClickMenu />
             </div>
             <div className="pointer-events-auto">
+              <SystemFeedbackModal
+                open={systemFeedbackKind != null}
+                kind={systemFeedbackKind ?? 'systemFeedback'}
+                onClose={() => setSystemFeedbackKind(null)}
+              />
               <UserAccountProtoPanel
                 open={protoUserAccountOpen}
                 onClose={() => setProtoUserAccountOpen(false)}
                 onSelectShootingRequest={(id) => setMyInfoShootingModalId(id)}
+                onOpenSystemFeedback={() => setSystemFeedbackKind('systemFeedback')}
+                onOpenDataUploadRequest={() => setSystemFeedbackKind('dataUploadRequest')}
                 onOpenLedger={(item) => {
-                  const key = String(item.notifKey ?? "")
-                  if (key.startsWith("cons-alert:")) {
-                    const parsed = parseConsAlertNotifKey(key)
-                    if (!parsed) return
-                    const serEng = String(item.serEng ?? "").trim() || (
-                      parsed.kind === "swl" ? "sewerConstructionLedger" : "wtlConstructionLedger"
-                    )
+                  void (async () => {
+                    const key = String(item.notifKey ?? "")
+                    const scope = String(item.systemScope ?? "").trim()
+                    if (key.startsWith("cons-alert:")) {
+                      const parsed = parseConsAlertNotifKey(key)
+                      if (!parsed) return
+                      const serEng = String(item.serEng ?? "").trim() || (
+                        parsed.kind === "swl" ? "sewerConstructionLedger" : "wtlConstructionLedger"
+                      )
+                      const current = new URLSearchParams(
+                        Array.from(searchParams.entries())
+                      )
+                      const curList =
+                        systemListForOpened.find((s) => s.sys_key === systemKeyFromUrl)
+                          ?.serviceList ?? []
+                      let targetSys = systemKeyFromUrl
+                      if (!isOpenedTokenAllowedForServiceList(serEng, curList)) {
+                        const found = systemListForOpened.find((s) =>
+                          isOpenedTokenAllowedForServiceList(serEng, s.serviceList ?? [])
+                        )
+                        if (found?.sys_key) {
+                          targetSys = found.sys_key
+                          current.set("system", found.sys_key)
+                        }
+                      } else if (scope && systemListForOpened.some((s) => s.sys_key === scope)) {
+                        targetSys = scope
+                      }
+                      if (!(await ensureSystemAccess(targetSys))) return
+                      current.set("opened", getOpenedKeyForSerEng(serEng))
+                      pushMapQuery(current)
+                      requestOpenConsFromAlert(parsed.kind, parsed.consCode)
+                      setProtoUserAccountOpen(false)
+                      return
+                    }
+                    if (key.startsWith("occup-expiry:")) {
+                      const prefix = key.split(":")[1] ?? ""
+                      const serEng =
+                        String(item.serEng ?? "").trim() ||
+                        getOccupationLedgerBinding({ prefix })?.serEng ||
+                        getOccupationLedgerBinding({ system: item.systemScope })?.serEng
+                      if (!serEng) return
+                      const current = new URLSearchParams(
+                        Array.from(searchParams.entries())
+                      )
+                      const curList =
+                        systemListForOpened.find((s) => s.sys_key === systemKeyFromUrl)
+                          ?.serviceList ?? []
+                      let targetSys = systemKeyFromUrl
+                      if (!isOpenedTokenAllowedForServiceList(serEng, curList)) {
+                        const found = systemListForOpened.find((s) =>
+                          isOpenedTokenAllowedForServiceList(serEng, s.serviceList ?? [])
+                        )
+                        if (found?.sys_key) {
+                          targetSys = found.sys_key
+                          current.set("system", found.sys_key)
+                        }
+                      } else if (scope && systemListForOpened.some((s) => s.sys_key === scope)) {
+                        targetSys = scope
+                      }
+                      if (!(await ensureSystemAccess(targetSys))) return
+                      current.set("opened", serEng)
+                      pushMapQuery(current)
+                      setOccupationLedgerDetailId(item.targetId)
+                      setProtoUserAccountOpen(false)
+                      return
+                    }
+                    const usageSys =
+                      (scope && systemListForOpened.some((s) => s.sys_key === scope)
+                        ? scope
+                        : "") ||
+                      systemListForOpened.find((s) =>
+                        isOpenedTokenAllowedForServiceList(
+                          USAGE_DATA_AS_OPENED_KEY,
+                          s.serviceList ?? []
+                        )
+                      )?.sys_key ||
+                      systemKeyFromUrl
+                    if (!(await ensureSystemAccess(usageSys))) return
                     const current = new URLSearchParams(
                       Array.from(searchParams.entries())
                     )
-                    const curList =
-                      systemListForOpened.find((s) => s.sys_key === systemKeyFromUrl)
-                        ?.serviceList ?? []
-                    if (!isOpenedTokenAllowedForServiceList(serEng, curList)) {
-                      const found = systemListForOpened.find((s) =>
-                        isOpenedTokenAllowedForServiceList(serEng, s.serviceList ?? [])
-                      )
-                      if (found?.sys_key) current.set("system", found.sys_key)
+                    if (usageSys && usageSys !== systemKeyFromUrl) {
+                      current.set("system", usageSys)
                     }
-                    current.set("opened", getOpenedKeyForSerEng(serEng))
+                    current.set("opened", USAGE_DATA_AS_OPENED_KEY)
                     pushMapQuery(current)
-                    requestOpenConsFromAlert(parsed.kind, parsed.consCode)
+                    setUsageDataAsDetailId(item.targetId)
                     setProtoUserAccountOpen(false)
-                    return
-                  }
-                  if (key.startsWith("occup-expiry:")) {
-                    const prefix = key.split(":")[1] ?? ""
-                    const serEng =
-                      String(item.serEng ?? "").trim() ||
-                      getOccupationLedgerBinding({ prefix })?.serEng ||
-                      getOccupationLedgerBinding({ system: item.systemScope })?.serEng
-                    if (!serEng) return
-                    const current = new URLSearchParams(
-                      Array.from(searchParams.entries())
-                    )
-                    const curList =
-                      systemListForOpened.find((s) => s.sys_key === systemKeyFromUrl)
-                        ?.serviceList ?? []
-                    if (!isOpenedTokenAllowedForServiceList(serEng, curList)) {
-                      const found = systemListForOpened.find((s) =>
-                        isOpenedTokenAllowedForServiceList(serEng, s.serviceList ?? [])
-                      )
-                      if (found?.sys_key) current.set("system", found.sys_key)
-                    }
-                    current.set("opened", serEng)
-                    pushMapQuery(current)
-                    setOccupationLedgerDetailId(item.targetId)
-                    setProtoUserAccountOpen(false)
-                    return
-                  }
-                  const current = new URLSearchParams(
-                    Array.from(searchParams.entries())
-                  )
-                  current.set("opened", USAGE_DATA_AS_OPENED_KEY)
-                  pushMapQuery(current)
-                  setUsageDataAsDetailId(item.targetId)
-                  setProtoUserAccountOpen(false)
+                  })()
                 }}
                 onOpenFee={(item) => {
-                  const key = String(item.notifKey ?? "")
-                  const prefixFromKey = key.match(/^use-fee-due:(water|road|public):/)?.[1]
-                  const feeSerEng =
-                    String(item.serEng ?? "").trim() ||
-                    getUseFeeBinding({
-                      prefix: prefixFromKey,
-                      system: item.systemScope || systemKeyFromUrl,
-                    }).serEng
-                  const current = new URLSearchParams(
-                    Array.from(searchParams.entries())
-                  )
-                  const curList =
-                    systemListForOpened.find((s) => s.sys_key === systemKeyFromUrl)
-                      ?.serviceList ?? []
-                  if (!isOpenedTokenAllowedForServiceList(feeSerEng, curList)) {
-                    const found = systemListForOpened.find((s) =>
-                      isOpenedTokenAllowedForServiceList(feeSerEng, s.serviceList ?? [])
+                  void (async () => {
+                    const key = String(item.notifKey ?? "")
+                    const prefixFromKey = key.match(/^use-fee-due:(water|road|public):/)?.[1]
+                    const feeSerEng =
+                      String(item.serEng ?? "").trim() ||
+                      getUseFeeBinding({
+                        prefix: prefixFromKey,
+                        system: item.systemScope || systemKeyFromUrl,
+                      }).serEng
+                    const current = new URLSearchParams(
+                      Array.from(searchParams.entries())
                     )
-                    if (found?.sys_key) current.set("system", found.sys_key)
-                  }
-                  current.set("opened", feeSerEng)
-                  pushMapQuery(current)
-                  setUseFeeDetailId(item.targetId)
-                  setProtoUserAccountOpen(false)
+                    const curList =
+                      systemListForOpened.find((s) => s.sys_key === systemKeyFromUrl)
+                        ?.serviceList ?? []
+                    let targetSys = systemKeyFromUrl
+                    if (!isOpenedTokenAllowedForServiceList(feeSerEng, curList)) {
+                      const found = systemListForOpened.find((s) =>
+                        isOpenedTokenAllowedForServiceList(feeSerEng, s.serviceList ?? [])
+                      )
+                      if (found?.sys_key) {
+                        targetSys = found.sys_key
+                        current.set("system", found.sys_key)
+                      }
+                    } else {
+                      const scope = String(item.systemScope ?? "").trim()
+                      if (scope && systemListForOpened.some((s) => s.sys_key === scope)) {
+                        targetSys = scope
+                      }
+                    }
+                    if (!(await ensureSystemAccess(targetSys))) return
+                    current.set("opened", feeSerEng)
+                    pushMapQuery(current)
+                    setUseFeeDetailId(item.targetId)
+                    setProtoUserAccountOpen(false)
+                  })()
                 }}
                 onOpenMissingGeom={(item) => {
-                  const matched = /^wu-(\d+):fu-(\d+)$/.exec(String(item.targetId ?? ""))
-                  if (!matched) return
-                  setAerialGeomFocus({
-                    unitId: `wu-${matched[1]}`,
-                    fileId: `fu-${matched[2]}`,
-                    token: Date.now(),
-                  })
-                  setOpened([AERIAL_DRONE_OPENED_KEY])
-                  setProtoUserAccountOpen(false)
+                  void (async () => {
+                    const matched = /^wu-(\d+):fu-(\d+)$/.exec(String(item.targetId ?? ""))
+                    if (!matched) return
+                    const scope = String(item.systemScope ?? "").trim()
+                    const aerialSys =
+                      (scope && systemListForOpened.some((s) => s.sys_key === scope)
+                        ? scope
+                        : "") ||
+                      systemListForOpened.find((s) =>
+                        isOpenedTokenAllowedForServiceList(
+                          AERIAL_DRONE_OPENED_KEY,
+                          s.serviceList ?? []
+                        )
+                      )?.sys_key ||
+                      systemKeyFromUrl
+                    if (!(await ensureSystemAccess(aerialSys))) return
+                    if (aerialSys && aerialSys !== systemKeyFromUrl) {
+                      const current = new URLSearchParams(
+                        Array.from(searchParams.entries())
+                      )
+                      current.set("system", aerialSys)
+                      current.set("opened", AERIAL_DRONE_OPENED_KEY)
+                      pushMapQuery(current)
+                    } else {
+                      setOpened([AERIAL_DRONE_OPENED_KEY])
+                    }
+                    setAerialGeomFocus({
+                      unitId: `wu-${matched[1]}`,
+                      fileId: `fu-${matched[2]}`,
+                      token: Date.now(),
+                    })
+                    setProtoUserAccountOpen(false)
+                  })()
                 }}
+                onOpenDataRequest={() => {
+                  setProtoUserAccountOpen(false)
+                  window.location.assign(dataRequestNavHref())
+                }}
+              />
+              <ResourceAccessDeniedDialog
+                open={notifAccessDeniedOpen}
+                onOpenChange={setNotifAccessDeniedOpen}
+                resource="system"
+                sysKey={notifAccessDeniedSysKey}
               />
             </div>
           </div>

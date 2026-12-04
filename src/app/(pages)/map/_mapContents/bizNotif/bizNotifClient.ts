@@ -2,6 +2,7 @@
 
 import { call } from '@/lib/api';
 import {
+  archiveProtoNotifs,
   getProtoNotifs,
   PROTO_NOTIF_CHANGED_EVENT,
   setProtoNotifs,
@@ -42,6 +43,8 @@ function toProto(item: BizNotifCachedItem): ProtoNotifItem {
 
 /** 현재 시스템 알림 — 부서업무(serviceList)에 해당 기능이 있을 때만 */
 function notifMatchesActiveSystem(item: BizNotifCachedItem): boolean {
+  // 데이터요청은 계정 단위 화면 — 시스템 필터와 무관하게 표시
+  if (item.category === '데이터요청') return true;
   if (!activeSystem) return true;
   const eng = String(item.serEng ?? '').trim();
   // 메뉴 목록이 있으면 그게 유일한 기준 (도로행정에 도로점용 없으면 안 뜸)
@@ -110,7 +113,11 @@ export async function refreshBizNotifs(opts?: {
       ? payload.items.map((i) => ({
           ...i,
           notifKey: i.notifKey || i.id,
-          systemScope: i.systemScope || 'river',
+          // 데이터요청은 systemScope 빈 값 유지 (|| 'river' 로 덮지 않음)
+          systemScope:
+            i.category === '데이터요청'
+              ? String(i.systemScope ?? '')
+              : String(i.systemScope ?? '').trim() || 'river',
           serEng: String(i.serEng ?? '').trim() || undefined,
           important: true as const,
         }))
@@ -141,29 +148,21 @@ export async function markBizNotifRead(item: ProtoNotifItem) {
 export async function dismissBizNotif(item: ProtoNotifItem) {
   const notifKey = String(item.notifKey || item.id).trim();
   if (!notifKey) return;
+  // 서버 삭제 대신 지난 알림으로만 이관 (현재 목록에서 숨김)
+  archiveProtoNotifs([item]);
   allCached = allCached.filter((n) => n.notifKey !== notifKey);
   publishFiltered();
-  await call('', 'POST', {
-    service: 'bizNotifService',
-    action: 'dismissBizNotif',
-    params: { notifKey },
-  }).catch(() => undefined);
 }
 
 export async function dismissAllBizNotifs() {
   const system = activeSystem;
-  const toDrop = new Set(
-    (system ? allCached.filter(notifMatchesActiveSystem) : allCached).map(
-      (n) => n.notifKey
-    )
+  const toArchive = (system ? allCached.filter(notifMatchesActiveSystem) : allCached).map(
+    toProto
   );
+  archiveProtoNotifs(toArchive);
+  const toDrop = new Set(toArchive.map((n) => n.notifKey).filter(Boolean));
   allCached = allCached.filter((n) => !toDrop.has(n.notifKey));
   publishFiltered();
-  await call('', 'POST', {
-    service: 'bizNotifService',
-    action: 'dismissAllBizNotifs',
-    params: { system: system || undefined },
-  }).catch(() => undefined);
 }
 
 export { PROTO_NOTIF_CHANGED_EVENT, getProtoNotifs };

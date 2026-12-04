@@ -1,13 +1,21 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { Download, Scaling, X } from 'lucide-react'
 import { call } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { CheckboxSelectDropdown } from './CheckboxSelectDropdown'
-import type { WtlNetworkStatsViewMode } from './WtlNetworkFullLayoutPanels'
+export type WtlNetworkStatsViewMode = 'table' | 'graph'
 import { WtlNetworkStatusCombinedChart } from './WtlNetworkStatusCombinedChart'
+import { wtlNetworkStatusListFilterReloadSig } from './wtlNetworkMapSources'
 import type {
   WtlNetworkAxisMode,
   WtlNetworkDipFilterOption,
@@ -18,6 +26,21 @@ import type {
   WtlNetworkStatusListFilter,
   WtlNetworkStatusStats,
 } from './wtlNetworkTypes'
+
+/** 메뉴 이탈 등 상위 abort 시 자식 요청도 끊는다. */
+function followAbortSignal(
+  parent: AbortSignal | undefined,
+  child: AbortController
+): () => void {
+  if (!parent) return () => {}
+  if (parent.aborted) {
+    child.abort()
+    return () => {}
+  }
+  const onAbort = () => child.abort()
+  parent.addEventListener('abort', onAbort)
+  return () => parent.removeEventListener('abort', onAbort)
+}
 
 function useRise(duration = 1600, resetKey = '') {
   const [progress, setProgress] = useState(0)
@@ -68,39 +91,97 @@ function risen(target: number, progress: number) {
   return Math.round(target * progress)
 }
 
+function StatsViewModeSwitch({
+  value,
+  onChange,
+}: {
+  value: WtlNetworkStatsViewMode
+  onChange: (v: WtlNetworkStatsViewMode) => void
+}) {
+  return (
+    <div
+      className="inline-flex shrink-0 overflow-hidden rounded border border-border"
+      role="group"
+      aria-label="통계 표시"
+    >
+      {(
+        [
+          { id: 'graph' as const, label: '그래프' },
+          { id: 'table' as const, label: '도표' },
+        ] as const
+      ).map((opt) => {
+        const on = value === opt.id
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            title={opt.label}
+            aria-label={opt.label}
+            aria-pressed={on}
+            onClick={() => onChange(opt.id)}
+            className={cn(
+              'cursor-pointer px-1.5 py-0.5 text-[10px] font-medium leading-none transition-colors',
+              on
+                ? 'bg-primary text-primary-foreground'
+                : 'bg-background text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+            )}
+          >
+            {opt.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 function SectionTitle({
   children,
   onExpand,
   solidHeader = false,
+  end,
+  nested = false,
 }: {
   children: string
   onExpand?: () => void
   /** 플로팅 UI — 지도 플로팅 헤더와 동일 톤 */
   solidHeader?: boolean
+  /** 우측 — 그래프|도표 스위치 등 */
+  end?: ReactNode
+  /** 외곽 «관로 통계» 안쪽 소제목 */
+  nested?: boolean
 }) {
+  const headerClass = solidHeader
+    ? cn(
+        'standard-map-float-header gap-1.5 px-2 py-1',
+        nested ? 'text-[11px]' : 'text-xs'
+      )
+    : cn(
+        'flex items-center justify-between gap-1.5 border-b border-border bg-muted/50 px-2 py-1 font-medium text-foreground',
+        nested ? 'text-[11px]' : 'text-xs'
+      )
+
   return (
-    <div
-      className={
-        solidHeader
-          ? 'standard-map-float-header gap-1.5 px-2 py-1 text-xs'
-          : 'flex items-center justify-between gap-1.5 border-b border-border bg-muted/50 px-2 py-1 text-xs font-medium text-foreground'
-      }
-    >
+    <div className={headerClass}>
       <div className="flex min-w-0 items-center gap-1.5">
-        <span className="h-3 w-0.5 shrink-0 rounded-sm bg-primary" aria-hidden />
+        {!nested ? (
+          <span className="h-3 w-0.5 shrink-0 rounded-sm bg-primary" aria-hidden />
+        ) : null}
         <span className="truncate">{children}</span>
       </div>
-      {onExpand ? (
-        <button
-          type="button"
-          onClick={onExpand}
-          className="cursor-pointer shrink-0 rounded p-0.5 text-muted-foreground/70 transition-colors hover:bg-muted hover:text-foreground/90"
-          title="크게 보기"
-          aria-label="크게 보기"
-        >
-          <Scaling className="h-3.5 w-3.5" />
-        </button>
-      ) : null}
+      <div className="flex shrink-0 items-center gap-1">
+        {end}
+        {onExpand ? (
+          <button
+            type="button"
+            onClick={onExpand}
+            className="cursor-pointer shrink-0 rounded p-0.5 text-muted-foreground/70 transition-colors hover:bg-muted hover:text-foreground/90"
+            title="크게 보기"
+            aria-label="크게 보기"
+          >
+            <Scaling className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
+      </div>
     </div>
   )
 }
@@ -162,6 +243,7 @@ function LengthTable({
   onExpand,
   pending = false,
   solidHeader = false,
+  nested = false,
 }: {
   title: string
   rows: { label: string; meters: number }[]
@@ -169,19 +251,35 @@ function LengthTable({
   onExpand?: () => void
   pending?: boolean
   solidHeader?: boolean
+  /** «관로 통계» 외곽 안쪽에 둘 때 */
+  nested?: boolean
 }) {
+  const body =
+    rows.length === 0 ? (
+      <p className="px-2 py-2 text-[11px] text-muted-foreground">
+        {pending ? '현황 집계 중…' : '해당 자료가 없습니다.'}
+      </p>
+    ) : (
+      <LengthTableBody rows={rows} progress={progress} />
+    )
+
+  if (nested) {
+    return (
+      <div className="shrink-0 overflow-hidden border-b border-border last:border-b-0">
+        <SectionTitle onExpand={onExpand} solidHeader={solidHeader} nested>
+          {title}
+        </SectionTitle>
+        {body}
+      </div>
+    )
+  }
+
   return (
     <section className="shrink-0 overflow-hidden rounded border border-border bg-background">
       <SectionTitle onExpand={onExpand} solidHeader={solidHeader}>
         {title}
       </SectionTitle>
-      {rows.length === 0 ? (
-        <p className="px-2 py-2 text-[11px] text-muted-foreground">
-          {pending ? '현황 집계 중…' : '해당 자료가 없습니다.'}
-        </p>
-      ) : (
-        <LengthTableBody rows={rows} progress={progress} />
-      )}
+      {body}
     </section>
   )
 }
@@ -245,7 +343,7 @@ function StatsExpandFloatingModal({
 
   return createPortal(
     <div
-      className="pointer-events-auto fixed z-[80] flex flex-col overflow-hidden rounded-md border border-border bg-card shadow-xl"
+      className="pointer-events-auto fixed z-80 flex flex-col overflow-hidden rounded-md border border-border bg-card shadow-xl"
       style={{ left: pos.x, top: pos.y, width: size.width, height: size.height }}
       role="dialog"
       aria-label={title}
@@ -547,7 +645,7 @@ function AxisMatrixTable({
                 {matrix.columns.map((col) => (
                   <th
                     key={col}
-                    className="sticky z-[4] border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
+                    className="sticky z-4 border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
                     style={{
                       top: 0,
                       minWidth: DIP_COL_W,
@@ -559,27 +657,27 @@ function AxisMatrixTable({
                   </th>
                 ))}
                 <th
-                  className="sticky z-[4] whitespace-nowrap border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
+                  className="sticky z-4 whitespace-nowrap border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
                   style={{ top: 0, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                 >
                   경년관 연장
                 </th>
                 <th
-                  className="sticky z-[4] whitespace-nowrap border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
+                  className="sticky z-4 whitespace-nowrap border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
                   style={{ top: 0, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                 >
                   경년관 비율(%)
                 </th>
                 {isYear ? (
                   <th
-                    className="sticky z-[4] whitespace-nowrap border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
+                    className="sticky z-4 whitespace-nowrap border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
                     style={{ top: 0, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                   >
                     연장가중 평균연령
                   </th>
                 ) : null}
                 <th
-                  className="sticky z-[4] whitespace-nowrap border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
+                  className="sticky z-4 whitespace-nowrap border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
                   style={{ top: 0, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                 >
                   비내식성 관로 비율(%)
@@ -600,7 +698,7 @@ function AxisMatrixTable({
                   {matrix.columns.map((col, idx) => (
                     <th
                       key={`age-${col}`}
-                      className="sticky z-[4] border-b border-l border-border bg-muted p-[6px] tabular-nums font-medium text-foreground"
+                      className="sticky z-4 border-b border-l border-border bg-muted p-[6px] tabular-nums font-medium text-foreground"
                       style={{
                         top: headerRow0H,
                         minWidth: DIP_COL_W,
@@ -612,19 +710,19 @@ function AxisMatrixTable({
                     </th>
                   ))}
                   <th
-                    className="sticky z-[4] border-b border-l border-border bg-muted p-[6px]"
+                    className="sticky z-4 border-b border-l border-border bg-muted p-[6px]"
                     style={{ top: headerRow0H, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                   />
                   <th
-                    className="sticky z-[4] border-b border-l border-border bg-muted p-[6px]"
+                    className="sticky z-4 border-b border-l border-border bg-muted p-[6px]"
                     style={{ top: headerRow0H, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                   />
                   <th
-                    className="sticky z-[4] border-b border-l border-border bg-muted p-[6px]"
+                    className="sticky z-4 border-b border-l border-border bg-muted p-[6px]"
                     style={{ top: headerRow0H, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                   />
                   <th
-                    className="sticky z-[4] border-b border-l border-border bg-muted p-[6px]"
+                    className="sticky z-4 border-b border-l border-border bg-muted p-[6px]"
                     style={{ top: headerRow0H, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                   />
                 </tr>
@@ -649,7 +747,7 @@ function AxisMatrixTable({
                   {matrix.columns.map((col) => (
                     <td
                       key={`total-${col}`}
-                      className="sticky z-[4] border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
+                      className="sticky z-4 border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
                       style={{
                         top: theadH,
                         minWidth: DIP_COL_W,
@@ -661,27 +759,27 @@ function AxisMatrixTable({
                     </td>
                   ))}
                   <td
-                    className="sticky z-[4] border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
+                    className="sticky z-4 border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
                     style={{ top: theadH, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                   >
                     {fmtMeters(totalRow.agedLength)}
                   </td>
                   <td
-                    className="sticky z-[4] border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
+                    className="sticky z-4 border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
                     style={{ top: theadH, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                   >
                     {fmtRatio(totalRow.agedRatio)}
                   </td>
                   {isYear ? (
                     <td
-                      className="sticky z-[4] border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
+                      className="sticky z-4 border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
                       style={{ top: theadH, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                     >
                       {totalRow.avgAge != null ? fmtRatio(totalRow.avgAge) : ''}
                     </td>
                   ) : null}
                   <td
-                    className="sticky z-[4] border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
+                    className="sticky z-4 border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
                     style={{ top: theadH, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                   >
                     {totalRow.nonCorrosionRatio != null
@@ -904,7 +1002,7 @@ function SaaMatrixTable({
                 {matrix.columns.map((col) => (
                   <th
                     key={col}
-                    className="sticky z-[4] border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
+                    className="sticky z-4 border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
                     style={{
                       top: 0,
                       minWidth: DIP_COL_W,
@@ -937,7 +1035,7 @@ function SaaMatrixTable({
                   {matrix.columns.map((col) => (
                     <td
                       key={`saa-total-${col}`}
-                      className="sticky z-[4] border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
+                      className="sticky z-4 border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
                       style={{
                         top: theadH,
                         minWidth: DIP_COL_W,
@@ -1106,7 +1204,8 @@ export function WtlNetworkMapStatus({
   filterMeta = null,
   className,
   solidSectionHeader = false,
-  viewMode = 'table',
+  queryEnabled = true,
+  abortSignal,
 }: {
   mapSources?: string[]
   listFilter?: WtlNetworkStatusListFilter
@@ -1114,12 +1213,15 @@ export function WtlNetworkMapStatus({
   className?: string
   /** 플로팅 UI — 관경/연도/관용도/시설개수 제목을 플로팅 헤더와 동일하게 */
   solidSectionHeader?: boolean
-  /** 도표만 / 그래프만 / 그래프 및 도표 */
-  viewMode?: WtlNetworkStatsViewMode
+  /** false면 집계 API 호출 안 함 (레이어 WMS 우선 표시용) */
+  queryEnabled?: boolean
+  /** 메뉴 전환·닫기 시 상위가 abort — 통계 요청 커넥션을 즉시 해제 */
+  abortSignal?: AbortSignal
 }) {
-  const showGraph = viewMode === 'graph' || viewMode === 'both'
-  const showTables = viewMode === 'table' || viewMode === 'both'
-  const showBoth = viewMode === 'both'
+  /** 기본 그래프 — «관로 통계» 헤더 [그래프|도표]로 전환 */
+  const [viewMode, setViewMode] = useState<WtlNetworkStatsViewMode>('graph')
+  const showGraph = viewMode === 'graph'
+  const showTables = viewMode === 'table'
   const [stats, setStats] = useState<WtlNetworkStatusStats>(EMPTY_STATS)
   /** 첫 집계 전에 «해당 자료가 없습니다»가 먼저 뜨지 않도록 true로 시작 */
   const [loading, setLoading] = useState(true)
@@ -1144,24 +1246,36 @@ export function WtlNetworkMapStatus({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 서명으로 안정화
     [mapSourcesSig]
   )
-  const listFilterSig = JSON.stringify(listFilter ?? {})
+  /** 상수·급수관로(%wtl_pipe_lm%·%wtl_sply_ls%) 계열 키·검색조건만 — 타 레이어 토글은 통계 리로드하지 않음 */
+  const listFilterReloadSig = wtlNetworkStatusListFilterReloadSig(listFilter)
   const listFilterParam = useMemo(
     () => listFilter ?? EMPTY_LIST_FILTER,
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 서명으로 안정화
-    [listFilterSig]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 관로 계열 서명으로 안정화
+    [listFilterReloadSig]
   )
 
   useEffect(() => {
-    let cancelled = false
+    /** 상위가 이미 abort 한 죽은 signal 이면 조회하지 않고 새 signal 을 기다린다 */
+    if (!queryEnabled || abortSignal?.aborted) {
+      setLoading(true)
+      return
+    }
+    const ac = new AbortController()
+    const unfollow = followAbortSignal(abortSignal, ac)
     setLoading(true)
     ;(async () => {
       try {
-        const res = await call('', 'POST', {
-          service: 'wtlNetworkService',
-          action: 'getWtlNetworkStatusStats',
-          params: { mapSources: mapSourcesParam, listFilter: listFilterParam },
-        })
-        if (cancelled) return
+        const res = await call(
+          '',
+          'POST',
+          {
+            service: 'wtlNetworkService',
+            action: 'getWtlNetworkStatusStats',
+            params: { mapSources: mapSourcesParam, listFilter: listFilterParam },
+          },
+          { signal: ac.signal }
+        )
+        if (ac.signal.aborted) return
         const data = (res?.data ?? res) as Partial<WtlNetworkStatusStats> | undefined
         setStats({
           byDiameter: Array.isArray(data?.byDiameter) ? data!.byDiameter : [],
@@ -1171,40 +1285,52 @@ export function WtlNetworkMapStatus({
           facilityCounts: Array.isArray(data?.facilityCounts) ? data!.facilityCounts : [],
         })
       } catch {
-        if (!cancelled) setStats(EMPTY_STATS)
+        if (!ac.signal.aborted) setStats(EMPTY_STATS)
       } finally {
-        if (!cancelled) setLoading(false)
+        if (!ac.signal.aborted) setLoading(false)
       }
     })()
     return () => {
-      cancelled = true
+      unfollow()
+      ac.abort()
     }
-  }, [mapSourcesParam, listFilterParam])
+  }, [queryEnabled, mapSourcesParam, listFilterParam, abortSignal])
 
   const isAxisExpand = expandKind === 'byDiameter' || expandKind === 'byYear'
   const isSaaExpand = expandKind === 'bySaa'
   const axisMode: WtlNetworkAxisMode = expandKind === 'byYear' ? 'year' : 'dip'
 
   useEffect(() => {
-    if (!isAxisExpand) return
-    let cancelled = false
+    if (!queryEnabled || !isAxisExpand || abortSignal?.aborted) return
+    const ac = new AbortController()
+    const unfollow = followAbortSignal(abortSignal, ac)
     setDipMatrix(null)
     setDipFilters(EMPTY_DIP_FILTERS)
     ;(async () => {
       try {
         const [optRes, emdRes] = await Promise.all([
-          call('', 'POST', {
-            service: 'wtlNetworkService',
-            action: 'getWtlNetworkStatusDipFilterOptions',
-            params: { mapSources: mapSourcesParam, listFilter: listFilterParam },
-          }),
-          call('', 'POST', {
-            service: 'devTestService',
-            action: 'getEmdRiOptions',
-            params: {},
-          }),
+          call(
+            '',
+            'POST',
+            {
+              service: 'wtlNetworkService',
+              action: 'getWtlNetworkStatusDipFilterOptions',
+              params: { mapSources: mapSourcesParam, listFilter: listFilterParam },
+            },
+            { signal: ac.signal }
+          ),
+          call(
+            '',
+            'POST',
+            {
+              service: 'devTestService',
+              action: 'getEmdRiOptions',
+              params: {},
+            },
+            { signal: ac.signal }
+          ),
         ])
-        if (cancelled) return
+        if (ac.signal.aborted) return
         const opt = (optRes?.data ?? optRes) as Partial<WtlNetworkDipFilterOptions> | undefined
         const emdData = emdRes?.data ?? emdRes
         const emds: WtlNetworkDipFilterOption[] = Array.isArray(emdData?.emd)
@@ -1231,71 +1357,90 @@ export function WtlNetworkMapStatus({
           saaCodes: null,
         })
       } catch {
-        if (!cancelled) setDipFilterOptions(EMPTY_DIP_FILTER_OPTIONS)
+        if (!ac.signal.aborted) setDipFilterOptions(EMPTY_DIP_FILTER_OPTIONS)
       }
     })()
     return () => {
-      cancelled = true
+      unfollow()
+      ac.abort()
     }
-  }, [expandKind, isAxisExpand, axisMode, mapSourcesParam, listFilterParam, filterMeta])
+  }, [queryEnabled, expandKind, isAxisExpand, axisMode, mapSourcesParam, listFilterParam, filterMeta, abortSignal])
 
   useEffect(() => {
-    if (!isAxisExpand) return
-    let cancelled = false
+    if (!queryEnabled || !isAxisExpand || abortSignal?.aborted) return
+    const ac = new AbortController()
+    const unfollow = followAbortSignal(abortSignal, ac)
     setDipLoading(true)
     ;(async () => {
       try {
-        const res = await call('', 'POST', {
-          service: 'wtlNetworkService',
-          action:
-            axisMode === 'year'
-              ? 'getWtlNetworkStatusYearMatrix'
-              : 'getWtlNetworkStatusDipMatrix',
-          params: {
-            mapSources: mapSourcesParam,
-            listFilter: listFilterParam,
-            pipeTables: dipFilters.pipeTables,
-            emdCodes: dipFilters.emdCodes,
-            ...(axisMode === 'dip' ? { years: dipFilters.years } : {}),
-            saaCodes: dipFilters.saaCodes,
+        const res = await call(
+          '',
+          'POST',
+          {
+            service: 'wtlNetworkService',
+            action:
+              axisMode === 'year'
+                ? 'getWtlNetworkStatusYearMatrix'
+                : 'getWtlNetworkStatusDipMatrix',
+            params: {
+              mapSources: mapSourcesParam,
+              listFilter: listFilterParam,
+              pipeTables: dipFilters.pipeTables,
+              emdCodes: dipFilters.emdCodes,
+              ...(axisMode === 'dip' ? { years: dipFilters.years } : {}),
+              saaCodes: dipFilters.saaCodes,
+            },
           },
-        })
-        if (cancelled) return
+          { signal: ac.signal }
+        )
+        if (ac.signal.aborted) return
         const data = (res?.data ?? res) as WtlNetworkDipMatrix | undefined
         setDipMatrix(
           data && Array.isArray(data.columns) && Array.isArray(data.rows) ? data : null
         )
       } catch {
-        if (!cancelled) setDipMatrix(null)
+        if (!ac.signal.aborted) setDipMatrix(null)
       } finally {
-        if (!cancelled) setDipLoading(false)
+        if (!ac.signal.aborted) setDipLoading(false)
       }
     })()
     return () => {
-      cancelled = true
+      unfollow()
+      ac.abort()
     }
-  }, [expandKind, isAxisExpand, axisMode, dipFilters, mapSourcesParam, listFilterParam])
+  }, [queryEnabled, expandKind, isAxisExpand, axisMode, dipFilters, mapSourcesParam, listFilterParam, abortSignal])
 
   useEffect(() => {
-    if (!isSaaExpand) return
-    let cancelled = false
+    if (!queryEnabled || !isSaaExpand || abortSignal?.aborted) return
+    const ac = new AbortController()
+    const unfollow = followAbortSignal(abortSignal, ac)
     setSaaMatrix(null)
     setSaaFilters(EMPTY_SAA_FILTERS)
     ;(async () => {
       try {
         const [optRes, emdRes] = await Promise.all([
-          call('', 'POST', {
-            service: 'wtlNetworkService',
-            action: 'getWtlNetworkStatusDipFilterOptions',
-            params: { mapSources: mapSourcesParam, listFilter: listFilterParam },
-          }),
-          call('', 'POST', {
-            service: 'devTestService',
-            action: 'getEmdRiOptions',
-            params: {},
-          }),
+          call(
+            '',
+            'POST',
+            {
+              service: 'wtlNetworkService',
+              action: 'getWtlNetworkStatusDipFilterOptions',
+              params: { mapSources: mapSourcesParam, listFilter: listFilterParam },
+            },
+            { signal: ac.signal }
+          ),
+          call(
+            '',
+            'POST',
+            {
+              service: 'devTestService',
+              action: 'getEmdRiOptions',
+              params: {},
+            },
+            { signal: ac.signal }
+          ),
         ])
-        if (cancelled) return
+        if (ac.signal.aborted) return
         const opt = (optRes?.data ?? optRes) as Partial<WtlNetworkDipFilterOptions> | undefined
         const emdData = emdRes?.data ?? emdRes
         const emds: WtlNetworkDipFilterOption[] = Array.isArray(emdData?.emd)
@@ -1321,50 +1466,58 @@ export function WtlNetworkMapStatus({
           diameterTo: dip.to,
         })
       } catch {
-        if (!cancelled) {
+        if (!ac.signal.aborted) {
           setSaaFilterOptions({ pipeKinds: [], emds: [], years: [] })
         }
       }
     })()
     return () => {
-      cancelled = true
+      unfollow()
+      ac.abort()
     }
-  }, [expandKind, isSaaExpand, mapSourcesParam, listFilterParam, filterMeta])
+  }, [queryEnabled, expandKind, isSaaExpand, mapSourcesParam, listFilterParam, filterMeta, abortSignal])
 
   useEffect(() => {
-    if (!isSaaExpand) return
-    let cancelled = false
+    if (!queryEnabled || !isSaaExpand || abortSignal?.aborted) return
+    const ac = new AbortController()
+    const unfollow = followAbortSignal(abortSignal, ac)
     setSaaLoading(true)
     ;(async () => {
       try {
-        const res = await call('', 'POST', {
-          service: 'wtlNetworkService',
-          action: 'getWtlNetworkStatusSaaMatrix',
-          params: {
-            mapSources: mapSourcesParam,
-            listFilter: listFilterParam,
-            pipeTables: saaFilters.pipeTables,
-            emdCodes: saaFilters.emdCodes,
-            years: saaFilters.years,
-            diameterFrom: saaFilters.diameterFrom,
-            diameterTo: saaFilters.diameterTo,
+        const res = await call(
+          '',
+          'POST',
+          {
+            service: 'wtlNetworkService',
+            action: 'getWtlNetworkStatusSaaMatrix',
+            params: {
+              mapSources: mapSourcesParam,
+              listFilter: listFilterParam,
+              pipeTables: saaFilters.pipeTables,
+              emdCodes: saaFilters.emdCodes,
+              years: saaFilters.years,
+              diameterFrom: saaFilters.diameterFrom,
+              diameterTo: saaFilters.diameterTo,
+            },
           },
-        })
-        if (cancelled) return
+          { signal: ac.signal }
+        )
+        if (ac.signal.aborted) return
         const data = (res?.data ?? res) as WtlNetworkSaaMatrix | undefined
         setSaaMatrix(
           data && Array.isArray(data.columns) && Array.isArray(data.rows) ? data : null
         )
       } catch {
-        if (!cancelled) setSaaMatrix(null)
+        if (!ac.signal.aborted) setSaaMatrix(null)
       } finally {
-        if (!cancelled) setSaaLoading(false)
+        if (!ac.signal.aborted) setSaaLoading(false)
       }
     })()
     return () => {
-      cancelled = true
+      unfollow()
+      ac.abort()
     }
-  }, [expandKind, isSaaExpand, saaFilters, mapSourcesParam, listFilterParam])
+  }, [queryEnabled, expandKind, isSaaExpand, saaFilters, mapSourcesParam, listFilterParam, abortSignal])
 
   const expandMeta = expandKind ? EXPAND_META[expandKind] : null
   const expandRows = expandMeta ? stats[expandMeta.rowsKey] : []
@@ -1372,41 +1525,7 @@ export function WtlNetworkMapStatus({
   const waitingViewBbox = Boolean(listFilterParam.onlyInView && !listFilterParam.bbox)
   const pending = loading || waitingViewBbox
 
-  const lengthTablesBlock = showTables ? (
-    <div
-      className={cn(
-        'flex min-h-0 min-w-0 flex-col gap-[13px]',
-        showBoth && 'flex-1 overflow-y-auto'
-      )}
-    >
-      <LengthTable
-        title="관경별 관로 연장"
-        rows={stats.byDiameter}
-        progress={progress}
-        pending={pending}
-        solidHeader={solidSectionHeader}
-        onExpand={() => setExpandKind('byDiameter')}
-      />
-      <LengthTable
-        title="연도별 관로 연장"
-        rows={stats.byYear}
-        progress={progress}
-        pending={pending}
-        solidHeader={solidSectionHeader}
-        onExpand={() => setExpandKind('byYear')}
-      />
-      <LengthTable
-        title="관용도별 관로 연장"
-        rows={stats.bySaa}
-        progress={progress}
-        pending={pending}
-        solidHeader={solidSectionHeader}
-        onExpand={() => setExpandKind('bySaa')}
-      />
-    </div>
-  ) : null
-
-  /** 그래프만·도표만·둘 다 — 시설 개수 도표는 항상 표시 */
+  /** 시설 개수 도표는 항상 표시 */
   const facilityBlock = (
     <section className="shrink-0 overflow-hidden rounded border border-border bg-background">
       <SectionTitle solidHeader={solidSectionHeader}>시설 개수</SectionTitle>
@@ -1434,24 +1553,67 @@ export function WtlNetworkMapStatus({
     </section>
   )
 
-  const graphBlock = showGraph ? (
-    <WtlNetworkStatusCombinedChart
-      mapSources={mapSourcesParam}
-      listFilter={listFilterParam}
-      filterMeta={filterMeta}
-      solidHeader={solidSectionHeader}
-      className={showBoth ? 'min-w-0 flex-1 self-start' : undefined}
-      onExpand={(chartKind) =>
-        setExpandKind(
-          chartKind === 'year'
-            ? 'byYear'
-            : chartKind === 'saa'
-              ? 'bySaa'
-              : 'byDiameter'
-        )
-      }
-    />
-  ) : null
+  const pipeStatsBlock = (
+    <section className="flex shrink-0 flex-col overflow-hidden rounded border border-border bg-background">
+      <SectionTitle
+        solidHeader={solidSectionHeader}
+        end={<StatsViewModeSwitch value={viewMode} onChange={setViewMode} />}
+      >
+        관로 통계
+      </SectionTitle>
+      {showGraph ? (
+        <WtlNetworkStatusCombinedChart
+          mapSources={mapSourcesParam}
+          listFilter={listFilterParam}
+          filterMeta={filterMeta}
+          seriesMode="total"
+          embedded
+          queryEnabled={queryEnabled}
+          abortSignal={abortSignal}
+          onExpand={(chartKind) =>
+            setExpandKind(
+              chartKind === 'year'
+                ? 'byYear'
+                : chartKind === 'saa'
+                  ? 'bySaa'
+                  : 'byDiameter'
+            )
+          }
+        />
+      ) : null}
+      {showTables ? (
+        <div className="flex min-h-0 min-w-0 flex-col">
+          <LengthTable
+            title="관경별 관로 연장"
+            rows={stats.byDiameter}
+            progress={progress}
+            pending={pending}
+            solidHeader={solidSectionHeader}
+            nested
+            onExpand={() => setExpandKind('byDiameter')}
+          />
+          <LengthTable
+            title="연도별 관로 연장"
+            rows={stats.byYear}
+            progress={progress}
+            pending={pending}
+            solidHeader={solidSectionHeader}
+            nested
+            onExpand={() => setExpandKind('byYear')}
+          />
+          <LengthTable
+            title="관용도별 관로 연장"
+            rows={stats.bySaa}
+            progress={progress}
+            pending={pending}
+            solidHeader={solidSectionHeader}
+            nested
+            onExpand={() => setExpandKind('bySaa')}
+          />
+        </div>
+      ) : null}
+    </section>
+  )
 
   return (
     <div
@@ -1461,21 +1623,10 @@ export function WtlNetworkMapStatus({
         'min-h-0 flex-1 space-y-[13px] overflow-auto border-t border-border px-3 pb-2 pt-[13px]'
       }
     >
-      {showBoth ? (
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-[13px] overflow-hidden">
-          <div className="flex min-h-0 min-w-0 flex-1 items-start gap-2 overflow-hidden">
-            {graphBlock}
-            {lengthTablesBlock}
-          </div>
-          {facilityBlock}
-        </div>
-      ) : (
-        <div className="flex min-h-0 min-w-0 flex-col gap-[13px]">
-          {graphBlock}
-          {lengthTablesBlock}
-          {facilityBlock}
-        </div>
-      )}
+      <div className="flex min-h-0 min-w-0 flex-col gap-[13px]">
+        {pipeStatsBlock}
+        {facilityBlock}
+      </div>
       <StatsExpandFloatingModal
         open={modalOpen}
         onClose={() => setExpandKind(null)}

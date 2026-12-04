@@ -1,10 +1,11 @@
-import type { ReactNode } from "react"
-import { Settings, Database, Wrench, GitBranch, BarChart3, Box, Book } from "lucide-react"
+import { Suspense, type ReactNode } from "react"
+import { Settings, Database, Wrench, GitBranch, BarChart3, Book } from "lucide-react"
 import { DbManagerContent } from "./DbManagerContent"
 import { SystemListManager } from "./SystemListManager"
 import { ServiceListManager } from "./ServiceListManager"
 import { LayerManagerContent } from "./LayerManagerContent"
 import { DataHistoryManagerContent } from "./DataHistoryManagerContent"
+import { DataRequestApproveClient } from "@/app/(pages)/data-request-approve/DataRequestApproveClient"
 import { GeoserverManagerContent } from "./GeoserverManagerContent"
 import { LasFileUploaderContent } from "./LasFileUploaderContent"
 import { ShpFileUploaderContent } from "./ShpFileUploaderContent"
@@ -22,6 +23,7 @@ import { SignUpApprove } from "./SignUpApprove"
 import { UserMgmtHistory } from "./UserMgmtHistory"
 import { UserAccessStats } from "./UserAccessStats"
 import { FeatureUsageStats } from "./FeatureUsageStats"
+import { KrasPiiAccessHub } from "./KrasPiiAccessHub"
 import { RuntimeEnvEditor } from "./RuntimeEnvEditor"
 import { SystemControlContent } from "./SystemControlContent"
 import { ProjectComposeManager } from "./ProjectComposeManager"
@@ -29,8 +31,6 @@ import { SystemIntegrationManager } from "./SystemIntegrationManager"
 import { GeocodingTestPanel } from "./GeocodingTestPanel"
 import { SourceCodeUploaderContent } from "./SourceCodeUploaderContent"
 import { VersionManagerContent } from "./VersionManagerContent"
-import { ThreeJsContent } from "./ThreeJsContent"
-import { CesiumSplitContent } from "./cesiumSplit/CesiumSplitContent"
 import type { AdminConsoleMenuGroup } from "@/app/(pages)/_components/AdminConsoleLayout"
 import { DEV_CONSOLE_MENUS, type DevConsoleMenuId } from "@/lib/consoleMenuAccess/menus/dev"
 import { InstallManualClient } from "../install-manual/InstallManualClient"
@@ -50,6 +50,7 @@ export const DEV_MENU_GROUPS: readonly AdminConsoleMenuGroup[] = [
       "userManager",
       "permissionFeature",
       "accessRequestQueue",
+      "landLinkageQueryLog",
       "systemVar",
       "systemControl",
       "projectCompose",
@@ -62,6 +63,7 @@ export const DEV_MENU_GROUPS: readonly AdminConsoleMenuGroup[] = [
     menuIds: [
       "layerManager",
       "dataHistoryManager",
+      "dataRequestApprove",
       "orthophotoManager",
       "indexOrientation",
       "dataFileUploader",
@@ -101,12 +103,6 @@ export const DEV_MENU_GROUPS: readonly AdminConsoleMenuGroup[] = [
     label: "버전관리",
     icon: GitBranch,
     menuIds: ["sourceCodeUploader", "versionManager"],
-  },
-  {
-    id: "featureTest",
-    label: "기능테스트",
-    icon: Box,
-    menuIds: ["threeJs", "cesium"],
   },
   {
     id: "manualList",
@@ -168,10 +164,14 @@ export function getDevMenuDescription(menuId: string): string {
       return "계정 생성·변경·삭제 등 사용자 관리 이력을 조회합니다."
     case "userPermHistory":
       return "권한 부여·변경 이력 조회 (구현 예정)"
+    case "landLinkageQueryLog":
+      return "KRAS 조회 이력과 사용자별 개인정보 원문 열람 권한을 관리합니다."
     case "layerManager":
       return "레이어 목록·SHP/Excel 업데이트 이력·설정(Layer/Field/Code)·오류수정 및 SHP·Excel 업로드 진입 화면입니다."
     case "dataHistoryManager":
       return "지도·SHP·Excel 데이터 변경·조회·내보내기 이력을 한곳에서 검색·조회합니다."
+    case "dataRequestApprove":
+      return "보안서약 후 접수된 데이터 요청을 승인·반려합니다."
     case "systemVar":
       return "현재 프로젝트 runtime.env (GGNR_PROJECT) 를 표에서 바로 편집합니다."
     case "systemControl":
@@ -204,10 +204,6 @@ export function getDevMenuDescription(menuId: string): string {
       return "GeoTIFF 그룹 목록 기반 일괄 변환(VRT합본) 및 XYZ JPEG 타일(tiles_jpg)"
     case "indexOrientation":
       return "하천기본계획 색인도 도면 방향을 지도 하천 모양과 비교해 판정·검토·확정합니다."
-    case "threeJs":
-      return "Three.js WebGL 렌더·기능 테스트"
-    case "cesium":
-      return "왼쪽 Cesium 3D, 오른쪽 2D. Three.js와 같은 레이어 도형을 현재 범위에 표시"
     case "installManual":
       return "매뉴얼 수정시 InstallManualClient.tsx 파일을 수정하세요."
     case "baseDataManual":
@@ -266,6 +262,12 @@ export function renderDevMenuContent(menuId: string): ReactNode {
           <UserMgmtHistory />
         </div>
       )
+    case "landLinkageQueryLog":
+      return (
+        <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+          <KrasPiiAccessHub />
+        </div>
+      )
     case "userManager":
       return (
         <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
@@ -290,6 +292,18 @@ export function renderDevMenuContent(menuId: string): ReactNode {
       return (
         <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
           <DataHistoryManagerContent />
+        </div>
+      )
+    case "dataRequestApprove":
+      return (
+        <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+          <Suspense
+            fallback={
+              <div className="py-8 text-center text-sm text-muted-foreground">불러오는 중…</div>
+            }
+          >
+            <DataRequestApproveClient embedded />
+          </Suspense>
         </div>
       )
     case "systemVar":
@@ -384,18 +398,6 @@ export function renderDevMenuContent(menuId: string): ReactNode {
       return (
         <div className="flex flex-col overflow-hidden min-h-0 h-[calc(100vh-14rem)]">
           <IndexOrientationContent />
-        </div>
-      )
-    case "threeJs":
-      return (
-        <div className="flex flex-col overflow-hidden min-h-0 h-[calc(100vh-14rem)]">
-          <ThreeJsContent />
-        </div>
-      )
-    case "cesium":
-      return (
-        <div className="flex flex-col overflow-hidden min-h-0 h-[calc(100vh-14rem)]">
-          <CesiumSplitContent />
         </div>
       )
     case "installManual":

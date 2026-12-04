@@ -37,6 +37,7 @@ import { ThemeToggle } from '@/app/(pages)/(index)/theme-toggle';
 import { scrubOccupationLedgerFromMapSearchParams } from '@/lib/occupationLedgerBinding';
 import { scrubUseFeeFromMapSearchParams } from '@/lib/useFeeBinding';
 import { scrubMapSearchParamsOnSystemSwitch } from '@/lib/mapSystemSwitch';
+import { applyOdorSystemDefaultOpened } from '@/lib/odorSystemDefaultOpened';
 import { MapAdminToolsMenu } from './mapAdminTools/MapAdminToolsMenu';
 import { scheduleAnimateMapToCenter3857 } from './config/mapAutoNavigation';
 import { MAP_LOCAL_VIEW_MIN_ZOOM } from './config/mapDefaults';
@@ -656,6 +657,7 @@ export function MapSearchBar({
     if (systemChanged) {
       const target = systemList.find((s) => s.sys_key === sysKey);
       scrubMapSearchParamsOnSystemSwitch(current, sysKey, target?.serviceList ?? []);
+      applyOdorSystemDefaultOpened(current, sysKey);
       mapContext?.allLayersOffRef?.current?.();
     } else {
       const target = systemList.find((s) => s.sys_key === sysKey);
@@ -737,13 +739,13 @@ export function MapSearchBar({
 
   return (
     <>
-      {/* 좌측: 주소검색 — body 포털. 결과창 열림 시 z-[45]로 우측 메뉴(z-40) 위 */}
+      {/* 좌측: 주소검색 — body 포털. 결과창 열림 시 z-45로 우측 메뉴(z-40) 위 */}
       {searchBarPortalReady &&
         createPortal(
       <div
         className={cn(
           'pointer-events-none fixed top-4',
-          addressPanelOpen ? 'z-[45]' : 'z-40'
+          addressPanelOpen ? 'z-45' : 'z-40'
         )}
         style={{ left: `${leftOffset}px` }}
       >

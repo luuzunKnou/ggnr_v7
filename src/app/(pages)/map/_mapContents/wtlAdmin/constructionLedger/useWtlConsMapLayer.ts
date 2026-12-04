@@ -43,7 +43,7 @@ import type Map from 'ol/Map'
 import GeoJSON from 'ol/format/GeoJSON'
 import VectorLayer from 'ol/layer/Vector'
 import VectorSource from 'ol/source/Vector'
-import { Fill, Icon, Stroke, Style } from 'ol/style'
+import { Icon, Stroke, Style } from 'ol/style'
 import type { StyleFunction } from 'ol/style/Style'
 import '../../../_mapComponents/config/projections'
 import { MAP_AUTO_NAV_MAX_ZOOM } from '../../../_mapComponents/config/mapDefaults'
@@ -61,8 +61,7 @@ import {
 /** 공사대장 포커스(공사이력·시설 등) 펄스 — 공용 0.08보다 약간 빠르게 */
 const WTL_CONS_FOCUS_PULSE_STEP = 0.11
 
-/** 미선택(형제) 본표 — 전체도형 ON 시에도 보이도록 채우기·선 강화 (예전 0.18은 너무 연함) */
-const MAIN_FILL = 'rgba(37, 99, 235, 0.32)'
+/** 본표 벡터 — 면 채우기 없음(요청: 배경색 삭제), 선만 */
 const MAIN_STROKE = '#1d4ed8'
 /** 관련시설 강조 — 도로·하천 선택 강조와 같은 최상단대 */
 const FOCUS_LAYER_Z = 9999
@@ -73,6 +72,14 @@ const WORK_DIM_OPACITY = 0.38
 /** 관련행·필지 포커스 중에도 공사위치는 또렷이 — 연하게만 살짝 */
 const ZONE_DIM_OPACITY = 0.95
 
+/** 선택 펄스 — 면 채우기 제거(외곽선만). 본표 SLD 채우기 없음과 맞춤 */
+function stripPolygonFill(styled: void | Style | Style[]): Style | Style[] | undefined {
+  if (!styled) return undefined
+  const list = Array.isArray(styled) ? styled : [styled]
+  for (const style of list) style.setFill(null)
+  return Array.isArray(styled) ? list : list[0]
+}
+
 function withZIndex(styled: void | Style | Style[], zIndex: number): Style | Style[] | undefined {
   if (!styled) return undefined
   const list = Array.isArray(styled) ? styled : [styled]
@@ -80,7 +87,7 @@ function withZIndex(styled: void | Style | Style[], zIndex: number): Style | Sty
   return list
 }
 
-/** 사업·공사 기본 도형 (고정, 깜빡임 없음) */
+/** 사업·공사 기본 도형 (고정, 깜빡임 없음) — 채우기 없이 외곽선만 */
 function workBaseStyle(emphasized: boolean): Style[] {
   if (emphasized) {
     return [
@@ -89,7 +96,6 @@ function workBaseStyle(emphasized: boolean): Style[] {
         zIndex: 1,
       }),
       new Style({
-        fill: new Fill({ color: 'rgba(37, 99, 235, 0.28)' }),
         stroke: new Stroke({ color: MAIN_STROKE, width: 2.5 }),
         zIndex: 2,
       }),
@@ -101,7 +107,6 @@ function workBaseStyle(emphasized: boolean): Style[] {
       zIndex: 1,
     }),
     new Style({
-      fill: new Fill({ color: MAIN_FILL }),
       stroke: new Stroke({ color: MAIN_STROKE, width: 2.2 }),
       zIndex: 2,
     }),
@@ -112,14 +117,16 @@ function featureStyle(feature: Feature, pulseStyle: StyleFunction): Style | Styl
   // 본표 반짝이 — 데이터조회와 같은 스타일 펄스(투명도만으로는 잘 안 보임)
   if (feature.get('workOn')) {
     return (
-      withZIndex(pulseStyle(feature, 1) as Style | Style[] | undefined, 12) ??
-      workBaseStyle(true)
+      withZIndex(
+        stripPolygonFill(pulseStyle(feature, 1) as Style | Style[] | undefined),
+        12
+      ) ?? workBaseStyle(true)
     )
   }
   return workBaseStyle(Boolean(feature.get('rim')))
 }
 
-/** 미선택 공사위치 — 고정 빨간 테두리(펄스 없음, 항상 보이게) */
+/** 미선택 공사위치 — 고정 빨간 테두리(펄스 없음, 채우기 없음) */
 function zoneIdleStyle(feature: Feature, zIndex = 20): Style | Style[] {
   const geomType = feature.getGeometry()?.getType()
   if (geomType === 'LineString' || geomType === 'MultiLineString') {
@@ -132,7 +139,6 @@ function zoneIdleStyle(feature: Feature, zIndex = 20): Style | Style[] {
     return [
       new Style({
         stroke: new Stroke({ color: 'rgba(255, 255, 255, 0.88)', width: 5.5 }),
-        fill: new Fill({ color: 'rgba(220, 38, 38, 0.28)' }),
         zIndex,
       }),
       new Style({
@@ -143,7 +149,6 @@ function zoneIdleStyle(feature: Feature, zIndex = 20): Style | Style[] {
   }
   return new Style({
     stroke: new Stroke({ color: 'rgba(220, 38, 38, 0.88)', width: 4 }),
-    fill: new Fill({ color: 'rgba(220, 38, 38, 0.28)' }),
     zIndex,
   })
 }
@@ -175,7 +180,7 @@ function focusFeatureStyle(
   const geomType = feature.getGeometry()?.getType()
   const styleName = String(feature.get('styleName') ?? '').trim()
   const styleCode = String(feature.get('styleCode') ?? '').trim() || null
-  const pulse = pulseStyle(feature, 1) as Style | Style[] | undefined
+  const pulse = stripPolygonFill(pulseStyle(feature, 1) as Style | Style[] | undefined)
   const pulseList = pulse ? (Array.isArray(pulse) ? pulse : [pulse]) : []
   for (const style of pulseList) style.setZIndex(FOCUS_LAYER_Z + 2)
 
@@ -214,7 +219,12 @@ function focusFeatureStyle(
 function zoneFeatureStyle(feature: Feature, pulseStyle: StyleFunction): Style | Style[] {
   // 선택 공사위치만 스타일 펄스. 미선택은 idle(항상 그림)
   if (feature.get('zoneOn')) {
-    return withZIndex(pulseStyle(feature, 1) as Style | Style[] | undefined, 30) ?? zoneIdleStyle(feature, 20)
+    return (
+      withZIndex(
+        stripPolygonFill(pulseStyle(feature, 1) as Style | Style[] | undefined),
+        30
+      ) ?? zoneIdleStyle(feature, 20)
+    )
   }
   return zoneIdleStyle(feature, 20)
 }

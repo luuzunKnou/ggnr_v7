@@ -293,6 +293,78 @@ export async function listFolders(_params: Params = {}): Promise<{ folders: Digi
   return { folders: await listDigitalMapPmtiles() };
 }
 
+/** 축척 숫자 — `수치지형도(1000)`·`1000` 등에서 추출 */
+export function extractDigitalMapScaleNumber(name: string): number | null {
+  const raw = String(name ?? '').trim();
+  if (!raw) return null;
+  const paren = /\((\d+)\)/.exec(raw);
+  if (paren) {
+    const n = Number(paren[1]);
+    return Number.isFinite(n) ? n : null;
+  }
+  const m = /^(\d+)$/.exec(raw) ?? /(\d+)/.exec(raw);
+  if (!m) return null;
+  const n = Number(m[1]);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** DXF 폴더 표시명 — `1000` → `수치지형도(1000)` */
+export function formatDigitalMapFolderLabel(name: string): string {
+  const raw = String(name ?? '').trim();
+  if (!raw) return raw;
+  if (/^수치지형도\(.+\)$/.test(raw)) return raw;
+  const n = extractDigitalMapScaleNumber(raw);
+  if (n != null && (raw === String(n) || !raw.includes('수치지형도'))) {
+    return `수치지형도(${n})`;
+  }
+  return raw;
+}
+
+/**
+ * UI(PMTiles명)·요청 폴더명 → 실제 DXF 디렉터리명.
+ * `수치지형도(1000)` ↔ `1000` 처럼 축척 숫자로도 매칭.
+ */
+export function resolveDigitalMapFolderTargets(
+  availableFolders: string[],
+  wanted: string[]
+): { targets: string[]; unresolved: string[] } {
+  const available = availableFolders.map((n) => String(n ?? '').trim()).filter(Boolean);
+  const byExact = new Map(available.map((n) => [n, n] as const));
+  const byScale = new Map<number, string>();
+  for (const name of available) {
+    const n = extractDigitalMapScaleNumber(name);
+    if (n == null) continue;
+    if (!byScale.has(n)) byScale.set(n, name);
+  }
+
+  const targets: string[] = [];
+  const seen = new Set<string>();
+  const unresolved: string[] = [];
+  for (const raw of wanted) {
+    const w = String(raw ?? '').trim();
+    if (!w) continue;
+    const exact = byExact.get(w);
+    if (exact) {
+      if (!seen.has(exact)) {
+        seen.add(exact);
+        targets.push(exact);
+      }
+      continue;
+    }
+    const scale = extractDigitalMapScaleNumber(w);
+    const byNum = scale != null ? byScale.get(scale) : undefined;
+    if (byNum) {
+      if (!seen.has(byNum)) {
+        seen.add(byNum);
+        targets.push(byNum);
+      }
+      continue;
+    }
+    unresolved.push(w);
+  }
+  return { targets, unresolved };
+}
+
 /** 내보내기용 — 세션 없이 digital_map 하위 DXF 폴더명만 */
 async function listDigitalMapFolderNames(): Promise<string[]> {
   const root = rootDir();
@@ -303,6 +375,33 @@ async function listDigitalMapFolderNames(): Promise<string[]> {
   } catch {
     return [];
   }
+}
+
+/**
+ * SHP 동봉용 수치지형도 목록 — DXF 폴더 기준(실제 내보내기 가능).
+ * DXF 폴더가 없으면 PMTiles 이름만 표시(내보내기 시 DXF 없으면 제외·경고).
+ */
+export async function listExportFolders(_params: Params = {}): Promise<{
+  folders: Array<{ name: string; label: string }>;
+}> {
+  await getSessionUsrId();
+  const dxfFolders = await listDigitalMapFolderNames();
+  if (dxfFolders.length > 0) {
+    const folders = dxfFolders
+      .map((name) => ({
+        name,
+        label: formatDigitalMapFolderLabel(name),
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'ko', { numeric: true }));
+    return { folders };
+  }
+  const pm = await listDigitalMapPmtiles();
+  return {
+    folders: pm.map((p) => ({
+      name: p.name,
+      label: formatDigitalMapFolderLabel(p.name),
+    })),
+  };
 }
 
 export async function getFolderIndex(params: Params = {}): Promise<DigitalMapFolderIndex> {
@@ -335,36 +434,131 @@ function boxesOverlap(
   return !(a.maxX < b.minX || a.minX > b.maxX || a.maxY < b.minY || a.minY > b.maxY);
 }
 
+export type CollectDigitalMapResult = {
+  files: DigitalMapExportFile[];
+  /** 요청했으나 DXF 폴더로 해석되지 않은 이름 (예: PMTiles만 있는 축척) */
+  unresolvedFolders: string[];
+  /** DXF 폴더는 있으나 범위 겹침 도엽 0건·색인 실패 */
+  emptyFolders: string[];
+};
+
+async function resolveDigitalMapCollectTargets(
+  opts?: { folderNames?: string[] | null }
+): Promise<{ targets: string[]; unresolvedFolders: string[] }> {
+  const folderNames = await listDigitalMapFolderNames();
+  if (!folderNames.length) {
+    const wanted = (opts?.folderNames ?? [])
+      .map((n) => String(n ?? '').trim())
+      .filter(Boolean);
+    return { targets: [], unresolvedFolders: wanted };
+  }
+
+  const wanted = (opts?.folderNames ?? [])
+    .map((n) => String(n ?? '').trim())
+    .filter(Boolean);
+  if (wanted.length > 0) {
+    const resolved = resolveDigitalMapFolderTargets(folderNames, wanted);
+    return {
+      targets: resolved.targets,
+      unresolvedFolders: resolved.unresolved,
+    };
+  }
+  const { pickSmallestNumberFolder } = await import(
+    '@/service/digitalMapElevation'
+  );
+  const preferred = pickSmallestNumberFolder(folderNames);
+  return {
+    targets: preferred ? [preferred] : folderNames,
+    unresolvedFolders: [],
+  };
+}
+
+/**
+ * 선택 폴더의 수치지형도 DXF 전부 (범위 필터 없음).
+ * — 관망조회 SHP «전체 다운로드»용.
+ */
+export async function collectDigitalMapFilesInFoldersDetailed(
+  opts?: { folderNames?: string[] | null }
+): Promise<CollectDigitalMapResult> {
+  const empty: CollectDigitalMapResult = {
+    files: [],
+    unresolvedFolders: [],
+    emptyFolders: [],
+  };
+  const { targets, unresolvedFolders } = await resolveDigitalMapCollectTargets(
+    opts
+  );
+  if (!targets.length) {
+    return { ...empty, unresolvedFolders };
+  }
+
+  const out: DigitalMapExportFile[] = [];
+  const emptyFolders: string[] = [];
+  for (const folderName of targets) {
+    let index: DigitalMapFolderIndex;
+    try {
+      index = await ensureIndex(folderName, false);
+    } catch (e) {
+      console.warn(
+        '[digitalMap] 색인 실패',
+        folderName,
+        e instanceof Error ? e.message : e
+      );
+      emptyFolders.push(folderName);
+      continue;
+    }
+    let folderHit = 0;
+    for (const sheet of index.sheets) {
+      const abs = fileAbs(folderName, sheet.file);
+      if (!existsSync(abs)) continue;
+      folderHit += 1;
+      out.push({
+        entryName: `수치지형도/${folderName}/${sheet.file}`,
+        absPath: abs,
+      });
+    }
+    if (folderHit === 0) emptyFolders.push(folderName);
+  }
+  return { files: out, unresolvedFolders, emptyFolders };
+}
+
 /**
  * EPSG:5181 bbox와 겹치는 수치지형도 DXF 목록.
- * - folderNames 지정: 해당 폴더만
+ * - folderNames 지정: 해당 폴더만 (축척 숫자로 PMTiles명↔DXF폴더 매칭)
  * - 미지정: 축척 폴더는 숫자 최소 폴더 우선, 없으면 전체 폴더
  */
 export async function collectDigitalMapFilesIntersectingBbox5181(
   bbox5181: [number, number, number, number],
   opts?: { folderNames?: string[] | null }
 ): Promise<DigitalMapExportFile[]> {
+  const result = await collectDigitalMapFilesIntersectingBbox5181Detailed(
+    bbox5181,
+    opts
+  );
+  return result.files;
+}
+
+/** collect + 미해석·빈 폴더 진단 */
+export async function collectDigitalMapFilesIntersectingBbox5181Detailed(
+  bbox5181: [number, number, number, number],
+  opts?: { folderNames?: string[] | null }
+): Promise<CollectDigitalMapResult> {
+  const empty: CollectDigitalMapResult = {
+    files: [],
+    unresolvedFolders: [],
+    emptyFolders: [],
+  };
   const [minX, minY, maxX, maxY] = bbox5181;
   if (![minX, minY, maxX, maxY].every(Number.isFinite) || !(maxX > minX) || !(maxY > minY)) {
-    return [];
+    return empty;
   }
   const query = { minX, minY, maxX, maxY };
-  const folderNames = await listDigitalMapFolderNames();
-  if (!folderNames.length) return [];
-
-  const wanted = (opts?.folderNames ?? [])
-    .map((n) => String(n ?? '').trim())
-    .filter(Boolean);
-  let targets: string[];
-  if (wanted.length > 0) {
-    const want = new Set(wanted);
-    targets = folderNames.filter((name) => want.has(name));
-  } else {
-    const { pickSmallestNumberFolder } = await import('@/service/digitalMapElevation');
-    const preferred = pickSmallestNumberFolder(folderNames);
-    targets = preferred ? [preferred] : folderNames;
+  const { targets, unresolvedFolders } = await resolveDigitalMapCollectTargets(
+    opts
+  );
+  if (!targets.length) {
+    return { ...empty, unresolvedFolders };
   }
-  if (!targets.length) return [];
 
   const { default: proj4 } = await import('proj4');
   proj4.defs(
@@ -385,11 +579,18 @@ export async function collectDigitalMapFilesIntersectingBbox5181(
   );
 
   const out: DigitalMapExportFile[] = [];
+  const emptyFolders: string[] = [];
   for (const folderName of targets) {
     let index: DigitalMapFolderIndex;
     try {
       index = await ensureIndex(folderName, false);
-    } catch {
+    } catch (e) {
+      console.warn(
+        '[digitalMap] 색인 실패',
+        folderName,
+        e instanceof Error ? e.message : e
+      );
+      emptyFolders.push(folderName);
       continue;
     }
     const crsCode = String(index.crs ?? CRS_FALLBACK).replace(/^EPSG:/i, '');
@@ -400,6 +601,7 @@ export async function collectDigitalMapFilesIntersectingBbox5181(
         '+proj=tmerc +lat_0=38 +lon_0=127 +k=1 +x_0=200000 +y_0=600000 +ellps=GRS80 +units=m +no_defs'
       );
     }
+    let folderHit = 0;
     for (const sheet of index.sheets) {
       let sheet5181 = {
         minX: sheet.minX,
@@ -434,13 +636,15 @@ export async function collectDigitalMapFilesIntersectingBbox5181(
       if (!boxesOverlap(query, sheet5181)) continue;
       const abs = fileAbs(folderName, sheet.file);
       if (!existsSync(abs)) continue;
+      folderHit += 1;
       out.push({
         entryName: `수치지형도/${folderName}/${sheet.file}`,
         absPath: abs,
       });
     }
+    if (folderHit === 0) emptyFolders.push(folderName);
   }
-  return out;
+  return { files: out, unresolvedFolders, emptyFolders };
 }
 
 /** 수치지형도 DXF 등고 점 고도 — 폴더명 숫자 최소 폴더 */

@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import 'ol/ol.css';
 import { fromLonLat } from 'ol/proj';
 import { call } from '@/lib/api';
+import { isConsLedgerSoloTableName } from '@/lib/consLedgerVariant';
 import {
   MapControlPanel,
   mapControlGroupsForSystem,
@@ -1243,11 +1244,15 @@ export default function OpenLayersMap({
         });
       }
       const anyOn = [...wanted].some((n) => available.has(n));
-      if (anyOn) {
-        setActiveControls((prev) =>
-          prev.includes('underground-facility') ? prev : [...prev, 'underground-facility']
-        );
-      }
+      setActiveControls((prev) => {
+        if (anyOn) {
+          return prev.includes('underground-facility')
+            ? prev
+            : [...prev, 'underground-facility'];
+        }
+        if (!prev.includes('underground-facility')) return prev;
+        return prev.filter((id) => id !== 'underground-facility');
+      });
     };
     return () => {
       syncRef.current = null;
@@ -1312,13 +1317,12 @@ export default function OpenLayersMap({
     if (!restored || undergroundFacilityCatalogLoading || !setVisibleLayerNames) return;
     if (visibleUndergroundFacilityLayerNames == null) return;
     const selected = visibleUndergroundFacilityLayerNames;
-    setVisibleLayerNames((prev) =>
-      mirrorUndergroundFacilityIntoVisible(
-        prev,
-        undergroundFacilityAvailableTableNames,
-        selected
-      )
-    );
+    const available = undergroundFacilityAvailableTableNames;
+    setVisibleLayerNames((prev) => {
+      const next = mirrorUndergroundFacilityIntoVisible(prev, available, selected);
+      // 내용 동일하면 prev 반환 — 불필요 setState 로 sync 루프 방지
+      return next === prev ? prev : next;
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- content signatures
   }, [
     restored,
@@ -1328,27 +1332,23 @@ export default function OpenLayersMap({
     setVisibleLayerNames,
   ]);
 
-  /** 지하시설물 ImageLayer로 그리는 테이블은 serviceLayer에서 제외(이중 표시 방지) */
+  /**
+   * 지하시설물 카탈로그 테이블은 묶음 ImageWMS 전용.
+   * 패널 선택·그룹 ON 전이라도 serviceLayer에 넣으면 이중·잔상(이전 그룹 깜빡임)이 난다.
+   */
   const serviceVisibleLayerNames = useMemo(() => {
     if (undergroundFacilityCatalogLoading) return visibleLayerNames;
-    const ufSelected = visibleUndergroundFacilityLayerNames;
-    if (
-      ufSelected == null ||
-      ufSelected.size === 0 ||
-      !activeControls.includes('underground-facility')
-    ) {
-      return visibleLayerNames;
-    }
+    const available = undergroundFacilityAvailableTableNames;
+    if (available.size === 0) return visibleLayerNames;
     const next = new Set(visibleLayerNames);
     let changed = false;
-    for (const t of ufSelected) {
+    for (const t of available) {
       if (next.delete(t)) changed = true;
     }
     return changed ? next : visibleLayerNames;
   }, [
     visibleLayerNames,
-    visibleUndergroundFacilityLayerNames,
-    activeControls,
+    undergroundFacilityAvailableTableNames,
     undergroundFacilityCatalogLoading,
   ]);
 
@@ -1595,6 +1595,81 @@ export default function OpenLayersMap({
   );
   // 지적도·건물도로·지목·소유구분 WMS 에 개인 스타일 반영
   useUserLayerStyleWms(mapInstanceRef.current, mapReady, serviceWmsStyleByLayer);
+  // 계량기위치 — 건물·도로 패널의 건물군만 켜기(전용 WMS 없음). 나갈 때 건물군은 항상 끔
+  // 이때만 건물군 fill/stroke를 파란색으로 (SLD ENV)
+  const meterLocationForceBuildingGroup = mapContext?.meterLocationForceBuildingGroup ?? false;
+  useEffect(() => {
+    if (!meterLocationForceBuildingGroup) return;
+    const TABLE = 'tl_sgco_rnadr_mst';
+    const METER_BLDG_ENV = [
+      'tl_sgco_rnadr_mst_fill:1347db',
+      'tl_sgco_rnadr_mst_fill_opacity:0.25',
+      'tl_sgco_rnadr_mst_stroke:1347db',
+      'tl_sgco_rnadr_mst_stroke_width:1',
+    ].join(';');
+
+    const applyMeterBldgEnv = (env: string | null) => {
+      const map = mapInstanceRef.current;
+      if (!map) return;
+      for (const layer of map.getLayers().getArray()) {
+        if (!layer.get('buildingRoadLayer')) continue;
+        if (layer.get('layerTableName') !== TABLE) continue;
+        const source = (
+          layer as {
+            getSource?: () => {
+              getParams?: () => Record<string, unknown>;
+              updateParams?: (p: Record<string, unknown>) => void;
+            } | null;
+          }
+        ).getSource?.();
+        if (!source?.updateParams) continue;
+        const params = source.getParams?.() ?? {};
+        if (env) {
+          source.updateParams({ ...params, ENV: env, _meterBldg: Date.now() });
+        } else {
+          const next = { ...params };
+          delete next.ENV;
+          delete next._meterBldg;
+          source.updateParams({ ...next, _meterBldgClear: Date.now() });
+        }
+      }
+    };
+
+    setActiveControls((prev) =>
+      prev.includes('building-road') ? prev : [...prev, 'building-road']
+    );
+    setVisibleBuildingRoadLayerNames((prev) => {
+      if (prev == null) return prev; // null = 전체 표시 → 건물군 포함
+      if (prev.has(TABLE)) return prev;
+      const next = new Set(prev);
+      next.add(TABLE);
+      return next;
+    });
+
+    // 레이어 sync 후 ENV 적용
+    const t = window.setTimeout(() => applyMeterBldgEnv(METER_BLDG_ENV), 0);
+
+    return () => {
+      window.clearTimeout(t);
+      applyMeterBldgEnv(null);
+      let remaining = 0;
+      setVisibleBuildingRoadLayerNames((prev) => {
+        let next: Set<string>;
+        if (prev == null) {
+          next = new Set(buildingRoadAvailableTableNames ?? []);
+          next.delete(TABLE);
+        } else {
+          next = new Set(prev);
+          next.delete(TABLE);
+        }
+        remaining = next.size;
+        return next;
+      });
+      setActiveControls((prev) =>
+        remaining === 0 ? prev.filter((id) => id !== 'building-road') : prev
+      );
+    };
+  }, [meterLocationForceBuildingGroup, buildingRoadAvailableTableNames]);
   useSafetyFacBuildingRoadLayerSync(
     mapInstanceRef.current,
     mapReady,
@@ -1779,16 +1854,42 @@ export default function OpenLayersMap({
     (mapContext?.mapDrawInputSuspended ?? false) ||
     (mapContext?.mapFeatureIdentifyDisabled ?? false) ||
     activeControls.some((id) => MEASUREMENT_IDS.includes(id));
-  /** 범례 visible + 공간분석 탭이 켠 레이어(범례 미체크여도 속성조회) */
+  /** 범례 visible + 공간분석 탭이 켠 레이어(범례 미체크여도 속성조회). 공사대장_개별은 제외 */
   const identifyLayerNames = useMemo(() => {
     const extra = mapContext?.spatialIdentifyTableNames;
-    if (!extra || extra.size === 0) return visibleLayerNames;
-    const next = new Set(visibleLayerNames);
-    for (const name of extra) {
-      const t = String(name ?? '').trim();
-      if (t) next.add(t);
+    /** extra가 비었거나 visible에 이미 있으면 기존 Set 재사용(참조 안정) */
+    let base = visibleLayerNames;
+    if (extra && extra.size > 0) {
+      let needsMerge = false;
+      for (const name of extra) {
+        const t = String(name ?? '').trim();
+        if (t && !visibleLayerNames.has(t)) {
+          needsMerge = true;
+          break;
+        }
+      }
+      if (needsMerge) {
+        const next = new Set(visibleLayerNames);
+        for (const name of extra) {
+          const t = String(name ?? '').trim();
+          if (t) next.add(t);
+        }
+        base = next;
+      }
     }
-    return next;
+    let hasSolo = false;
+    for (const name of base) {
+      if (isConsLedgerSoloTableName(name)) {
+        hasSolo = true;
+        break;
+      }
+    }
+    if (!hasSolo) return base;
+    const filtered = new Set<string>();
+    for (const name of base) {
+      if (!isConsLedgerSoloTableName(name)) filtered.add(name);
+    }
+    return filtered;
   }, [visibleLayerNames, mapContext?.spatialIdentifyTableNames]);
 
   const { popupState, popupElRef, closePopup } = useFeatureIdentify(
@@ -3697,12 +3798,12 @@ export default function OpenLayersMap({
             <>
               <button
                 type="button"
-                className="fixed inset-0 z-[70] cursor-default bg-transparent"
+                className="fixed inset-0 z-70 cursor-default bg-transparent"
                 aria-label="닫기"
                 onClick={() => setOrthoOverlapMenu(null)}
               />
               <div
-                className="fixed z-[80] max-h-80 w-80 overflow-y-auto rounded-md border border-border bg-background py-1 shadow-md"
+                className="fixed z-80 max-h-80 w-80 overflow-y-auto rounded-md border border-border bg-background py-1 shadow-md"
                 style={{ left: orthoOverlapMenu.x, top: orthoOverlapMenu.y }}
               >
                 <p className="px-3 py-1.5 text-[11px] text-muted-foreground">
@@ -3772,7 +3873,7 @@ export default function OpenLayersMap({
       {/* 지도 중심점 마크 — 맵 로컬 z만(플로팅·모달 map-ui-z-* 아래). 거리뷰 ON 시 숨김 */}
       {!activeControls.includes('street-view') && (
       <div
-        className="absolute z-[1] -translate-x-1/2 -translate-y-1/2 pointer-events-none flex items-center justify-center"
+        className="absolute z-1 -translate-x-1/2 -translate-y-1/2 pointer-events-none flex items-center justify-center"
         style={
           centerPixel
             ? { left: centerPixel.x, top: centerPixel.y }
@@ -3801,7 +3902,7 @@ export default function OpenLayersMap({
         createPortal(
           <div
             ref={mapControlFixedRef}
-            className="pointer-events-none fixed right-4 z-[40] flex flex-col items-end gap-3"
+            className="pointer-events-none fixed right-4 z-40 flex flex-col items-end gap-3"
             style={{ top: '60px' }}
           >
             <div ref={mapControlOverlayRowRef} className="pointer-events-none flex items-start gap-3">
@@ -4069,7 +4170,7 @@ export default function OpenLayersMap({
       {/* 하단 디버그 패널 — body 포털(목록·상세 z-10 오버레이 위에 표시) */}
       {showDebugUi &&
         createPortal(
-          <div className="pointer-events-auto fixed bottom-4 left-1/2 z-[50] flex w-full max-w-2xl -translate-x-1/2 flex-col gap-1 px-2">
+          <div className="pointer-events-auto fixed bottom-4 left-1/2 z-50 flex w-full max-w-2xl -translate-x-1/2 flex-col gap-1 px-2">
             {/* GeoServer 로그 */}
             <div
               tabIndex={0}

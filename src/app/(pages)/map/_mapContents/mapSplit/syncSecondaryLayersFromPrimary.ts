@@ -2,6 +2,7 @@ import type OlMap from 'ol/Map';
 import type BaseLayer from 'ol/layer/Base';
 import type Layer from 'ol/layer/Layer';
 import type Source from 'ol/source/Source';
+import { ensureUndergroundFacilityTableLayer } from '../../_mapComponents/layerFactory/undergroundFacilityLayerFactory';
 import {
   syncDynamicLayerMirrors,
   type DynamicMirrorRegistry,
@@ -50,6 +51,7 @@ function copyVisibility(from: BaseLayer, to: BaseLayer): void {
 /**
  * 주 맵의 비-배경 레이어 visible·opacity·WMS params를 보조 맵에 맞춤.
  * factory 공통 레이어 + 좌측 전용 동적 레이어(미러) 모두 처리.
+ * 지하시설물 lazy 테이블 레이어는 보조맵에 없으면 생성 후 맞춤.
  * 매칭 키: layerTableName(define_table_name) → name.
  */
 export function syncSecondaryLayersFromPrimary(
@@ -78,6 +80,30 @@ export function syncSecondaryLayersFromPrimary(
       }
       continue;
     }
+
+    // 지하시설물 lazy — 보조맵에 없으면 같은 테이블 레이어 생성
+    if (
+      pLayer.get('undergroundFacilityLayer') &&
+      !pLayer.get('undergroundFacilityServiceLayer') &&
+      !pLayer.get('wtlTopologyUfClone')
+    ) {
+      const table = propString(pLayer, 'layerTableName');
+      if (!table) continue;
+      const key = `table:${table}`;
+      let sLayer = secondaryByKey.get(key);
+      if (!sLayer) {
+        const created = ensureUndergroundFacilityTableLayer(secondary, table);
+        if (created) {
+          sLayer = created;
+          secondaryByKey.set(key, created);
+        }
+      }
+      if (!sLayer) continue;
+      copyVisibility(pLayer, sLayer);
+      copySourceParams(pLayer, sLayer);
+      continue;
+    }
+
     const key = layerMatchKey(pLayer);
     if (!key) continue;
     const sLayer = secondaryByKey.get(key);
