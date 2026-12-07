@@ -68,7 +68,18 @@ export function OdorIndexConsole({ title, sensors, footerAddr, footerRss, querie
     seedOdorIndexAlertNotifs()
   }, [])
 
-  const goMenu = (menuId: OdorIndexMenuId, _opts?: { sensorKey?: string }) => {
+  const [openComplaintSignal, setOpenComplaintSignal] = useState<{
+    id: string
+    nonce: number
+  } | null>(null)
+  const goMenu = (
+    menuId: OdorIndexMenuId,
+    opts?: { sensorKey?: string; complaintId?: string }
+  ) => {
+    if (opts?.complaintId) {
+      const complaintId = opts.complaintId
+      setOpenComplaintSignal((prev) => ({ id: complaintId, nonce: (prev?.nonce ?? 0) + 1 }))
+    }
     setSelectMenuSignal((prev) => ({ menuId, nonce: (prev?.nonce ?? 0) + 1 }))
   }
 
@@ -154,6 +165,8 @@ export function OdorIndexConsole({ title, sensors, footerAddr, footerRss, querie
                   <OdorIndexComplaintContent
                     sensors={sensors}
                     onGoActionHistory={() => goMenu('actionHistory')}
+                    openComplaintSignal={openComplaintSignal}
+                    onOpenComplaintHandled={() => setOpenComplaintSignal(null)}
                   />
                 )
                 break
