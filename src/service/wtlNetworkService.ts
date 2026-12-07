@@ -3902,7 +3902,12 @@ export type ExportWtlNetworkShpParams = {
    */
   extrasFullDownload?: boolean | null;
   /** 보안서약 등 UI 진행 안내 — done/total은 신청 자료 기준 */
-  onProgress?: (p: { done: number; total: number; message?: string }) => void;
+  onProgress?: (p: {
+    done: number;
+    total: number;
+    message?: string;
+    aggregating?: boolean;
+  }) => void;
   /** 클라이언트 취소(보안서약 «취소») — tmp ZIP·수집 중단 */
   abortSignal?: AbortSignal;
 };
@@ -4262,13 +4267,14 @@ export async function exportWtlNetworkShpZip(
     abortSignal?.throwIfAborted();
   };
   const yieldEventLoop = () => new Promise<void>((r) => setImmediate(r));
-  const emitProgress = (message?: string) => {
+  const emitProgress = (message?: string, aggregating = false) => {
     throwIfAborted();
     try {
       params.onProgress?.({
         done: progressDone,
         total: Math.max(1, progressTotal),
         message,
+        ...(aggregating ? { aggregating: true } : {}),
       });
     } catch {
       /* ignore */
@@ -4279,7 +4285,7 @@ export async function exportWtlNetworkShpZip(
     if (bump) progressDone = Math.min(progressTotal, progressDone + 1);
     emitProgress(message);
   };
-  /** 타일·압축 등 세분 진행 — 진행바 done/total 갱신 */
+  /** 타일·압축 등 세분 진행 — 분모가 확정된 뒤 done/total 갱신 */
   const reportHeavy = (done: number, total: number, message?: string) => {
     throwIfAborted();
     progressTotal = Math.max(1, Math.floor(total));
@@ -4673,18 +4679,21 @@ export async function exportWtlNetworkShpZip(
             onWalkProgress: async (done, totalHint) => {
               throwIfAborted();
               walked = done;
-              if (done === 1 || done % 100 === 0) {
-                const softTotal = Math.max(
-                  collectBase + tilesAccum + done + 500,
-                  totalHint
-                    ? collectBase + tilesAccum + totalHint
-                    : collectBase + tilesAccum + done
-                );
-                reportHeavy(
-                  collectBase + tilesAccum + done,
-                  softTotal,
-                  `배경영상 타일 수집 ${done}${totalHint ? `/${totalHint}` : ''}…`
-                );
+              const knownTotal =
+                totalHint != null && Number.isFinite(totalHint) && totalHint > 0
+                  ? Math.floor(totalHint)
+                  : 0;
+              if (done === 1 || done % 100 === 0 || (knownTotal > 0 && done >= knownTotal)) {
+                if (knownTotal <= 0) {
+                  /** 분모 미확정 — 가짜 total 부풀리기 금지, 집계 안내만 */
+                  emitProgress('전체 작업량 집계중…', true);
+                } else {
+                  reportHeavy(
+                    collectBase + tilesAccum + done,
+                    collectBase + tilesAccum + knownTotal,
+                    `배경영상 타일 수집 ${done}/${knownTotal}…`
+                  );
+                }
                 await yieldEventLoop();
               }
             },

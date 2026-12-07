@@ -788,6 +788,7 @@ export async function submitWtlNetworkShpRequest(params: Record<string, unknown>
           done: number;
           total: number;
           message?: string;
+          aggregating?: boolean;
         }) => void)
       : undefined;
   const abortSignal =

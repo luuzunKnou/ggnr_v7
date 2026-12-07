@@ -109,16 +109,18 @@ export function SecurityPledgeModal({
   const [today, setToday] = useState('')
   const [pledgeName, setPledgeName] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  /** 처리 중 취소 — OS 프로세스 종료 대기 동안 모달 유지 */
+  /** 레거시 표기용 — 취소는 즉시 닫고 서버 정리는 백그라운드 */
   const [cancelling, setCancelling] = useState(false)
   const [progress, setProgress] = useState<DataRequestProgressState | null>(null)
   const [contextLoading, setContextLoading] = useState(false)
   /** admin·su(슈퍼계정) — 서약 성명 일치 검증 생략 */
   const [skipPledgeNameMatch, setSkipPledgeNameMatch] = useState(false)
-  /** 소프트 취소(서버 작업 중단, NDJSON 연결 유지) */
+  /** 소프트 취소(서버 작업 중단 신호 → cancel API) */
   const softCancelRef = useRef<AbortController | null>(null)
   /** 모달 강제 종료 시 fetch 연결 끊기 */
   const fetchAbortRef = useRef<AbortController | null>(null)
+  /** 취소로 닫은 뒤 늦은 성공/실패 UI(confirm·alert) 무시 */
+  const dismissedByCancelRef = useRef(false)
 
   useEffect(() => {
     if (!open) {
@@ -193,8 +195,9 @@ export function SecurityPledgeModal({
   const canAgree =
     pledgeName.trim().length > 0 && !submitting && !cancelling && !contextLoading
 
+  const progressAggregating = Boolean(progress?.aggregating)
   const progressPct = useMemo(() => {
-    if (!progress) return 0
+    if (!progress || progress.aggregating) return 0
     const { done, total } = clampProgress(progress.done, progress.total)
     return Math.round((done / total) * 100)
   }, [progress])
@@ -209,17 +212,12 @@ export function SecurityPledgeModal({
     onOpenChange(false)
   }
 
-  /** 처리 중 취소 → «취소 중…» 유지 후 서버가 끝날 때까지 대기. 미처리면 즉시 닫기 */
+  /** 처리 중 취소 → 즉시 닫기. cancel API·tmp 삭제는 백그라운드 */
   const handleCancel = () => {
-    if (cancelling) return
-    if (submitting && softCancelRef.current) {
-      setCancelling(true)
-      setProgress((prev) => ({
-        done: prev?.done ?? 0,
-        total: Math.max(1, prev?.total ?? 1),
-        message: '취소 중…',
-      }))
-      softCancelRef.current.abort()
+    if (submitting) {
+      dismissedByCancelRef.current = true
+      softCancelRef.current?.abort()
+      closeModal()
       return
     }
     softCancelRef.current?.abort()
@@ -254,6 +252,7 @@ export function SecurityPledgeModal({
     const fetchAc = new AbortController()
     softCancelRef.current = softAc
     fetchAbortRef.current = fetchAc
+    dismissedByCancelRef.current = false
     const cancelId =
       typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
         ? crypto.randomUUID()
@@ -267,7 +266,7 @@ export function SecurityPledgeModal({
         disconnectSignal: fetchAc.signal,
         cancelId,
         onProgress: (p) => {
-          if (softAc.signal.aborted) return
+          if (softAc.signal.aborted || dismissedByCancelRef.current) return
           setProgress((prev) => {
             const next = clampProgress(p.done, p.total)
             /** 서버 절대값 우선(배경 타일 수만 건 단위 진행). 완료 스케일 축소도 허용 */
@@ -275,10 +274,13 @@ export function SecurityPledgeModal({
               done: next.done,
               total: next.total,
               message: p.message ?? prev?.message,
+              ...(p.aggregating ? { aggregating: true } : {}),
             }
           })
         },
       })
+      /** 이미 취소로 닫음 — 서버 정리 응답 대기·성공/실패 UI 없음 */
+      if (dismissedByCancelRef.current) return
       if (
         !result.success &&
         (softAc.signal.aborted ||
@@ -300,6 +302,7 @@ export function SecurityPledgeModal({
       setProgress(null)
       onOpenChange(false)
       const downloaded = await afterDataRequestSubmit(result)
+      if (dismissedByCancelRef.current) return
       // none 즉시 다운로드 경로면(성공·실패 모두) 이동 confirm 생략
       if (downloaded || result.immediateDownload) return
       const go = window.confirm(
@@ -313,6 +316,7 @@ export function SecurityPledgeModal({
         window.location.assign(buildDataRequestHref(fromPath))
       }
     } catch (e) {
+      if (dismissedByCancelRef.current) return
       if (softAc.signal.aborted || fetchAc.signal.aborted || isAbortError(e)) {
         closeModal()
         return
@@ -321,9 +325,11 @@ export function SecurityPledgeModal({
     } finally {
       if (softCancelRef.current === softAc) softCancelRef.current = null
       if (fetchAbortRef.current === fetchAc) fetchAbortRef.current = null
-      setSubmitting(false)
-      setCancelling(false)
-      setProgress(null)
+      if (!dismissedByCancelRef.current) {
+        setSubmitting(false)
+        setCancelling(false)
+        setProgress(null)
+      }
     }
   }
 
@@ -427,6 +433,12 @@ export function SecurityPledgeModal({
                 type="text"
                 value={pledgeName}
                 onChange={(e) => setPledgeName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter') return
+                  e.preventDefault()
+                  if (!canAgree) return
+                  void handleAgree()
+                }}
                 className="h-8 w-36 rounded border border-amber-500/70 bg-amber-50 px-2 text-[12px] text-foreground outline-none ring-amber-400/40 focus:ring-2 dark:bg-amber-950/40"
                 title="서약자"
                 autoComplete="off"
@@ -444,38 +456,50 @@ export function SecurityPledgeModal({
                 title={
                   cancelling
                     ? '취소 중…'
-                    : progress.message
-                      ? `${progress.message} (${progress.done}/${progress.total})`
-                      : `${progress.done}/${progress.total}`
+                    : progressAggregating
+                      ? progress.message || '전체 작업량 집계중…'
+                      : progress.message
+                        ? `${progress.message} (${progress.done}/${progress.total})`
+                        : `${progress.done}/${progress.total}`
                 }
               >
                 <div className="flex min-w-0 items-center gap-2">
                   <div
                     className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
                     role="progressbar"
-                    aria-valuenow={cancelling ? undefined : progressPct}
+                    aria-valuenow={
+                      cancelling || progressAggregating ? undefined : progressPct
+                    }
                     aria-valuemin={0}
                     aria-valuemax={100}
-                    aria-busy={cancelling || undefined}
+                    aria-busy={cancelling || progressAggregating || undefined}
                   >
                     <div
                       className={
-                        cancelling
+                        cancelling || progressAggregating
                           ? 'h-full w-full animate-pulse rounded-full bg-muted-foreground/40'
                           : 'h-full rounded-full bg-primary transition-[width] duration-300 ease-out'
                       }
-                      style={cancelling ? undefined : { width: `${progressPct}%` }}
+                      style={
+                        cancelling || progressAggregating
+                          ? undefined
+                          : { width: `${progressPct}%` }
+                      }
                     />
                   </div>
-                  {!cancelling ? (
+                  {!cancelling && !progressAggregating ? (
                     <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
                       {progress.done}/{progress.total}
                     </span>
                   ) : null}
                 </div>
-                {cancelling || progress.message ? (
+                {cancelling || progressAggregating || progress.message ? (
                   <span className="truncate text-[10px] text-muted-foreground">
-                    {cancelling ? '취소 중…' : progress.message}
+                    {cancelling
+                      ? '취소 중…'
+                      : progressAggregating
+                        ? progress.message || '전체 작업량 집계중…'
+                        : progress.message}
                   </span>
                 ) : null}
               </div>
@@ -484,12 +508,12 @@ export function SecurityPledgeModal({
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
-              title="동의"
+              title="제출"
               disabled={!canAgree}
               onClick={() => void handleAgree()}
               className="inline-flex h-8 cursor-pointer items-center rounded border border-primary bg-primary px-3 text-[12px] font-medium text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {cancelling ? '취소 중…' : submitting ? '처리 중…' : '동의'}
+              {cancelling ? '취소 중…' : submitting ? '처리 중…' : '제출'}
             </button>
             <button
               type="button"
@@ -541,7 +565,8 @@ export async function postDataRequestJson(
     disconnectSignal?: AbortSignal
     cancelId?: string
     /**
-     * true면 cancel API로 서버만 멈추고 NDJSON 연결 유지(«취소 중» 대기).
+     * true면 soft cancel 시 fetch를 바로 끊지 않고 cancel API로 서버 작업을 멈춘다.
+     * UI는 모달을 즉시 닫고, 서버 tmp 정리는 백그라운드에서 이어진다.
      * 관망 SHP 등 장시간 NDJSON 전용. JSON 짧은 접수에는 쓰지 말 것.
      */
     keepConnectionOnCancel?: boolean
@@ -664,6 +689,7 @@ async function readDataRequestNdjson(
             done?: number
             total?: number
             message?: string
+            aggregating?: boolean
           }
           const clamped = clampProgress(
             Number(raw.done ?? 0),
@@ -673,6 +699,7 @@ async function readDataRequestNdjson(
             done: clamped.done,
             total: clamped.total,
             message: raw.message,
+            ...(raw.aggregating ? { aggregating: true } : {}),
           })
           continue
         }
