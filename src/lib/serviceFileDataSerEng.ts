@@ -19,6 +19,10 @@ export const SER_FILE_ENG = {
   /** 하수도 공사대장 — file_data/swl_cons_as/{cons_code}/ */
   sewerConstructionLedger: 'sewerConstructionLedger',
   complaint: 'complaint',
+  /** 하수악취 민원 V2 — file_data/odorComplaintV2/comp/{key}/ */
+  odorComplaintV2: 'odorComplaintV2',
+  /** 하수악취 조치내역 V2 — file_data/odorActionV2/act/{key}/ */
+  odorActionV2: 'odorActionV2',
   memo: 'memo',
   /** GCP 위치 사진 1장 — file_data/gcp/{ogc_fid}/ */
   gcp: 'gcp',

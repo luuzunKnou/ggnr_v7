@@ -13,6 +13,8 @@ export type OdorSensorListItem = {
   lon: number | null;
   /** WGS84 위도 (없으면 null) */
   lat: number | null;
+  /** 행정동 (있으면 목록·필터에 사용) */
+  emdNm?: string | null;
 };
 
 /** odor_ph DB 스냅샷 목업 → 목록 형식 */
@@ -24,6 +26,7 @@ function mockSensors(): OdorSensorListItem[] {
     sensorKorNm: s.sensorKorNm,
     lon: s.lon,
     lat: s.lat,
+    emdNm: s.emdNm ?? null,
   }));
 }
 
