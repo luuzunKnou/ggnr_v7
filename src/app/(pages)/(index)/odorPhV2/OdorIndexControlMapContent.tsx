@@ -11,6 +11,7 @@ import {
   buildDashboardGradeMock,
   gradeSeverityLabel,
   mockPpmFromGrade,
+  mockPointCommStatus,
   type OdorGradePointMock,
 } from '@/app/(pages)/(index)/odorPhV2/odorPhDashboardMock'
 import { cn } from '@/lib/utils'
@@ -34,13 +35,6 @@ type Props = {
 
 function pointSensorKey(p: OdorGradePointMock): string {
   return p.id.startsWith('pt-') ? p.id.slice(3) : p.id
-}
-
-function mockComm(p: OdorGradePointMock): '정상' | '지연' | '두절' {
-  const n = Number(pointSensorKey(p)) || p.label.length
-  if (n % 17 === 0) return '두절'
-  if (n % 11 === 0) return '지연'
-  return '정상'
 }
 
 function mockRun(p: OdorGradePointMock): boolean {
@@ -240,7 +234,7 @@ export function OdorIndexControlMapContent({ sensors }: Props) {
                   const key = pointSensorKey(p)
                   const sev = gradeSeverityLabel(p.grade)
                   const ppm = mockPpmFromGrade(p.grade, Number(key) || 0)
-                  const comm = mockComm(p)
+                  const comm = mockPointCommStatus(key, p.agency)
                   const run = mockRun(p)
                   return (
                     <tr
@@ -269,7 +263,7 @@ export function OdorIndexControlMapContent({ sensors }: Props) {
                         <Tag tone={run ? 'ok' : 'off'}>{run ? '가동중' : '미가동'}</Tag>
                       </td>
                       <td className="px-2 py-1.5">
-                        <Tag tone={comm === '정상' ? 'ok' : comm === '지연' ? 'warn' : 'bad'}>{comm}</Tag>
+                        <Tag tone="off">{comm}</Tag>
                       </td>
                     </tr>
                   )
@@ -293,7 +287,7 @@ export function OdorIndexControlMapContent({ sensors }: Props) {
               const key = pointSensorKey(p)
               const sev = gradeSeverityLabel(p.grade)
               const ppm = mockPpmFromGrade(p.grade, Number(key) || 0)
-              const comm = mockComm(p)
+              const comm = mockPointCommStatus(key, p.agency)
               const run = mockRun(p)
               return (
                 <button

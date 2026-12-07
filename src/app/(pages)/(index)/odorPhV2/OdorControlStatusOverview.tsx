@@ -1,11 +1,12 @@
 'use client'
 
 import { useMemo, type ReactNode } from 'react'
-import { AlertTriangle, Fan, Siren, Wifi, WifiOff } from 'lucide-react'
+import { AlertTriangle, Fan, Siren, Wifi, WifiLow, WifiOff } from 'lucide-react'
 import {
   mockPpmFromGrade,
   mockPointAbatementRunning,
-  mockPointCommOnline,
+  mockPointCommStatus,
+  type OdorCommStatus,
   type OdorGradePointMock,
 } from '@/app/(pages)/(index)/odorPhV2/odorPhDashboardMock'
 import {
@@ -15,13 +16,15 @@ import {
   odorLiveSeverityIsAccent,
   odorLiveSeverityLabel,
 } from '@/app/(pages)/(index)/odorPhV2/odorLiveStatusColors'
-import { useOdorLightChrome } from '@/app/(pages)/(index)/odorPhV2/OdorLightChromeContext'
 import { useResolvedThemeSafe } from '@/app/(pages)/(index)/theme-provider'
 import { cn } from '@/lib/utils'
 
 export type OdorPointFocusPayload = {
   point: OdorGradePointMock
   sensorKey: string
+  /** 통신 3상태 */
+  comm: OdorCommStatus
+  /** 두절이 아니면 true (지연 포함) */
   online: boolean
   running: boolean
 }
@@ -45,10 +48,30 @@ type PointRow = {
   point: OdorGradePointMock
   sensorKey: string
   running: boolean
-  /** 통신 정상 여부 */
+  comm: OdorCommStatus
+  /** 두절이 아니면 true (지연 포함) */
   online: boolean
-  /** 경보·주의인데 저감 미가동(통신 정상일 때만) */
+  /** 경보·주의인데 저감 미가동(통신 가능할 때만) */
   gap: boolean
+}
+
+export function odorCommStatusHex(comm: OdorCommStatus): string {
+  if (comm === '정상') return '#22c55e'
+  if (comm === '지연') return ODOR_LIVE_SEVERITY_HEX.warn
+  return ODOR_LIVE_SEVERITY_HEX.bad
+}
+
+export function OdorCommStatusIcon({
+  comm,
+  className,
+}: {
+  comm: OdorCommStatus
+  className?: string
+}) {
+  const props = { className, strokeWidth: 2.2, 'aria-hidden': true as const }
+  if (comm === '정상') return <Wifi {...props} />
+  if (comm === '지연') return <WifiLow {...props} />
+  return <WifiOff {...props} />
 }
 
 const ABATEMENT_LABEL = {
@@ -75,6 +98,7 @@ export function OdorControlStatusOverview({
     onPointFocus?.({
       point: r.point,
       sensorKey: r.sensorKey,
+      comm: r.comm,
       online: r.online,
       running: r.running,
     })
@@ -85,7 +109,8 @@ export function OdorControlStatusOverview({
   const { alertRows, cautionRows, normalRows, total } = useMemo(() => {
     const toRow = (p: OdorGradePointMock): PointRow => {
       const sensorKey = pointSensorKey(p)
-      const online = mockPointCommOnline(sensorKey, p.agency)
+      const comm = mockPointCommStatus(sensorKey, p.agency)
+      const online = comm !== '두절'
       const override = runningOverrides?.[sensorKey]
       const running =
         online &&
@@ -93,7 +118,7 @@ export function OdorControlStatusOverview({
           ? override
           : mockPointAbatementRunning(sensorKey, p.status))
       const gap = online && p.status !== 'normal' && !running
-      return { point: p, sensorKey, running, online, gap }
+      return { point: p, sensorKey, running, comm, online, gap }
     }
     const sortGapFirst = (a: PointRow, b: PointRow) => {
       if (a.gap !== b.gap) return a.gap ? -1 : 1
@@ -237,10 +262,9 @@ function StatusNode({
   dimmed?: boolean
   onClick?: () => void
 }) {
-  const { point, gap, online, running, sensorKey } = row
+  const { point, gap, online, running, sensorKey, comm } = row
   const resolved = useResolvedThemeSafe()
-  const lightChrome = useOdorLightChrome()
-  const lightB = resolved === 'light' && lightChrome === 'b'
+  const lightB = resolved === 'light'
   const severity = odorLiveSeverityFromGrade(point.grade)
   const isAlert = severity === 'bad'
   const accent = odorLiveSeverityIsAccent(severity)
@@ -249,8 +273,7 @@ function StatusNode({
   const ppm = mockPpmFromGrade(point.grade, Number.parseInt(sensorKey, 10) || 0)
   /** 가동중은 초록, 미가동은 주의색 — 태그 대신 아이콘+라벨 */
   const abatementHex = running ? '#22c55e' : ODOR_LIVE_SEVERITY_HEX.warn
-  /** 통신은 정상/오류를 초록·빨강으로 직관 표시 (등급 무채 규칙과 분리) */
-  const commHex = online ? '#22c55e' : ODOR_LIVE_SEVERITY_HEX.bad
+  const commHex = odorCommStatusHex(comm)
 
   const cardStyle = (() => {
     if (isAlert) {
@@ -295,7 +318,14 @@ function StatusNode({
           resolved !== 'light' &&
           'border-2 shadow-[0_0_0_1px_color-mix(in_srgb,#ef4444_35%,transparent)]',
         selected && 'z-[1]',
-        dimmed && 'opacity-45 saturate-50 hover:opacity-70'
+        /**
+         * opacity·filter를 항상 지정하고 레이어를 고정(will-change) — 선택/해제로 톤다운이
+         * 켜졌다 꺼질 때 합성 레이어가 생겼다 사라지며 아이콘이 서브픽셀만큼 움직이는 것을 막는다.
+         */
+        'will-change-[opacity,filter]',
+        dimmed
+          ? 'opacity-45 saturate-50 hover:opacity-70'
+          : 'opacity-100 saturate-100'
       )}
       style={cardStyle}
       aria-pressed={selected}
@@ -359,7 +389,7 @@ function StatusNode({
             <span
               className="inline-flex h-[18px] max-w-full items-center gap-1 truncate text-[12px] font-normal leading-none"
               style={{ color: ODOR_LIVE_SEVERITY_HEX.bad }}
-              title="통신 오류로 저감 제어 불가"
+              title="통신 두절로 저감 제어 불가"
             >
               <AlertTriangle className="h-3 w-3 shrink-0" strokeWidth={2.2} aria-hidden />
               제어 불가
@@ -392,14 +422,10 @@ function StatusNode({
         <span
           className="inline-flex h-[18px] w-3 shrink-0 items-center justify-center"
           style={{ color: commHex }}
-          title={online ? '통신 정상' : '통신 오류'}
-          aria-label={online ? '통신 정상' : '통신 오류'}
+          title={`통신 ${comm}`}
+          aria-label={`통신 ${comm}`}
         >
-          {online ? (
-            <Wifi className="h-3 w-3" strokeWidth={2.2} aria-hidden />
-          ) : (
-            <WifiOff className="h-3 w-3" strokeWidth={2.2} aria-hidden />
-          )}
+          <OdorCommStatusIcon comm={comm} className="h-3 w-3" />
         </span>
       </div>
     </button>

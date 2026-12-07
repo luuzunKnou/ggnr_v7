@@ -86,6 +86,9 @@ type MapApi = {
   setEmdStatuses: (rows: EmdGradeStatusMock[]) => void;
   setHighlight: (sensorKey: string | null) => void;
   refresh: () => void;
+  /** 현재 포인트 extent로 fit (포커스 전환 시 재마운트 대신) */
+  fitToPoints: () => void;
+  setInteractive: (on: boolean) => void;
 };
 
 type Props = {
@@ -113,6 +116,11 @@ type Props = {
   fitMaxZoom?: number;
   /** 초기 fit 버퍼(m). 기본 200. 단일 지점은 작게 */
   fitBufferMeters?: number;
+  /**
+   * true면 배경지도를 VWorld 항공 → Google 항공 순으로 쓰고,
+   * 타일이 연속 실패하면 다른 쪽으로 자동 전환 (기본 false: VWorld 항공만)
+   */
+  baseMapFailover?: boolean;
 };
 
 /**
@@ -134,6 +142,7 @@ export function OdorIndexMiniMap({
   pulseAlertPoints = false,
   fitMaxZoom = 15,
   fitBufferMeters = 200,
+  baseMapFailover = false,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const visibilityRef = useRef(layerVisibility);
@@ -150,6 +159,8 @@ export function OdorIndexMiniMap({
   interactiveRef.current = interactive;
   const onPointClickRef = useRef(onPointClick);
   onPointClickRef.current = onPointClick;
+  const baseMapFailoverRef = useRef(baseMapFailover);
+  baseMapFailoverRef.current = baseMapFailover;
   const pulseAlertRef = useRef(pulseAlertPoints);
   pulseAlertRef.current = pulseAlertPoints;
   const mapApiRef = useRef<MapApi | null>(null);
@@ -166,6 +177,10 @@ export function OdorIndexMiniMap({
   useEffect(() => {
     mapApiRef.current?.setHighlight(highlightSensorKey);
   }, [highlightSensorKey]);
+
+  useEffect(() => {
+    mapApiRef.current?.setInteractive(interactive);
+  }, [interactive]);
 
   /** 지도 1회 생성 */
   useEffect(() => {
@@ -214,7 +229,38 @@ export function OdorIndexMiniMap({
 
       const wmsUrl = `${getGeoServerBase()}/${WORKSPACE}/wms`;
 
-      const baseLayer = new TileLayer({
+      /**
+       * 배경지도 장애 전환: 성공 없이 연속 실패가 BASE_FAIL_LIMIT 회 이상이면 다른 지도로 전환.
+       * 이미 실패한 지도로는 돌아가지 않음 (전부 실패하면 마지막 지도 유지).
+       */
+      const BASE_FAIL_LIMIT = 6;
+      const baseEntries: {
+        layer: InstanceType<typeof TileLayer>;
+        fails: number;
+        ok: boolean;
+      }[] = [];
+      const switchBase = (from: number) => {
+        const next = baseEntries.findIndex(
+          (e, i) => i !== from && !e.ok && e.fails < BASE_FAIL_LIMIT
+        );
+        if (next < 0) return;
+        baseEntries[from].layer.setVisible(false);
+        baseEntries[next].layer.setVisible(true);
+      };
+      const reportTile = (idx: number, success: boolean) => {
+        if (!baseMapFailoverRef.current) return;
+        const e = baseEntries[idx];
+        if (!e || !e.layer.getVisible()) return;
+        if (success) {
+          e.ok = true;
+          e.fails = 0;
+          return;
+        }
+        if (e.ok) return;
+        e.fails += 1;
+        if (e.fails >= BASE_FAIL_LIMIT) switchBase(idx);
+      };
+      const vworldSatellite = new TileLayer({
         source: new XYZ({
           url: 'https://xdworld.vworld.kr/2d/Satellite/service/{z}/{x}/{y}.jpeg',
           crossOrigin: 'anonymous',
@@ -224,6 +270,7 @@ export function OdorIndexMiniMap({
             const image = (tile as unknown as { getImage: () => HTMLImageElement }).getImage();
             const fail = () => {
               image.src = TRANSPARENT_PIXEL;
+              reportTile(0, false);
             };
             if (!src) {
               fail();
@@ -235,13 +282,15 @@ export function OdorIndexMiniMap({
                 const buf = await res.arrayBuffer();
                 const b = new Uint8Array(buf);
                 const okJpeg = b[0] === 0xff && b[1] === 0xd8;
-                const okPng =
-                  b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
+                const okPng = b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
                 if (!okJpeg && !okPng) throw new Error('not image');
                 const blobUrl = URL.createObjectURL(
                   new Blob([buf], { type: okJpeg ? 'image/jpeg' : 'image/png' })
                 );
-                image.onload = () => URL.revokeObjectURL(blobUrl);
+                image.onload = () => {
+                  URL.revokeObjectURL(blobUrl);
+                  reportTile(0, true);
+                };
                 image.onerror = () => {
                   URL.revokeObjectURL(blobUrl);
                   fail();
@@ -251,8 +300,29 @@ export function OdorIndexMiniMap({
               .catch(() => fail());
           },
         }),
+        properties: { name: 'background' },
       });
-
+      baseEntries.push({ layer: vworldSatellite, fails: 0, ok: false });
+      if (baseMapFailoverRef.current) {
+        const googleSource = new XYZ({
+          url: 'https://mt0.google.com/vt/lyrs=s&hl=ko&x={x}&y={y}&z={z}',
+          crossOrigin: 'anonymous',
+          maxZoom: 20,
+          attributions: '© Google',
+        });
+        googleSource.on('tileloadend', () => reportTile(1, true));
+        googleSource.on('tileloaderror', () => reportTile(1, false));
+        baseEntries.push({
+          layer: new TileLayer({
+            source: googleSource,
+            visible: false,
+            properties: { name: 'background' },
+          }),
+          fails: 0,
+          ok: false,
+        });
+      }
+      const baseLayers = baseEntries.map((e) => e.layer);
       const emdWms = new ImageLayer({
         source: new ImageWMS({
           url: wmsUrl,
@@ -446,7 +516,7 @@ export function OdorIndexMiniMap({
       const canInteract = interactiveRef.current;
       const olMap = new OlMap({
         target: containerRef.current,
-        layers: [baseLayer, statsLayer, emdWms, highlightLayer, pointLayer],
+        layers: [...baseLayers, statsLayer, emdWms, highlightLayer, pointLayer],
         view: new View({
           center: fromLonLat([129.365, 36.019]),
           zoom: 11,
@@ -472,6 +542,21 @@ export function OdorIndexMiniMap({
       });
       map = olMap;
       requestAnimationFrame(() => olMap.updateSize());
+
+      const setInteractive = (on: boolean) => {
+        interactiveRef.current = on;
+        olMap.getInteractions().forEach((interaction) => {
+          interaction.setActive(on);
+        });
+        olMap.getControls().forEach((control) => {
+          const el = control.element;
+          if (el) el.style.display = on ? '' : 'none';
+        });
+      };
+
+      const fitToPoints = () => {
+        fitSensors();
+      };
 
       olMap.on('singleclick', (evt) => {
         const cb = onPointClickRef.current;
@@ -522,10 +607,18 @@ export function OdorIndexMiniMap({
         return;
       }
 
-      mapApiRef.current = { setPoints, setEmdStatuses, setHighlight, refresh };
+      mapApiRef.current = {
+        setPoints,
+        setEmdStatuses,
+        setHighlight,
+        refresh,
+        fitToPoints,
+        setInteractive,
+      };
       setPoints(pointsRef.current);
       setEmdStatuses(emdStatusesRef.current);
       setHighlight(highlightRef.current);
+      setInteractive(interactiveRef.current);
 
       if (!didFitRef.current) {
         didFitRef.current = true;
@@ -553,6 +646,11 @@ export function OdorIndexMiniMap({
   useEffect(() => {
     mapApiRef.current?.setEmdStatuses(emdStatuses);
   }, [emdStatuses]);
+
+  /** 포인트 반영 후 fit — 포커스 전환 시 재마운트 없이 맞춤 */
+  useEffect(() => {
+    mapApiRef.current?.fitToPoints();
+  }, [points, fitMaxZoom, fitBufferMeters, highlightSensorKey]);
 
   const mapBox = (
     <div className={cn('relative min-h-0', embedded ? 'h-full w-full' : 'min-h-0 flex-1')}>
