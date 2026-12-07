@@ -5,6 +5,7 @@
  */
 import { pool } from '@/database/db';
 import { fetchCoordFromAddress, fetchParcelJibunFromCoord } from '@/lib/vworldAddressServer';
+import { isUnsafeVworldSearchQuery } from '@/lib/vworldSearchQueryGuard';
 import { getMapConfig } from '@/service/configService';
 import { FMS_FACILITY_TABLE } from '@/lib/fmsLinkage/fmsBinding';
 
@@ -218,7 +219,7 @@ async function searchPlacePoint(
   options?: { regionTokens?: string[] }
 ): Promise<{ lon: number; lat: number } | null> {
   const q = query.trim();
-  if (!q || !apiKey) return null;
+  if (!q || !apiKey || isUnsafeVworldSearchQuery(q)) return null;
   const params = new URLSearchParams({
     service: 'search',
     request: 'search',
@@ -281,6 +282,7 @@ async function searchBridgePlacePoint(
   ].filter((q, i, arr) => q && arr.indexOf(q) === i);
 
   for (const query of queries) {
+    if (isUnsafeVworldSearchQuery(query)) continue;
     const params = new URLSearchParams({
       service: 'search',
       request: 'search',
@@ -348,6 +350,7 @@ async function searchSewagePlacePoint(params: {
   const cands: Cand[] = [];
 
   for (const query of queries) {
+    if (isUnsafeVworldSearchQuery(query)) continue;
     const qs = new URLSearchParams({
       service: 'search',
       request: 'search',

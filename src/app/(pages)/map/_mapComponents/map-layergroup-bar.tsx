@@ -33,7 +33,7 @@ import { cn } from '@/lib/utils';
 import { call } from '@/lib/api';
 import { getLayerGroupIconMap, defaultLayerGroupIcon } from '@/config/layerGroupIcon';
 import { isWmsCompanionLayer } from '@/lib/wmsCompanionLayers';
-import { getLegendGraphicUrl } from './layerFactory/serviceLayerFactory';
+import { useUserLegendUrl } from '../_mapContents/layerStyle/useUserLegendUrl';
 import type { LayerFilterRow } from './layerFactory/serviceLayerFactory';
 export type { LayerFilterRow };
 
@@ -54,6 +54,7 @@ const OPENED_LAYER_SETTING = 'layerSetting';
 
 export function MapLayergroupBar() {
   const mapContext = useMapContext();
+  const userLegendUrl = useUserLegendUrl();
   const mapRef = mapContext?.mapInstanceRef ?? null;
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -394,7 +395,7 @@ export function MapLayergroupBar() {
                           >
                             <span className="w-5 h-5 shrink-0 rounded-full overflow-hidden [background:transparent]">
                               <img
-                                src={getLegendGraphicUrl(defineTableName)}
+                                src={userLegendUrl(defineTableName)}
                                 alt=""
                                 className="w-full h-full object-contain object-center"
                                 onError={(e) => {

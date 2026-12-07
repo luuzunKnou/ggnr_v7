@@ -805,6 +805,15 @@ async function fetchOneRowById(id: string): Promise<RoadNetworkRow | null> {
   };
 }
 
+/** 지도 클릭(기본 합쳐보기) — 목록 없이 1건 상세용 */
+export async function getRoadNetworkRowById(params: {
+  id?: string;
+}): Promise<{ row: RoadNetworkRow | null }> {
+  const id = String(params?.id ?? '').trim();
+  if (!id) return { row: null };
+  return { row: await fetchOneRowById(id) };
+}
+
 export type SaveRoadNetworkInput = {
   id?: string;
   roadName?: string;

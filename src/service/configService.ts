@@ -10,6 +10,11 @@ import { join } from "path"
 import { unstable_noStore as noStore } from "next/cache"
 import { invalidateDataRequestKeepCache } from "@/lib/dataRequestKeep"
 import { getGeoServerInternalBase } from "@/lib/geoserverUrl"
+import {
+  OCCUPATION_REPEAT_FEATURES_ENV_KEY,
+  parseOccupationRepeatFeatures,
+  serializeOccupationRepeatFeatures,
+} from "@/lib/occupationLedgerRepeatFeatures"
 import { buildFeatureListReportBuffer } from "@/service/featureListReportExcel"
 
 /** package.json 이 있는 디렉터리를 프로젝트 루트로 사용 (Next 등에서 cwd 가 달라도 동작) */
@@ -1207,6 +1212,14 @@ function collectDefineLayerGroupNames(): string[] {
   }
 }
 
+/** 점용대장 변동·허가조건 자식 표 on/off (현재 기동 프로젝트 runtime.env) */
+export function getOccupationRepeatFeatures(): {
+  change: boolean
+  condition: boolean
+} {
+  return parseOccupationRepeatFeatures(getRuntimeEnvVars()[OCCUPATION_REPEAT_FEATURES_ENV_KEY])
+}
+
 /** 개발자 콘솔 «프로젝트 구성» 조회 */
 export function getProjectCompose(params?: { project?: string }): {
   project: string
@@ -1218,6 +1231,10 @@ export function getProjectCompose(params?: { project?: string }): {
   /** ENABLED_SYSTEMS 미설정(전체 노출) 여부 */
   enabledSystemsUnset: boolean
   disabledServices: string[]
+  /** 점용 변동사항 표 */
+  occupationRepeatChange: boolean
+  /** 점용 허가조건·이행 표 */
+  occupationRepeatCondition: boolean
   systems: ProjectComposeSystemItem[]
   services: ProjectComposeServiceItem[]
   layerGroupOptions: string[]
@@ -1247,6 +1264,9 @@ export function getProjectCompose(params?: { project?: string }): {
         .map((s) => s.trim())
         .filter(Boolean)
   const disabledServices = [...parseCsvEnvSet(projectVars.DISABLED_SERVICES)]
+  const occupationRepeat = parseOccupationRepeatFeatures(
+    projectVars[OCCUPATION_REPEAT_FEATURES_ENV_KEY]
+  )
   const overlay = parseSystemLayerGroups(projectVars.SYSTEM_LAYER_GROUPS ?? "")
   const layerGroupOptions = [
     ...new Set([
@@ -1290,18 +1310,22 @@ export function getProjectCompose(params?: { project?: string }): {
     enabledSystems,
     enabledSystemsUnset,
     disabledServices,
+    occupationRepeatChange: occupationRepeat.change,
+    occupationRepeatCondition: occupationRepeat.condition,
     systems,
     services,
     layerGroupOptions,
   }
 }
 
-/** 개발자 콘솔 «프로젝트 구성» 저장 — ENABLED_SYSTEMS / DISABLED_SERVICES / SYSTEM_LAYER_GROUPS */
+/** 개발자 콘솔 «프로젝트 구성» 저장 — ENABLED_SYSTEMS / DISABLED_SERVICES / SYSTEM_LAYER_GROUPS / 점용 자식 표 */
 export function saveProjectCompose(params: {
   project?: string
   enabledSystems?: string[]
   disabledServices?: string[]
   systemLayerGroups?: Record<string, string[]>
+  occupationRepeatChange?: boolean
+  occupationRepeatCondition?: boolean
 }): { saved: number; project: string } {
   const enabledSystems = Array.isArray(params?.enabledSystems)
     ? params.enabledSystems.map((s) => String(s ?? "").trim()).filter(Boolean)
@@ -1313,6 +1337,9 @@ export function saveProjectCompose(params: {
     params?.systemLayerGroups && typeof params.systemLayerGroups === "object"
       ? params.systemLayerGroups
       : null
+  const occupationRepeatTouched =
+    typeof params?.occupationRepeatChange === "boolean" ||
+    typeof params?.occupationRepeatCondition === "boolean"
 
   const patch: Record<string, string | null> = {}
   if (enabledSystems) {
@@ -1324,6 +1351,13 @@ export function saveProjectCompose(params: {
   if (systemLayerGroups) {
     const serialized = serializeSystemLayerGroups(systemLayerGroups)
     patch.SYSTEM_LAYER_GROUPS = serialized || null
+  }
+  if (occupationRepeatTouched) {
+    const serialized = serializeOccupationRepeatFeatures({
+      change: params?.occupationRepeatChange === true,
+      condition: params?.occupationRepeatCondition === true,
+    })
+    patch[OCCUPATION_REPEAT_FEATURES_ENV_KEY] = serialized || null
   }
   const project = String(params?.project ?? "").trim()
   const { saved } = patchRuntimeEnvKeys(patch, project || undefined)

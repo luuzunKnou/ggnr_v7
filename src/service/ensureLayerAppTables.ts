@@ -35,6 +35,8 @@ import {
   type RoadFrontageBuildingLayerColumnDef,
 } from '@/database/schema/road_frontage_building';
 import { getOccupationLedgerBinding, type OccupationLedgerBinding } from '@/lib/occupationLedgerBinding';
+import { applyOccupationRepeatFeaturesToBinding } from '@/lib/occupationLedgerRepeatFeatures';
+import { getOccupationRepeatFeatures } from './configService';
 
 type EnsureResult = {
   created: string[];
@@ -1269,6 +1271,45 @@ COMMENT ON TABLE layer.${quoteSqlIdent(tableName)} IS '${comment.replace(/'/g, "
 `;
 }
 
+/** 점용 변동사항 — 일자·구분·내용 (도형 없음) */
+function occupationChangeChildSql(
+  binding: OccupationLedgerBinding,
+  tableName: string
+): string {
+  const parent = binding.fields.childParentField;
+  return `
+CREATE TABLE IF NOT EXISTS layer.${quoteSqlIdent(tableName)} (
+  ogc_fid serial PRIMARY KEY,
+  ${quoteSqlIdent(parent)} text,
+  chg_ymd text,
+  chg_gbn text,
+  chg_cnt text,
+  sort_no integer
+);
+CREATE INDEX IF NOT EXISTS ${quoteSqlIdent(`${tableName}_${parent}_idx`)} ON layer.${quoteSqlIdent(tableName)} (${quoteSqlIdent(parent)});
+COMMENT ON TABLE layer.${quoteSqlIdent(tableName)} IS '${`${binding.title} 변동사항`.replace(/'/g, "''")}';
+`;
+}
+
+/** 점용 허가조건·이행상황 (도형 없음) */
+function occupationConditionChildSql(
+  binding: OccupationLedgerBinding,
+  tableName: string
+): string {
+  const parent = binding.fields.childParentField;
+  return `
+CREATE TABLE IF NOT EXISTS layer.${quoteSqlIdent(tableName)} (
+  ogc_fid serial PRIMARY KEY,
+  ${quoteSqlIdent(parent)} text,
+  cnd_txt text,
+  impl_txt text,
+  sort_no integer
+);
+CREATE INDEX IF NOT EXISTS ${quoteSqlIdent(`${tableName}_${parent}_idx`)} ON layer.${quoteSqlIdent(tableName)} (${quoteSqlIdent(parent)});
+COMMENT ON TABLE layer.${quoteSqlIdent(tableName)} IS '${`${binding.title} 허가조건·이행상황`.replace(/'/g, "''")}';
+`;
+}
+
 
 function occupationLedgerMainSql(prefix: string): string {
   const t = `${prefix}_occupationledger`;
@@ -1810,9 +1851,11 @@ async function ensureOccupationLedgerPeriodText(result: EnsureResult): Promise<v
 export async function ensureOccupationLedgerTables(result?: EnsureResult): Promise<EnsureResult> {
   const out: EnsureResult = result ?? { created: [], moved: [], existed: [], errors: [] };
   await ensureSchemaLayer();
+  const repeatFeatures = getOccupationRepeatFeatures();
   for (const serEng of COMMON_OCCUPATION_SER_ENGS) {
-    const binding = getOccupationLedgerBinding({ serEng });
-    if (!binding) continue;
+    const raw = getOccupationLedgerBinding({ serEng });
+    if (!raw) continue;
+    const binding = applyOccupationRepeatFeaturesToBinding(raw, repeatFeatures);
     await ensureBaseTable({
       table: binding.mainTable,
       createSql: occupationCommonMainSql(binding),
@@ -1828,9 +1871,30 @@ export async function ensureOccupationLedgerTables(result?: EnsureResult): Promi
       createSql: occupationCommonChildSql(binding, binding.mgjTable, `${binding.title} 물건지`),
       result: out,
     });
+    if (binding.changeTable) {
+      await ensureBaseTable({
+        table: binding.changeTable,
+        createSql: occupationChangeChildSql(binding, binding.changeTable),
+        result: out,
+      });
+    }
+    if (binding.conditionTable) {
+      await ensureBaseTable({
+        table: binding.conditionTable,
+        createSql: occupationConditionChildSql(binding, binding.conditionTable),
+        result: out,
+      });
+    }
   }
   for (const prefix of LEGACY_OCCUPATION_PREFIXES) {
     const base = `${prefix}_occupationledger`;
+    const rawLegacy = getOccupationLedgerBinding({
+      serEng: prefix === 'public' ? 'publicOccupationLedger' : undefined,
+      prefix,
+    });
+    const legacyBinding = rawLegacy
+      ? applyOccupationRepeatFeaturesToBinding(rawLegacy, repeatFeatures)
+      : null;
     await ensureBaseTable({
       table: base,
       createSql: occupationLedgerMainSql(prefix),
@@ -1846,6 +1910,20 @@ export async function ensureOccupationLedgerTables(result?: EnsureResult): Promi
       createSql: occupationLedgerChildSql(`${base}_mgj`, '공통 점용대장 물건지'),
       result: out,
     });
+    if (legacyBinding?.changeTable) {
+      await ensureBaseTable({
+        table: legacyBinding.changeTable,
+        createSql: occupationChangeChildSql(legacyBinding, legacyBinding.changeTable),
+        result: out,
+      });
+    }
+    if (legacyBinding?.conditionTable) {
+      await ensureBaseTable({
+        table: legacyBinding.conditionTable,
+        createSql: occupationConditionChildSql(legacyBinding, legacyBinding.conditionTable),
+        result: out,
+      });
+    }
   }
   await ensureOccupationLedgerChildPermitNo(out);
   await ensureOccupationLedgerPeriodText(out);

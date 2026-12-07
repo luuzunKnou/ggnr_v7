@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getMapConfig } from '@/service/configService';
+import { isUnsafeVworldSearchQuery } from '@/lib/vworldSearchQueryGuard';
 
 const UPSTREAM = 'https://api.vworld.kr/req/search';
 const MAX_ATTEMPTS = 3;
@@ -14,9 +15,9 @@ export async function GET(req: NextRequest) {
         { status: 503 }
       );
     }
-    
+
     const query = req.nextUrl.searchParams.get('query') ?? '';
-    if (/(--|\/\*|;|\bunion\b|\bselect\b|\bdrop\b|<|>|')/i.test(query)) {
+    if (isUnsafeVworldSearchQuery(query)) {
       return NextResponse.json({ error: 'query' }, { status: 400 });
     }
 

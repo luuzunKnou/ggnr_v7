@@ -18,6 +18,8 @@ import {
   type OccupationLedgerBinding,
   type OccupationLedgerPrefix,
 } from '@/lib/occupationLedgerBinding';
+import { applyOccupationRepeatFeaturesToBinding } from '@/lib/occupationLedgerRepeatFeatures';
+import { getOccupationRepeatFeatures } from './configService';
 import { splitUsagePeriod } from '@/lib/usageDataAsFieldUtils';
 import {
   getEditableFieldDefinitionsForTable,
@@ -127,10 +129,11 @@ async function resolveBinding(params?: {
   for (const name of ['usage_data_as_solo', 'usage_data_solo_as']) {
     jijukCache.set(name, (await resolveTableWithSchema(name)) != null);
   }
+  const adapted = adaptOccupationLedgerBindingToColumns(binding, columns, {
+    jijukTableExists,
+  });
   return {
-    binding: adaptOccupationLedgerBindingToColumns(binding, columns, {
-      jijukTableExists,
-    }),
+    binding: applyOccupationRepeatFeaturesToBinding(adapted, getOccupationRepeatFeatures()),
   };
 }
 
@@ -447,6 +450,8 @@ export async function getOccupationLedgerBindingInfo(params?: {
     mainTable: b.mainTable,
     jijukTable: b.jijukTable,
     mgjTable: b.mgjTable,
+    changeTable: b.changeTable ?? null,
+    conditionTable: b.conditionTable ?? null,
     keyField: b.fields.keyField,
     childParentField: b.fields.childParentField,
     childAddressField: b.fields.childAddressField,
@@ -763,6 +768,93 @@ export async function getOccupationLedgerFieldList(params?: {
   return resolveMainFieldList(resolved.binding, columns);
 }
 
+export type OccupationLedgerChangeItem = {
+  date: string;
+  category: string;
+  content: string;
+};
+
+export type OccupationLedgerConditionItem = {
+  condition: string;
+  status: string;
+};
+
+function resolveRepeatParentCol(columns: string[], preferred: string): string | null {
+  return (
+    findColumn(columns, preferred) ??
+    findColumn(columns, 'ftr_idn') ??
+    findColumn(columns, 'cons_code') ??
+    findColumn(columns, 'id')
+  );
+}
+
+async function listOccupationChangeItems(params: {
+  tableName: string;
+  parentKey: string;
+  parentField: string;
+}): Promise<OccupationLedgerChangeItem[]> {
+  const meta = await resolveTableWithSchema(params.tableName);
+  if (!meta) return [];
+  const columns = await getTableColumns(meta.schema, meta.tableName);
+  const parentCol = resolveRepeatParentCol(columns, params.parentField);
+  if (!parentCol) return [];
+  const dateCol = findColumn(columns, 'chg_ymd');
+  const gbnCol = findColumn(columns, 'chg_gbn');
+  const cntCol = findColumn(columns, 'chg_cnt');
+  const sortCol = findColumn(columns, 'sort_no');
+  const orderBy = sortCol
+    ? `${quoteIdent(sortCol)} NULLS LAST, ${quoteIdent('ogc_fid')}`
+    : quoteIdent('ogc_fid');
+  const res = await db.execute(
+    sql.raw(
+      `SELECT
+         ${dateCol ? `${quoteIdent(dateCol)} AS date` : `'' AS date`},
+         ${gbnCol ? `${quoteIdent(gbnCol)} AS category` : `'' AS category`},
+         ${cntCol ? `${quoteIdent(cntCol)} AS content` : `'' AS content`}
+       FROM ${quoteIdent(meta.schema)}.${quoteIdent(meta.tableName)}
+       WHERE ${quoteIdent(parentCol)}::text = '${esc(params.parentKey)}'
+       ORDER BY ${orderBy}`
+    )
+  );
+  return (res.rows as Record<string, unknown>[]).map((row) => ({
+    date: String(row.date ?? '').trim(),
+    category: String(row.category ?? '').trim(),
+    content: String(row.content ?? '').trim(),
+  }));
+}
+
+async function listOccupationConditionItems(params: {
+  tableName: string;
+  parentKey: string;
+  parentField: string;
+}): Promise<OccupationLedgerConditionItem[]> {
+  const meta = await resolveTableWithSchema(params.tableName);
+  if (!meta) return [];
+  const columns = await getTableColumns(meta.schema, meta.tableName);
+  const parentCol = resolveRepeatParentCol(columns, params.parentField);
+  if (!parentCol) return [];
+  const cndCol = findColumn(columns, 'cnd_txt');
+  const implCol = findColumn(columns, 'impl_txt');
+  const sortCol = findColumn(columns, 'sort_no');
+  const orderBy = sortCol
+    ? `${quoteIdent(sortCol)} NULLS LAST, ${quoteIdent('ogc_fid')}`
+    : quoteIdent('ogc_fid');
+  const res = await db.execute(
+    sql.raw(
+      `SELECT
+         ${cndCol ? `${quoteIdent(cndCol)} AS condition` : `'' AS condition`},
+         ${implCol ? `${quoteIdent(implCol)} AS status` : `'' AS status`}
+       FROM ${quoteIdent(meta.schema)}.${quoteIdent(meta.tableName)}
+       WHERE ${quoteIdent(parentCol)}::text = '${esc(params.parentKey)}'
+       ORDER BY ${orderBy}`
+    )
+  );
+  return (res.rows as Record<string, unknown>[]).map((row) => ({
+    condition: String(row.condition ?? '').trim(),
+    status: String(row.status ?? '').trim(),
+  }));
+}
+
 export async function getOccupationLedgerDetailByKey(params: {
   key?: string;
   serEng?: string;
@@ -774,6 +866,8 @@ export async function getOccupationLedgerDetailByKey(params: {
   /** 필지·물건지 목록 열 — 각 테이블 필드 정의 «목록» (없으면 주소만) */
   parcelColumns?: OccupationLedgerListColumnMeta[];
   mgjColumns?: OccupationLedgerListColumnMeta[];
+  changeItems?: OccupationLedgerChangeItem[];
+  conditionItems?: OccupationLedgerConditionItem[];
   /** 첨부파일 폴더 키 (본표 키 값) */
   fileKey?: string;
   error?: string;
@@ -894,7 +988,7 @@ export async function getOccupationLedgerDetailByKey(params: {
       childListColumns(binding.mgjTable),
     ]);
 
-    const [parcels, mgj] = await Promise.all([
+    const [parcels, mgj, changeItems, conditionItems] = await Promise.all([
       getChildAddressItems({
         childTableName: binding.jijukTable,
         parentKey: keyRaw,
@@ -913,6 +1007,20 @@ export async function getOccupationLedgerDetailByKey(params: {
         legacyPermit,
         listFields: mgjColumns.map((c) => c.field),
       }),
+      binding.changeTable
+        ? listOccupationChangeItems({
+            tableName: binding.changeTable,
+            parentKey: keyRaw,
+            parentField: f.childParentField,
+          })
+        : Promise.resolve([] as OccupationLedgerChangeItem[]),
+      binding.conditionTable
+        ? listOccupationConditionItems({
+            tableName: binding.conditionTable,
+            parentKey: keyRaw,
+            parentField: f.childParentField,
+          })
+        : Promise.resolve([] as OccupationLedgerConditionItem[]),
     ]);
     return {
       attributes,
@@ -920,6 +1028,8 @@ export async function getOccupationLedgerDetailByKey(params: {
       mgjItems: mgj.items,
       parcelColumns,
       mgjColumns,
+      changeItems,
+      conditionItems,
       fileKey: keyRaw,
     };
   } catch (e: unknown) {
@@ -929,6 +1039,122 @@ export async function getOccupationLedgerDetailByKey(params: {
       mgjItems: [],
       error: e instanceof Error ? e.message : String(e),
     };
+  }
+}
+
+/** 변동사항·허가조건 행을 본표 키 기준으로 교체 저장 */
+export async function syncOccupationLedgerRepeatByKey(params: {
+  key?: string;
+  serEng?: string;
+  system?: string;
+  changeItems?: OccupationLedgerChangeItem[];
+  conditionItems?: OccupationLedgerConditionItem[];
+}): Promise<{ success: boolean; error?: string }> {
+  const resolved = await resolveBinding(params);
+  if (resolved.error || !resolved.binding) {
+    return { success: false, error: resolved.error ?? '점용대장을 확인할 수 없습니다.' };
+  }
+  const binding = resolved.binding;
+  const keyRaw =
+    (await canonicalOccupationLedgerKey(binding, String(params?.key ?? ''))) ??
+    String(params?.key ?? '').trim();
+  if (!keyRaw) return { success: false, error: '키가 필요합니다.' };
+
+  const parentField = binding.fields.childParentField;
+
+  try {
+    if (binding.changeTable) {
+      const meta = await resolveTableWithSchema(binding.changeTable);
+      if (!meta) {
+        return { success: false, error: `${binding.changeTable} 테이블이 없습니다.` };
+      }
+      const columns = await getTableColumns(meta.schema, meta.tableName);
+      const parentCol = resolveRepeatParentCol(columns, parentField);
+      const dateCol = findColumn(columns, 'chg_ymd');
+      const gbnCol = findColumn(columns, 'chg_gbn');
+      const cntCol = findColumn(columns, 'chg_cnt');
+      const sortCol = findColumn(columns, 'sort_no');
+      if (!parentCol || !dateCol || !gbnCol || !cntCol) {
+        return { success: false, error: '변동사항 테이블 칸을 확인할 수 없습니다.' };
+      }
+      await db.execute(
+        sql.raw(
+          `DELETE FROM ${quoteIdent(meta.schema)}.${quoteIdent(meta.tableName)}
+           WHERE ${quoteIdent(parentCol)}::text = '${esc(keyRaw)}'`
+        )
+      );
+      const rows = Array.isArray(params.changeItems) ? params.changeItems : [];
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i]!;
+        const date = String(row.date ?? '').trim();
+        const category = String(row.category ?? '').trim();
+        const content = String(row.content ?? '').trim();
+        if (!date && !category && !content) continue;
+        const cols = [parentCol, dateCol, gbnCol, cntCol];
+        const vals = [
+          `'${esc(keyRaw)}'`,
+          `'${esc(date)}'`,
+          `'${esc(category)}'`,
+          `'${esc(content)}'`,
+        ];
+        if (sortCol) {
+          cols.push(sortCol);
+          vals.push(String(i + 1));
+        }
+        await db.execute(
+          sql.raw(
+            `INSERT INTO ${quoteIdent(meta.schema)}.${quoteIdent(meta.tableName)}
+             (${cols.map(quoteIdent).join(', ')})
+             VALUES (${vals.join(', ')})`
+          )
+        );
+      }
+    }
+
+    if (binding.conditionTable) {
+      const meta = await resolveTableWithSchema(binding.conditionTable);
+      if (!meta) {
+        return { success: false, error: `${binding.conditionTable} 테이블이 없습니다.` };
+      }
+      const columns = await getTableColumns(meta.schema, meta.tableName);
+      const parentCol = resolveRepeatParentCol(columns, parentField);
+      const cndCol = findColumn(columns, 'cnd_txt');
+      const implCol = findColumn(columns, 'impl_txt');
+      const sortCol = findColumn(columns, 'sort_no');
+      if (!parentCol || !cndCol || !implCol) {
+        return { success: false, error: '허가조건 테이블 칸을 확인할 수 없습니다.' };
+      }
+      await db.execute(
+        sql.raw(
+          `DELETE FROM ${quoteIdent(meta.schema)}.${quoteIdent(meta.tableName)}
+           WHERE ${quoteIdent(parentCol)}::text = '${esc(keyRaw)}'`
+        )
+      );
+      const rows = Array.isArray(params.conditionItems) ? params.conditionItems : [];
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i]!;
+        const condition = String(row.condition ?? '').trim();
+        const status = String(row.status ?? '').trim();
+        if (!condition && !status) continue;
+        const cols = [parentCol, cndCol, implCol];
+        const vals = [`'${esc(keyRaw)}'`, `'${esc(condition)}'`, `'${esc(status)}'`];
+        if (sortCol) {
+          cols.push(sortCol);
+          vals.push(String(i + 1));
+        }
+        await db.execute(
+          sql.raw(
+            `INSERT INTO ${quoteIdent(meta.schema)}.${quoteIdent(meta.tableName)}
+             (${cols.map(quoteIdent).join(', ')})
+             VALUES (${vals.join(', ')})`
+          )
+        );
+      }
+    }
+
+    return { success: true };
+  } catch (e: unknown) {
+    return { success: false, error: e instanceof Error ? e.message : String(e) };
   }
 }
 

@@ -6,6 +6,7 @@ import { Input } from "@/app/shadcnComponents/ui/input"
 import { cn } from "@/lib/utils"
 import { call } from "@/lib/api"
 import { Search } from "lucide-react"
+import { OCCUPATION_LEDGER_SER_ENGS } from "@/lib/occupationLedgerBinding"
 
 type ComposeService = { ser_eng: string; ser_kor: string; ser_menu: string }
 type ComposeSystem = {
@@ -25,6 +26,8 @@ type ComposeData = {
   enabledSystems: string[]
   enabledSystemsUnset: boolean
   disabledServices: string[]
+  occupationRepeatChange: boolean
+  occupationRepeatCondition: boolean
   systems: ComposeSystem[]
   services: ComposeService[]
   layerGroupOptions: string[]
@@ -54,6 +57,8 @@ export function ProjectComposeManager() {
   const [layerGroupOptions, setLayerGroupOptions] = useState<string[]>([])
   const [enabledKeys, setEnabledKeys] = useState<Set<string>>(new Set())
   const [disabledEngs, setDisabledEngs] = useState<Set<string>>(new Set())
+  const [occupationRepeatChange, setOccupationRepeatChange] = useState(false)
+  const [occupationRepeatCondition, setOccupationRepeatCondition] = useState(false)
   const [layerBySys, setLayerBySys] = useState<Record<string, string[]>>({})
   const [selectedSysKey, setSelectedSysKey] = useState<string>("")
   const [sysQuery, setSysQuery] = useState("")
@@ -86,6 +91,8 @@ export function ProjectComposeManager() {
       setLayerGroupOptions(Array.isArray(data.layerGroupOptions) ? data.layerGroupOptions : [])
       setEnabledKeys(new Set(data.enabledSystems ?? []))
       setDisabledEngs(new Set(data.disabledServices ?? []))
+      setOccupationRepeatChange(data.occupationRepeatChange === true)
+      setOccupationRepeatCondition(data.occupationRepeatCondition === true)
       const layerMap: Record<string, string[]> = {}
       for (const s of sysRows) {
         layerMap[s.sys_key] = [...(s.layerGroupList ?? [])]
@@ -107,6 +114,24 @@ export function ProjectComposeManager() {
   useEffect(() => {
     void load()
   }, [load])
+
+  /**
+   * 지금 켜진 시스템의 점용대장만 본다.
+   * «기능 숨김» 체크(숨김) → 상세 표 설정 숨김 / 체크 해제 → 표시.
+   * (다른 시스템 점용까지 세면 하천만 숨겨도 박스가 안 사라짐)
+   */
+  const showOccupationRepeatOptions = useMemo(() => {
+    const pairs: Array<{ sys: string; serEng: (typeof OCCUPATION_LEDGER_SER_ENGS)[number] }> = [
+      { sys: "river", serEng: "waterOccupationLedger" },
+      { sys: "road", serEng: "roadOccupationLedger" },
+      { sys: "build", serEng: "publicOccupationLedger" },
+    ]
+    return pairs.some(({ sys, serEng }) => {
+      if (!enabledKeys.has(sys)) return false
+      if (!services.some((s) => s.ser_eng === serEng)) return false
+      return !disabledEngs.has(serEng)
+    })
+  }, [services, disabledEngs, enabledKeys])
 
   const filteredSystems = useMemo(() => {
     const q = sysQuery.trim().toLowerCase()
@@ -173,6 +198,8 @@ export function ProjectComposeManager() {
           enabledSystems: [...enabledKeys],
           disabledServices: [...disabledEngs],
           systemLayerGroups,
+          occupationRepeatChange,
+          occupationRepeatCondition,
         },
       })
       if (!res.success) throw new Error(res.error ?? "저장 실패")
@@ -329,6 +356,36 @@ export function ProjectComposeManager() {
                 onChange={(e) => setSerQuery(e.target.value)}
               />
             </div>
+            {showOccupationRepeatOptions ? (
+              <div className="mt-2 rounded-md border border-dashed border-border bg-muted/30 px-2 py-1.5">
+                <p className="text-[11px] font-medium text-foreground">점용대장 상세 표</p>
+                <p className="text-[10px] text-muted-foreground">
+                  점용 기능을 숨기지 않은 때만 · 아래 체크한 표만 상세에 사용
+                </p>
+                <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
+                  <label className="flex cursor-pointer items-center gap-1.5 text-[11px]">
+                    <input
+                      type="checkbox"
+                      className="size-3.5"
+                      checked={occupationRepeatChange}
+                      disabled={loading || saving}
+                      onChange={(e) => setOccupationRepeatChange(e.target.checked)}
+                    />
+                    변동사항
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-1.5 text-[11px]">
+                    <input
+                      type="checkbox"
+                      className="size-3.5"
+                      checked={occupationRepeatCondition}
+                      disabled={loading || saving}
+                      onChange={(e) => setOccupationRepeatCondition(e.target.checked)}
+                    />
+                    허가조건·이행
+                  </label>
+                </div>
+              </div>
+            ) : null}
           </header>
           <ul className="grid min-h-0 flex-1 grid-cols-3 content-start gap-0.5 overflow-auto p-2">
             {filteredServices.map((s) => {

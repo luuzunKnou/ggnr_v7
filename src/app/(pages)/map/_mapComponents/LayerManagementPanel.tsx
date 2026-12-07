@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Settings, ChevronDown, ChevronRight, X, Search, SlidersHorizontal, Palette, Trash2, Star } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { getLegendGraphicUrl } from './layerFactory/serviceLayerFactory';
+import { useUserLegendUrl } from '../_mapContents/layerStyle/useUserLegendUrl';
 import type { LayerFilterRow } from './map-layergroup-bar';
 
 type DefineLayerRow = {
@@ -53,6 +53,7 @@ export function LayerManagementPanel({
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [layerFields, setLayerFields] = useState<Record<string, DefineField[]>>({});
+  const userLegendUrl = useUserLegendUrl();
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearchQuery(searchQuery), 300);
@@ -261,7 +262,7 @@ export function LayerManagementPanel({
                             >
                                 <span className="w-3 h-3 shrink-0 rounded overflow-hidden [background:transparent]">
                                   <img
-                                    src={getLegendGraphicUrl(defineTableName)}
+                                    src={userLegendUrl(defineTableName)}
                                     alt=""
                                     className="w-full h-full object-cover object-center scale-150"
                                     onError={(e) => {
