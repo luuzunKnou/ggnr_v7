@@ -1,26 +1,68 @@
 'use client'
 
-import { useMemo, useState } from 'react'
-import { MapPin, Plus, X } from 'lucide-react'
+import { useMemo, useState, type ReactNode } from 'react'
 import {
   formatAlertTime,
-  isOdorComplaintOverdue,
   odorComplaintStatusLabel,
   type OdorComplaintLinkMock,
   type OdorComplaintStatus,
 } from '@/app/(pages)/(index)/odorPhV2/odorPhDashboardMock'
-import {
-  ODOR_LIVE_SEVERITY_HEX,
-  odorLiveSeverityTagStyle,
-} from '@/app/(pages)/(index)/odorPhV2/odorLiveStatusColors'
+import { Input } from '@/app/shadcnComponents/ui/input'
+import { Button } from '@/app/shadcnComponents/ui/button'
+import { getStateStyle as getStateStyleBase } from '@/app/(pages)/map/_mapComponents/complaint/state-options'
 import { cn } from '@/lib/utils'
+import {
+  Calendar,
+  CheckCircle2,
+  ChevronRight,
+  CircleDot,
+  ClipboardList,
+  Clock,
+  Headset,
+  MapPin,
+  Plus,
+  Search,
+  User,
+  Wrench,
+  X,
+} from 'lucide-react'
 
-type StatusFilter = 'all' | OdorComplaintStatus | 'overdue'
+type StatusFilter = 'all' | OdorComplaintStatus
 
-const STATUS_TONE: Record<OdorComplaintStatus, 'ok' | 'warn' | 'bad'> = {
-  접수: 'bad',
-  처리중: 'warn',
-  완료: 'ok',
+const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
+  { key: 'all', label: '전체' },
+  { key: '접수', label: '접수' },
+  { key: '처리중', label: '처리중' },
+  { key: '지연', label: '지연' },
+  { key: '완료', label: '완료' },
+]
+
+const STATUS_HEX: Record<StatusFilter, string> = {
+  all: '#64748b',
+  접수: '#1D6AE3',
+  처리중: '#ea580c',
+  지연: '#dc2626',
+  완료: '#16a34a',
+}
+const STATUS_SORT: Record<OdorComplaintStatus, number> = {
+  지연: 0,
+  접수: 1,
+  처리중: 2,
+  완료: 3,
+}
+
+function getStateStyle(state: string) {
+  const style = getStateStyleBase(state)
+  const iconMap: Record<string, ReactNode> = {
+    접수: <ClipboardList className="h-3 w-3 text-[#1D6AE3] dark:text-blue-300" />,
+    처리중: <Wrench className="h-3 w-3 text-orange-600 dark:text-orange-300" />,
+    지연: <Clock className="h-3 w-3 text-red-600 dark:text-red-300" />,
+    완료: <CheckCircle2 className="h-3 w-3 text-green-600 dark:text-green-300" />,
+  }
+  return {
+    ...style,
+    icon: iconMap[state] ?? <CircleDot className="h-3 w-3 text-muted-foreground" />,
+  }
 }
 
 type Props = {
@@ -31,7 +73,7 @@ type Props = {
   onClose?: () => void
 }
 
-/** 좌측 사이드 — 민원 목록만 (등록·수정은 모달) */
+/** 좌측 사이드 — 민원관리(complaintManagement)와 동일 형태 목록 */
 export function OdorComplaintListPanel({
   items,
   selectedId,
@@ -39,171 +81,222 @@ export function OdorComplaintListPanel({
   onAdd,
   onClose,
 }: Props) {
+  const [searchQuery, setSearchQuery] = useState('')
   const [filter, setFilter] = useState<StatusFilter>('all')
 
-  const counts = useMemo(() => {
-    const received = items.filter((c) => c.status === '접수').length
-    const processing = items.filter((c) => c.status === '처리중').length
-    const done = items.filter((c) => c.status === '완료').length
-    const overdue = items.filter((c) => isOdorComplaintOverdue(c)).length
-    return { received, processing, done, overdue }
-  }, [items])
-
+  /** 상태 카드 — 검색어와 무관한 전체 건수 */
+  const statusCards = useMemo(
+    () =>
+      STATUS_FILTERS.map((o) => ({
+        key: o.key,
+        label: o.label,
+        hex: STATUS_HEX[o.key],
+        count: o.key === 'all' ? items.length : items.filter((c) => c.status === o.key).length,
+      })),
+    [items]
+  )
   const rows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
     let list = [...items]
-    if (filter === 'overdue') list = list.filter((c) => isOdorComplaintOverdue(c))
-    else if (filter !== 'all') list = list.filter((c) => c.status === filter)
+
+    if (filter !== 'all') list = list.filter((c) => c.status === filter)
+
+    if (q) {
+      list = list.filter((c) => {
+        const hay = [
+          c.id,
+          c.title,
+          c.emdNm,
+          c.complainant ?? '',
+          c.locationNote ?? '',
+          c.sensorLabel ?? '',
+          c.content ?? '',
+          c.type ?? '',
+        ]
+          .join(' ')
+          .toLowerCase()
+        return hay.includes(q)
+      })
+    }
+
     return list.sort((a, b) => {
-      const ao = isOdorComplaintOverdue(a) ? 0 : 1
-      const bo = isOdorComplaintOverdue(b) ? 0 : 1
-      if (ao !== bo) return ao - bo
+      const as = STATUS_SORT[a.status] ?? 9
+      const bs = STATUS_SORT[b.status] ?? 9
+      if (as !== bs) return as - bs
       return new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime()
     })
-  }, [items, filter])
+  }, [items, filter, searchQuery])
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
-        <span className="text-[13px] font-semibold text-foreground">민원 관리</span>
-        <button
-          type="button"
-          onClick={onAdd}
-          className="ml-auto inline-flex cursor-pointer items-center gap-1 rounded-md bg-sky-600 px-2 py-1 text-[12px] font-semibold text-white hover:bg-sky-500"
-        >
-          <Plus className="h-3.5 w-3.5" aria-hidden />
-          등록
-        </button>
-        {onClose ? (
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-            title="닫기"
-            aria-label="닫기"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        ) : null}
-      </div>
-
-      <div className="grid shrink-0 grid-cols-2 gap-1.5 border-b border-border/60 p-2">
-        {[
-          { l: '접수', v: counts.received, tone: 'bad' as const },
-          { l: '처리중', v: counts.processing, tone: 'warn' as const },
-          { l: '처리완료', v: counts.done, tone: 'ok' as const },
-          { l: '지연', v: counts.overdue, tone: 'action' as const },
-        ].map((k) => {
-          const hex =
-            k.tone === 'action' ? '#f97316' : ODOR_LIVE_SEVERITY_HEX[k.tone]
-          return (
-            <div
-              key={k.l}
-              className="rounded-md border border-border bg-card px-2 py-1.5"
-              style={{
-                borderColor:
-                  k.v > 0 && k.tone !== 'ok'
-                    ? `color-mix(in srgb, ${hex} 45%, transparent)`
-                    : undefined,
-              }}
-            >
-              <div className="text-[12px] text-muted-foreground">{k.l}</div>
-              <div
-                className="text-lg font-extrabold tabular-nums leading-tight"
-                style={k.v > 0 && k.tone !== 'ok' ? { color: hex } : undefined}
-              >
-                {k.v}
-              </div>
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      <div className="flex-shrink-0 border-b border-border">
+        {/* 타이틀 행: V2 메뉴 공통 높이 40px(h-10) */}
+        <div className="flex h-10 items-center justify-between px-3">
+          <div className="flex items-center">
+            <div className="flex h-8 w-7 items-center justify-start pl-1">
+              <Headset className="h-4 w-4 text-primary/80" />
             </div>
-          )
-        })}
-      </div>
-
-      {counts.overdue > 0 ? (
-        <div className="shrink-0 border-b border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[12px] font-semibold text-amber-700 dark:text-amber-300">
-          ⚠ 지연 {counts.overdue}건
+            {/* 제목과 건수를 한 줄로 — 40px 행에 두 줄은 비좁다 */}
+            <div className="flex min-w-0 items-baseline gap-1.5">
+              <h1 className="truncate text-[13px] font-semibold text-foreground/90">민원관리</h1>
+            </div>
+          </div>
+          <div className="flex items-center gap-1">
+            <Button
+              size="sm"
+              className="h-[26px] min-h-[26px] gap-1 rounded-lg border border-border bg-muted/50 px-2.5 text-[12px] font-light text-muted-foreground hover:border-primary hover:bg-primary/15 hover:text-primary"
+              onClick={onAdd}
+            >
+              <Plus className="h-3 w-3" />
+              민원 추가
+            </Button>
+            {onClose ? (
+              <button
+                type="button"
+                onClick={onClose}
+                className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                title="닫기"
+                aria-label="닫기"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            ) : null}
+          </div>
         </div>
-      ) : null}
 
-      <div className="flex shrink-0 flex-wrap gap-0.5 border-b border-border/60 px-2 py-1.5">
-        {(
-          [
-            { key: 'all', label: '전체' },
-            { key: '접수', label: '접수' },
-            { key: '처리중', label: '처리중' },
-            { key: '완료', label: '완료' },
-            { key: 'overdue', label: '지연' },
-          ] as const
-        ).map((opt) => (
-          <button
-            key={opt.key}
-            type="button"
-            onClick={() => setFilter(opt.key)}
-            className={cn(
-              'cursor-pointer rounded px-2 py-1 text-[12px] font-semibold',
-              filter === opt.key
-                ? 'bg-sky-500/20 text-sky-300'
-                : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
-            )}
-          >
-            {opt.label}
-          </button>
-        ))}
-        <span className="ml-auto self-center text-[12px] text-muted-foreground">
-          {rows.length}건
-        </span>
+        <div className="px-3 pb-2">
+          <div className="relative">
+            <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder="제목, 민원인, 주소 검색..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="h-8 rounded-lg border-transparent bg-muted/50 pl-8 text-xs focus:border-border focus:bg-background"
+            />
+          </div>
+        </div>
+
+        <div className="px-3 pb-2">
+          <div className="grid gap-1.5" style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }}>
+            {statusCards.map((c) => {
+              const isActive = filter === c.key
+              return (
+                <button
+                  key={c.key}
+                  type="button"
+                  aria-pressed={isActive}
+                  title={`${c.label} ${c.count}건`}
+                  onClick={() => setFilter(isActive ? 'all' : c.key)}
+                  className={cn(
+                    'relative overflow-hidden rounded-md border px-2 py-1.5 text-left transition-colors',
+                    isActive
+                      ? 'border-primary/50 bg-primary/10 ring-1 ring-primary/40'
+                      : 'border-border bg-card hover:bg-muted/40'
+                  )}
+                >
+                  <span aria-hidden className="absolute inset-x-0 top-0 h-1" style={{ backgroundColor: c.hex }} />
+                  <div className="truncate text-[12px] text-muted-foreground">{c.label}</div>
+                  <div className="text-base font-extrabold tabular-nums text-foreground">{c.count}</div>
+                </button>
+              )
+            })}
+          </div>
+        </div>
       </div>
 
-      <ul className="min-h-0 flex-1 overflow-auto">
-        {rows.length === 0 ? (
-          <li className="px-3 py-8 text-center text-[12px] text-muted-foreground">
-            해당 조건의 민원이 없습니다.
-          </li>
-        ) : (
-          rows.map((c) => {
-            const overdue = isOdorComplaintOverdue(c)
-            const selected = selectedId === c.id
-            const hasLoc = c.lon != null && c.lat != null
-            return (
-              <li key={c.id}>
+      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
+        <div className="flex flex-col gap-2 py-3 pl-3 pr-3">
+          {rows.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-16 text-muted-foreground/80">
+              <Search className="mb-3 h-10 w-10 opacity-25" />
+              <p className="text-sm font-medium text-foreground/70">검색 결과가 없습니다</p>
+              <p className="mt-1 text-xs">다른 검색어를 입력해보세요</p>
+            </div>
+          ) : (
+            rows.map((c) => {
+              const selected = selectedId === c.id
+              const stateStyle = getStateStyle(c.status)
+              const dateLabel = formatAlertTime(c.receivedAt).slice(0, 10)
+              const address = c.locationNote || c.emdNm || '-'
+
+              return (
                 <button
+                  key={c.id}
                   type="button"
                   onClick={() => onSelect(c.id)}
                   className={cn(
-                    'flex w-full cursor-pointer items-start gap-2 border-b border-border/50 px-2.5 py-2 text-left hover:bg-muted/40',
-                    selected && 'bg-sky-500/10'
+                    'w-full rounded-lg border px-3 py-2 text-left transition-colors',
+                    /* 관제 지점·경보 목록과 동일 — 선택 시 좌측 3px 띠(inset, 레이아웃 이동 없음) + 배경 */
+                    selected
+                      ? 'border-primary/30 bg-primary/11 shadow-[inset_3px_0_0_var(--primary)] hover:bg-primary/14 dark:border-primary/50 dark:bg-primary/20 dark:hover:bg-primary/25'
+                      : 'border-border/80 bg-card hover:border-border hover:bg-muted/20'
                   )}
                 >
-                  <span
-                    className="mt-0.5 inline-flex h-5 shrink-0 items-center rounded-full px-2 text-[12px] font-semibold"
-                    style={odorLiveSeverityTagStyle(STATUS_TONE[c.status])}
-                  >
-                    {odorComplaintStatusLabel(c.status)}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[12px] font-semibold text-foreground">
-                      {c.title}
-                      {hasLoc ? (
-                        <MapPin className="ml-1 inline h-3.5 w-3.5 text-sky-400" aria-hidden />
-                      ) : null}
+                  <div className="flex items-center gap-2">
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground/90">
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden">
+                        <span
+                          className={cn(
+                            'inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium',
+                            stateStyle.bg,
+                            stateStyle.text,
+                            stateStyle.border
+                          )}
+                        >
+                          {stateStyle.icon}
+                          {odorComplaintStatusLabel(c.status)}
+                        </span>
+                        <span className="inline-flex shrink-0 items-center gap-1 text-[11px]">
+                          <User className="h-3 w-3" />
+                          <span className="max-w-[4rem] truncate">
+                            {c.complainant || '-'}
+                          </span>
+                        </span>
+                        <span className="inline-flex shrink-0 items-center gap-1 text-[11px]">
+                          <Calendar className="h-3 w-3" />
+                          {dateLabel || '-'}
+                        </span>
+                      </div>
                     </div>
-                    <div className="mt-0.5 truncate text-[12px] text-muted-foreground">
-                      {c.emdNm}
-                      {c.sensorLabel ? ` · ${c.sensorLabel}` : ''}
-                      {' · '}
-                      {formatAlertTime(c.receivedAt).slice(5)}
+                    <div className="flex min-w-0 items-center gap-1.5 overflow-hidden text-[11px] leading-snug">
+                      <MapPin className="h-3 w-3 shrink-0 text-muted-foreground/90" />
+                      <span className="shrink-0 text-muted-foreground/90">{address}</span>
+                      <span className="shrink-0 text-muted-foreground/35" aria-hidden>
+                        ·
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-foreground/90">
+                        {c.title || c.content || '-'}
+                      </span>
                     </div>
+                    {c.type || c.sensorLabel ? (
+                      <div className="mt-0.5 flex flex-wrap gap-1">
+                        {c.type ? (
+                          <span className="inline-flex items-center rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                            #{c.type}
+                          </span>
+                        ) : null}
+                        {c.sensorLabel ? (
+                          <span className="inline-flex items-center rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                            #{c.sensorLabel}
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
-                  {overdue ? (
-                    <span className="ml-auto shrink-0 self-center text-[12px] font-bold text-amber-500">
-                      ⚠지연
-                    </span>
-                  ) : null}
+                  <ChevronRight
+                    className={cn(
+                      'h-4 w-4 shrink-0 transition-colors',
+                      selected ? 'text-primary/80' : 'text-muted-foreground/40'
+                    )}
+                  />
+                  </div>
                 </button>
-              </li>
-            )
-          })
-        )}
-      </ul>
+              )
+            })
+          )}
+        </div>
+      </div>
     </div>
   )
 }
