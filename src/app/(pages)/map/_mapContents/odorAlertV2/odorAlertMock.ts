@@ -1,4 +1,5 @@
 import type { OdorAlertGrade, OdorAlertKind, OdorAckMode } from './odorAlertConfig'
+import { getOdorV2Station } from '@/app/(pages)/(index)/odorPhV2/odorPhDashboardMock'
 
 export type OdorAlertRow = {
   id: string
@@ -10,12 +11,30 @@ export type OdorAlertRow = {
   occurredAt: string
   /** 확인(해제) 여부 */
   acked: boolean
-  /** 정상 복귀 여부 — false면 미정상 */
+  /** 정상 복귀 여부 — false면 미복귀 */
   recovered: boolean
   /** 저감설비 가동 여부 (악취 경보) */
   scrubberAutoOn: boolean | null
   /** 장애: 마지막 수신 시각 */
   lastRecvAt: string | null
+  /** 실시간(목업) 경보만 — 경보 목록 행 변환용 */
+  sensorKey?: number
+  ppm?: number
+}
+
+/**
+ * 경보 목업 지점 — odorAdminV2 공통 측정지점(19곳)에서 지점명·업체·행정동을 가져온다.
+ * 지점이 없으면(키 오타 등) 눈에 띄게 '센서 {key}' 로 남긴다.
+ */
+export function stationFields(
+  sensorKey: number
+): Pick<OdorAlertRow, 'sensorLabel' | 'agency' | 'emdNm'> {
+  const st = getOdorV2Station(sensorKey)
+  return {
+    sensorLabel: st?.sensorKorNm ?? `센서 ${sensorKey}`,
+    agency: st?.agency ?? '미지정',
+    emdNm: st?.emdNm ?? '—',
+  }
 }
 
 export type OdorAckHistoryRow = {
@@ -36,9 +55,7 @@ export function createOdorAlertMockRows(): OdorAlertRow[] {
       id: 'oa-1',
       kind: 'odor',
       grade: 5,
-      sensorLabel: '오천-09',
-      agency: '동해환경',
-      emdNm: '오천읍',
+      ...stationFields(5),
       occurredAt: '2026-11-16T10:11:00+09:00',
       acked: false,
       recovered: false,
@@ -49,9 +66,7 @@ export function createOdorAlertMockRows(): OdorAlertRow[] {
       id: 'oa-2',
       kind: 'odor',
       grade: 4,
-      sensorLabel: '해도-05',
-      agency: '포항맑은물',
-      emdNm: '해도동',
+      ...stationFields(4),
       occurredAt: '2026-11-16T11:05:00+09:00',
       acked: false,
       recovered: false,
@@ -62,9 +77,7 @@ export function createOdorAlertMockRows(): OdorAlertRow[] {
       id: 'oa-3',
       kind: 'odor',
       grade: 4,
-      sensorLabel: '연일-04',
-      agency: '북구사업소',
-      emdNm: '연일읍',
+      ...stationFields(16),
       occurredAt: '2026-11-16T08:55:00+09:00',
       acked: true,
       recovered: false,
@@ -75,9 +88,7 @@ export function createOdorAlertMockRows(): OdorAlertRow[] {
       id: 'oa-4',
       kind: 'odor',
       grade: 3,
-      sensorLabel: '장량동-03',
-      agency: '포항맑은물',
-      emdNm: '장량동',
+      ...stationFields(1),
       occurredAt: '2026-11-16T10:42:00+09:00',
       acked: false,
       recovered: false,
@@ -88,9 +99,7 @@ export function createOdorAlertMockRows(): OdorAlertRow[] {
       id: 'oa-5',
       kind: 'odor',
       grade: 3,
-      sensorLabel: '양덕-12',
-      agency: '동해환경',
-      emdNm: '양덕동',
+      ...stationFields(2),
       occurredAt: '2026-11-16T09:18:00+09:00',
       acked: false,
       recovered: true,
@@ -101,9 +110,7 @@ export function createOdorAlertMockRows(): OdorAlertRow[] {
       id: 'oa-6',
       kind: 'odor',
       grade: 3,
-      sensorLabel: '구룡포-01',
-      agency: '구룡포관측',
-      emdNm: '구룡포읍',
+      ...stationFields(17),
       occurredAt: '2026-11-15T22:05:00+09:00',
       acked: true,
       recovered: true,
@@ -114,9 +121,7 @@ export function createOdorAlertMockRows(): OdorAlertRow[] {
       id: 'oa-7',
       kind: 'odor',
       grade: 3,
-      sensorLabel: '상대-02',
-      agency: '남구사업소',
-      emdNm: '상대동',
+      ...stationFields(3),
       occurredAt: '2026-11-15T14:12:00+09:00',
       acked: false,
       recovered: false,
@@ -127,9 +132,7 @@ export function createOdorAlertMockRows(): OdorAlertRow[] {
       id: 'oa-8',
       kind: 'fault',
       grade: null,
-      sensorLabel: '흥해-07',
-      agency: '영일만측정',
-      emdNm: '흥해읍',
+      ...stationFields(18),
       occurredAt: '2026-11-16T09:40:00+09:00',
       acked: false,
       recovered: false,
@@ -140,9 +143,7 @@ export function createOdorAlertMockRows(): OdorAlertRow[] {
       id: 'oa-9',
       kind: 'fault',
       grade: null,
-      sensorLabel: '기계-02',
-      agency: '북구사업소',
-      emdNm: '기계면',
+      ...stationFields(12),
       occurredAt: '2026-11-16T07:20:00+09:00',
       acked: true,
       recovered: false,
@@ -153,9 +154,7 @@ export function createOdorAlertMockRows(): OdorAlertRow[] {
       id: 'oa-10',
       kind: 'fault',
       grade: null,
-      sensorLabel: '호미곶-01',
-      agency: '동해환경',
-      emdNm: '호미곶면',
+      ...stationFields(19),
       occurredAt: '2026-11-15T19:00:00+09:00',
       acked: false,
       recovered: true,
@@ -170,7 +169,7 @@ export function createOdorAckHistoryMock(): OdorAckHistoryRow[] {
     {
       id: 'ah-1',
       alertId: 'oa-6',
-      sensorLabel: '구룡포-01',
+      sensorLabel: stationFields(17).sensorLabel,
       mode: 'single',
       reason: '현장 확인 후 정상 범위',
       actor: '김하수',
@@ -181,7 +180,7 @@ export function createOdorAckHistoryMock(): OdorAckHistoryRow[] {
     {
       id: 'ah-2',
       alertId: 'oa-3',
-      sensorLabel: '연일-04',
+      sensorLabel: stationFields(16).sensorLabel,
       mode: 'bulk',
       reason: '오전 일괄 인지(순찰 예정)',
       actor: '이맑은',
@@ -192,7 +191,7 @@ export function createOdorAckHistoryMock(): OdorAckHistoryRow[] {
     {
       id: 'ah-3',
       alertId: 'oa-9',
-      sensorLabel: '기계-02',
+      sensorLabel: stationFields(12).sensorLabel,
       mode: 'single',
       reason: '통신 장비 점검 요청',
       actor: '박관측',
@@ -204,7 +203,7 @@ export function createOdorAckHistoryMock(): OdorAckHistoryRow[] {
     {
       id: 'ah-4',
       alertId: 'oa-4',
-      sensorLabel: '장량동-03',
+      sensorLabel: stationFields(1).sensorLabel,
       mode: 'single',
       reason: '현장 순찰 후 인지',
       actor: '슈퍼관리자',
@@ -215,7 +214,7 @@ export function createOdorAckHistoryMock(): OdorAckHistoryRow[] {
     {
       id: 'ah-5',
       alertId: 'oa-2',
-      sensorLabel: '해도-05',
+      sensorLabel: stationFields(4).sensorLabel,
       mode: 'bulk',
       reason: '일괄 인지 처리',
       actor: '슈퍼관리자',
@@ -226,7 +225,7 @@ export function createOdorAckHistoryMock(): OdorAckHistoryRow[] {
     {
       id: 'ah-6',
       alertId: 'oa-5',
-      sensorLabel: '양덕-12',
+      sensorLabel: stationFields(2).sensorLabel,
       mode: 'single',
       reason: '농도 하향 확인',
       actor: '목업사용자',

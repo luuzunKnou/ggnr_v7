@@ -111,10 +111,10 @@ const FAVORITE_SLOT =
   `box-border ${FAVORITE_ROW_H} flex flex-col items-center justify-center gap-0.5 rounded-sm border px-0.5 py-1.5`
 const FAVORITE_EMPTY_SLOT = FAVORITE_SLOT
 const ICON_LABEL =
-  'w-full whitespace-nowrap text-center text-[11px] font-normal leading-tight text-[#8A8A8A]'
+  'w-full whitespace-nowrap text-center text-[11px] font-normal leading-tight text-[#8A8A8A] dark_v2:text-muted-foreground'
 /** 공통 메뉴 버튼 라벨 — 섹션 타이틀과 별개 */
 const COMMON_MENU_LABEL =
-  'w-full whitespace-nowrap text-center text-[11px] font-normal leading-tight text-[#1A1A1A]'
+  'w-full whitespace-nowrap text-center text-[11px] font-normal leading-tight text-[#1A1A1A] dark_v2:text-foreground'
 const COMMON_ITEM =
   'flex flex-col items-center gap-0.5 rounded-sm px-0.5 py-1 text-foreground hover:bg-muted/50'
 
@@ -635,22 +635,22 @@ export function UserAccountMoreTab({
             type="button"
             title="승인요청 탭 열기"
             onClick={() => onOpenApproveTab?.()}
-            className="flex w-full items-center justify-between gap-2 rounded-[4px] border border-[#E3E3E3] px-2.5 py-2 text-left text-[10px] text-[#696969] hover:bg-muted/40"
+            className="flex w-full items-center justify-between gap-2 rounded-[4px] border border-[#E3E3E3] dark_v2:border-border px-2.5 py-2 text-left text-[10px] text-[#696969] dark_v2:text-muted-foreground hover:bg-muted/40"
           >
             <span className="min-w-0 flex-1">
               처리 대기 중인 승인요청이 {pendingApproveCount}건 있습니다.
             </span>
-            <ChevronUp className="h-4 w-4 shrink-0 text-[#696969]" aria-hidden />
+            <ChevronUp className="h-4 w-4 shrink-0 text-[#696969] dark_v2:text-muted-foreground" aria-hidden />
           </button>
         </div>
       ) : null}
       <div className="shrink-0 border-b border-border px-2.5 pb-1.5 pt-1.5">
         <div className="mb-1 flex items-center justify-between">
-          <p className="text-[11px] font-normal text-[#8A8A8A]">즐겨찾기</p>
+          <p className="text-[11px] font-normal text-[#8A8A8A] dark_v2:text-muted-foreground">즐겨찾기</p>
           <button
             type="button"
             onClick={openSettings}
-            className="rounded-sm p-0.5 text-[#8A8A8A] hover:bg-muted/60 hover:text-foreground"
+            className="rounded-sm p-0.5 text-[#8A8A8A] dark_v2:text-muted-foreground hover:bg-muted/60 hover:text-foreground"
             title="바로가기 설정"
           >
             <Settings2 className="h-4 w-4" />
@@ -672,7 +672,7 @@ export function UserAccountMoreTab({
           <button
             type="button"
             onClick={openSettings}
-            className={`${FAVORITE_EMPTY_SLOT} w-full border-dashed border-border text-[#8A8A8A] hover:bg-muted/40`}
+            className={`${FAVORITE_EMPTY_SLOT} w-full border-dashed border-border text-[#8A8A8A] dark_v2:text-muted-foreground hover:bg-muted/40`}
           >
             <span className="flex h-8 w-8 items-center justify-center">
               <Plus className="h-5 w-5" />
@@ -685,7 +685,7 @@ export function UserAccountMoreTab({
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <p className="shrink-0 px-[10px] py-[6px] text-[11px] font-normal text-[#8A8A8A]">공통</p>
+        <p className="shrink-0 px-[10px] py-[6px] text-[11px] font-normal text-[#8A8A8A] dark_v2:text-muted-foreground">공통</p>
         {basicItems.length === 0 ? (
           <p className="flex min-h-0 flex-1 items-center justify-center px-3 text-center text-xs text-muted-foreground">
             표시할 기능이 없습니다.

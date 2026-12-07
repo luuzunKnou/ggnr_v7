@@ -20,6 +20,10 @@ import {
   hasProtoUnreadNotifications,
   type ProtoNotifItem,
 } from '../bizNotif/bizNotifStore'
+import {
+  ODOR_ALERT_V2_NOTIF_KEY_PREFIX,
+  ODOR_ALERT_V2_NOTIF_OPEN_EVENT,
+} from '../odorAlertV2/odorAlertNotif'
 import { UserAccountProtoNotifTab } from './UserAccountProtoNotifTab'
 import { UserAccountMoreTab } from './UserAccountMoreTab'
 import { UserAccountApproveTab } from './UserAccountApproveTab'
@@ -32,7 +36,7 @@ const TAB_BODY_HEIGHT_PX = 285
 const PANEL_ROUND = 'rounded-sm'
 const BUBBLE_ROUND = 'rounded-[2px]'
 const TEXT_BODY = 'text-xs'
-const BORDER_PANEL = 'border-[#E3E3E3]'
+const BORDER_PANEL = 'border-[#E3E3E3] dark_v2:border-border'
 /** 더보기 — 즐겨찾기·검색·시스템별 기능 */
 export const SHOW_USER_ACCOUNT_MORE_TAB = true
 
@@ -205,6 +209,21 @@ export function UserAccountProtoPanel({
     window.location.assign(withBasePathNav('/'))
   }, [])
 
+  /* odorAdminV2 실시간 경보 알림은 경보 메뉴 열기 이벤트로 처리 (호스트 onOpenLedger 로 넘기지 않음) */
+  const handleOpenLedger = useCallback(
+    (item: ProtoNotifItem) => {
+      if (String(item.notifKey ?? '').startsWith(ODOR_ALERT_V2_NOTIF_KEY_PREFIX)) {
+        window.dispatchEvent(
+          new CustomEvent(ODOR_ALERT_V2_NOTIF_OPEN_EVENT, { detail: { alertId: item.targetId } })
+        )
+        onClose()
+        return
+      }
+      onOpenLedger(item)
+    },
+    [onClose, onOpenLedger]
+  )
+
   const handleDismissNotif = useCallback((item: ProtoNotifItem) => {
     void dismissBizNotif(item)
   }, [])
@@ -243,7 +262,7 @@ export function UserAccountProtoPanel({
       <div
         ref={panelRef}
         className={cn(
-          'fixed bottom-[7px] z-[90] flex w-[400px] flex-col overflow-hidden border bg-background shadow-2xl',
+          'fixed bottom-[7px] z-[90] flex w-[400px] flex-col overflow-hidden border bg-background shadow-2xl dark_v2:bg-card dark_v2:shadow-black/50',
           BORDER_PANEL,
           USER_ACCOUNT_PANEL_HEIGHT,
           PANEL_SHELL_ROUND,
@@ -309,7 +328,7 @@ export function UserAccountProtoPanel({
               onDismiss={handleDismissNotif}
               onDismissAll={handleDismissAllNotifs}
               onMarkRead={handleMarkNotifRead}
-              onOpenLedger={onOpenLedger}
+              onOpenLedger={handleOpenLedger}
               onOpenFee={onOpenFee}
               onOpenMissingGeom={onOpenMissingGeom}
               onOpenDataRequest={onOpenDataRequest}
@@ -326,7 +345,7 @@ function PanelHeader({ onClose }: { onClose: () => void }) {
   return (
     <div
       className={cn(
-        'flex shrink-0 items-center justify-between gap-2 border-b bg-background px-[10px] py-1.5',
+        'flex shrink-0 items-center justify-between gap-2 border-b bg-background px-[10px] py-1.5 dark_v2:bg-card',
         BORDER_PANEL
       )}
     >
@@ -376,7 +395,7 @@ function ProfileSection({
   const email = profile.email || '—'
 
   return (
-    <div className={cn('shrink-0 border-b bg-background px-[10px] py-2', BORDER_PANEL)}>
+    <div className={cn('shrink-0 border-b bg-background px-[10px] py-2 dark_v2:bg-card', BORDER_PANEL)}>
       <div className="flex items-start gap-2.5">
         <div
           className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-[#0F91B2] text-white"
@@ -409,16 +428,16 @@ function ProfileSection({
             )}
             {loading ? (
               <span
-                className="inline-block h-[18px] w-[48px] shrink-0 animate-pulse rounded bg-[#C7E9F2]/62"
+                className="inline-block h-[18px] w-[48px] shrink-0 animate-pulse rounded bg-[#C7E9F2]/62 dark_v2:bg-primary/20"
                 aria-hidden
               />
             ) : profile.dept ? (
-              <span className="inline-flex shrink-0 rounded px-[6px] py-1 text-[10px] font-medium text-[#0F91B2] bg-[#C7E9F2]/62">
+              <span className="inline-flex shrink-0 rounded px-[6px] py-1 text-[10px] font-medium text-[#0F91B2] dark_v2:text-[#5CC8E0] bg-[#C7E9F2]/62 dark_v2:bg-primary/20">
                 {profile.dept}
               </span>
             ) : null}
           </div>
-          <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden text-[8px] text-[#B3B3B3]">
+          <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden text-[8px] text-[#B3B3B3] dark_v2:text-muted-foreground/70">
             <Phone className="h-2.5 w-2.5 shrink-0" aria-hidden />
             {loading ? (
               <span
@@ -447,7 +466,7 @@ function ProfileSection({
           onClick={onLogout}
           title="로그아웃"
           className={cn(
-            'inline-flex shrink-0 items-center gap-1 rounded-sm border border-border bg-background px-2 py-1.5 text-[11px] text-muted-foreground hover:bg-muted/50 hover:text-foreground',
+            'inline-flex shrink-0 items-center gap-1 rounded-sm border border-border bg-background px-2 py-1.5 text-[11px] text-muted-foreground hover:bg-muted/50 hover:text-foreground dark_v2:bg-secondary dark_v2:hover:bg-muted',
             PANEL_ROUND
           )}
         >
@@ -475,7 +494,7 @@ function PanelTabBar({
   return (
     <div
       className={cn(
-        'flex shrink-0 items-stretch justify-center border-b bg-background px-[10px]',
+        'flex shrink-0 items-stretch justify-center border-b bg-background px-[10px] dark_v2:bg-card',
         BORDER_PANEL
       )}
     >
@@ -507,10 +526,10 @@ function PanelTabBar({
                 className={cn(
                   'inline-flex h-[18px] w-[18px] items-center justify-center rounded-full text-[10px] font-medium tabular-nums',
                   tab.id === 'approve'
-                    ? 'bg-[#C7E9F2]/62 text-[#0F91B2]'
+                    ? 'bg-[#C7E9F2]/62 dark_v2:bg-primary/20 text-[#0F91B2] dark_v2:text-[#5CC8E0]'
                     : notifUnreadCount > 0
-                      ? 'bg-[#FFCCD3]/62 text-[#C70036]'
-                      : 'bg-[#FFCCD3]/62 text-[#C70036]'
+                      ? 'bg-[#FFCCD3]/62 dark_v2:bg-[#e63946]/20 text-[#C70036] dark_v2:text-[#ff8a93]'
+                      : 'bg-[#FFCCD3]/62 dark_v2:bg-[#e63946]/20 text-[#C70036] dark_v2:text-[#ff8a93]'
                 )}
               >
                 {count}
@@ -603,14 +622,14 @@ export function ImportantNotifSidebarBubble({
     >
       <div
         className={cn(
-          'pointer-events-auto relative inline-flex max-w-full items-center gap-1.5 border border-rose-200/80 bg-rose-100/95 px-3 py-2 text-rose-800 shadow-lg backdrop-blur-sm',
+          'pointer-events-auto relative inline-flex max-w-full items-center gap-1.5 border border-rose-200/80 bg-rose-100/95 px-3 py-2 text-rose-800 shadow-lg backdrop-blur-sm dark_v2:border-[#e63946]/40 dark_v2:bg-[#2a1a22]/95 dark_v2:text-rose-200',
           BUBBLE_ROUND,
           TEXT_BODY
         )}
       >
         <span
           className={cn(
-            'absolute -left-1.5 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rotate-45 border-b border-l border-rose-200/80 bg-rose-100/95',
+            'absolute -left-1.5 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rotate-45 border-b border-l border-rose-200/80 bg-rose-100/95 dark_v2:border-[#e63946]/40 dark_v2:bg-[#2a1a22]/95',
             BUBBLE_ROUND
           )}
           aria-hidden
@@ -627,7 +646,7 @@ export function ImportantNotifSidebarBubble({
         </button>
         <button
           type="button"
-          className={cn('shrink-0 p-0.5 text-rose-600/80 hover:bg-rose-200/70 hover:text-rose-800', BUBBLE_ROUND)}
+          className={cn('shrink-0 p-0.5 text-rose-600/80 hover:bg-rose-200/70 hover:text-rose-800 dark_v2:text-rose-300/80 dark_v2:hover:bg-[#e63946]/20 dark_v2:hover:text-rose-100', BUBBLE_ROUND)}
           onClick={() => setDismissed(true)}
           aria-label="닫기"
         >

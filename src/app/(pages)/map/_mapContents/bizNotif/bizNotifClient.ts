@@ -22,6 +22,16 @@ export type BizNotifCachedItem = ProtoNotifItem & {
 let allCached: BizNotifCachedItem[] = [];
 let activeSystem: string | null = null;
 let activeServiceList: string[] | null = null;
+/** 서버 갱신과 무관하게 유지되는 클라이언트 발생 알림 (예: 실시간 경보) — 새로고침 전까지만 보관 */
+let localCached: BizNotifCachedItem[] = [];
+function isLocalNotifKey(notifKey: string): boolean {
+  return localCached.some((n) => n.notifKey === notifKey);
+}
+/** 로컬 알림은 해당 시스템(또는 시스템 미지정)에서만 표시 */
+function localNotifMatchesActiveSystem(item: BizNotifCachedItem): boolean {
+  if (!activeSystem) return true;
+  return String(item.systemScope ?? '').toLowerCase() === activeSystem.toLowerCase();
+}
 
 function toProto(item: BizNotifCachedItem): ProtoNotifItem {
   return {
@@ -56,11 +66,29 @@ function notifMatchesActiveSystem(item: BizNotifCachedItem): boolean {
 }
 
 function publishFiltered() {
+  const local = localCached.filter(localNotifMatchesActiveSystem).map(toProto);
   if (!activeSystem) {
-    setProtoNotifs(allCached.filter((i) => i.category !== '위치없음').map(toProto));
+    setProtoNotifs([
+      ...local,
+      ...allCached.filter((i) => i.category !== '위치없음').map(toProto),
+    ]);
     return;
   }
-  setProtoNotifs(allCached.filter(notifMatchesActiveSystem).map(toProto));
+  setProtoNotifs([...local, ...allCached.filter(notifMatchesActiveSystem).map(toProto)]);
+}
+
+/** 클라이언트에서 발생한 알림을 내 정보 알림 목록에 추가 (notifKey 중복 시 무시) */
+export function addLocalBizNotif(item: BizNotifCachedItem) {
+  if (localCached.some((n) => n.notifKey === item.notifKey)) return;
+  localCached = [item, ...localCached];
+  publishFiltered();
+}
+
+/** notifKey 로 로컬 알림을 읽음 처리 */
+export function markLocalBizNotifReadByKey(notifKey: string) {
+  if (!localCached.some((n) => n.notifKey === notifKey && !n.read)) return;
+  localCached = localCached.map((n) => (n.notifKey === notifKey ? { ...n, read: true } : n));
+  publishFiltered();
 }
 
 /** 시스템 필터만 적용 (이미 받은 전체 목록 기준) */
@@ -133,6 +161,10 @@ export async function refreshBizNotifs(opts?: {
 export async function markBizNotifRead(item: ProtoNotifItem) {
   const notifKey = String(item.notifKey || item.id).trim();
   if (!notifKey) return;
+  if (isLocalNotifKey(notifKey)) {
+    markLocalBizNotifReadByKey(notifKey);
+    return;
+  }
   allCached = allCached.map((n) =>
     n.notifKey === notifKey ? { ...n, read: true } : n
   );
@@ -147,6 +179,11 @@ export async function markBizNotifRead(item: ProtoNotifItem) {
 export async function dismissBizNotif(item: ProtoNotifItem) {
   const notifKey = String(item.notifKey || item.id).trim();
   if (!notifKey) return;
+  if (isLocalNotifKey(notifKey)) {
+    localCached = localCached.filter((n) => n.notifKey !== notifKey);
+    publishFiltered();
+    return;
+  }
   allCached = allCached.filter((n) => n.notifKey !== notifKey);
   publishFiltered();
   await call('', 'POST', {
@@ -164,6 +201,7 @@ export async function dismissAllBizNotifs() {
     )
   );
   allCached = allCached.filter((n) => !toDrop.has(n.notifKey));
+  localCached = localCached.filter((n) => !localNotifMatchesActiveSystem(n));
   publishFiltered();
   await call('', 'POST', {
     service: 'bizNotifService',
