@@ -125,7 +125,7 @@ export function JimokLandownLayerSelector({
                 key={opt.tableName}
                 className={cn(
                   'standard-map-float-row-hover flex cursor-pointer items-center justify-between gap-2 py-0.5 pl-2 pr-4',
-                  checked && 'bg-blue-50 dark:bg-white/20'
+                  checked && 'bg-blue-50 dark:bg-white/20 dark_v2:bg-primary/10'
                 )}
               >
                 <span className="flex min-w-0 flex-1 items-center gap-2">

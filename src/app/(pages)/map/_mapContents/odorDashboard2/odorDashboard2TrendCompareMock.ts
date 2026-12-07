@@ -157,7 +157,7 @@ export function gradeBandBoxAnnotations(zones: PpmZoneBounds): Record<string, ob
   const colors = [
     'rgba(34, 197, 94, 0.18)',
     'rgba(74, 222, 128, 0.14)',
-    'rgba(0, 0, 0, 0)',
+    'rgba(250, 204, 21, 0.12)',
     'rgba(251, 146, 60, 0.16)',
     'rgba(248, 113, 113, 0.20)',
   ]

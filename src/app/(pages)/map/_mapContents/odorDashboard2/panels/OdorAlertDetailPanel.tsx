@@ -2,7 +2,17 @@
 
 import dynamic from 'next/dynamic'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpDown, Download, Search, Settings } from 'lucide-react'
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  ChevronRight,
+  Download,
+  Fan,
+  Pause,
+  Search,
+  Settings,
+} from 'lucide-react'
 import {
   buildOdorAlertDetailMock,
   type MaintenanceRow,
@@ -10,8 +20,10 @@ import {
   type TrendRange,
 } from '@/app/(pages)/(index)/odorPh/odorAlertDetailMock'
 import type { OdorAlertItem } from '@/app/(pages)/(index)/odorPh/odorPhDashboardMock'
+import { OdorCommStatusIcon, odorCommStatusHex } from '@/app/(pages)/(index)/odorPhV2/OdorControlStatusOverview'
 import { cn } from '@/lib/utils'
 import { downloadExcelWithPledge } from '@/app/(pages)/_components/securityPledge/excelPledgeGate'
+import { getOdorAgencyContact } from '../odorAgencyContacts'
 import type { OdorStationRow } from '../odorDashboard2StationRows'
 import {
   buildTrendCompareSeries,
@@ -20,6 +32,9 @@ import {
   type CompareRange,
 } from '../odorDashboard2TrendCompareMock'
 import { OdorDeviceSettingsModal } from './OdorDeviceSettingsModal'
+
+/** 측정 지점 설정(톱니) 버튼·모달 — 일단 숨김. 다시 쓰려면 true */
+const SHOW_DEVICE_SETTINGS = false
 import { OdorMultiStationPickModal } from './OdorMultiStationPickModal'
 
 const OdorAlertPpmChart = dynamic(
@@ -94,7 +109,7 @@ function downloadTrendCsv(opts: {
   })
 }
 
-const MAINT_PAGE_SIZE = 7
+const MAINT_PAGE_SIZE = 10
 
 const SEARCH_INPUT_CLASS =
   'standard-search-input focus:border-primary focus:ring-0 focus:ring-offset-0'
@@ -115,6 +130,10 @@ type Props = {
   layout?: 'grid' | 'flex'
   /** 추이비교 다중 지점 선택용 목록 */
   stations?: OdorStationRow[]
+  /** 추이비교 지점 선택 — single(기본): 현재 지점 외 1개 · multi: 다중(보고서 조회) */
+  comparePickMode?: 'single' | 'multi'
+  /** 통신 계통도(시스템상태) 화면으로 이동 — 메뉴 연동 후 연결 */
+  onOpenCommDiagram?: () => void
 }
 
 function downloadCompareCsv(opts: {
@@ -187,7 +206,7 @@ function Section({
       ) : (
         <div className="mb-1 flex shrink-0 items-center justify-between gap-1">
           {title ? (
-            <h3 className="text-[13px] font-semibold text-foreground">{title}</h3>
+            <h3 className="text-[13px] font-medium text-foreground">{title}</h3>
           ) : (
             <span />
           )}
@@ -199,15 +218,26 @@ function Section({
   )
 }
 
-function TrendLegend({ running }: { running: boolean }) {
+function TrendLegend({
+  running,
+  thresholdPpm,
+}: {
+  running: boolean
+  thresholdPpm: number
+}) {
+  const thresholdLabel = `가동 기준 ${thresholdPpm.toFixed(1)} ppm`
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-2.5 text-[12px] text-muted-foreground">
       <span className="inline-flex items-center gap-1">
         <span className="h-2 w-3 rounded-sm bg-emerald-500/30" aria-hidden />
         정상
       </span>
       <span className="inline-flex items-center gap-1">
-        <span className="h-2 w-3 rounded-sm border border-dashed border-border" aria-hidden />
+        <span
+          className="h-2 w-3 rounded-sm"
+          style={{ backgroundColor: 'rgba(250, 204, 21, 0.35)' }}
+          aria-hidden
+        />
         주의
       </span>
       <span className="inline-flex items-center gap-1">
@@ -224,9 +254,9 @@ function TrendLegend({ running }: { running: boolean }) {
         />
         {running ? '가동' : '정지'}
       </span>
-      <span className="inline-flex items-center gap-1">
+      <span className="inline-flex items-center gap-1" title={thresholdLabel}>
         <span className="inline-block w-3 border-t border-dashed border-red-500" aria-hidden />
-        자동가동 기준
+        {thresholdLabel}
       </span>
     </div>
   )
@@ -236,7 +266,7 @@ function InfoRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center justify-between gap-2 text-[12px] leading-snug">
       <span className="shrink-0 text-muted-foreground">{label}</span>
-      <span className="min-w-0 truncate font-medium text-foreground" title={value}>
+      <span className="min-w-0 truncate font-normal text-foreground" title={value}>
         {value}
       </span>
     </div>
@@ -264,7 +294,7 @@ function MaintPager({
   const { from, to, hasNext } = pageMeta(total, page, MAINT_PAGE_SIZE)
   return (
     <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-muted/30 px-2 py-1.5">
-      <span className="text-[11px] text-muted-foreground">
+      <span className="text-[12px] text-muted-foreground">
         {total === 0 ? '0건' : `${from}–${to} / ${total.toLocaleString()}건`}
       </span>
       <div className="flex items-center gap-1">
@@ -272,17 +302,17 @@ function MaintPager({
           type="button"
           title="이전"
           disabled={page <= 1}
-          className="cursor-pointer rounded border border-border bg-background px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50"
+          className="cursor-pointer rounded border border-border bg-background px-2 py-0.5 text-[12px] text-muted-foreground hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50"
           onClick={() => onPageChange(Math.max(1, page - 1))}
         >
           이전
         </button>
-        <span className="px-1.5 text-[11px] text-muted-foreground">{page}페이지</span>
+        <span className="px-1.5 text-[12px] text-muted-foreground">{page}페이지</span>
         <button
           type="button"
           title="다음"
           disabled={!hasNext}
-          className="cursor-pointer rounded border border-border bg-background px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50"
+          className="cursor-pointer rounded border border-border bg-background px-2 py-0.5 text-[12px] text-muted-foreground hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50"
           onClick={() => onPageChange(page + 1)}
         >
           다음
@@ -297,6 +327,8 @@ export function OdorAlertDetailPanel({
   alert,
   layout = 'grid',
   stations = [],
+  comparePickMode = 'single',
+  onOpenCommDiagram,
 }: Props) {
   const isFlex = layout === 'flex'
   const detail = useMemo(() => buildOdorAlertDetailMock(alert), [alert])
@@ -409,9 +441,6 @@ export function OdorAlertDetailPanel({
     })
   }
 
-  const commDot =
-    detail.comm.rate >= 90 ? 'bg-emerald-500' : detail.comm.rate >= 80 ? 'bg-amber-400' : 'bg-red-500'
-
   const chartSectionTabs = (
     <div
       className="flex items-end gap-0 border-b border-border"
@@ -434,7 +463,7 @@ export function OdorAlertDetailPanel({
             title={tab.label}
             onClick={() => setChartTab(tab.key)}
             className={cn(
-              '-mb-px cursor-pointer border-b-2 px-2.5 pb-1.5 pt-0.5 text-[13px] font-semibold transition-colors',
+              '-mb-px cursor-pointer border-b-2 px-2.5 pb-1.5 pt-0.5 text-[12px] font-medium transition-colors',
               active
                 ? 'border-primary text-foreground'
                 : 'border-transparent text-muted-foreground hover:text-foreground'
@@ -448,11 +477,11 @@ export function OdorAlertDetailPanel({
   )
 
   const csvBtnClass =
-    'inline-flex h-7 cursor-pointer items-center gap-0.5 rounded border border-border bg-background px-1.5 text-[11px] font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground'
+    'inline-flex h-7 cursor-pointer items-center gap-0.5 rounded border border-border bg-background px-1.5 text-[12px] font-normal text-muted-foreground hover:bg-muted/50 hover:text-foreground'
 
   const rangeChipClass = (active: boolean) =>
     cn(
-      'inline-flex h-7 cursor-pointer items-center rounded border px-1.5 text-[11px] font-medium transition-colors',
+      'inline-flex h-7 cursor-pointer items-center rounded border px-1.5 text-[12px] font-normal transition-colors',
       active
         ? 'border-primary bg-primary/10 text-foreground'
         : 'border-border bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground'
@@ -460,8 +489,8 @@ export function OdorAlertDetailPanel({
 
   const trendRangeActions = (
     <div className="flex flex-wrap items-center justify-between gap-1">
-      <div className="flex min-w-0 flex-wrap items-center gap-1">
-        <span className="shrink-0 text-[11px] text-muted-foreground">시간 범위</span>
+      <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+        <span className="shrink-0 text-[12px] text-muted-foreground">조회 시간</span>
         <div className="flex flex-wrap gap-0.5">
           {TREND_TABS.map((tab) => (
             <button
@@ -502,16 +531,16 @@ export function OdorAlertDetailPanel({
       <div className="flex shrink-0">
         <button
           type="button"
-          title="다중 측정 지점 선택"
+          title={comparePickMode === 'single' ? '비교 지점 선택' : '다중 측정 지점 선택'}
           onClick={() => setPickOpen(true)}
-          className="inline-flex h-7 cursor-pointer items-center rounded border border-border bg-background px-1.5 text-[11px] font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+          className="inline-flex h-7 cursor-pointer items-center rounded border border-border bg-background px-1.5 text-[12px] font-normal text-muted-foreground hover:bg-muted/50 hover:text-foreground"
         >
-          다중 측정 지점 선택
+          {comparePickMode === 'single' ? '비교 지점 선택' : '다중 측정 지점 선택'}
         </button>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-1">
-        <div className="flex min-w-0 flex-wrap items-center gap-1">
-          <span className="shrink-0 text-[11px] text-muted-foreground">시간 범위</span>
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+          <span className="shrink-0 text-[12px] text-muted-foreground">조회 시간</span>
           <div className="flex flex-wrap gap-0.5">
             {COMPARE_RANGE_OPTIONS.map((tab) => (
               <button
@@ -550,43 +579,52 @@ export function OdorAlertDetailPanel({
       <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-hidden">
         <div className="shrink-0">{trendRangeActions}</div>
         <div className="shrink-0 rounded border border-border/60 px-1.5 py-1">
-          <p className="mb-0.5 text-[11px] font-medium text-muted-foreground">현재 농도</p>
+          <p className="mb-0.5 text-[12px] font-normal text-muted-foreground">현재 농도</p>
           <OdorAlertPpmChart ppm={detail.alert.ppm} grade={detail.alert.grade} />
         </div>
         <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden">
-          <p className="shrink-0 text-[11px] font-medium text-muted-foreground">경향</p>
-          <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
+          <p className="shrink-0 text-[12px] font-normal text-muted-foreground">경향</p>
+          <div className="min-h-0 min-w-0 flex-1 overflow-visible">
             <OdorAlertTrendChart
               points={detail.trends[trendRange]}
               thresholdPpm={detail.abatement.thresholdPpm}
               zones={detail.zones}
-              className="h-full min-h-[140px] w-full"
+              className="h-full min-h-[140px] w-full overflow-visible"
             />
           </div>
-          <TrendLegend running={detail.abatement.running} />
+          <TrendLegend
+            running={detail.abatement.running}
+            thresholdPpm={detail.abatement.thresholdPpm}
+          />
         </div>
       </div>
     ) : (
       <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-hidden">
         <div className="shrink-0">{compareRangeActions}</div>
-        <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
+        <div className="min-h-0 min-w-0 flex-1 overflow-visible">
           <OdorTrendCompareChart
             series={compareBundle.series}
             thresholdPpm={detail.abatement.thresholdPpm}
             zones={compareBundle.zones}
           />
         </div>
-        <TrendLegend running={detail.abatement.running} />
-        <p className="shrink-0 text-[10px] text-muted-foreground">
-          △ 저감 가동 시작 · ▽ 저감 가동 완료 · 가동 구간은 선이 더 굵게 표시됩니다
+        <TrendLegend
+          running={detail.abatement.running}
+          thresholdPpm={detail.abatement.thresholdPpm}
+        />
+        <p className="flex shrink-0 flex-wrap items-center gap-x-1 text-[12px] text-muted-foreground">
+          <Fan className="h-3 w-3 shrink-0" strokeWidth={2.2} aria-hidden />
+          <span>저감 가동 시작 ·</span>
+          <Pause className="h-3 w-3 shrink-0" strokeWidth={2.2} aria-hidden />
+          <span>저감 가동 완료 · 가동 구간은 선이 더 굵게 표시됩니다</span>
         </p>
       </div>
     )
 
-  const deviceSettingsAction = (
+  const deviceSettingsAction = !SHOW_DEVICE_SETTINGS ? null : (
     <button
       type="button"
-      title="측정 기기 설정"
+      title="측정 지점 설정"
       onClick={() => setDeviceSettingsOpen(true)}
       className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
     >
@@ -594,7 +632,7 @@ export function OdorAlertDetailPanel({
     </button>
   )
 
-  const deviceSettingsModal = (
+  const deviceSettingsModal = !SHOW_DEVICE_SETTINGS ? null : (
     <OdorDeviceSettingsModal
       open={deviceSettingsOpen}
       agency={detail.device.agency || alert.agency}
@@ -603,74 +641,147 @@ export function OdorAlertDetailPanel({
     />
   )
 
+  /** 저감장치→시스템 기본 텔레메트리 + 시안 헤더 요약 (목업)
+   * 악취등급·농도는 농도·경향 영역과 중복 → 제외 */
+  const facilityId =
+    (alert.facilityId ?? '').trim() || detail.device.sensorNm
+  /** 장치는 분 단위까지 제공 — YYYY-MM-DD HH:MM */
+  const measuredAtLabel = (() => {
+    const raw = detail.device.measuredAt || alert.occurredAt
+    const d = new Date(raw)
+    if (Number.isNaN(d.getTime())) return raw || '—'
+    const p = (n: number) => String(n).padStart(2, '0')
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+  })()
   const deviceBlock = (
     <div className="space-y-1">
-      <InfoRow label="센서" value={detail.device.sensorKorNm} />
-      <InfoRow label="센서명" value={detail.device.sensorNm} />
-      <InfoRow label="기기 종류" value={detail.device.kind} />
-      <InfoRow label="모델" value={detail.device.model} />
-      <InfoRow label="전원" value={detail.device.power} />
-      <InfoRow label="고장 여부" value={detail.device.fault ? '고장' : '정상'} />
-      <InfoRow label="읍면동" value={detail.device.emdNm} />
+      <InfoRow label="설비 ID" value={facilityId} />
+      <InfoRow label="행정동" value={detail.device.emdNm || alert.emdNm || '—'} />
+      <InfoRow label="기기종류" value={detail.device.kind || '—'} />
+      <InfoRow label="기기분류" value={detail.device.deviceClass || '—'} />
+      <InfoRow label="측정 시각" value={measuredAtLabel} />
+      <InfoRow
+        label="운전상태"
+        value={detail.abatement.running ? '가동중' : '대기'}
+      />
+      <InfoRow
+        label="고장여부"
+        value={detail.device.fault ? '고장' : '정상'}
+      />
+      <InfoRow
+        label="수집주기"
+        value={`${detail.device.collectCycleMin}분`}
+      />
     </div>
+  )
+
+  const agencyName = (detail.device.agency || alert.agency || '').trim()
+  const agencyContact = getOdorAgencyContact(agencyName)
+  const agencyTelHref = agencyContact
+    ? `tel:${agencyContact.phone.replace(/-/g, '')}`
+    : undefined
+  const agencyMailHref = agencyContact
+    ? `mailto:${agencyContact.email}`
+    : undefined
+  const agencyLabelClass = 'w-[60px] shrink-0 text-muted-foreground'
+  const agencyBlock = (
+    <div className="space-y-1 text-[12px] leading-snug">
+      <div className="flex min-w-0 items-baseline gap-2">
+        <span className={agencyLabelClass}>담당</span>
+        <span
+          className="min-w-0 truncate font-normal text-foreground"
+          title={agencyContact?.contactName || undefined}
+        >
+          {agencyContact?.contactName || '—'}
+        </span>
+      </div>
+      <div className="flex min-w-0 items-baseline gap-2">
+        <span className={agencyLabelClass}>연락처</span>
+        {agencyContact && agencyTelHref ? (
+          <a
+            href={agencyTelHref}
+            title={agencyContact.phone}
+            className="min-w-0 truncate font-normal text-primary underline-offset-2 hover:underline"
+          >
+            {agencyContact.phone}
+          </a>
+        ) : (
+          <span className="min-w-0 truncate font-normal text-foreground">—</span>
+        )}
+      </div>
+      <div className="flex min-w-0 items-baseline gap-2">
+        <span className={agencyLabelClass}>이메일</span>
+        {agencyContact && agencyMailHref ? (
+          <a
+            href={agencyMailHref}
+            title={agencyContact.email}
+            className="min-w-0 truncate font-normal text-primary underline-offset-2 hover:underline"
+          >
+            {agencyContact.email}
+          </a>
+        ) : (
+          <span className="min-w-0 truncate font-normal text-foreground">—</span>
+        )}
+      </div>
+    </div>
+  )
+
+  const agencySection = (
+    <Section
+      title={agencyName || '업체'}
+      className="min-h-[100px] shrink-0"
+      bodyClassName="flex min-h-0 flex-1 flex-col gap-1"
+    >
+      {agencyBlock}
+    </Section>
+  )
+
+  const commStatusAction = (
+    <span
+      className="inline-flex items-center gap-1 text-[12px] font-normal"
+      style={{ color: odorCommStatusHex(detail.comm.status) }}
+      title={`통신 ${detail.comm.status}`}
+    >
+      <OdorCommStatusIcon
+        comm={detail.comm.status}
+        className="h-3.5 w-3.5 shrink-0"
+      />
+      <span className="leading-none">{detail.comm.status}</span>
+    </span>
   )
 
   const commBlock = (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between gap-2 border-b border-border/50 pb-1 text-[12px]">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span
-            className={cn('h-1.5 w-1.5 shrink-0 rounded-full', commDot)}
-            title={`통신 정상율 ${detail.comm.rate.toFixed(1)}%`}
-            aria-label="통신 상태"
-          />
-          <span className="font-medium text-foreground">
-            통신 {detail.comm.online ? '정상' : '불량'}
-          </span>
-        </div>
-        <span className="tabular-nums text-muted-foreground">
-          {detail.comm.rate.toFixed(1)}%
-        </span>
+    <div className="flex h-full min-h-0 flex-1 flex-col gap-1">
+      <p className="text-[12px] leading-snug text-foreground" title={detail.comm.path}>
+        {detail.comm.path}
+      </p>
+      <div className="mt-auto flex justify-end">
+        <button
+          type="button"
+          title="통신 계통도 보기"
+          onClick={() => onOpenCommDiagram?.()}
+          className="inline-flex cursor-pointer items-center gap-0.5 border-0 bg-transparent p-0 text-[12px] font-normal text-primary underline-offset-2 hover:underline"
+        >
+          통신 계통도 보기
+          <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden />
+        </button>
       </div>
-      <p className="text-[11px] text-muted-foreground">{detail.comm.statusNote}</p>
     </div>
   )
 
-  const abatementBlock = (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <span className="shrink-0 text-[12px] text-muted-foreground">운전 상태</span>
-        <span
-          className={cn(
-            'standard-filter-chip pointer-events-none',
-            detail.abatement.running
-              ? 'border-sky-500 bg-sky-500/15 text-sky-700 dark:border-sky-400 dark:bg-sky-400/20 dark:text-sky-300'
-              : 'text-muted-foreground'
-          )}
-          title={detail.abatement.running ? '가동중' : '미가동'}
-        >
-          {detail.abatement.running ? '가동중' : '미가동'}
-        </span>
-      </div>
-      <div className="flex items-end justify-between gap-2">
-        <span className="shrink-0 pb-0.5 text-[12px] text-muted-foreground">가동 기준</span>
-        <span
-          className="text-[18px] font-semibold tabular-nums text-sky-600 dark:text-sky-400"
-          title={`${detail.abatement.thresholdPpm.toFixed(1)} ppm`}
-        >
-          {detail.abatement.thresholdPpm.toFixed(1)}
-          <span className="ml-0.5 text-[12px] font-normal text-sky-600/80 dark:text-sky-400/80">
-            ppm
-          </span>
-        </span>
-      </div>
-    </div>
+  const maintLastInspectionAction = (
+    <span
+      className="shrink-0 text-[12px] tabular-nums text-muted-foreground"
+      title={`최근 점검일 ${detail.device.lastInspectionDate}`}
+    >
+      최근 점검일 {detail.device.lastInspectionDate || '—'}
+    </span>
   )
 
   const maintBody = (
     <>
       <div className="flex shrink-0 items-center gap-2">
-        <span className="shrink-0 text-[11px] font-medium text-muted-foreground">통합검색</span>
+        <span className="shrink-0 text-[12px] font-medium text-muted-foreground">통합검색</span>
         <div className="standard-search-wrap min-w-0 flex-1">
           <Search className="standard-search-icon" aria-hidden />
           <input
@@ -714,7 +825,7 @@ export function OdorAlertDetailPanel({
                     <th
                       key={col.key}
                       className={cn(
-                        'standard-table-th standard-table-th-left border-r border-border last:border-r-0',
+                        'standard-table-th standard-table-th-left !h-[28px] border-r border-border last:border-r-0',
                         tight && 'max-w-none'
                       )}
                     >
@@ -783,32 +894,27 @@ export function OdorAlertDetailPanel({
     </>
   )
 
-  /** 플로팅 모달: 측정·통신·저감(상하) | 농도·경향 | 유지관리 */
+  /** 플로팅 모달: 측정·통신 | 농도·경향 | 유지관리 */
   if (isFlex) {
     return (
       <div className="flex min-h-0 flex-1 gap-1.5 overflow-hidden">
         <div className="flex min-h-0 min-w-[11rem] max-w-[15rem] flex-[0.85] flex-col gap-1.5 overflow-hidden">
           <Section
-            title="측정 기기"
+            title="측정 지점"
             action={deviceSettingsAction}
-            className="min-h-0 shrink-0"
-            bodyClassName="flex flex-col gap-1.5"
+            className="min-h-0 flex-1"
+            bodyClassName="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto"
           >
             {deviceBlock}
           </Section>
+          {agencySection}
           <Section
-            title="통신 정보"
-            className="min-h-0 shrink-0"
-            bodyClassName="flex flex-col gap-1"
+            title="통신"
+            action={commStatusAction}
+            className="min-h-[72px] shrink-0"
+            bodyClassName="flex min-h-0 flex-1 flex-col gap-1"
           >
             {commBlock}
-          </Section>
-          <Section
-            title="저감설비"
-            className="min-h-0 flex-1"
-            bodyClassName="flex flex-col gap-1.5 overflow-y-auto"
-          >
-            {abatementBlock}
           </Section>
         </div>
 
@@ -822,6 +928,7 @@ export function OdorAlertDetailPanel({
 
         <Section
           title="유지관리 이력"
+          action={maintLastInspectionAction}
           className="min-h-0 min-w-0 flex-[1.35]"
           bodyClassName="flex min-h-0 flex-1 flex-col gap-1.5"
         >
@@ -835,6 +942,7 @@ export function OdorAlertDetailPanel({
           selectedIds={
             compareStationIds.length > 0 ? compareStationIds : [currentStationId]
           }
+          mode={comparePickMode}
           onConfirm={setCompareStationIds}
           onClose={() => setPickOpen(false)}
         />
@@ -845,13 +953,18 @@ export function OdorAlertDetailPanel({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-hidden">
-      <div className="grid shrink-0 grid-cols-[2fr_1.5fr] grid-rows-[auto_auto_auto] gap-1.5">
-        <Section title="측정 기기" action={deviceSettingsAction}>
-          {deviceBlock}
-        </Section>
-        <Section title="통신 정보">{commBlock}</Section>
-        <Section title="저감설비" className="col-span-2">
-          {abatementBlock}
+      <Section title="측정 지점" action={deviceSettingsAction} className="shrink-0">
+        {deviceBlock}
+      </Section>
+      <div className="grid shrink-0 grid-cols-2 gap-1.5">
+        {agencySection}
+        <Section
+          title="통신"
+          action={commStatusAction}
+          className="min-h-[72px]"
+          bodyClassName="flex min-h-0 flex-1 flex-col gap-1"
+        >
+          {commBlock}
         </Section>
       </div>
 
@@ -865,6 +978,7 @@ export function OdorAlertDetailPanel({
 
       <Section
         title="유지관리 이력"
+        action={maintLastInspectionAction}
         className="min-h-0 flex-1"
         bodyClassName="flex min-h-0 flex-1 flex-col gap-1.5"
       >
@@ -878,6 +992,7 @@ export function OdorAlertDetailPanel({
         selectedIds={
           compareStationIds.length > 0 ? compareStationIds : [currentStationId]
         }
+        mode={comparePickMode}
         onConfirm={setCompareStationIds}
         onClose={() => setPickOpen(false)}
       />

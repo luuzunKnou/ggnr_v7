@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, Search, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -12,42 +12,50 @@ type Props = {
   stations: OdorStationRow[]
   currentStationId: string
   selectedIds: string[]
+  /** multi: 여러 지점 비교(보고서 조회) · single: 현재 지점 외 1개만 비교(자세히 보기) */
+  mode?: 'multi' | 'single'
   onConfirm: (ids: string[]) => void
   onClose: () => void
 }
 
 /**
- * 추이비교 — 다중 측정 지점 선택 (업체 아코디언·현재 지점 고정).
+ * 추이비교 — 비교 지점 선택 (업체 아코디언·현재 지점 고정).
+ * single: 현재 지점 외 1개만 선택 / multi: 다중 선택
  */
 export function OdorMultiStationPickModal({
   open,
   stations,
   currentStationId,
   selectedIds,
+  mode = 'multi',
   onConfirm,
   onClose,
 }: Props) {
+  const single = mode === 'single'
+  const modalTitle = single ? '비교 지점 선택' : '다중 측정 지점 선택'
   const [draft, setDraft] = useState<Set<string>>(() => new Set(selectedIds))
-  const [emdFilter, setEmdFilter] = useState('all')
   const [keyword, setKeyword] = useState('')
   const [openAgencies, setOpenAgencies] = useState<Record<string, boolean>>({})
 
+  /* selectedIds는 부모 렌더마다 새 배열이라, 열릴 때만 초기화한다 (선택 중 draft가 리셋되지 않게) */
+  const initRef = useRef({ selectedIds, currentStationId, single })
+  initRef.current = { selectedIds, currentStationId, single }
   useEffect(() => {
     if (!open) return
-    setDraft(new Set(selectedIds.includes(currentStationId) ? selectedIds : [...selectedIds, currentStationId]))
-    setEmdFilter('all')
+    const { selectedIds: sel, currentStationId: cur, single: one } = initRef.current
+    if (one) {
+      const other = sel.find((id) => id !== cur)
+      setDraft(new Set(other ? [cur, other] : [cur]))
+    } else {
+      setDraft(new Set(sel.includes(cur) ? sel : [...sel, cur]))
+    }
     setKeyword('')
-  }, [open, selectedIds, currentStationId])
+  }, [open])
 
-  const emdOptions = useMemo(() => {
-    const set = new Set(stations.map((s) => s.emdNm).filter(Boolean))
-    return [...set].sort((a, b) => a.localeCompare(b, 'ko'))
-  }, [stations])
 
   const filtered = useMemo(() => {
     const kw = keyword.trim().toLowerCase()
     return stations.filter((s) => {
-      if (emdFilter !== 'all' && s.emdNm !== emdFilter) return false
       if (!kw) return true
       return (
         s.sensorKorNm.toLowerCase().includes(kw) ||
@@ -55,7 +63,7 @@ export function OdorMultiStationPickModal({
         s.agency.toLowerCase().includes(kw)
       )
     })
-  }, [stations, emdFilter, keyword])
+  }, [stations, keyword])
 
   const byAgency = useMemo(() => {
     const map = new Map<string, OdorStationRow[]>()
@@ -81,6 +89,12 @@ export function OdorMultiStationPickModal({
   const toggle = (id: string) => {
     if (id === currentStationId) return
     setDraft((prev) => {
+      if (single) {
+        /* 다른 지점 1개만 — 같은 지점 재선택 시 해제 */
+        return prev.has(id)
+          ? new Set([currentStationId])
+          : new Set([currentStationId, id])
+      }
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
       else next.add(id)
@@ -103,7 +117,7 @@ export function OdorMultiStationPickModal({
       )}
       role="dialog"
       aria-modal="true"
-      aria-label="다중 측정 지점 선택"
+      aria-label={modalTitle}
       onClick={onClose}
     >
       <div
@@ -111,7 +125,7 @@ export function OdorMultiStationPickModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
-          <h3 className="text-[13px] font-semibold text-foreground">다중 측정 지점 선택</h3>
+          <h3 className="text-[13px] font-medium text-foreground">{modalTitle}</h3>
           <button
             type="button"
             title="닫기"
@@ -123,23 +137,6 @@ export function OdorMultiStationPickModal({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-3 py-2">
-          <label className="sr-only" htmlFor="odor-compare-emd">
-            읍면동
-          </label>
-          <select
-            id="odor-compare-emd"
-            title="읍면동"
-            value={emdFilter}
-            onChange={(e) => setEmdFilter(e.target.value)}
-            className="h-7 w-[7.5rem] shrink-0 cursor-pointer rounded border border-border bg-background px-1.5 text-[11px] text-foreground"
-          >
-            <option value="all">읍면동 전체</option>
-            {emdOptions.map((emd) => (
-              <option key={emd} value={emd}>
-                {emd}
-              </option>
-            ))}
-          </select>
           <div className="standard-search-wrap min-w-0 flex-1">
             <Search className="standard-search-icon" aria-hidden />
             <input
@@ -156,7 +153,7 @@ export function OdorMultiStationPickModal({
 
         <div className="min-h-0 flex-1 overflow-auto px-2 py-1.5">
           {byAgency.length === 0 ? (
-            <p className="px-2 py-6 text-center text-[11px] text-muted-foreground">
+            <p className="px-2 py-6 text-center text-[12px] text-muted-foreground">
               조건에 맞는 지점이 없습니다.
             </p>
           ) : (
@@ -178,7 +175,7 @@ export function OdorMultiStationPickModal({
                       aria-hidden
                     />
                     <span className="min-w-0 flex-1 truncate">{agency}</span>
-                    <span className="shrink-0 text-[10px] text-muted-foreground">
+                    <span className="shrink-0 text-[12px] text-muted-foreground">
                       {list.length}개
                     </span>
                   </button>
@@ -191,17 +188,22 @@ export function OdorMultiStationPickModal({
                           <li key={s.id}>
                             <label
                               className={cn(
-                                'flex cursor-pointer items-start gap-2 rounded px-1.5 py-1 text-[11px] hover:bg-muted/50',
+                                'flex cursor-pointer items-start gap-2 rounded px-1.5 py-1 text-[12px] hover:bg-muted/50',
                                 isCurrent && 'bg-primary/5'
                               )}
                               title={s.sensorKorNm}
                             >
                               <input
-                                type="checkbox"
+                                /* 현재 지점은 라디오 그룹 밖(고정 체크) — 같은 그룹이면 다른 지점 선택이 막힌다 */
+                                type={single && !isCurrent ? 'radio' : 'checkbox'}
+                                name={
+                                  single && !isCurrent ? 'odor-compare-station' : undefined
+                                }
                                 className="mt-0.5 cursor-pointer"
                                 checked={checked}
                                 disabled={isCurrent}
-                                onChange={() => toggle(s.id)}
+                                onChange={() => {}}
+                                onClick={() => toggle(s.id)}
                               />
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate font-medium text-foreground">
@@ -212,7 +214,7 @@ export function OdorMultiStationPickModal({
                                     </span>
                                   ) : null}
                                 </span>
-                                <span className="block truncate text-[10px] text-muted-foreground">
+                                <span className="block truncate text-[12px] text-muted-foreground">
                                   {s.sensorNm} · {s.emdNm}
                                 </span>
                               </span>
@@ -240,7 +242,7 @@ export function OdorMultiStationPickModal({
           <button
             type="button"
             title="적용"
-            className="inline-flex h-7 cursor-pointer items-center rounded border border-primary bg-primary px-2.5 text-[11px] font-medium text-white hover:bg-primary/90"
+            className="inline-flex h-7 cursor-pointer items-center rounded border border-primary bg-primary px-2.5 text-[12px] font-medium text-white hover:bg-primary/90"
             onClick={() => {
               const ids = [...draft]
               if (!ids.includes(currentStationId)) ids.push(currentStationId)
