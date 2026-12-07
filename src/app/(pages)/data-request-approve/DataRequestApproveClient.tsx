@@ -868,7 +868,7 @@ export function DataRequestApproveClient({ embedded = false }: Props) {
 
                   {(selected.fileAccept === 'P' && selected.canAct) ||
                   canShowDownload ? (
-                    <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-[#fff] px-3 py-1.5">
+                    <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-slate-50 px-3 py-1.5 dark:bg-white/5">
                       <div className="inline-flex items-center gap-1.5">
                         {selected.fileAccept === 'P' && selected.canAct ? (
                           <>
