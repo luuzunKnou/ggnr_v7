@@ -734,30 +734,34 @@ function InlineInbox({
     })
   }
 
-  groups.push({
-    key: 'geom',
-    prefix: '위치가 없는 사진·동영상 ',
-    accent: '알림',
-    count: geomList.length,
-    accentClass: 'text-[#c70036]',
-    rows: geomList.map((item) => {
-      const lab = notifRowLabel(item)
-      return {
-        id: item.id,
-        title: lab.title,
-        kind: lab.kind,
-        onOpen: () => openNotif(item),
-        onDelete: () => onDismissNotif(item),
-      }
-    }),
-  })
+  // 사진·동영상 위치없음 — UAV 계열이 켜진 프로젝트에서만 (water_us 등 미포함 시 숨김)
+  if (shootingEnabled) {
+    groups.push({
+      key: 'geom',
+      prefix: '위치가 없는 사진·동영상 ',
+      accent: '알림',
+      count: geomList.length,
+      accentClass: 'text-[#c70036]',
+      rows: geomList.map((item) => {
+        const lab = notifRowLabel(item)
+        return {
+          id: item.id,
+          title: lab.title,
+          kind: lab.kind,
+          onOpen: () => openNotif(item),
+          onDelete: () => onDismissNotif(item),
+        }
+      }),
+    })
+  }
 
   const extraBiz: { key: string; list: ProtoNotifItem[]; prefix: string; accent: string }[] = [
     { key: 'alert', list: alertList, prefix: '처리 대기 중인 ', accent: '경보' },
     { key: 'expiry', list: expiryList, prefix: '처리 대기 중인 ', accent: '점용 만료임박' },
     { key: 'fee', list: feeList, prefix: '처리 대기 중인 ', accent: '점사용료 미납임박' },
     { key: 'cons', list: consList, prefix: '처리 대기 중인 ', accent: '공사알림' },
-    { key: 'dataReq', list: dataReqList, prefix: '처리 대기 중인 ', accent: '데이터요청' },
+    // 요청자 결과(승인/반려) — 대기 건은 «승인요청»에만 둠
+    { key: 'dataReq', list: dataReqList, prefix: '처리 완료된 ', accent: '데이터요청' },
   ]
   for (const g of extraBiz) {
     if (g.list.length === 0) continue

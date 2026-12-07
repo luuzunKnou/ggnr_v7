@@ -51,7 +51,7 @@
   },
   {
     "define_field_name": "ftr_idn",
-    "define_field_kor_name": "ftr_idn",
+    "define_field_kor_name": "관리번호",
     "define_field_type": "TEXT",
     "define_field_idx": 3,
     "define_field_is_required": false,
@@ -76,7 +76,7 @@
   },
   {
     "define_field_name": "cons_name",
-    "define_field_kor_name": "cons_name",
+    "define_field_kor_name": "공사명",
     "define_field_type": "TEXT",
     "define_field_idx": 4,
     "define_field_is_required": false,
@@ -101,7 +101,7 @@
   },
   {
     "define_field_name": "ist_ymd",
-    "define_field_kor_name": "ist_ymd",
+    "define_field_kor_name": "설치일자",
     "define_field_type": "TEXT",
     "define_field_idx": 5,
     "define_field_is_required": false,
@@ -126,7 +126,7 @@
   },
   {
     "define_field_name": "gt_num",
-    "define_field_kor_name": "gt_num",
+    "define_field_kor_name": "검토번호",
     "define_field_type": "TEXT",
     "define_field_idx": 6,
     "define_field_is_required": false,
@@ -151,7 +151,7 @@
   },
   {
     "define_field_name": "gs_num",
-    "define_field_kor_name": "gs_num",
+    "define_field_kor_name": "고시번호",
     "define_field_type": "TEXT",
     "define_field_idx": 7,
     "define_field_is_required": false,
@@ -176,7 +176,7 @@
   },
   {
     "define_field_name": "busin_name",
-    "define_field_kor_name": "busin_name",
+    "define_field_kor_name": "업체명",
     "define_field_type": "TEXT",
     "define_field_idx": 8,
     "define_field_is_required": false,

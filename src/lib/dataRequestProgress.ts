@@ -6,6 +6,8 @@ export type DataRequestProgressState = {
   done: number
   total: number
   message?: string
+  /** true면 분모 미확정 — UI는 숫자 대신 집계 안내 */
+  aggregating?: boolean
 }
 
 export type DataRequestProgressLine =

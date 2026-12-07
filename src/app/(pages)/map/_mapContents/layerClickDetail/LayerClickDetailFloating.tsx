@@ -220,6 +220,30 @@ function computeQuadrantPanelTopLeft(
   }
 }
 
+/**
+ * 목록 중앙(좌상단=앵커) 배치.
+ * 상세보기는 간략보다 패널이 커서 같은 top이면 아래로 쏠리므로,
+ * 초과 높이의 절반만큼 올린 뒤 화면 안으로 클램프한다.
+ */
+function computeListCenterTopLeft(
+  anchorLeft: number,
+  anchorTop: number,
+  viewportH: number,
+  panelH: number,
+  detailExpanded: boolean
+): { top: number; left: number } {
+  let top = anchorTop
+  if (detailExpanded) {
+    const lift = Math.round(Math.max(0, panelH - PANEL_H_ESTIMATE_PX) / 2)
+    top = anchorTop - lift
+  }
+  const maxTop = Math.max(PANEL_EDGE_PAD, viewportH - panelH - PANEL_EDGE_PAD)
+  return {
+    left: anchorLeft,
+    top: Math.min(maxTop, Math.max(PANEL_EDGE_PAD, top)),
+  }
+}
+
 type Props = {
   open: boolean
   hits: LayerClickHit[]
@@ -710,7 +734,13 @@ export function LayerClickDetailFloating({
 
   const provisionalTopLeft = useMemo(() => {
     if (placementAsTopLeft) {
-      return { top: anchorTopPx ?? 72, left: anchorLeftPx }
+      return computeListCenterTopLeft(
+        anchorLeftPx,
+        anchorTopPx ?? 72,
+        viewportH,
+        panelSize.h,
+        viewModeKey === 'd'
+      )
     }
     return computeQuadrantPanelTopLeft(
       anchorLeftPx,
@@ -728,6 +758,7 @@ export function LayerClickDetailFloating({
     viewportH,
     panelSize.w,
     panelSize.h,
+    viewModeKey,
   ])
   const panelTopLeft = settledTopLeft ?? provisionalTopLeft
 
@@ -1033,9 +1064,32 @@ export function LayerClickDetailFloating({
       setPanelSize((prev) =>
         prev.w === w && prev.h === h ? prev : { w, h }
       )
-      if (placementAsTopLeft) return
       // 기본정보 높이=내용 → 필드 로드 후 실측 정착
       if (fieldsLoading) return
+      if (placementAsTopLeft) {
+        // 목록 중앙: 간략은 앵커 고정, 상세만 실측 높이로 위로 재정착
+        if (viewModeKey !== 'd') return
+        setSettledTopLeft((prev) => {
+          if (!prev) {
+            return computeListCenterTopLeft(
+              anchorLeftPx,
+              anchorTopPx ?? 72,
+              viewportH,
+              h,
+              true
+            )
+          }
+          const maxLeft = Math.max(PANEL_EDGE_PAD, viewportW - w - PANEL_EDGE_PAD)
+          const maxTop = Math.max(PANEL_EDGE_PAD, viewportH - h - PANEL_EDGE_PAD)
+          const next = {
+            left: Math.min(maxLeft, Math.max(PANEL_EDGE_PAD, prev.left)),
+            top: Math.min(maxTop, Math.max(PANEL_EDGE_PAD, prev.top)),
+          }
+          if (next.left === prev.left && next.top === prev.top) return prev
+          return next
+        })
+        return
+      }
       setSettledTopLeft((prev) => {
         if (!prev) {
           return computeQuadrantPanelTopLeft(
@@ -1074,6 +1128,7 @@ export function LayerClickDetailFloating({
     hits.length,
     placementAsTopLeft,
     placementKey,
+    viewModeKey,
     anchorLeftPx,
     anchorTopPx,
     viewportW,
@@ -1351,7 +1406,11 @@ export function LayerClickDetailFloating({
       onHeaderOpenInNewWindow={
         selected
           ? () => {
-              openLayerClickDetailBlank(selected, fields)
+              openLayerClickDetailBlank(
+                selected,
+                fields,
+                mapContext?.mapBackgroundMapIdRef?.current
+              )
             }
           : undefined
       }
@@ -1456,7 +1515,11 @@ export function LayerClickDetailFloating({
                         onClick={(e) => {
                           e.stopPropagation()
                           setListHighlightKey(hit.key)
-                          openLayerClickDetailBlank(hit)
+                          openLayerClickDetailBlank(
+                            hit,
+                            undefined,
+                            mapContext?.mapBackgroundMapIdRef?.current
+                          )
                         }}
                         className="standard-map-float-header-close inline-flex h-6 w-6 items-center justify-center text-primary"
                       >

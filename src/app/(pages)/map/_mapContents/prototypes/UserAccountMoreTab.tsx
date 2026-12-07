@@ -126,13 +126,16 @@ function projectHintFromBasePath(): string {
 
 /** 추가 단추 테두리까지 포함한 칸 높이 — 비었을 때·로딩·있을 때 동일 */
 const FAVORITE_ROW_H = 'h-[78px]'
-/** 한 화면에 약 4.4칸 보이도록 (기존 25%=4칸 → 22.5%) */
-const STRIP_SLOT_W = 'w-[22.5%] min-w-[22.5%]'
+/** 메뉴 버튼 — 좌우 패딩 + 라벨·아이콘에 맞춰 너비 자동 */
 const FAVORITE_SLOT =
-  `box-border ${FAVORITE_ROW_H} flex flex-col items-center justify-start gap-0.5 rounded-sm border px-0 pt-1.5 pb-1`
-const FAVORITE_EMPTY_SLOT = FAVORITE_SLOT
+  `box-border ${FAVORITE_ROW_H} flex w-auto shrink-0 flex-col items-center justify-start gap-0.5 rounded-sm border px-2.5 pt-1.5 pb-1`
+/** 즐겨찾기 비어 있을 때 «추가» — 행 전체 너비 */
+const FAVORITE_EMPTY_SLOT =
+  `box-border ${FAVORITE_ROW_H} flex w-full flex-col items-center justify-start gap-0.5 rounded-sm border px-2.5 pt-1.5 pb-1`
+/** 로딩 스켈레톤 칸 너비 (내용 자동 너비와 비슷한 감각) */
+const FAVORITE_SKELETON_W = 'w-14'
 const ICON_LABEL =
-  'w-full whitespace-pre-line text-center text-[11px] font-normal leading-tight text-muted-foreground'
+  'whitespace-pre-line text-center text-[11px] font-normal leading-tight text-muted-foreground'
 /**
  * 메뉴 아이콘 stroke — 공통 인라인·즐겨찾기 serviceListIcon(stroke-width 1) 통일.
  * 마스크 url SVG는 파일 속성으로만 굵기 결정(CSS stroke 불가).
@@ -357,7 +360,7 @@ function IconStrip({
                 if (dragRef.current.moved) return
                 onOpen(token)
               }}
-              className={`${FAVORITE_SLOT} ${STRIP_SLOT_W} shrink-0 select-none border-transparent text-foreground hover:bg-muted/50`}
+              className={`${FAVORITE_SLOT} select-none border-transparent text-foreground hover:bg-muted/50`}
               title={item.ser_kor}
             >
               <span className={`flex h-8 w-8 items-center justify-center ${MENU_ICON_COLOR}`}>
@@ -936,7 +939,7 @@ export function UserAccountMoreTab({
             {Array.from({ length: 5 }).map((_, i) => (
               <div
                 key={i}
-                className={`${FAVORITE_SLOT} ${STRIP_SLOT_W} shrink-0 border-transparent`}
+                className={`${FAVORITE_SLOT} ${FAVORITE_SKELETON_W} border-transparent`}
                 aria-hidden
               >
                 <span className="h-8 w-8 animate-pulse rounded bg-muted" />
@@ -948,7 +951,7 @@ export function UserAccountMoreTab({
           <button
             type="button"
             onClick={openSettings}
-            className={`${FAVORITE_EMPTY_SLOT} w-full border-dashed border-border text-muted-foreground hover:bg-muted/40`}
+            className={`${FAVORITE_EMPTY_SLOT} border-dashed border-border text-muted-foreground hover:bg-muted/40`}
           >
             <span className="flex h-8 w-8 items-center justify-center">
               <Plus className="h-5 w-5" />

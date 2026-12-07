@@ -639,7 +639,6 @@ export function createMeterZoneCaptureSession(
     dispose() {
       if (disposed) return
       disposed = true
-      indexSource.clear()
       map.setTarget(undefined)
       host.remove()
     },
