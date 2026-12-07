@@ -25,6 +25,9 @@ export async function POST(req: NextRequest) {
   const keyField = String(form.get('keyField') ?? '').trim();
   const columnsJson = String(form.get('columnsJson') ?? '');
   const styleJson = String(form.get('styleJson') ?? '');
+  const conflictModeRaw = String(form.get('conflictMode') ?? '').trim();
+  const conflictMode =
+    conflictModeRaw === 'drop' || conflictModeRaw === 'append' ? conflictModeRaw : undefined;
 
   if (!layerKey || !layerName) {
     return NextResponse.json({ error: '영문명·한글명이 필요합니다.' }, { status: 400 });
@@ -62,6 +65,7 @@ export async function POST(req: NextRequest) {
       keyField: keyField || undefined,
       columnsJson: columnsJson || undefined,
       styleJson: styleJson || undefined,
+      conflictMode,
       files,
     });
     return NextResponse.json({ ok: true, ...result });
@@ -76,6 +80,9 @@ export async function POST(req: NextRequest) {
             ? 409
             : 500;
     console.error('[myMap/upload]', msg);
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json(
+      { error: msg, code: status === 409 ? 'LAYER_EXISTS' : undefined },
+      { status }
+    );
   }
 }

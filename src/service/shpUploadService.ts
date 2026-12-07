@@ -2255,6 +2255,8 @@ export async function createTableFromShp(params: {
   tableNameOverride?: string;
   /** false면 공간 인덱스를 만들지 않음(임시 테이블명 충돌 방지). 기본 true */
   spatialIndex?: boolean;
+  /** overwrite(기본): 테이블 교체 · append: 기존 테이블에 행 추가 */
+  writeMode?: 'overwrite' | 'append';
 }): Promise<{ success: boolean; error?: string }> {
   const pathOrResult = params?.pathOrResult?.trim();
   if (!pathOrResult) return { success: false, error: 'pathOrResult가 필요합니다.' };
@@ -2317,6 +2319,8 @@ export async function createTableFromShp(params: {
     return iconv.decode(buf, 'utf8');
   };
 
+  const writeMode = params.writeMode === 'append' ? 'append' : 'overwrite';
+
   const runOgr2ogr = (encoding: string, transformArgs: string[]) =>
     new Promise<{ code: number; stderr: string }>((resolve) => {
       const ogr2ogrArgs = [
@@ -2331,7 +2335,7 @@ export async function createTableFromShp(params: {
         ...(params.spatialIndex === false ? (['-lco', 'SPATIAL_INDEX=NO'] as const) : []),
         // 깨진 Real(24.15) 등 → 폭 제거 + 자릿수 없는 NUMERIC
         ...ogrBrokenNumericFieldArgs(columnTypesLco),
-        '-overwrite',
+        writeMode === 'append' ? '-append' : '-overwrite',
       ];
       const execArgs = ogr2ogrRunPrefix.length > 0 ? [...ogr2ogrRunPrefix, ...ogr2ogrArgs] : ogr2ogrArgs;
       const child = spawnGdalProcess(ogr2ogrCmd, execArgs, gdalEnv);
@@ -2377,6 +2381,14 @@ export async function createTableFromShp(params: {
 
     if (result.code !== 0) {
       const openFail = /Unable to open datasource/i.test(result.stderr ?? '');
+      if (writeMode === 'append') {
+        return {
+          success: false,
+          error:
+            mapOgrError(result.code, result.stderr) ||
+            '기존 레이어에 추가하지 못했습니다. 컬럼·도형 타입이 맞는지 확인하세요.',
+        };
+      }
       if (emptyBundle || openFail) {
         try {
           await createEmptyLayerTableFromShp(dbSchema, tableName);

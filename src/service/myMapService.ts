@@ -27,7 +27,8 @@ import {
   getShpGeometryType,
   type ShpGeometryType,
 } from '@/service/shpUploadService';
-import { deletePublishedGeoServerLayer } from '@/service/devTestService';
+import { deletePublishedGeoServerLayer, updateGeoServerStyle } from '@/service/devTestService';
+import type { GeometryType, StyleProps } from '@/lib/geoserverStyleUtils';
 
 const DEFINE_LAYER_TABLES_PATH = path.join(process.cwd(), 'src', 'config', 'defineLayer', 'tables.json');
 const DEFINE_LAYER_FIELDS_DIR = path.join(process.cwd(), 'src', 'config', 'defineLayer', 'fields');
@@ -59,6 +60,71 @@ export type MyMapStyle = {
   fillOpacity?: number;
   pointRadius?: number;
 };
+
+/** 동일 영문명 충돌 시 — drop: 삭제 후 재생성 · append: 기존에 행 추가 */
+export type MyMapConflictMode = 'drop' | 'append';
+
+function throwLayerExists(layerKey: string, existingName?: string): never {
+  const label = existingName?.trim() ? `${layerKey} / ${existingName.trim()}` : layerKey;
+  throwHttp(409, `이미 존재하는 레이어명입니다. (${label})`);
+}
+
+function toGeometryType(geomType: string): GeometryType {
+  const g = String(geomType ?? '').toUpperCase();
+  if (g.includes('POINT')) return 'POINT';
+  if (g.includes('LINE')) return 'LINE';
+  return 'POLYGON';
+}
+
+function myMapStyleToStyleProps(style: MyMapStyle, geomType: string): StyleProps {
+  const geometryType = toGeometryType(geomType);
+  const stroke = String(style.stroke || '#2563eb');
+  const fill = String(style.fill || '#93c5fd');
+  const strokeWidth = Number(style.strokeWidth);
+  const fillOpacity = Number(style.fillOpacity);
+  const pointRadius = Number(style.pointRadius);
+  if (geometryType === 'LINE') {
+    return {
+      strokeColor: stroke,
+      strokeWidth: Number.isFinite(strokeWidth) ? strokeWidth : 2,
+      strokeOpacity: 1,
+      opacity: 1,
+    };
+  }
+  if (geometryType === 'POINT') {
+    const size = Number.isFinite(pointRadius) && pointRadius > 0 ? pointRadius : 8;
+    return {
+      fillColor: fill,
+      strokeColor: stroke,
+      strokeWidth: Number.isFinite(strokeWidth) ? strokeWidth : 1.5,
+      opacity: Number.isFinite(fillOpacity) ? fillOpacity : 0.85,
+      size,
+      markSize: size,
+    };
+  }
+  return {
+    fillColor: fill,
+    strokeColor: stroke,
+    strokeWidth: Number.isFinite(strokeWidth) ? strokeWidth : 1.5,
+    opacity: Number.isFinite(fillOpacity) ? fillOpacity : 0.7,
+  };
+}
+
+async function applyMyMapStyleToGeoServer(tableName: string, geomType: string, style: MyMapStyle) {
+  const geometryType = toGeometryType(geomType);
+  const styleProps = myMapStyleToStyleProps(style, geomType);
+  const res = await updateGeoServerStyle({
+    name: tableName,
+    layerName: tableName,
+    geometryType,
+    styleProps,
+    preserveExtraRules: false,
+  });
+  if (!res.success) {
+    console.warn('[myMapService] GeoServer style update:', res.error);
+  }
+  return res;
+}
 
 export type MyMapLayerRecord = {
   tableName: string;
@@ -179,6 +245,8 @@ async function removeTablesJsonEntry(tableName: string) {
   }
 }
 
+const MY_MAP_OGC_FID = 'ogc_fid';
+
 async function writeFieldsJson(
   tableName: string,
   columns: Array<{
@@ -186,20 +254,32 @@ async function writeFieldsJson(
     korName: string;
     isKey?: boolean;
     showList?: boolean;
-  }>
+  }>,
+  preferredKey?: string
 ) {
   const fieldsPath = path.join(DEFINE_LAYER_FIELDS_DIR, `table_${tableName}.json`);
   await fs.mkdir(path.dirname(fieldsPath), { recursive: true });
+
+  const preferred = safeTableName(preferredKey || '');
+  const keyFromCols = columns.find((c) => c.isKey && safeTableName(c.name));
+  const resolvedKey =
+    preferred ||
+    (keyFromCols ? safeTableName(keyFromCols.name) : '') ||
+    MY_MAP_OGC_FID;
+
+  const ogcFromCols = columns.find((c) => safeTableName(c.name) === MY_MAP_OGC_FID);
   let idx = 1;
   const fieldList: Record<string, unknown>[] = [
     {
-      define_field_name: 'gid',
-      define_field_kor_name: '번호',
+      define_field_name: MY_MAP_OGC_FID,
+      define_field_kor_name: ogcFromCols?.korName || '고유번호',
       define_field_type: 'NUMBER',
       define_field_idx: idx++,
-      define_field_show_list: false,
+      define_field_show_list: !!ogcFromCols?.showList,
+      define_field_show_search: !!ogcFromCols?.showList,
       define_field_show_detail: true,
-      define_field_is_key: false,
+      define_field_read_only: true,
+      define_field_is_key: resolvedKey === MY_MAP_OGC_FID,
     },
     {
       define_field_name: 'geom',
@@ -213,7 +293,7 @@ async function writeFieldsJson(
   ];
   for (const col of columns) {
     const n = safeTableName(col.name);
-    if (!n || n === 'gid' || n === 'geom' || n === 'id') continue;
+    if (!n || n === 'gid' || n === 'geom' || n === 'id' || n === MY_MAP_OGC_FID) continue;
     fieldList.push({
       define_field_name: n,
       define_field_kor_name: col.korName || n,
@@ -222,10 +302,53 @@ async function writeFieldsJson(
       define_field_show_list: !!col.showList,
       define_field_show_search: !!col.showList,
       define_field_show_detail: true,
-      define_field_is_key: !!col.isKey,
+      define_field_is_key: n === resolvedKey,
     });
   }
   await fs.writeFile(fieldsPath, JSON.stringify(fieldList, null, 2), 'utf-8');
+}
+
+/** createDefine 결과 위에 key만 맞출 때 — 속성 필드는 유지하고 ogc_fid를 기본 key로 */
+async function ensureDefaultOgcFidKey(tableName: string, preferredKey?: string) {
+  const fieldsPath = path.join(DEFINE_LAYER_FIELDS_DIR, `table_${tableName}.json`);
+  let existing: Record<string, unknown>[] = [];
+  try {
+    const raw = await fs.readFile(fieldsPath, 'utf-8');
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) existing = parsed;
+  } catch {
+    existing = [];
+  }
+
+  const preferred = safeTableName(preferredKey || '') || MY_MAP_OGC_FID;
+  const names = new Set(
+    existing.map((f) => String(f.define_field_name ?? '').trim().toLowerCase()).filter(Boolean)
+  );
+  if (!names.has(MY_MAP_OGC_FID)) {
+    existing.unshift({
+      define_field_name: MY_MAP_OGC_FID,
+      define_field_kor_name: '고유번호',
+      define_field_type: 'NUMBER',
+      define_field_idx: 0,
+      define_field_show_list: false,
+      define_field_show_detail: true,
+      define_field_read_only: true,
+      define_field_is_key: false,
+    });
+  }
+
+  const hasPreferred = existing.some(
+    (f) => String(f.define_field_name ?? '').trim().toLowerCase() === preferred
+  );
+  const resolvedKey = hasPreferred ? preferred : MY_MAP_OGC_FID;
+
+  for (const f of existing) {
+    const n = String(f.define_field_name ?? '').trim().toLowerCase();
+    f.define_field_is_key = n === resolvedKey;
+  }
+
+  await fs.mkdir(path.dirname(fieldsPath), { recursive: true });
+  await fs.writeFile(fieldsPath, JSON.stringify(existing, null, 2), 'utf-8');
 }
 
 async function readFieldsJson(tableName: string): Promise<
@@ -346,6 +469,7 @@ export async function createFromExcel(params: {
   sourceEpsg?: number;
   geomType?: 'POINT' | 'POLYGON';
   style?: MyMapStyle;
+  conflictMode?: MyMapConflictMode;
 }) {
   const usrId = await requireUsr();
   const layerKey = String(params.layerKey ?? '').trim();
@@ -355,6 +479,7 @@ export async function createFromExcel(params: {
   const coorStand = params.coorStand;
   const geomType = params.geomType === 'POLYGON' ? 'POLYGON' : 'POINT';
   const sourceEpsg = Number(params.sourceEpsg) || 5181;
+  const conflictMode = params.conflictMode;
 
   if (!layerKey || !layerName) throwHttp(400, '영문명·한글명이 필요합니다.');
   if (!keyField) throwHttp(400, '고유값 필드가 필요합니다.');
@@ -369,9 +494,19 @@ export async function createFromExcel(params: {
   }
 
   const tableName = buildTableName(usrId, layerKey);
-  const reg = await readRegistry();
-  if (reg.layers.some((l) => l.tableName === tableName)) {
-    throwHttp(409, '이미 존재하는 레이어입니다.');
+  let reg = await readRegistry();
+  let existing = reg.layers.find((l) => l.tableName === tableName && l.usrId === usrId) ?? null;
+
+  if (existing && conflictMode === 'drop') {
+    await deleteMyLayer({ tableName });
+    reg = await readRegistry();
+    existing = null;
+  } else if (existing && conflictMode === 'append') {
+    if (existing.source !== 'excel') {
+      throwHttp(400, '기존 레이어가 Excel이 아니어서 추가할 수 없습니다. 삭제 후 새로 올리기를 선택하세요.');
+    }
+  } else if (existing) {
+    throwLayerExists(layerKey, existing.layerName);
   }
 
   const columns = params.columns.map((c) => ({
@@ -420,6 +555,7 @@ export async function createFromExcel(params: {
     }
   }
 
+  const isAppend = conflictMode === 'append' && Boolean(existing);
   const created = await createTableFromExcel({
     tableName,
     tableKorName: layerName,
@@ -428,8 +564,24 @@ export async function createFromExcel(params: {
     geometryType: geomType === 'POLYGON' ? 'Polygon' : 'Point',
     rows: excelRows,
     geomInputSrid: 5181,
+    appendOnly: isAppend,
   });
   if (!created.success) throwHttp(500, created.error ?? 'Excel 레이어 생성 실패');
+
+  if (isAppend && existing) {
+    const now = new Date().toISOString();
+    const idx = reg.layers.findIndex((l) => l.tableName === tableName && l.usrId === usrId);
+    const next: MyMapLayerRecord = {
+      ...existing,
+      layerName: layerName || existing.layerName,
+      layerGroup: layerGroup || existing.layerGroup,
+      updatedAt: now,
+    };
+    if (idx >= 0) reg.layers[idx] = next;
+    await writeRegistry(reg);
+    await patchTablesJsonGroup(tableName, next.layerName, next.layerGroup, existing.geomType);
+    return { success: true as const, layer: next, rowCount: created.rowCount, conflictMode: 'append' as const };
+  }
 
   await createDefineTableAndFieldsForExcel({
     tableName,
@@ -455,6 +607,15 @@ export async function createFromExcel(params: {
     });
   }
 
+  const style = params.style ?? {};
+  if (Object.keys(style).length > 0) {
+    await applyMyMapStyleToGeoServer(
+      tableName,
+      geomType === 'POLYGON' ? 'POLYGON' : 'POINT',
+      style
+    );
+  }
+
   const now = new Date().toISOString();
   const record: MyMapLayerRecord = {
     tableName,
@@ -465,7 +626,7 @@ export async function createFromExcel(params: {
     geomType,
     source: 'excel',
     coorStand,
-    style: params.style ?? {},
+    style,
     createdAt: now,
     updatedAt: now,
   };
@@ -507,25 +668,40 @@ export async function createFromShp(params: {
   keyField?: string;
   columns?: Array<{ name: string; korName: string; isKey?: boolean; showList?: boolean }>;
   style?: MyMapStyle;
+  conflictMode?: MyMapConflictMode;
 }) {
   const usrId = await requireUsr();
   const layerKey = String(params.layerKey ?? '').trim();
   const layerName = String(params.layerName ?? '').trim();
   const layerGroup = String(params.layerGroup ?? '').trim() || '나의지도';
+  const conflictMode = params.conflictMode;
   if (!layerKey || !layerName) throwHttp(400, '영문명·한글명이 필요합니다.');
   if (!params.pathOrResult?.trim()) throwHttp(400, 'SHP 경로가 필요합니다.');
 
   const tableName = buildTableName(usrId, layerKey);
-  const reg = await readRegistry();
-  if (reg.layers.some((l) => l.tableName === tableName)) {
-    throwHttp(409, '이미 존재하는 레이어입니다.');
+  let reg = await readRegistry();
+  let existing = reg.layers.find((l) => l.tableName === tableName && l.usrId === usrId) ?? null;
+
+  if (existing && conflictMode === 'drop') {
+    await deleteMyLayer({ tableName });
+    reg = await readRegistry();
+    existing = null;
+  } else if (existing && conflictMode === 'append') {
+    if (existing.source !== 'shp') {
+      throwHttp(400, '기존 레이어가 SHP가 아니어서 추가할 수 없습니다. 삭제 후 새로 올리기를 선택하세요.');
+    }
+  } else if (existing) {
+    throwLayerExists(layerKey, existing.layerName);
   }
+
+  const isAppend = conflictMode === 'append' && Boolean(existing);
 
   const created = await createTableFromShp({
     pathOrResult: params.pathOrResult,
     sourceSrsOverride: params.sourceSrsOverride,
     dbSchema: 'layer',
     tableNameOverride: tableName,
+    writeMode: isAppend ? 'append' : 'overwrite',
   });
   if (!created.success) throwHttp(500, created.error ?? 'SHP 레이어 생성 실패');
 
@@ -537,6 +713,21 @@ export async function createFromShp(params: {
     /* default */
   }
 
+  if (isAppend && existing) {
+    const now = new Date().toISOString();
+    const idx = reg.layers.findIndex((l) => l.tableName === tableName && l.usrId === usrId);
+    const next: MyMapLayerRecord = {
+      ...existing,
+      layerName: layerName || existing.layerName,
+      layerGroup: layerGroup || existing.layerGroup,
+      updatedAt: now,
+    };
+    if (idx >= 0) reg.layers[idx] = next;
+    await writeRegistry(reg);
+    await patchTablesJsonGroup(tableName, next.layerName, next.layerGroup, existing.geomType);
+    return { success: true as const, layer: next, conflictMode: 'append' as const };
+  }
+
   await createDefineTableAndFieldsByTableName({
     tableName,
     geometryType: geomType,
@@ -544,8 +735,11 @@ export async function createFromShp(params: {
   });
   await patchTablesJsonGroup(tableName, layerName, layerGroup, geomType);
 
+  // SHP 업로드와 동일 — 기본 key는 ogc_fid, 요청 시 다른 필드로 변경 가능
   if (params.columns?.length) {
-    await writeFieldsJson(tableName, params.columns);
+    await writeFieldsJson(tableName, params.columns, params.keyField || MY_MAP_OGC_FID);
+  } else {
+    await ensureDefaultOgcFidKey(tableName, params.keyField || MY_MAP_OGC_FID);
   }
 
   const gs = await createGeoServerLayerForTableName({
@@ -563,6 +757,11 @@ export async function createFromShp(params: {
     });
   }
 
+  const style = params.style ?? {};
+  if (Object.keys(style).length > 0) {
+    await applyMyMapStyleToGeoServer(tableName, geomType, style);
+  }
+
   const now = new Date().toISOString();
   const record: MyMapLayerRecord = {
     tableName,
@@ -573,7 +772,7 @@ export async function createFromShp(params: {
     geomType,
     source: 'shp',
     coorStand: 'geometry',
-    style: params.style ?? {},
+    style,
     createdAt: now,
     updatedAt: now,
   };
@@ -604,6 +803,8 @@ export async function updateMyLayer(params: {
   const layerGroup = String(params.layerGroup ?? prev.layerGroup).trim() || prev.layerGroup;
 
   if (params.fields?.length) {
+    const keyField =
+      params.fields.find((f) => f.defineFieldIsKey)?.defineFieldName || MY_MAP_OGC_FID;
     await writeFieldsJson(
       tableName,
       params.fields
@@ -613,17 +814,27 @@ export async function updateMyLayer(params: {
           korName: f.defineFieldKorName,
           isKey: f.defineFieldIsKey,
           showList: f.defineFieldShowList,
-        }))
+        })),
+      keyField
     );
   }
 
   await patchTablesJsonGroup(tableName, layerName, layerGroup, prev.geomType);
+  // 지도 클릭(identify) 시 표시되는 한글명은 tables.json 메모리 캐시를 쓰므로 즉시 반영
+  void import('@/service/standardService')
+    .then((m) => m.invalidateTablesJsonCache?.())
+    .catch(() => {});
+
+  const nextStyle = params.style ?? prev.style;
+  if (params.style) {
+    await applyMyMapStyleToGeoServer(tableName, prev.geomType, nextStyle);
+  }
 
   const next: MyMapLayerRecord = {
     ...prev,
     layerName,
     layerGroup,
-    style: params.style ?? prev.style,
+    style: nextStyle,
     updatedAt: new Date().toISOString(),
   };
   reg.layers[idx] = next;
@@ -678,6 +889,7 @@ export async function createFromShpUpload(params: {
   keyField?: string;
   columnsJson?: string;
   styleJson?: string;
+  conflictMode?: MyMapConflictMode;
   files: Array<{ fileName: string; bytes: Buffer }>;
 }) {
   const { pathOrResult } = await saveShpBundle({
@@ -696,6 +908,9 @@ export async function createFromShpUpload(params: {
   } catch {
     /* ignore */
   }
+  const modeRaw = String(params.conflictMode ?? '').trim();
+  const conflictMode: MyMapConflictMode | undefined =
+    modeRaw === 'drop' || modeRaw === 'append' ? modeRaw : undefined;
   return createFromShp({
     layerKey: params.layerKey,
     layerName: params.layerName,
@@ -705,6 +920,7 @@ export async function createFromShpUpload(params: {
     keyField: params.keyField,
     columns,
     style,
+    conflictMode,
   });
 }
 
