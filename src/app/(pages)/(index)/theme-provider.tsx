@@ -45,6 +45,33 @@ function applyDomTheme(
   return resolved
 }
 
+function readClientThemeBootstrap(): {
+  theme: Theme
+  resolved: "dark" | "light"
+} {
+  if (typeof window === "undefined") {
+    return { theme: "system", resolved: "light" }
+  }
+  try {
+    const stored = localStorage.getItem("theme") as Theme | null
+    const theme = stored ?? "system"
+    const root = document.documentElement
+    /** head 인라인 스크립트가 이미 붙인 클래스 우선 — 첫 페인트 light 깜빡임 방지 */
+    if (
+      root.classList.contains("dark") ||
+      root.classList.contains("dark_v2")
+    ) {
+      return { theme, resolved: "dark" }
+    }
+    if (root.classList.contains("light")) {
+      return { theme, resolved: "light" }
+    }
+    return { theme, resolved: resolveTheme(theme) }
+  } catch {
+    return { theme: "system", resolved: "light" }
+  }
+}
+
 export function ThemeProvider({
   children,
   darkClassName = "dark",
@@ -53,8 +80,12 @@ export function ThemeProvider({
   /** odor_ph 등 — 다크 시 html에 붙일 클래스 (기본 dark) */
   darkClassName?: DarkClassName
 }) {
-  const [theme, setThemeState] = useState<Theme>("system")
-  const [resolvedTheme, setResolvedTheme] = useState<"dark" | "light">("light")
+  const [theme, setThemeState] = useState<Theme>(
+    () => readClientThemeBootstrap().theme
+  )
+  const [resolvedTheme, setResolvedTheme] = useState<"dark" | "light">(
+    () => readClientThemeBootstrap().resolved
+  )
 
   const setTheme = useCallback(
     (next: Theme) => {

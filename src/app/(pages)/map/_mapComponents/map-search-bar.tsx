@@ -297,17 +297,29 @@ export function MapSearchBar({
   /** Provider value는 매 렌더 새 객체 — effect deps에 mapContext 넣지 않기 위해 ref 유지 */
   const mapContextRef = useRef(mapContext);
   mapContextRef.current = mapContext;
+  const mapChromeSuppressed = mapContext?.mapChromeSuppressed ?? false;
   const { data: session } = useSession();
   const { levels: consoleMenuLevels, loading: consoleAccessLoading } = useConsoleMenuAccess();
 
   const showDebugUi = mapContext?.showDebugUi ?? false;
   const showPointScaleSizeToggle = isSuperUser(session?.user?.id);
   const pointScaleSizeOn = mapContext?.iconScaleSizeOn ?? false;
+  /** 세션·콘솔 권한은 클라이언트에서만 확정 → SSR/첫 hydrate와 버튼 구성이 어긋나지 않게 */
+  const [adminToolsReady, setAdminToolsReady] = useState(false);
+  useEffect(() => {
+    setAdminToolsReady(true);
+  }, []);
   const canToggleGeoserverLog = useMemo(() => {
+    if (!adminToolsReady) return false;
     if (isSuperUser(session?.user?.id)) return true;
     if (consoleAccessLoading) return false;
     return hasAnyDevConsoleAccess(consoleMenuLevels);
-  }, [session?.user?.id, consoleAccessLoading, consoleMenuLevels]);
+  }, [
+    adminToolsReady,
+    session?.user?.id,
+    consoleAccessLoading,
+    consoleMenuLevels,
+  ]);
 
   const initialQuery = useMemo(() => searchParams.get('q') ?? '', [searchParams]);
   const [query, setQuery] = useState(initialQuery);
@@ -736,6 +748,9 @@ export function MapSearchBar({
     }
   }
 
+  /** 통합현황 등 — 주소검색·레이어끄기·시스템선택 맵 크롬 불필요 */
+  if (mapChromeSuppressed) return null;
+
   return (
     <>
       {/* 좌측: 주소검색 — body 포털. 결과창 열림 시 z-45로 우측 메뉴(z-40) 위 */}
@@ -998,7 +1013,7 @@ export function MapSearchBar({
               onToggleLog={() => mapContext?.setShowDebugUi(!showDebugUi)}
             />
           )}
-          {showPointScaleSizeToggle && (
+          {adminToolsReady && showPointScaleSizeToggle && (
             <MapSearchBarIconButton
               title={pointScaleSizeButtonTitle(pointScaleSizeOn)}
               active={pointScaleSizeOn}
