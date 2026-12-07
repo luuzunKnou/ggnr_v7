@@ -307,7 +307,7 @@ export function LayerInfoManager({
   const [actionLoading, setActionLoading] = useState<string | null>(null)
   const [autoApplyLoading, setAutoApplyLoading] = useState(false)
   const [splitParent, setSplitParent] = useState<string | null>(null)
-  /** DB layer_download_auth — 사용자별 승인 시 사용자(usr_id) 목록 포함 */
+  /** DB layer_download_auth — 팀장 승인 시 부서(ug_name) 목록 포함 */
   const [authMap, setAuthMap] = useState<
     Record<string, { authType: LayerDownloadAuthValue; authDetail: string[] | null }>
   >({})

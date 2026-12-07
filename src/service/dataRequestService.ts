@@ -97,7 +97,7 @@ import {
   normalizeLayerDownloadAuth,
   normalizeLayerSchema,
   pickStrictestDownloadAuth,
-  resolveStrictestAuthForTables,
+  resolveStrictestAuthDetailForTables,
 } from '@/service/layerDownloadAuthService';
 import { ensureLayerDownloadAuthTable } from '@/service/ensureLayerAppTables';
 import {
@@ -306,9 +306,15 @@ function acceptLabel(accept: string, author: string): string {
   return a || '-';
 }
 
-function authorLabel(author: string): string {
+function authorLabel(author: string, ugNames?: string[] | null): string {
   const a = String(author ?? '').trim();
-  if (a === 'team') return '사용자별';
+  if (a === 'team') {
+    const names = (ugNames ?? [])
+      .map((n) => String(n ?? '').trim())
+      .filter(Boolean);
+    if (names.length) return `팀장(${names.join(', ')})`;
+    return '팀장';
+  }
   if (a === 'admin') return '관리자';
   // 자동승인·서약없음 — 권한 분류 빈칸('-') 방지
   if (!a) return '자동승인';
@@ -378,86 +384,6 @@ function aggregateGroupAccept(
   };
 }
 
-export type DataRequestAuthUser = {
-  usrId: string;
-  usrName: string;
-  ugName: string;
-  utName: string;
-  usrTel: string;
-};
-
-/** auth_detail(usr_id[]) → 승인 사용자 표시 정보 */
-async function loadAuthUsersByIds(
-  ids: Array<string | null | undefined>
-): Promise<DataRequestAuthUser[]> {
-  const unique = Array.from(
-    new Set(ids.map((id) => String(id ?? '').trim()).filter(Boolean))
-  );
-  if (!unique.length) return [];
-  try {
-    const rows = await db
-      .select({
-        usrId: usr.usrId,
-        usrName: usr.usrName,
-        ugName: usr.ugName,
-        utName: usr.utName,
-        usrTel: usr.usrTel,
-      })
-      .from(usr)
-      .where(inArray(usr.usrId, unique));
-    const byId = new Map(
-      rows.map((row) => {
-        const id = String(row.usrId ?? '').trim();
-        return [
-          id,
-          {
-            usrId: id,
-            usrName: String(row.usrName ?? '').trim() || id,
-            ugName: String(row.ugName ?? '').trim(),
-            utName: String(row.utName ?? '').trim(),
-            usrTel: String(row.usrTel ?? '').trim(),
-          } satisfies DataRequestAuthUser,
-        ] as const;
-      })
-    );
-    return unique.map(
-      (id) =>
-        byId.get(id) ?? {
-          usrId: id,
-          usrName: id,
-          ugName: '',
-          utName: '',
-          usrTel: '',
-        }
-    );
-  } catch {
-    return unique.map((id) => ({
-      usrId: id,
-      usrName: id,
-      ugName: '',
-      utName: '',
-      usrTel: '',
-    }));
-  }
-}
-
-function authUsersForIds(
-  ids: string[] | null | undefined,
-  byId: Map<string, DataRequestAuthUser>
-): DataRequestAuthUser[] {
-  if (!ids?.length) return [];
-  return ids.map(
-    (id) =>
-      byId.get(id) ?? {
-        usrId: id,
-        usrName: id,
-        ugName: '',
-        utName: '',
-        usrTel: '',
-      }
-  );
-}
-
 /** 서약 모달용 컨텍스트 */
 export async function getPledgeContext(_params?: Record<string, unknown>) {
   // 사용자·시군구 병렬 (시군구는 LIMIT 1+캐시, DISTINCT 전체 목록 대기 제거)
@@ -513,14 +439,32 @@ export function normalizeClientIp(raw: string | null | undefined): string {
   return ip;
 }
 
-function acceptFieldsFromAuth(auth: LayerDownloadAuthValue): {
+/**
+ * 팀장(team)인데 승인 부서가 없으면 자동승인(auto)과 동일.
+ * (부서 지정된 팀장만 대기·팀장 승인)
+ */
+function effectiveDownloadAuth(
+  authType: LayerDownloadAuthValue,
+  authDetail?: string[] | null
+): LayerDownloadAuthValue {
+  const mode = normalizeLayerDownloadAuth(authType);
+  if (mode === LDA_AUTH_TEAM && !normalizeAuthDetail(authDetail)?.length) {
+    return LDA_AUTH_AUTO;
+  }
+  return mode;
+}
+
+function acceptFieldsFromAuth(
+  auth: LayerDownloadAuthValue,
+  authDetail?: string[] | null
+): {
   fileAccept: string;
   fileAcceptAuthor: string;
   fileAcceptDate: string | null;
   fileAcceptUser: string | null;
   filePledge: boolean;
 } {
-  const mode = normalizeLayerDownloadAuth(auth);
+  const mode = effectiveDownloadAuth(auth, authDetail);
   let out: {
     fileAccept: string;
     fileAcceptAuthor: string;
@@ -564,6 +508,7 @@ function acceptFieldsFromAuth(auth: LayerDownloadAuthValue): {
   // #region agent log
   agentQcLog('H4', 'dataRequestService.ts:acceptFieldsFromAuth', 'request accept fields', {
     authIn: String(auth),
+    authDetailLen: normalizeAuthDetail(authDetail)?.length ?? 0,
     mode,
     fileAccept: out.fileAccept,
     fileAcceptAuthor: out.fileAcceptAuthor || '(empty)',
@@ -630,8 +575,10 @@ async function writeZipAndInsert(params: {
   /** 이미 디스크에 만든 ZIP — data_request 폴더로 이동 */
   zipAbsPath?: string;
   zipName: string;
-  /** 레이어 다운로드 권한 — 기본 auto */
+  /** 레이어 다운로드 권한 — 기본 auto. team+부서없음은 자동승인 */
   auth?: LayerDownloadAuthValue;
+  /** team일 때 승인 부서. 비어 있으면 자동승인 */
+  authDetail?: string[] | null;
   /** 취소 시 저장 파일·tmp 삭제. insert 직후면 이력도 삭제 표시 */
   abortSignal?: AbortSignal;
 }): Promise<
@@ -704,7 +651,10 @@ async function writeZipAndInsert(params: {
   }
 
   const now = formatSeoulDateTime();
-  const accept = acceptFieldsFromAuth(params.auth ?? LDA_AUTH_AUTO);
+  const accept = acceptFieldsFromAuth(
+    params.auth ?? LDA_AUTH_AUTO,
+    params.authDetail
+  );
 
   const rows = params.layers.map((L) => ({
     fileGroupKey,
@@ -775,7 +725,9 @@ export async function submitLayerShpRequest(params: {
   if (!tableName) return { success: false as const, error: 'tableName이 필요합니다.' };
   const schema = normalizeLayerSchema(params.schema);
   const authRes = await getLayerDownloadAuth({ schema, tableName });
-  const auth = authRes.success ? authRes.authType : LDA_AUTH_AUTO;
+  const authType = authRes.success ? authRes.authType : LDA_AUTH_AUTO;
+  const authDetail = authRes.success ? authRes.authDetail : null;
+  const auth = effectiveDownloadAuth(authType, authDetail);
   const nameErr = assertPledgeUnlessNone(user, params.pledgeName, auth);
   if (nameErr) return { success: false as const, error: nameErr };
 
@@ -803,7 +755,8 @@ export async function submitLayerShpRequest(params: {
     layers: [{ layer: tableName, layerKor: tableKorName }],
     zipBuffer: Buffer.from(result.zipBuffer),
     zipName: `${tableName}.zip`,
-    auth,
+    auth: authType,
+    authDetail,
   });
   if (!saved.success) return saved;
   return {
@@ -844,13 +797,16 @@ export async function submitWtlNetworkShpRequest(params: Record<string, unknown>
     ? (params.layerKeys as unknown[]).map((k) => String(k ?? '').trim()).filter(Boolean)
     : [];
   const schema = normalizeLayerSchema(params.schema);
-  const auth =
-    layerKeys.length > 0
-      ? await resolveStrictestAuthForTables({
-          tables: layerKeys.map((tableName) => ({ schema, tableName })),
-          kind: 'authType',
-        })
-      : LDA_AUTH_AUTO;
+  let authType: LayerDownloadAuthValue = LDA_AUTH_AUTO;
+  let authDetail: string[] | null = null;
+  if (layerKeys.length > 0) {
+    const resolved = await resolveStrictestAuthDetailForTables({
+      tables: layerKeys.map((tableName) => ({ schema, tableName })),
+    });
+    authType = resolved.authType;
+    authDetail = resolved.authDetail;
+  }
+  const auth = effectiveDownloadAuth(authType, authDetail);
   const nameErr = assertPledgeUnlessNone(user, String(params.pledgeName ?? ''), auth);
   if (nameErr) return { success: false as const, error: nameErr };
 
@@ -1035,7 +991,8 @@ export async function submitWtlNetworkShpRequest(params: Record<string, unknown>
     zipBuffer: result.zipBuffer ? Buffer.from(result.zipBuffer) : undefined,
     zipAbsPath: result.zipAbsPath,
     zipName: fileName,
-    auth,
+    auth: authType,
+    authDetail,
     abortSignal,
   });
   if (!saved.success) {
@@ -1162,14 +1119,17 @@ export async function submitAttachmentRequest(params: {
   const layerForAuth =
     String(params.tableName ?? '').trim() ||
     (mode === 'folderZip' ? String(params.layer ?? '').trim() : '');
-  let auth: LayerDownloadAuthValue = LDA_AUTH_AUTO;
+  let authType: LayerDownloadAuthValue = LDA_AUTH_AUTO;
+  let authDetail: string[] | null = null;
   if (layerForAuth) {
     const authRes = await getLayerDownloadAuth({
       schema: params.schema,
       tableName: layerForAuth,
     });
-    auth = authRes.success ? authRes.authType : LDA_AUTH_AUTO;
+    authType = authRes.success ? authRes.authType : LDA_AUTH_AUTO;
+    authDetail = authRes.success ? authRes.authDetail : null;
   }
+  const auth = effectiveDownloadAuth(authType, authDetail);
   const nameErr = assertPledgeUnlessNone(user, params.pledgeName, auth);
   if (nameErr) return { success: false as const, error: nameErr };
 
@@ -1311,7 +1271,8 @@ export async function submitAttachmentRequest(params: {
     ],
     zipBuffer,
     zipName,
-    auth,
+    auth: authType,
+    authDetail,
   });
   if (!saved.success) return saved;
   return {
@@ -1346,19 +1307,23 @@ export async function submitExcelBinaryRequest(params: {
     ? params.tableNames.map((n) => String(n ?? '').trim()).filter(Boolean)
     : [];
   const schema = normalizeLayerSchema(params.schema);
-  let auth: LayerDownloadAuthValue = LDA_AUTH_AUTO;
+  let authType: LayerDownloadAuthValue = LDA_AUTH_AUTO;
+  let authDetail: string[] | null = null;
   if (tableNames.length > 0) {
-    auth = await resolveStrictestAuthForTables({
+    const resolved = await resolveStrictestAuthDetailForTables({
       tables: tableNames.map((n) => ({ schema, tableName: n })),
-      kind: 'authType',
     });
+    authType = resolved.authType;
+    authDetail = resolved.authDetail;
   } else if (tableName) {
     const authRes = await getLayerDownloadAuth({
       schema,
       tableName,
     });
-    auth = authRes.success ? authRes.authType : LDA_AUTH_AUTO;
+    authType = authRes.success ? authRes.authType : LDA_AUTH_AUTO;
+    authDetail = authRes.success ? authRes.authDetail : null;
   }
+  const auth = effectiveDownloadAuth(authType, authDetail);
   const nameErr = assertPledgeUnlessNone(user, params.pledgeName, auth);
   if (nameErr) return { success: false as const, error: nameErr };
 
@@ -1399,7 +1364,8 @@ export async function submitExcelBinaryRequest(params: {
       ],
       zipBuffer: packed.zipBuffer,
       zipName: packed.downloadFileName,
-      auth,
+      auth: authType,
+      authDetail,
     });
     if (!saved.success) return saved;
     return {
@@ -1451,11 +1417,14 @@ export async function submitClientAttachmentRequest(params: {
     (tableName === 'work_unit' ? '영상작업단위' : entryName);
 
   /** 첨부도 SHP/엑셀 권한 동일 */
-  let auth: LayerDownloadAuthValue = LDA_AUTH_AUTO;
+  let authType: LayerDownloadAuthValue = LDA_AUTH_AUTO;
+  let authDetail: string[] | null = null;
   if (tableName) {
     const authRes = await getLayerDownloadAuth({ tableName });
-    auth = authRes.success ? authRes.authType : LDA_AUTH_AUTO;
+    authType = authRes.success ? authRes.authType : LDA_AUTH_AUTO;
+    authDetail = authRes.success ? authRes.authDetail : null;
   }
+  const auth = effectiveDownloadAuth(authType, authDetail);
   const nameErr = assertPledgeUnlessNone(user, params.pledgeName, auth);
   if (nameErr) return { success: false as const, error: nameErr };
 
@@ -1477,7 +1446,8 @@ export async function submitClientAttachmentRequest(params: {
       ],
       zipBuffer: packed.zipBuffer,
       zipName: packed.downloadFileName,
-      auth,
+      auth: authType,
+      authDetail,
     });
     if (!saved.success) return saved;
     return {
@@ -1551,7 +1521,9 @@ export async function submitWtlFacilityShpRequest(params: Record<string, unknown
   const tableName = String(params.table ?? 'wtl_facility').trim() || 'wtl_facility';
   const schema = normalizeLayerSchema(params.schema);
   const authRes = await getLayerDownloadAuth({ schema, tableName });
-  const auth = authRes.success ? authRes.authType : LDA_AUTH_AUTO;
+  const authType = authRes.success ? authRes.authType : LDA_AUTH_AUTO;
+  const authDetail = authRes.success ? authRes.authDetail : null;
+  const auth = effectiveDownloadAuth(authType, authDetail);
   const nameErr = assertPledgeUnlessNone(user, String(params.pledgeName ?? ''), auth);
   if (nameErr) return { success: false as const, error: nameErr };
 
@@ -1570,7 +1542,8 @@ export async function submitWtlFacilityShpRequest(params: Record<string, unknown
     layers: [{ layer: tableName, layerKor: tableKorName }],
     zipBuffer: Buffer.from(result.zipBuffer),
     zipName: fileName,
-    auth,
+    auth: authType,
+    authDetail,
   });
   if (!saved.success) return saved;
 
@@ -1601,7 +1574,7 @@ type ListParams = {
   pageSize?: number;
 };
 
-/** 관리자·개발자·슈퍼 — auth_detail(팀장 사용자)과 무관하게 승인·조회 */
+/** 관리자·개발자·슈퍼 — auth_detail(팀장 부서)과 무관하게 승인·조회 */
 function isPrivilegedApprover(user: SessionUser): boolean {
   const ug = String(user.ugName ?? '').trim();
   return (
@@ -1630,46 +1603,26 @@ function canFilterByUserRole(user: SessionUser): boolean {
  * 통합 목록 SQL 가시성 (1차).
  * - 전체 조회자: 제한 없음
  * - 팀장: 본인 + 동일부서 + 승인주체 team
- * - 일반: 본인 + 사용자별(team) — 이후 그룹 단계에서
- *   «본인 요청 ∪ 본인 지정(auth_detail) 건»만 남김
+ * - 일반: 본인 요청만
  */
 function visibilityForMergedList(user: SessionUser) {
   if (isFullViewer(user)) return null;
-  const own = eq(dataRequestFile.fileUserId, user.usrId);
-  const teamAuth = eq(dataRequestFile.fileAcceptAuthor, DRF_AUTHOR_TEAM);
   if (!user.isManager) {
-    // team까지 가져온 뒤 listDataRequests에서 지정 건만 필터
-    return or(own, teamAuth);
+    return eq(dataRequestFile.fileUserId, user.usrId);
   }
-  const parts = [own, teamAuth];
+  const parts = [eq(dataRequestFile.fileUserId, user.usrId)];
   if (user.ugName) {
     parts.push(eq(dataRequestFile.fileUgName, user.ugName));
   }
+  parts.push(eq(dataRequestFile.fileAcceptAuthor, DRF_AUTHOR_TEAM));
   return or(...parts);
-}
-
-/** 지정 일반 사용자: 본인 요청 또는 본인이 auth_detail에 있는 사용자별 건만 */
-function isOwnOrAssignedGroup(
-  user: SessionUser,
-  group: {
-    fileUserId?: string | null;
-    fileList?: Array<{
-      fileAcceptAuthor?: string | null;
-      fileLayer?: string | null;
-    }>;
-  },
-  authDetailForAct?: Map<string, string[] | null>
-): boolean {
-  if (String(group.fileUserId ?? '').trim() === user.usrId) return true;
-  return (group.fileList ?? []).some((f) => canActOnRow(user, f, authDetailForAct));
 }
 
 /**
  * 승인·알림 가능 여부.
- * 관리자·개발자·슈퍼: 승인주체·auth_detail 무관.
- * 사용자별(team): auth_detail에 본인 usr_id가 있으면 팀장 여부 무관 통과.
- * auth_detail 비어 있으면 관리자(admin)와 동일 — 특권 계정만.
- * 관리자(admin) 승인주체: 특권 계정만.
+ * 관리자·개발자·슈퍼는 auth_detail과 무관하게 통과.
+ * 팀장은 team 건만, auth_detail이 있으면 본인 ug_name 포함 시에만.
+ * auth_detail null/[] → 접수 시는 자동승인. 기존 대기 건은 모든 팀장 처리 가능.
  */
 function canActOnRow(
   user: SessionUser,
@@ -1685,54 +1638,19 @@ function canActOnRow(
     return true;
   }
   const auth = String(row.fileAcceptAuthor ?? '').trim();
-  if (auth === DRF_AUTHOR_ADMIN) {
-    // #region agent log
-    agentQcLog('H1', 'dataRequestService.ts:canActOnRow', 'admin author blocked for non-privileged', {
-      usrId: user.usrId,
-      isManager: user.isManager,
-      ugName: user.ugName,
-      auth,
-      layer: String(row.fileLayer ?? ''),
-    });
-    // #endregion
+  if (!(user.isManager && auth === DRF_AUTHOR_TEAM)) {
     return false;
   }
-  if (auth !== DRF_AUTHOR_TEAM) {
-    return false;
-  }
-  // 지정 없음 → 관리자와 동일(특권만). 여기까지 온 비특권은 불가
-  if (!authDetailByLayer) {
-    return false;
-  }
+  // auth_detail null/[] → 레거시(모든 팀장). 목록이 없으면 레거시.
+  if (!authDetailByLayer) return true;
   const layerKey = String(row.fileLayer ?? '')
     .trim()
     .toLowerCase();
-  if (!layerKey) {
-    return false;
-  }
+  if (!layerKey) return true;
   const detail = authDetailByLayer.get(layerKey);
-  if (detail == null || detail.length === 0) {
-    // #region agent log
-    agentQcLog('H1', 'dataRequestService.ts:canActOnRow', 'team empty detail → admin-like', {
-      usrId: user.usrId,
-      isManager: user.isManager,
-      layer: layerKey,
-    });
-    // #endregion
-    return false;
-  }
-  const uid = String(user.usrId ?? '').trim();
-  const ok = Boolean(uid && detail.includes(uid));
-  // #region agent log
-  agentQcLog('H1', 'dataRequestService.ts:canActOnRow', 'team detail membership', {
-    usrId: uid,
-    isManager: user.isManager,
-    layer: layerKey,
-    detailLen: detail.length,
-    inDetail: ok,
-  });
-  // #endregion
-  return ok;
+  if (detail == null || detail.length === 0) return true;
+  const ug = String(user.ugName ?? '').trim();
+  return Boolean(ug && detail.includes(ug));
 }
 
 /** tables.json 기준 분할 레이어 → 부모 테이블명 (소문자 키) */
@@ -1879,7 +1797,7 @@ export async function listDataRequestNotifications(params?: {
   const items: DataRequestNotifCandidate[] = [];
 
   try {
-    // 특권·팀장·사용자별 지정 사용자(일반 포함) — canActOnRow로 걸러냄
+    // 특권·팀장 — canActOnRow로 걸러냄
     {
       const pendingRows = await db
         .select()
@@ -2063,7 +1981,7 @@ export async function listDataRequests(params: ListParams = {}) {
     byGroup.set(g, list);
   }
 
-  // 표시(승인 사용자) + 팀장 canAct 판별용 — 배치 1회
+  // 표시(권한 분류 부서명) + 팀장 canAct 판별용 — 배치 1회
   const authDetailByLayer = await loadTeamAuthDetailByLayers(
     allRows.map((r) => r.fileLayer)
   );
@@ -2071,21 +1989,13 @@ export async function listDataRequests(params: ListParams = {}) {
     ? undefined
     : authDetailByLayer;
 
-  const layerAuthUsrIds = (layer: string | null | undefined) => {
+  const layerAuthUgNames = (layer: string | null | undefined) => {
     const key = String(layer ?? '')
       .trim()
       .toLowerCase();
     if (!key) return null;
     return authDetailByLayer.get(key) ?? null;
   };
-
-  const allAuthUsrIds: string[] = [];
-  for (const detail of authDetailByLayer.values()) {
-    if (!detail?.length) continue;
-    for (const id of detail) allAuthUsrIds.push(id);
-  }
-  const authUserList = await loadAuthUsersByIds(allAuthUsrIds);
-  const authUserById = new Map(authUserList.map((u) => [u.usrId, u]));
 
   const groups = [...byGroup.entries()].map(([fileGroupKey, fileList]) => {
     const first = fileList[0]!;
@@ -2097,15 +2007,15 @@ export async function listDataRequests(params: ListParams = {}) {
         canActOnRow(user, f, authDetailForAct)
     );
     const groupAgg = aggregateGroupAccept(fileList);
-    // 그룹에 여러 레이어면 승인 사용자 합집합
-    const groupUsrIds = (() => {
+    // 그룹에 여러 레이어면 팀장 부서 합집합
+    const groupUgNames = (() => {
       if (String(first.fileAcceptAuthor ?? '').trim() !== DRF_AUTHOR_TEAM) {
         return null;
       }
       const set = new Set<string>();
       for (const f of fileList) {
-        for (const id of layerAuthUsrIds(f.fileLayer) ?? []) {
-          set.add(id);
+        for (const n of layerAuthUgNames(f.fileLayer) ?? []) {
+          set.add(n);
         }
       }
       return set.size ? Array.from(set) : null;
@@ -2127,15 +2037,14 @@ export async function listDataRequests(params: ListParams = {}) {
       fileAcceptDate: groupAgg.fileAcceptDate,
       fileAcceptUser: groupAgg.fileAcceptUser,
       acceptLabel: groupAgg.acceptLabel,
-      authorLabel: authorLabel(first.fileAcceptAuthor ?? ''),
-      authUsers: authUsersForIds(groupUsrIds, authUserById),
+      authorLabel: authorLabel(first.fileAcceptAuthor ?? '', groupUgNames),
       fileSuccess: first.fileSuccess,
       fileIsDel: first.fileIsDel,
       canAct,
       fileList: fileList.map((f) => {
-        const layerIds =
+        const layerUg =
           String(f.fileAcceptAuthor ?? '').trim() === DRF_AUTHOR_TEAM
-            ? layerAuthUsrIds(f.fileLayer)
+            ? layerAuthUgNames(f.fileLayer)
             : null;
         return {
           drfKey: f.drfKey,
@@ -2147,8 +2056,7 @@ export async function listDataRequests(params: ListParams = {}) {
           fileAcceptAuthor: f.fileAcceptAuthor,
           fileAcceptDate: f.fileAcceptDate ?? null,
           acceptLabel: acceptLabel(f.fileAccept ?? '', f.fileAcceptAuthor ?? ''),
-          authorLabel: authorLabel(f.fileAcceptAuthor ?? ''),
-          authUsers: authUsersForIds(layerIds, authUserById),
+          authorLabel: authorLabel(f.fileAcceptAuthor ?? '', layerUg),
           fileAcceptUser: f.fileAcceptUser,
           canAct:
             String(f.fileAccept ?? '').trim() === DRF_ACCEPT_P &&
@@ -2158,15 +2066,9 @@ export async function listDataRequests(params: ListParams = {}) {
     };
   });
 
-  // 일반(비팀장·비특권): 본인 요청 + 본인에게 지정된 사용자별 건만
-  const scopedGroups =
-    isFullViewer(user) || user.isManager
-      ? groups
-      : groups.filter((g) => isOwnOrAssignedGroup(user, g, authDetailForAct));
-
   const filteredGroups = !fileAccept
-    ? scopedGroups
-    : scopedGroups.filter((g) => {
+    ? groups
+    : groups.filter((g) => {
         if (fileAccept === 'AUTO') {
           return (
             g.acceptLabel === '자동승인' ||
@@ -2185,51 +2087,6 @@ export async function listDataRequests(params: ListParams = {}) {
   const totalCnt = filteredGroups.length;
   const offset = (page - 1) * pageSize;
   const pageGroups = filteredGroups.slice(offset, offset + pageSize);
-
-  // #region agent log
-  {
-    const byAuthor: Record<string, number> = {};
-    const byAccept: Record<string, number> = {};
-    let autoDashAuthor = 0;
-    let mixedAuthors = 0;
-    let teamCanAct = 0;
-    let teamNoAct = 0;
-    const labelSamples: string[] = [];
-    for (const g of filteredGroups) {
-      const al = g.authorLabel || '(empty)';
-      byAuthor[al] = (byAuthor[al] ?? 0) + 1;
-      byAccept[g.acceptLabel] = (byAccept[g.acceptLabel] ?? 0) + 1;
-      if (!g.authorLabel && g.acceptLabel === '자동승인') autoDashAuthor += 1;
-      const authors = new Set(
-        (g.fileList ?? []).map((f) => String(f.fileAcceptAuthor ?? '').trim() || 'auto')
-      );
-      if (authors.size > 1) mixedAuthors += 1;
-      if (al === '사용자별') {
-        if (g.canAct) teamCanAct += 1;
-        else teamNoAct += 1;
-      }
-      if (labelSamples.length < 8) {
-        labelSamples.push(`${g.acceptLabel}|${al}|canAct=${g.canAct}`);
-      }
-    }
-    agentQcLog('H2-H4', 'dataRequestService.ts:listDataRequests', 'list QC summary', {
-      usrId: user.usrId,
-      ugName: user.ugName,
-      isManager: user.isManager,
-      privileged: isPrivilegedApprover(user),
-      canApprove: canApproveRole(user),
-      totalCnt,
-      byAuthor,
-      byAccept,
-      autoDashAuthor,
-      mixedAuthors,
-      teamCanAct,
-      teamNoAct,
-      labelSamples,
-      filterAccept: fileAccept || null,
-    });
-  }
-  // #endregion
 
   const pageGroupsWithFile = await Promise.all(
     pageGroups.map(async (g) => {
@@ -2636,7 +2493,7 @@ export async function approveDataRequest(params: {
 }) {
   const user = await resolveSessionUser();
   if (!user) return { success: false as const, error: 'Unauthorized' };
-  // 특권·팀장·사용자별 지정 사용자 — 실제 처리 가능 여부는 canActOnRow(actionable)로 판정
+  // 특권·팀장 — 실제 처리 가능 여부는 canActOnRow(actionable)로 판정
 
   const fileGroupKey = Number(params.fileGroupKey);
   if (!Number.isFinite(fileGroupKey) || fileGroupKey <= 0) {
@@ -2675,7 +2532,7 @@ export async function approveDataRequest(params: {
     })
     .where(inArray(dataRequestFile.drfKey, keys));
 
-  // 사용자별: 한 레이어라도 반려면 남은 대기(P) 행도 전체 거부
+  // 팀장: 한 레이어라도 반려면 남은 대기(P) 행도 전체 거부
   let cascadeRejected = 0;
   if (decision === DRF_ACCEPT_N) {
     const isTeamGroup = rows.some(
@@ -3016,13 +2873,16 @@ export async function submitManagedPathRequest(params: {
           : '도로대장');
 
   /** 도로대장 열람은 none. 그 외(영상 등)는 레이어 SHP/엑셀(=첨부) 권한 */
-  let auth: LayerDownloadAuthValue = LDA_AUTH_AUTO;
+  let authType: LayerDownloadAuthValue = LDA_AUTH_AUTO;
+  let authDetail: string[] | null = null;
   if (isRoadDocOrCad) {
-    auth = LDA_AUTH_NONE;
+    authType = LDA_AUTH_NONE;
   } else if (tableName) {
     const authRes = await getLayerDownloadAuth({ tableName });
-    auth = authRes.success ? authRes.authType : LDA_AUTH_AUTO;
+    authType = authRes.success ? authRes.authType : LDA_AUTH_AUTO;
+    authDetail = authRes.success ? authRes.authDetail : null;
   }
+  const auth = effectiveDownloadAuth(authType, authDetail);
   const nameErr = assertPledgeUnlessNone(
     user,
     params.pledgeName,
@@ -3122,7 +2982,8 @@ export async function submitManagedPathRequest(params: {
     ],
     zipBuffer: packed.zipBuffer,
     zipName: packed.downloadFileName,
-    auth,
+    auth: authType,
+    authDetail,
   });
   if (!saved.success) return saved;
   return {
@@ -3163,9 +3024,12 @@ export async function submitCadJobRequest(params: {
   const included = (job.included ?? [])
     .map((t) => String(t ?? '').trim())
     .filter(Boolean);
-  const auth = await resolveStrictestAuthForTables({
+  const resolved = await resolveStrictestAuthDetailForTables({
     tables: included.map((tableName) => ({ tableName })),
   });
+  const authType = resolved.authType;
+  const authDetail = resolved.authDetail;
+  const auth = effectiveDownloadAuth(authType, authDetail);
   const nameErr = assertPledgeUnlessNone(user, params.pledgeName, auth);
   if (nameErr) return { success: false as const, error: nameErr };
 
@@ -3207,7 +3071,8 @@ export async function submitCadJobRequest(params: {
       layers: [{ layer: fileName, layerKor: tableKorName }],
       zipBuffer: packed.zipBuffer,
       zipName: packed.downloadFileName,
-      auth,
+      auth: authType,
+      authDetail,
     });
     await cleanupLayerCadExportJob(jobId);
     if (!saved.success) return saved;

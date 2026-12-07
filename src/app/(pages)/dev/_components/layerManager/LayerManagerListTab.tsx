@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from "@/app/shadcnComponents/ui/dialog"
 import { call } from "@/lib/api"
-import { Check, X, Download, FileSpreadsheet, History, Loader2, MoveLeft, MoveRight } from "lucide-react"
+import { Check, X, Download, FileSpreadsheet, History, Loader2 } from "lucide-react"
 import type { LayerManagerRow } from "./types"
 import { SchemaBadge, SourceBadge } from "./defineBadges"
 import {
@@ -221,17 +221,12 @@ export function LayerManagerListTab() {
     Record<string, { authType: LayerDownloadAuthValue; authDetail: string[] | null }>
   >({})
   const [authSavingKey, setAuthSavingKey] = useState<string | null>(null)
-  /** 사용자별 승인 후보 — usr_id 기준 개인 선택 */
-  const [teamUserOptions, setTeamUserOptions] = useState<
-    Array<{ usrId: string; usrName: string; ugName: string; utName: string }>
-  >([])
+  const [ugNameOptions, setUgNameOptions] = useState<string[]>([])
   const [teamAuthTarget, setTeamAuthTarget] = useState<{
     row: LayerManagerRow
     mapKey: string
     draft: string[]
   } | null>(null)
-  const [teamAuthSearch, setTeamAuthSearch] = useState("")
-  const [teamAuthSelectedSearch, setTeamAuthSelectedSearch] = useState("")
   const [cadModalOpen, setCadModalOpen] = useState(false)
   const [historyTarget, setHistoryTarget] = useState<{ tableName: string; korName: string } | null>(
     null
@@ -397,53 +392,28 @@ export function LayerManagerListTab() {
     }
   }, [])
 
-  const loadTeamUserOptions = useCallback(async () => {
+  const loadUgOptions = useCallback(async () => {
     try {
       const res = await call("", "POST", {
         service: "usrService",
-        action: "listUsers",
+        action: "getUserMeta",
         params: {},
       })
       const data = res?.data ?? res
-      const rows = (data?.data ?? data ?? []) as Array<{
-        usrId?: string | null
-        usrName?: string | null
+      const ugRows = (data?.data?.ug ?? data?.ug ?? []) as Array<{
         ugName?: string | null
-        utName?: string | null
-        usrIsManager?: boolean | null
-        usrIsHidden?: boolean | null
-        permNames?: string[] | null
+        ugIsDel?: boolean | null
+        ugIsHidden?: boolean | null
       }>
-      // 관리자·개발자는 항상 승인 가능 → 사용자별 선택 목록에서 제외
+      // 관리자·개발자는 항상 승인 가능 → 팀장 부서 선택 목록에서 제외
       const EXCLUDED = new Set(["관리자", "개발자"])
-      const rawCount = Array.isArray(rows) ? rows.length : -1
-      const options = rows
-        .filter((u) => !u.usrIsHidden)
-        .map((u) => ({
-          usrId: String(u.usrId ?? "").trim(),
-          usrName: String(u.usrName ?? "").trim(),
-          ugName: String(u.ugName ?? "").trim(),
-          utName: String(u.utName ?? "").trim(),
-        }))
-        .filter((u) => u.usrId && !EXCLUDED.has(u.ugName))
-        .sort((a, b) => {
-          const ugCmp = a.ugName.localeCompare(b.ugName, "ko")
-          if (ugCmp !== 0) return ugCmp
-          const utCmp = a.utName.localeCompare(b.utName, "ko")
-          if (utCmp !== 0) return utCmp
-          const nameCmp = (a.usrName || a.usrId).localeCompare(b.usrName || b.usrId, "ko")
-          if (nameCmp !== 0) return nameCmp
-          return a.usrId.localeCompare(b.usrId, "ko")
-        })
-      // #region agent log
-      fetch('http://127.0.0.1:7661/ingest/72b25473-e2a6-4282-95b9-a6babaf12624',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'9bdee2'},body:JSON.stringify({sessionId:'9bdee2',runId:'post-fix',hypothesisId:'A',location:'LayerManagerListTab.tsx:loadTeamUserOptions',message:'candidate list loaded',data:{source:'list',rawCount,optionCount:options.length,filterMode:'allUsersExceptAdminDev',sampleIds:options.slice(0,5).map((o)=>o.usrId)},timestamp:Date.now()})}).catch(()=>{});
-      // #endregion
-      setTeamUserOptions(options)
-    } catch (e) {
-      // #region agent log
-      fetch('http://127.0.0.1:7661/ingest/72b25473-e2a6-4282-95b9-a6babaf12624',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'9bdee2'},body:JSON.stringify({sessionId:'9bdee2',runId:'post-fix',hypothesisId:'D',location:'LayerManagerListTab.tsx:loadTeamUserOptions',message:'listUsers failed',data:{source:'list',error:e instanceof Error?e.message:String(e)},timestamp:Date.now()})}).catch(()=>{});
-      // #endregion
-      setTeamUserOptions([])
+      const names = ugRows
+        .filter((u) => !u.ugIsDel && !u.ugIsHidden)
+        .map((u) => String(u.ugName ?? "").trim())
+        .filter((n) => n && !EXCLUDED.has(n))
+      setUgNameOptions(Array.from(new Set(names)).sort((a, b) => a.localeCompare(b, "ko")))
+    } catch {
+      setUgNameOptions([])
     }
   }, [])
 
@@ -509,64 +479,22 @@ export function LayerManagerListTab() {
   const openTeamAuthPicker = useCallback(
     (row: LayerManagerRow, mapKey: string) => {
       const current = authMap[mapKey]?.authDetail ?? []
-      const optionIds = new Set(teamUserOptions.map((u) => u.usrId))
-      // 레거시 부서명 등 usr_id가 아닌 값은 체크 복원에서 제외 (목록 미로드 시엔 원본 유지)
-      const sanitized =
-        optionIds.size > 0 ? current.filter((id) => optionIds.has(id)) : [...current]
-      const matched = optionIds.size > 0 ? sanitized.length : -1
-      // #region agent log
-      fetch('http://127.0.0.1:7661/ingest/72b25473-e2a6-4282-95b9-a6babaf12624',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'9bdee2'},body:JSON.stringify({sessionId:'9bdee2',runId:'post-fix',hypothesisId:'C',location:'LayerManagerListTab.tsx:openTeamAuthPicker',message:'modal open',data:{source:'list',mapKey,rawDraftCount:current.length,rawDraftSample:current.slice(0,5),sanitizedCount:sanitized.length,matchedInOptions:matched,optionCount:teamUserOptions.length,labelsStillTeam:false},timestamp:Date.now()})}).catch(()=>{});
-      // #endregion
-      setTeamAuthSearch("")
-      setTeamAuthSelectedSearch("")
-      setTeamAuthTarget({ row, mapKey, draft: [...sanitized] })
-      if (!teamUserOptions.length) void loadTeamUserOptions()
+      setTeamAuthTarget({ row, mapKey, draft: [...current] })
+      if (!ugNameOptions.length) void loadUgOptions()
     },
-    [authMap, loadTeamUserOptions, teamUserOptions]
+    [authMap, loadUgOptions, ugNameOptions.length]
   )
 
   const saveTeamAuthPicker = useCallback(async () => {
     if (!teamAuthTarget) return
     if (!teamAuthTarget.draft.length) {
-      // #region agent log
-      fetch('http://127.0.0.1:7661/ingest/72b25473-e2a6-4282-95b9-a6babaf12624',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'9bdee2'},body:JSON.stringify({sessionId:'9bdee2',runId:'post-fix',hypothesisId:'E',location:'LayerManagerListTab.tsx:saveTeamAuthPicker',message:'save blocked empty draft',data:{source:'list'},timestamp:Date.now()})}).catch(()=>{});
-      // #endregion
-      setError("사용자별 승인 시 사용자를 1개 이상 선택하세요.")
+      setError("팀장 승인 시 부서를 1개 이상 선택하세요.")
       return
     }
-    // #region agent log
-    fetch('http://127.0.0.1:7661/ingest/72b25473-e2a6-4282-95b9-a6babaf12624',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'9bdee2'},body:JSON.stringify({sessionId:'9bdee2',runId:'post-fix',hypothesisId:'E',location:'LayerManagerListTab.tsx:saveTeamAuthPicker',message:'save draft',data:{source:'list',draftCount:teamAuthTarget.draft.length,draftSample:teamAuthTarget.draft.slice(0,5)},timestamp:Date.now()})}).catch(()=>{});
-    // #endregion
     const { row, draft } = teamAuthTarget
     setTeamAuthTarget(null)
-    setTeamAuthSearch("")
-    setTeamAuthSelectedSearch("")
     await updateDownloadAuth(row, "team", draft)
   }, [teamAuthTarget, updateDownloadAuth])
-
-  const formatDeptTeamLabel = useCallback((ugName: string, utName: string) => {
-    const ug = ugName.trim()
-    const ut = utName.trim()
-    if (ug && ut && ug !== ut) return `${ug} · ${ut}`
-    return ug || ut || ""
-  }, [])
-
-  const teamAuthDetailLabel = useCallback(
-    (ids: string[] | null | undefined) => {
-      if (!ids?.length) return ""
-      const byId = new Map(teamUserOptions.map((u) => [u.usrId, u]))
-      return ids
-        .map((id) => {
-          const u = byId.get(id)
-          if (!u) return id
-          const name = u.usrName || u.usrId
-          const dept = formatDeptTeamLabel(u.ugName, u.utName)
-          return dept ? `${name}(${dept})` : name
-        })
-        .join(", ")
-    },
-    [formatDeptTeamLabel, teamUserOptions]
-  )
 
   /** WMS 범례 실패 시 CSS/SLD를 읽어 미리보기. 심볼 URL 있으면 모달 SYMBOL과 동일하게 아이콘 표시 */
   const loadCssFallback = useCallback((key: string, force = false) => {
@@ -806,24 +734,11 @@ export function LayerManagerListTab() {
       void loadStyleInfo()
       void loadRowMeta()
       void loadAuthMap()
-      void loadTeamUserOptions()
     })()
     return () => {
       cancelled = true
     }
-  }, [loadData, loadStyleInfo, loadRowMeta, loadAuthMap, loadTeamUserOptions])
-
-  // 모달 열린 뒤 사용자 목록이 로드되면 레거시 부서명 draft 정리
-  useEffect(() => {
-    if (!teamAuthTarget || !teamUserOptions.length) return
-    const ids = new Set(teamUserOptions.map((u) => u.usrId))
-    setTeamAuthTarget((prev) => {
-      if (!prev) return prev
-      const next = prev.draft.filter((id) => ids.has(id))
-      if (next.length === prev.draft.length) return prev
-      return { ...prev, draft: next }
-    })
-  }, [teamUserOptions, teamAuthTarget?.mapKey])
+  }, [loadData, loadStyleInfo, loadRowMeta, loadAuthMap])
 
   useEffect(() => {
     return registerLayerManagerListRefresh(() => {
@@ -1089,7 +1004,7 @@ export function LayerManagerListTab() {
                       const busy = authSavingKey === saveKey
                       const teamLabel =
                         current === "team" && detailCount > 0
-                          ? `사용자별(${detailCount})`
+                          ? `팀장(${detailCount})`
                           : undefined
                       return (
                         <div
@@ -1101,7 +1016,7 @@ export function LayerManagerListTab() {
                             className="h-7 w-full cursor-pointer border-0 bg-transparent px-1 text-center text-[11px] text-foreground outline-none disabled:opacity-50"
                             title={
                               teamLabel
-                                ? `${col.label}: ${teamAuthDetailLabel(entry?.authDetail)}`
+                                ? `${col.label}: ${entry?.authDetail?.join(", ")}`
                                 : col.label
                             }
                             value={current}
@@ -1129,13 +1044,13 @@ export function LayerManagerListTab() {
                               className="h-5 w-full truncate px-1 text-[10px] text-primary underline-offset-2 hover:underline disabled:opacity-50"
                               title={
                                 entry?.authDetail?.length
-                                  ? teamAuthDetailLabel(entry.authDetail)
-                                  : "승인 사용자 선택"
+                                  ? entry.authDetail.join(", ")
+                                  : "부서 미지정 시 자동승인 — 승인 부서 선택"
                               }
                               disabled={busy || !tableName}
                               onClick={() => openTeamAuthPicker(row, mapKey)}
                             >
-                              사용자선택
+                              {entry?.authDetail?.length ? "부서선택" : "부서없음·자동승인"}
                             </button>
                           ) : null}
                         </div>
@@ -1376,175 +1291,53 @@ export function LayerManagerListTab() {
       <Dialog
         open={!!teamAuthTarget}
         onOpenChange={(open) => {
-          if (!open) {
-            setTeamAuthTarget(null)
-            setTeamAuthSearch("")
-            setTeamAuthSelectedSearch("")
-          }
+          if (!open) setTeamAuthTarget(null)
         }}
       >
-        <DialogContent className="max-w-[calc(100%-2rem)] sm:max-w-5xl">
+        <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>승인 사용자 선택</DialogTitle>
+            <DialogTitle>팀장 승인 부서 선택</DialogTitle>
           </DialogHeader>
           <p className="text-xs text-muted-foreground">
-            선택한 사용자만 해당 레이어 다운로드를 승인할 수 있습니다. (여러 명 선택 가능)
-            관리자·개발자·슈퍼관리자는 지정과 관계없이 승인할 수 있어 목록에 나오지 않습니다.
+            선택한 부서의 팀장만 해당 레이어 다운로드를 승인할 수 있습니다. (여러 부서 선택 가능)
+            관리자·개발자·슈퍼관리자는 부서 지정과 관계없이 승인할 수 있어 목록에 나오지 않습니다.
           </p>
-          {(() => {
-            const draftIds = new Set(teamAuthTarget?.draft ?? [])
-            const matchUser = (
-              u: { usrName: string; usrId: string; ugName: string; utName: string },
-              q: string
-            ) => {
-              if (!q) return true
-              const hay = `${u.usrName} ${u.usrId} ${u.ugName} ${u.utName}`.toLowerCase()
-              return hay.includes(q)
-            }
-            const qLeft = teamAuthSearch.trim().toLowerCase()
-            const qRight = teamAuthSelectedSearch.trim().toLowerCase()
-            const available = teamUserOptions.filter((u) => {
-              if (draftIds.has(u.usrId)) return false
-              return matchUser(u, qLeft)
-            })
-            const selected = (teamAuthTarget?.draft ?? []).map(
-              (id) =>
-                teamUserOptions.find((u) => u.usrId === id) ?? {
-                  usrId: id,
-                  usrName: "",
-                  ugName: "",
-                  utName: "",
-                }
-            )
-            const selectedFiltered = selected.filter((u) => matchUser(u, qRight))
-            const moveToSelected = (usrId: string) => {
-              setTeamAuthTarget((prev) => {
-                if (!prev || prev.draft.includes(usrId)) return prev
-                return { ...prev, draft: [...prev.draft, usrId] }
+          <div className="max-h-64 overflow-y-auto rounded border px-2 py-1">
+            {ugNameOptions.length === 0 ? (
+              <p className="py-4 text-center text-xs text-muted-foreground">부서 목록이 없습니다.</p>
+            ) : (
+              ugNameOptions.map((name) => {
+                const checked = teamAuthTarget?.draft.includes(name) ?? false
+                return (
+                  <label
+                    key={name}
+                    className="flex cursor-pointer items-center gap-2 border-b border-border/40 py-1.5 text-sm last:border-b-0"
+                  >
+                    <input
+                      type="checkbox"
+                      className="h-3.5 w-3.5 accent-primary"
+                      checked={checked}
+                      onChange={() => {
+                        setTeamAuthTarget((prev) => {
+                          if (!prev) return prev
+                          const set = new Set(prev.draft)
+                          if (set.has(name)) set.delete(name)
+                          else set.add(name)
+                          return { ...prev, draft: Array.from(set) }
+                        })
+                      }}
+                    />
+                    <span className="truncate">{name}</span>
+                  </label>
+                )
               })
-            }
-            const moveToAvailable = (usrId: string) => {
-              setTeamAuthTarget((prev) => {
-                if (!prev) return prev
-                return { ...prev, draft: prev.draft.filter((id) => id !== usrId) }
-              })
-            }
-            const renderUserLabel = (user: {
-              usrId: string
-              usrName: string
-              ugName: string
-              utName: string
-            }) => {
-              const label = user.usrName
-                ? `${user.usrName} (${user.usrId})`
-                : user.usrId
-              const dept = formatDeptTeamLabel(user.ugName, user.utName)
-              return (
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="break-words font-medium leading-snug">{label}</span>
-                  {dept ? (
-                    <span className="break-words text-xs leading-snug text-muted-foreground">
-                      {dept}
-                    </span>
-                  ) : null}
-                </span>
-              )
-            }
-            return (
-              <div className="grid grid-cols-2 gap-3">
-                <div className="flex flex-col gap-2">
-                  <div className="text-xs font-medium text-muted-foreground">사용자 목록</div>
-                  <Input
-                    value={teamAuthSearch}
-                    onChange={(e) => setTeamAuthSearch(e.target.value)}
-                    placeholder="이름·아이디·부서·팀 검색"
-                    className="h-8 shrink-0 text-sm"
-                  />
-                  <div className="h-[280px] overflow-y-auto rounded border px-2 py-1">
-                    {teamUserOptions.length === 0 ? (
-                      <p className="py-4 text-center text-xs text-muted-foreground">
-                        사용자 목록이 없습니다.
-                      </p>
-                    ) : available.length === 0 ? (
-                      <p className="py-4 text-center text-xs text-muted-foreground">
-                        {qLeft ? "검색 결과가 없습니다." : "추가할 사용자가 없습니다."}
-                      </p>
-                    ) : (
-                      available.map((user) => (
-                        <div
-                          key={user.usrId}
-                          className="flex items-start gap-2 border-b border-border/40 py-1.5 text-sm last:border-b-0"
-                        >
-                          {renderUserLabel(user)}
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 shrink-0"
-                            title="선택 목록으로 이동"
-                            onClick={() => moveToSelected(user.usrId)}
-                          >
-                            <MoveRight className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-                <div className="flex flex-col gap-2">
-                  <div className="text-xs font-medium text-muted-foreground">
-                    선택된 사용자
-                    {selected.length ? ` (${selected.length})` : ""}
-                  </div>
-                  <Input
-                    value={teamAuthSelectedSearch}
-                    onChange={(e) => setTeamAuthSelectedSearch(e.target.value)}
-                    placeholder="이름·아이디·부서·팀 검색"
-                    className="h-8 shrink-0 text-sm"
-                  />
-                  <div className="h-[280px] overflow-y-auto rounded border px-2 py-1">
-                    {selected.length === 0 ? (
-                      <p className="py-4 text-center text-xs text-muted-foreground">
-                        선택된 사용자가 없습니다.
-                      </p>
-                    ) : selectedFiltered.length === 0 ? (
-                      <p className="py-4 text-center text-xs text-muted-foreground">
-                        검색 결과가 없습니다.
-                      </p>
-                    ) : (
-                      selectedFiltered.map((user) => (
-                        <div
-                          key={user.usrId}
-                          className="flex items-start gap-2 border-b border-border/40 py-1.5 text-sm last:border-b-0"
-                        >
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 shrink-0"
-                            title="사용자 목록으로 이동"
-                            onClick={() => moveToAvailable(user.usrId)}
-                          >
-                            <MoveLeft className="h-4 w-4" />
-                          </Button>
-                          {renderUserLabel(user)}
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-              </div>
-            )
-          })()}
+            )}
+          </div>
           <DialogFooter>
             <Button
               type="button"
               variant="outline"
-              onClick={() => {
-                setTeamAuthTarget(null)
-                setTeamAuthSearch("")
-                setTeamAuthSelectedSearch("")
-              }}
+              onClick={() => setTeamAuthTarget(null)}
             >
               취소
             </Button>

@@ -662,16 +662,115 @@ function resolvePhysicalColumn(
   return physicalCols.find((c) => c.toLowerCase() === want) ?? null;
 }
 
+/** nameExpr SQL 토큰 중 컬럼 후보 (함수명·ogc_fid 제외) */
+const NAME_EXPR_SQL_TOKENS = new Set([
+  'coalesce',
+  'nullif',
+  'trim',
+  'text',
+  'null',
+  'true',
+  'false',
+  'ogc_fid',
+]);
+
+function nameExprColumnRefs(nameExpr: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const m of String(nameExpr).matchAll(/\b([a-z_][a-z0-9_]*)\b/gi)) {
+    const col = m[1]!.toLowerCase();
+    if (NAME_EXPR_SQL_TOKENS.has(col) || seen.has(col)) continue;
+    seen.add(col);
+    out.push(col);
+  }
+  return out;
+}
+
+function buildSafeNameExpr(physicalCols: Set<string>, preferredRefs: string[]): string {
+  const parts: string[] = [];
+  const seen = new Set<string>();
+  const push = (col: string) => {
+    const c = col.toLowerCase();
+    if (!physicalCols.has(c) || seen.has(c)) return;
+    seen.add(c);
+    parts.push(
+      c === 'ftr_idn' || c.endsWith('_idn') || c.endsWith('_num') || c.endsWith('_cde')
+        ? `NULLIF(trim(${c}::text),'')`
+        : `NULLIF(trim(${c}),'')`
+    );
+  };
+  for (const col of preferredRefs) push(col);
+  // 한글명 remap(저수조 tank 등) — 논리 nameExpr 컬럼이 없을 때 물리 *_nam 폴백
+  if (parts.length === 0) {
+    for (const col of physicalCols) {
+      if (col.endsWith('_nam') || col === 'bld_nam') push(col);
+    }
+  }
+  push('ftr_idn');
+  if (parts.length === 0) return `ogc_fid::text`;
+  return `COALESCE(${parts.join(', ')}, ogc_fid::text)`;
+}
+
+/**
+ * 논리 레이어 def → 물리 테이블 컬럼에 맞춘 SELECT/WHERE용 식.
+ * (저수조: wtl_rsrv_ps nameExpr의 rsr_nam 이 wtl_tank_ps 에 없으면 보정)
+ */
+async function resolveDefSqlAgainstPhysical(
+  def: WtlNetLayerDef,
+  physicalTable: string
+): Promise<{
+  nameExpr: string;
+  diameterCol: string | null;
+  materialCol: string | null;
+  lengthCol: string | null;
+  yearCol: string | null;
+  hasHjd: boolean;
+}> {
+  const cols = await listLayerPhysicalColumns(physicalTable);
+  const colSet = new Set(cols.map((c) => c.toLowerCase()));
+  const rawName =
+    def.nameExpr ?? `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`;
+  const refs = nameExprColumnRefs(rawName);
+  const missing = refs.some((c) => !colSet.has(c));
+  const nameExpr = missing ? buildSafeNameExpr(colSet, refs) : rawName;
+
+  const pickCol = (col: string | null | undefined): string | null => {
+    const c = String(col ?? '').trim();
+    if (!c) return null;
+    return colSet.has(c.toLowerCase()) ? c : null;
+  };
+
+  return {
+    nameExpr,
+    diameterCol: pickCol(def.diameterCol),
+    materialCol: pickCol(def.materialCol),
+    lengthCol: pickCol(def.lengthCol),
+    yearCol: pickCol(def.yearCol),
+    hasHjd: def.hasHjd === false ? false : colSet.has('hjd_cde'),
+  };
+}
+
 /** 목록·SHP 내보내기 공통 WHERE (alias t) */
 async function collectListWheres(
   def: WtlNetLayerDef,
   opts: ListFilterOpts,
   physicalTable?: string
 ): Promise<string[]> {
-  const nameExpr = def.nameExpr ?? `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`;
-  const dipCol = def.diameterCol;
-  const mopCol = def.materialCol;
-  const yearCol = def.yearCol;
+  const phys = String(physicalTable ?? def.table ?? '').trim();
+  const shaped = phys
+    ? await resolveDefSqlAgainstPhysical(def, phys)
+    : {
+        nameExpr: def.nameExpr ?? `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+        diameterCol: def.diameterCol ?? null,
+        materialCol: def.materialCol ?? null,
+        lengthCol: def.lengthCol ?? null,
+        yearCol: def.yearCol ?? null,
+        hasHjd: def.hasHjd !== false,
+      };
+  const nameExpr = shaped.nameExpr;
+  const dipCol = shaped.diameterCol;
+  const mopCol = shaped.materialCol;
+  const yearCol = shaped.yearCol;
 
   const wheres: string[] = ['t.geom IS NOT NULL'];
   const saa = wtlNetSaaSql(def);
@@ -799,7 +898,7 @@ async function collectListWheres(
       wheres.push(`(t.geom && ${geomOf} AND ST_Intersects(t.geom, ${geomOf}))`);
     }
   } else {
-    if (def.hasHjd !== false) {
+    if (shaped.hasHjd) {
       const hjdPrefix = String(opts.riCode ?? opts.emdCode ?? '')
         .trim()
         .replace(/[^0-9]/g, '');
@@ -842,7 +941,7 @@ async function collectListWheres(
       if (!fn) continue;
       const fnLc = fn.toLowerCase();
       if (GEOM_LIKE_COLS.has(fnLc)) continue;
-      if (def.hasHjd === false && fnLc === 'hjd_cde') continue;
+      if (!shaped.hasHjd && fnLc === 'hjd_cde') continue;
       const col = resolvePhysicalColumn(physicalCols, fn);
       if (!col) continue;
       const colLc = col.toLowerCase();
@@ -906,11 +1005,12 @@ async function buildSelect(
   layerKey: string;
 } | null> {
   const tbl = opts.physicalTable.replace(/"/g, '""');
-  const nameExpr = def.nameExpr ?? `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`;
-  const dipCol = def.diameterCol;
-  const mopCol = def.materialCol;
-  const lenCol = def.lengthCol;
-  const yearCol = def.yearCol;
+  const shaped = await resolveDefSqlAgainstPhysical(def, opts.physicalTable);
+  const nameExpr = shaped.nameExpr;
+  const dipCol = shaped.diameterCol;
+  const mopCol = shaped.materialCol;
+  const lenCol = shaped.lengthCol;
+  const yearCol = shaped.yearCol;
   const { fieldsTable, fieldsTableFallback } = resolveFieldsTableKeys(def, opts.physicalTable);
   const wheres = await collectListWheres(
     def,
@@ -940,7 +1040,7 @@ async function buildSelect(
   const matSel = mopCol ? `t."${mopCol}"::text` : `NULL`;
   const lenSel = lenCol ? `t."${lenCol}"::text` : `NULL`;
   const yearSel = yearCol ? `t."${yearCol}"::text` : `NULL`;
-  const hjdSel = def.hasHjd === false ? `''` : `COALESCE(t.hjd_cde::text,'')`;
+  const hjdSel = shaped.hasHjd ? `COALESCE(t.hjd_cde::text,'')` : `''`;
   const geomSel = opts.withGeom
     ? `ST_AsGeoJSON(ST_Transform(t.geom, 4326))::json`
     : `NULL`;
@@ -1357,16 +1457,17 @@ export async function getWtlNetworkDetail(params: {
   if (!physicalTable) return { row: null };
 
   const tbl = physicalTable.replace(/"/g, '""');
-  const nameExpr = def.nameExpr ?? `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`;
-  const dipCol = def.diameterCol;
-  const mopCol = def.materialCol;
-  const lenCol = def.lengthCol;
-  const yearCol = def.yearCol;
+  const shaped = await resolveDefSqlAgainstPhysical(def, physicalTable);
+  const nameExpr = shaped.nameExpr;
+  const dipCol = shaped.diameterCol;
+  const mopCol = shaped.materialCol;
+  const lenCol = shaped.lengthCol;
+  const yearCol = shaped.yearCol;
   const diamSel = dipCol ? `t."${dipCol}"::text` : `NULL`;
   const matSel = mopCol ? `t."${mopCol}"::text` : `NULL`;
   const lenSel = lenCol ? `t."${lenCol}"::text` : `NULL`;
   const yearSel = yearCol ? `t."${yearCol}"::text` : `NULL`;
-  const hjdSel = def.hasHjd === false ? `''` : `COALESCE(t.hjd_cde::text,'')`;
+  const hjdSel = shaped.hasHjd ? `COALESCE(t.hjd_cde::text,'')` : `''`;
   const { fieldsTable, fieldsTableFallback } = resolveFieldsTableKeys(def, physicalTable);
   const fieldsFallbackSel = fieldsTableFallback
     ? `'${esc(fieldsTableFallback)}'`
@@ -1482,34 +1583,41 @@ export async function getWtlNetworkAtPoint(params: {
       if (!def?.table) continue;
       const physicalTable = await resolvePhysicalTableInSource(source, def.table);
       if (!physicalTable) continue;
-      const tbl = physicalTable.replace(/"/g, '""');
-      const saa = wtlNetSaaSql(def);
-      const saaClause = saa ? `AND ${saa}` : '';
-      const nameExpr = def.nameExpr ?? `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`;
-      const dipCol = def.diameterCol;
-      const mopCol = def.materialCol;
-      const lenCol = def.lengthCol;
-      const yearCol = def.yearCol;
-      const diamSel = dipCol ? `t."${dipCol}"::text` : `NULL`;
-      const matSel = mopCol ? `t."${mopCol}"::text` : `NULL`;
-      const lenSel = lenCol ? `t."${lenCol}"::text` : `NULL`;
-      const yearSel = yearCol ? `t."${yearCol}"::text` : `NULL`;
-      const hjdSel = def.hasHjd === false ? `''` : `COALESCE(t.hjd_cde::text,'')`;
-      const { fieldsTable, fieldsTableFallback } = resolveFieldsTableKeys(def, physicalTable);
-      const fieldsFallbackSel = fieldsTableFallback
-        ? `'${esc(fieldsTableFallback)}'`
-        : `NULL`;
-      // 물리 테이블 shp_type 우선 (POINT > LINE > POLYGON)
-      const shp =
-        shpTypeForTable(physicalTable) ||
-        shpTypeForTable(def.table) ||
-        def.geomKind;
-      const geomKindOut = geomKindFromShp(shp, def.geomKind);
+      try {
+        const tbl = physicalTable.replace(/"/g, '""');
+        const saa = wtlNetSaaSql(def);
+        const saaClause = saa ? `AND ${saa}` : '';
+        const shaped = await resolveDefSqlAgainstPhysical(def, physicalTable);
+        const nameExpr = shaped.nameExpr;
+        const dipCol = shaped.diameterCol;
+        const mopCol = shaped.materialCol;
+        const lenCol = shaped.lengthCol;
+        const yearCol = shaped.yearCol;
+        const diamSel = dipCol ? `t."${dipCol}"::text` : `NULL`;
+        const matSel = mopCol ? `t."${mopCol}"::text` : `NULL`;
+        const lenSel = lenCol ? `t."${lenCol}"::text` : `NULL`;
+        const yearSel = yearCol ? `t."${yearCol}"::text` : `NULL`;
+        const hjdSel = shaped.hasHjd ? `COALESCE(t.hjd_cde::text,'')` : `''`;
+        const { fieldsTable, fieldsTableFallback } = resolveFieldsTableKeys(
+          def,
+          physicalTable
+        );
+        const fieldsFallbackSel = fieldsTableFallback
+          ? `'${esc(fieldsTableFallback)}'`
+          : `NULL`;
+        // 물리 테이블 shp_type 우선 (POINT > LINE > POLYGON)
+        const shp =
+          shpTypeForTable(physicalTable) ||
+          shpTypeForTable(def.table) ||
+          def.geomKind;
+        const geomKindOut = geomKindFromShp(shp, def.geomKind);
+        const physCols = await listLayerPhysicalColumns(physicalTable);
+        const physColSet = new Set(physCols.map((c) => c.toLowerCase()));
 
-      const attrParts: string[] = [];
-      if (dipCol && params.diameterFrom != null && params.diameterTo != null) {
-        attrParts.push(
-          `(
+        const attrParts: string[] = [];
+        if (dipCol && params.diameterFrom != null && params.diameterTo != null) {
+          attrParts.push(
+            `(
             NULLIF(regexp_replace(COALESCE(t."${dipCol}"::text,''), '[^0-9.]', '', 'g'),'') IS NULL
             OR (
               NULLIF(regexp_replace(COALESCE(t."${dipCol}"::text,''), '[^0-9.]', '', 'g'),'') ~ '^[0-9]+(\\.[0-9]+)?$'
@@ -1517,11 +1625,11 @@ export async function getWtlNetworkAtPoint(params: {
                 BETWEEN ${Number(params.diameterFrom)} AND ${Number(params.diameterTo)}
             )
           )`
-        );
-      }
-      if (yearCol && params.yearFrom != null && params.yearTo != null) {
-        attrParts.push(
-          `(
+          );
+        }
+        if (yearCol && params.yearFrom != null && params.yearTo != null) {
+          attrParts.push(
+            `(
             NULLIF(left(regexp_replace(COALESCE(t."${yearCol}"::text,''), '[^0-9]', '', 'g'), 4),'') IS NULL
             OR (
               NULLIF(left(regexp_replace(COALESCE(t."${yearCol}"::text,''), '[^0-9]', '', 'g'), 4),'') ~ '^[0-9]{4}$'
@@ -1529,28 +1637,28 @@ export async function getWtlNetworkAtPoint(params: {
                 BETWEEN ${Number(params.yearFrom)} AND ${Number(params.yearTo)}
             )
           )`
-        );
-      }
-      if (mopCol && params.materials && params.materials.length > 0) {
-        const mw = buildMaterialWhere(mopCol, params.materials, materialBundle);
-        if (mw) attrParts.push(mw);
-      }
-      const kw = String(params.keyword ?? '').trim();
-      if (kw) {
-        const like = `%${esc(kw)}%`;
-        const parts = [
-          `${nameExpr} ILIKE '${like}'`,
-          `COALESCE(t.ftr_idn::text,'') ILIKE '${like}'`,
-        ];
-        if (dipCol) parts.push(`COALESCE(t."${dipCol}"::text,'') ILIKE '${like}'`);
-        if (mopCol) parts.push(`COALESCE(t."${mopCol}"::text,'') ILIKE '${like}'`);
-        attrParts.push(`(${parts.join(' OR ')})`);
-      }
-      const attrSql = attrParts.map((w) => `AND ${w}`).join('\n            ');
+          );
+        }
+        if (mopCol && params.materials && params.materials.length > 0) {
+          const mw = buildMaterialWhere(mopCol, params.materials, materialBundle);
+          if (mw) attrParts.push(mw);
+        }
+        const kw = String(params.keyword ?? '').trim();
+        if (kw) {
+          const like = `%${esc(kw)}%`;
+          const parts = [`${nameExpr} ILIKE '${like}'`];
+          if (physColSet.has('ftr_idn')) {
+            parts.push(`COALESCE(t.ftr_idn::text,'') ILIKE '${like}'`);
+          }
+          if (dipCol) parts.push(`COALESCE(t."${dipCol}"::text,'') ILIKE '${like}'`);
+          if (mopCol) parts.push(`COALESCE(t."${mopCol}"::text,'') ILIKE '${like}'`);
+          attrParts.push(`(${parts.join(' OR ')})`);
+        }
+        const attrSql = attrParts.map((w) => `AND ${w}`).join('\n            ');
 
-      const res = await db.execute(
-        sql.raw(
-          `SELECT
+        const res = await db.execute(
+          sql.raw(
+            `SELECT
             '${esc(source.id)}' AS "sourceId",
             '${esc(def.key)}' AS "layerKey",
             '${esc(geomKindOut)}' AS "geomKind",
@@ -1580,23 +1688,32 @@ export async function getWtlNetworkAtPoint(params: {
             )
           ORDER BY dist
           LIMIT 1`
-        )
-      );
-      const raw = res.rows?.[0] as Record<string, unknown> | undefined;
-      if (!raw) continue;
-      const dist = Number(raw.dist);
-      hits.push({
-        row: mapRow(raw, true),
-        rank: atPointGeomRank(shp),
-        // 분할 키(defineTable)·layerKey 우선 — 동일 LINE끼리 idx 순서
-        idx: defineTableIdxForSort([
-          def.defineTable,
-          def.key,
-          def.table,
+          )
+        );
+        const raw = res.rows?.[0] as Record<string, unknown> | undefined;
+        if (!raw) continue;
+        const dist = Number(raw.dist);
+        hits.push({
+          row: mapRow(raw, true),
+          rank: atPointGeomRank(shp),
+          // 분할 키(defineTable)·layerKey 우선 — 동일 LINE끼리 idx 순서
+          idx: defineTableIdxForSort([
+            def.defineTable,
+            def.key,
+            def.table,
+            physicalTable,
+          ]),
+          dist: Number.isFinite(dist) ? dist : Number.POSITIVE_INFINITY,
+        });
+      } catch (e) {
+        // 한글명 remap 등으로 한 레이어 SQL이 깨져도 다른 레이어 클릭은 유지
+        console.warn(
+          '[getWtlNetworkAtPoint]',
+          key,
           physicalTable,
-        ]),
-        dist: Number.isFinite(dist) ? dist : Number.POSITIVE_INFINITY,
-      });
+          e instanceof Error ? e.message : e
+        );
+      }
     }
   }
 
