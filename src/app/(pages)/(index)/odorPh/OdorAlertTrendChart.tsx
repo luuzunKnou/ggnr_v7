@@ -13,6 +13,7 @@ import {
   Tooltip,
   Legend,
   type ChartData,
+  type ChartType,
   type ChartOptions,
   type TooltipModel,
 } from 'chart.js'
@@ -79,7 +80,7 @@ function ensureFanSpinStyle() {
 }
 
 function renderExternalTooltip(
-  context: { chart: ChartJS; tooltip: TooltipModel<'line'> },
+  context: { chart: ChartJS; tooltip: TooltipModel<ChartType> },
   points: TrendPoint[]
 ) {
   const { chart, tooltip } = context

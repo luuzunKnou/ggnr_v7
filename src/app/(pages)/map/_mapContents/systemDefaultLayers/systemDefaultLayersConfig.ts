@@ -1,3 +1,4 @@
+import type { Dispatch, SetStateAction } from "react";
 import { ensureRoadLedgerSummaryLayer } from "@/lib/mapServiceMenuLayers";
 import {
   RIVER_BASIC_PLAN_INDEX_DEFINE_TABLE,
@@ -17,7 +18,7 @@ import { BUILD_PUBLIC_LAND_WMS_LAYER_ID } from "../buildPublicLand/buildPublicLa
 
 export type SystemDefaultLayersKind = "road" | "river" | "build";
 
-type SetVisible = (updater: (prev: Set<string>) => Set<string>) => void;
+type SetVisible = Dispatch<SetStateAction<Set<string>>>;
 
 /** 기본 레이어 묶음이 있는 시스템만. UAV 등은 null → 버튼 없음 */
 export function resolveSystemDefaultLayersKind(

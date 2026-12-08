@@ -549,7 +549,7 @@ export function OdorIndexMiniMap({
           interaction.setActive(on);
         });
         olMap.getControls().forEach((control) => {
-          const el = control.element;
+          const el = (control as unknown as { element?: HTMLElement }).element;
           if (el) el.style.display = on ? '' : 'none';
         });
       };
