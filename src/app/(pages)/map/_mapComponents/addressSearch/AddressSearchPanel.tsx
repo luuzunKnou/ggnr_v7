@@ -436,9 +436,9 @@ export function AddressSearchPanel({
           className={
             isField
               ? compact
-                ? 'h-[20px] min-h-0 min-w-0 flex-1 border-0 !bg-transparent px-0.5 text-[11px] shadow-none focus-visible:border-0 focus-visible:ring-0 dark:!bg-transparent'
-                : 'h-7 min-h-7 min-w-0 flex-1 border-0 !bg-transparent px-0 text-[12px] shadow-none focus-visible:border-0 focus-visible:ring-0 dark:!bg-transparent'
-              : 'h-5 min-h-5 border-0 !bg-transparent px-0 text-[12px] shadow-none focus-visible:border-0 focus-visible:ring-0 dark:!bg-transparent'
+                ? 'h-[20px] min-h-0 min-w-0 flex-1 border-0 bg-transparent px-0.5 text-[11px] shadow-none outline-none focus:border-0 focus:outline-none focus:ring-0 focus-visible:border-0 focus-visible:outline-none focus-visible:ring-0'
+                : 'h-7 min-h-7 min-w-0 flex-1 border-0 bg-transparent px-0 text-[12px] shadow-none outline-none focus:border-0 focus:outline-none focus:ring-0 focus-visible:border-0 focus-visible:outline-none focus-visible:ring-0'
+              : 'h-5 min-h-5 border-0 bg-transparent px-0 text-[12px] shadow-none focus-visible:border-0 focus-visible:ring-0'
           }
         />
         {query.trim().length > 0 && (

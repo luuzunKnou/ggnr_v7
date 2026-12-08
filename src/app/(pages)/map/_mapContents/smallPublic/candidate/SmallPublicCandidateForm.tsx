@@ -4,7 +4,13 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Crosshair } from 'lucide-react'
 import { call } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { formatAddressStripSidoSigungu } from '@/lib/formatAddressStripAdmin'
+import { spfEmdNames, spfHasEmdRiCodes, spfParseEmdRiFromAddress, spfRiNamesOfEmd } from '@/lib/smallPublicEmdRiCode'
+import { sanitizeNumericInput } from '@/lib/usageDataAsFieldUtils'
 import { MapSideDetailScroll } from '../../../_mapComponents/MapSideDetailScroll'
+import { AddressSearchPanel } from '../../../_mapComponents/addressSearch/AddressSearchPanel'
+import type { VWorldAddressItem } from '../../../_mapComponents/addressSearch/vworldAddressSearch'
+import { useMapContext } from '../../../_mapComponents/MapContext'
 import {
   SMALL_PUBLIC_CANDIDATES,
   SMALL_PUBLIC_FAC_TYPES,
@@ -23,6 +29,7 @@ import {
 import { isSmallPublicLine, type SmallPublicFacility } from '../smallPublicMock'
 import { smallPublicActions } from '../smallPublicStore'
 import { SmallPublicAttrTable, SmallPublicCrudBar, SmallPublicPanelHeader } from '../smallPublicUi'
+import { useSmallPublicEmdRiCodes } from '../useSmallPublicEmdRiCodes'
 import { smallPublicCoordToDms, useSmallPublicMapPick } from '../useSmallPublicMapPick'
 
 /** 시점·종점을 선으로 잇는 유형 */
@@ -50,6 +57,18 @@ type Draft = {
 function draftCoords(d: Pick<Draft, 'start' | 'end' | 'type'>): SmallPublicFacility['coords'] {
   if (!d.start) return null
   return LINE_TYPES.has(d.type) && d.end ? [d.start, d.end] : d.start
+}
+
+/** 연장·폭·높이 — 숫자와 소수점만 */
+function isNumericAttr(attr: string): boolean {
+  return attr === 'length' || attr === 'width' || attr === 'height'
+}
+
+/** 주소검색 결과 → 주소 칸 (다른 부서 주소검색과 같은 표기) */
+function addressFromSearch(item: VWorldAddressItem): string {
+  const raw =
+    (item.jibunAddress ?? '').trim() || (item.roadAddress ?? '').trim() || (item.address ?? '').trim()
+  return formatAddressStripSidoSigungu(raw) || raw
 }
 
 function facilityToDraft(f: SmallPublicFacility): Draft {
@@ -121,6 +140,7 @@ export function SmallPublicCandidateForm({
   onDraftChange: (draft: { coords: SmallPublicFacility['coords']; type: SmallPublicFacType; picking: boolean }) => void
 }) {
   const editing = initial != null
+  const vworldApiKey = useMapContext()?.vworldApiKey ?? ''
   const [draft, setDraft] = useState<Draft>(() => (initial ? facilityToDraft(initial) : emptyDraft(initialType)))
   const [picking, setPicking] = useState<PickKind | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -129,6 +149,11 @@ export function SmallPublicCandidateForm({
   const [nextConsCode, setNextConsCode] = useState('')
   const isLine = LINE_TYPES.has(draft.type)
   const formFields = useMemo(() => spfFacFormFields(defineFields), [defineFields])
+  /** 읍면·리 코드표 — 읍면을 고르면 그 읍면의 리만 선택지로 */
+  const emdRi = useSmallPublicEmdRiCodes()
+  const hasEmdRiCodes = spfHasEmdRiCodes(emdRi)
+  const emdNames = useMemo(() => spfEmdNames(emdRi), [emdRi])
+  const riNames = useMemo(() => spfRiNamesOfEmd(emdRi, draft.emd), [emdRi, draft.emd])
   const mngNoDisplay = editing ? String(initial?.mngNo ?? '').trim() || '없음' : nextConsCode
 
   useSmallPublicMapPick(picking != null, (coord) => {
@@ -163,16 +188,102 @@ export function SmallPublicCandidateForm({
     }
   }, [editing, type])
 
-  const text = (key: DraftTextKey, opts?: { readOnly?: boolean; type?: string }) => (
-    <input
-      type={opts?.type ?? 'text'}
-      className={smallPublicFieldClass}
-      value={String(draft[key] ?? '')}
-      readOnly={opts?.readOnly}
-      disabled={opts?.readOnly}
-      onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))}
-    />
-  )
+  const text = (key: DraftTextKey, opts?: { readOnly?: boolean; type?: string }) => {
+    const numeric = isNumericAttr(key)
+    return (
+      <input
+        type={opts?.type ?? 'text'}
+        inputMode={numeric ? 'decimal' : undefined}
+        className={smallPublicFieldClass}
+        value={String(draft[key] ?? '')}
+        readOnly={opts?.readOnly}
+        disabled={opts?.readOnly}
+        onChange={(e) =>
+          setDraft((d) => ({ ...d, [key]: numeric ? sanitizeNumericInput(e.target.value) : e.target.value }))
+        }
+      />
+    )
+  }
+
+  /** 코드표에 없는 예전 값도 선택지에서 사라지지 않게 맨 앞에 둔다 */
+  const withCurrent = (names: string[], current: string): string[] =>
+    current && !names.includes(current) ? [current, ...names] : names
+
+  /** 읍면명 — 코드표 선택. 바꾸면 소속이 아닌 리는 비운다 */
+  const emdInput = (readOnly = false): ReactNode => {
+    if (!hasEmdRiCodes) return text('emd', { readOnly })
+    return (
+      <select
+        className={smallPublicFieldClass}
+        value={draft.emd}
+        disabled={readOnly}
+        onChange={(e) => {
+          const emd = e.target.value
+          const allowed = spfRiNamesOfEmd(emdRi, emd)
+          setDraft((d) => ({ ...d, emd, ri: allowed.includes(d.ri) ? d.ri : '' }))
+        }}
+      >
+        <option value="">선택</option>
+        {withCurrent(emdNames, draft.emd).map((n) => (
+          <option key={n} value={n}>
+            {n}
+          </option>
+        ))}
+      </select>
+    )
+  }
+
+  /** 리명 — 선택한 읍면 소속 리만 */
+  const riInput = (readOnly = false): ReactNode => {
+    if (!hasEmdRiCodes) return text('ri', { readOnly })
+    const noEmd = !draft.emd
+    return (
+      <select
+        className={smallPublicFieldClass}
+        value={draft.ri}
+        disabled={readOnly || (noEmd && !draft.ri)}
+        onChange={(e) => setDraft((d) => ({ ...d, ri: e.target.value }))}
+      >
+        <option value="">{noEmd ? '읍면을 먼저 선택' : '선택'}</option>
+        {withCurrent(riNames, draft.ri).map((n) => (
+          <option key={n} value={n}>
+            {n}
+          </option>
+        ))}
+      </select>
+    )
+  }
+
+  /** 주소 문장에 있는 읍면·리를 코드표 선택에 넣는다. 주소에 없으면 기존 선택을 그대로 둔다 */
+  const applyAddress = (address: string) => {
+    setDraft((d) => {
+      const hit = hasEmdRiCodes ? spfParseEmdRiFromAddress(emdRi, address) : null
+      if (!hit) return { ...d, address }
+      const ri = hit.ri ?? (spfRiNamesOfEmd(emdRi, hit.emd).includes(d.ri) ? d.ri : '')
+      return { ...d, address, emd: hit.emd, ri }
+    })
+  }
+
+  /** 주소 — 주소검색(지번·도로명). 읽기전용이면 값만 표시 */
+  const addressField = (readOnly: boolean): ReactNode =>
+    readOnly ? (
+      <input type="text" className={cn(smallPublicFieldClass, 'bg-muted/40 text-foreground/80')} value={draft.address} readOnly disabled />
+    ) : (
+      <AddressSearchPanel
+        vworldApiKey={vworldApiKey}
+        layout="field"
+        compact
+        fieldDropdown="match"
+        placeholder="주소 검색 (지번/도로명)"
+        initialQuery={draft.address}
+        onClear={() => setDraft((d) => ({ ...d, address: '' }))}
+        onQueryChange={(q) => applyAddress(q)}
+        onSelect={(item) => {
+          const a = addressFromSearch(item)
+          if (a) applyAddress(a)
+        }}
+      />
+    )
 
   const pickField = (kind: PickKind): ReactNode => {
     const coord = kind === 'start' ? draft.start : draft.end
@@ -276,6 +387,17 @@ export function SmallPublicCandidateForm({
       setError('시설명을 넣으세요.')
       return
     }
+    for (const [label, v] of [
+      ['연장(m)', draft.length],
+      ['폭(m)', draft.width],
+      ['높이(m)', draft.height],
+    ] as const) {
+      const t = v.trim()
+      if (t && !/^\d+(\.\d+)?$/.test(t)) {
+        setError(`${label}은(는) 숫자만 넣으세요.`)
+        return
+      }
+    }
     if (!start) {
       setError('위치를 지도에서 찍으세요.')
       return
@@ -378,15 +500,20 @@ export function SmallPublicCandidateForm({
       )
     }
     if (!attr) return <span className="text-[11px] text-muted-foreground">—</span>
+    if (attr === 'emd') return emdInput(readOnly)
+    if (attr === 'ri') return riInput(readOnly)
+    if (attr === 'address') return addressField(readOnly)
     const inputType = attr === 'riskDate' ? 'date' : 'text'
+    const numeric = isNumericAttr(attr)
     return (
       <input
         type={inputType}
+        inputMode={numeric ? 'decimal' : undefined}
         className={smallPublicFieldClass}
         value={draftValue(attr)}
         readOnly={readOnly}
         disabled={readOnly}
-        onChange={(e) => setDraftAttr(attr, e.target.value)}
+        onChange={(e) => setDraftAttr(attr, numeric ? sanitizeNumericInput(e.target.value) : e.target.value)}
       />
     )
   }
@@ -444,9 +571,9 @@ export function SmallPublicCandidateForm({
           </select>
         ),
       },
-      { key: 'emd', label: '읍면명', value: text('emd') },
-      { key: 'ri', label: '리명', value: text('ri') },
-      { key: 'address', label: '주소', value: text('address'), full: true },
+      { key: 'emd', label: '읍면명', value: emdInput() },
+      { key: 'ri', label: '리명', value: riInput() },
+      { key: 'address', label: '주소', value: addressField(false), full: true },
       { key: 'benefitArea', label: '수혜지역', value: text('benefitArea') },
       { key: 'riskDate', label: '위험시설지정일', value: text('riskDate', { type: 'date' }) },
       { key: 'length', label: '연장(m)', value: text('length') },

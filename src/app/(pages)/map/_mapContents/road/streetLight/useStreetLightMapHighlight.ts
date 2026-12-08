@@ -62,7 +62,8 @@ function findLayer(map: OlMap, key: string): VectorLayer<VectorSource> | null {
 
 function hitLabel(item: StreetLightListItem): string {
   const loc = item.location.trim() && item.location !== '-' ? item.location : '(위치 없음)';
-  return `[가로등] ${loc} · ${item.manageNo || item.id}`;
+  const src = item.sourceLabel?.trim() || '가로등';
+  return `[${src}] ${loc} · ${item.manageNo || item.id}`;
 }
 
 export function useStreetLightMapHighlight(

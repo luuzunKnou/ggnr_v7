@@ -53,6 +53,8 @@ type Props = {
   embedded?: boolean
   /** 보고서 대상·점검을 불러오는 중 */
   loading?: boolean
+  /** false면 수정·삭제·시설추가 숨김 (연도=SHP 점검일 기준 목록) */
+  canManage?: boolean
 }
 
 /** 점검 대상 목록 한 페이지 건수 */
@@ -83,6 +85,7 @@ export function SmallPublicInspectionReportDetailPanel({
   onClose,
   embedded = false,
   loading = false,
+  canManage = true,
 }: Props) {
   const [tab, setTab] = useState<DetailTab>('targets')
   const [type, setType] = useState<SmallPublicFacType | ''>('')
@@ -247,7 +250,18 @@ export function SmallPublicInspectionReportDetailPanel({
               />
             </div>
           </div>
-          <SmallPublicCrudBar onEdit={onEdit} onDelete={onDelete} />
+          {canManage ? (
+            <SmallPublicCrudBar
+              onEdit={onEdit}
+              onDelete={onDelete}
+              deleteDisabled={inspectedCount > 0}
+              leading={
+                inspectedCount > 0 ? (
+                  <span className="text-[11px] text-muted-foreground">점검 기록이 있어 삭제할 수 없습니다</span>
+                ) : undefined
+              }
+            />
+          ) : null}
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -260,13 +274,15 @@ export function SmallPublicInspectionReportDetailPanel({
                   value={keyword}
                   onChange={(e) => setKeyword(e.target.value)}
                   placeholder="시설명·관리번호·읍면·리명"
-                  className="h-7 w-full rounded-md border border-border bg-background pl-7 pr-2 text-[12px] outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
+                  className="h-7 w-full rounded-md border border-border bg-background pl-7 pr-2 text-[12px] outline-none placeholder:text-muted-foreground focus:border-primary/50 focus:ring-1 focus:ring-primary/25"
                 />
               </div>
-              <LayerRowPanelButton onClick={onAddFacility}>
-                <Plus className="h-3 w-3 shrink-0" aria-hidden />
-                시설 추가
-              </LayerRowPanelButton>
+              {canManage ? (
+                <LayerRowPanelButton onClick={onAddFacility}>
+                  <Plus className="h-3 w-3 shrink-0" aria-hidden />
+                  시설 추가
+                </LayerRowPanelButton>
+              ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               <select

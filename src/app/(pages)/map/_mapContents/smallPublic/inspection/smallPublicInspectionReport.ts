@@ -1,7 +1,7 @@
 // TODO: 보안서약 일시 비활성화 — 이후 확인 후 주석 해제 필요 (레이어 SHP/엑셀 권한·tableName 연동)
 // import { writeExcelWorkbookWithPledge } from '@/app/(pages)/_components/securityPledge/excelPledgeGate'
 import type { SmallPublicCandidate, SmallPublicFacType } from '../smallPublicConfig'
-import { applyThinBorders } from '../smallPublicExcelStyle'
+import { applyThinBorders, fitSheetColumns } from '../smallPublicExcelStyle'
 import { downloadHwpx, type HwpxBlock } from '../smallPublicHwpx'
 import type { SmallPublicFacility, SmallPublicInspection } from '../smallPublicMock'
 
@@ -245,6 +245,7 @@ export async function exportSmallPublicReportExcel(
   const add = (rows: Record<string, unknown>[], name: string) => {
     const ws = XLSX.utils.json_to_sheet(rows)
     applyThinBorders(ws, XLSX.utils)
+    fitSheetColumns(ws, XLSX.utils)
     XLSX.utils.book_append_sheet(wb, ws, name)
   }
   const list = rowsAll.map((r, k) => ({

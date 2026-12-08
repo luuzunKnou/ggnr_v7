@@ -292,7 +292,7 @@ export function PlanBands({ bands, active }: { bands: { label: string; score: nu
 
 /** 분석 화면 입력칸 */
 export const planFieldClass =
-  'h-7 w-full min-w-0 rounded border border-border bg-background px-2 text-[12px] font-normal outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:bg-muted/50 disabled:text-foreground/80'
+  'h-7 w-full min-w-0 rounded border border-border bg-background px-2 text-[12px] font-normal outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/25 disabled:bg-muted/50 disabled:text-foreground/80'
 
 /** 빈칸 = null 인 숫자 입력 */
 export function PlanNumInput({

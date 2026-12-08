@@ -1,0 +1,19 @@
+<layer>
+  <name>spf_village</name>
+  <id>LayerInfoImpl-60bb683b:1a210a4aecd:-7c3e</id>
+  <type>VECTOR</type>
+  <defaultStyle>
+    <id>StyleInfoImpl-60bb683b:1a210a4aecd:-7c3d</id>
+  </defaultStyle>
+  <resource class="featureType">
+    <id>FeatureTypeInfoImpl-60bb683b:1a210a4aecd:-7c3f</id>
+  </resource>
+  <queryable>true</queryable>
+  <opaque>false</opaque>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-12-02 00:58:03.856 UTC</dateCreated>
+  <dateModified>2026-12-02 00:58:04.316 UTC</dateModified>
+</layer>

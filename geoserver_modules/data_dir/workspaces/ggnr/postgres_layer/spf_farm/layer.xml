@@ -1,0 +1,19 @@
+<layer>
+  <name>spf_farm</name>
+  <id>LayerInfoImpl-60bb683b:1a210a4aecd:-7c41</id>
+  <type>VECTOR</type>
+  <defaultStyle>
+    <id>StyleInfoImpl-60bb683b:1a210a4aecd:-7c40</id>
+  </defaultStyle>
+  <resource class="featureType">
+    <id>FeatureTypeInfoImpl-60bb683b:1a210a4aecd:-7c42</id>
+  </resource>
+  <queryable>true</queryable>
+  <opaque>false</opaque>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-12-02 00:57:57.841 UTC</dateCreated>
+  <dateModified>2026-12-02 00:58:01.559 UTC</dateModified>
+</layer>

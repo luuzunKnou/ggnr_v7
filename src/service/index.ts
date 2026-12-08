@@ -47,6 +47,7 @@ import * as roadFrontageMarkerService from './roadFrontageMarkerService';
 import * as radiationShelterService from './radiationShelterService';
 import * as securityLightService from './securityLightService';
 import * as streetLightService from './streetLightService';
+import * as panelBoxService from './panelBoxService';
 import * as waterPlaySignService from './waterPlaySignService';
 import * as riverUseLedgerService from './riverUseLedgerService';
 import * as usageDataAsService from './usageDataAsService';
@@ -111,6 +112,7 @@ import * as odorSensorService from './odorSensorService';
 import * as realTransactionPriceService from './realTransactionPriceService';
 import * as smallPublicService from './smallPublicService';
 import * as smallPublicPlanService from './smallPublicPlanService';
+import * as smallPublicSyncService from './smallPublicSyncService';
 import * as dataRequestService from './dataRequestService';
 import * as layerDownloadAuthService from './layerDownloadAuthService';
 import * as systemFeedbackService from './systemFeedbackService';
@@ -165,6 +167,7 @@ export {
   radiationShelterService,
   securityLightService,
   streetLightService,
+  panelBoxService,
   waterPlaySignService,
   riverUseLedgerService,
   usageDataAsService,
@@ -226,6 +229,7 @@ export {
   realTransactionPriceService,
   smallPublicService,
   smallPublicPlanService,
+  smallPublicSyncService,
   dataRequestService,
   layerDownloadAuthService,
   systemFeedbackService,

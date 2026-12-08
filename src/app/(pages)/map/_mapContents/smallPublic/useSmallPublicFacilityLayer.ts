@@ -170,12 +170,6 @@ export function useSmallPublicFacilityLayer(params: {
         const highlight = new Feature({ geometry: geom.clone() })
         if (geom.getType() === 'Point') highlight.set('isRadarPoint', true)
         selectionSource.addFeature(highlight)
-        // 선(세천·농로 등)은 선 펄스에 더해, 중간 지점에 점과 같은 레이더를 띄운다
-        if (geom instanceof LineString && geom.getLength() > 0) {
-          const radar = new Feature({ geometry: new Point(geom.getCoordinateAt(0.5)) })
-          radar.set('isRadarPoint', true)
-          selectionSource.addFeature(radar)
-        }
       }
       return feature
     }

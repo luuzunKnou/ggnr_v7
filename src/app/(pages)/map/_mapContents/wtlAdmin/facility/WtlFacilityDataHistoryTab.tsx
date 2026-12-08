@@ -43,6 +43,7 @@ type HistoryRow = {
   keyField: string
   keyValue: string
   workType: string
+  contents?: string
   canDetail: boolean
   canRevertAll?: boolean
   details?: DetailAttr[]
@@ -64,6 +65,27 @@ type Props = {
   serEng?: string
   /** 되돌리기 성공 후 상세·목록 갱신 */
   onReverted?: () => void
+  /** 추가 키 후보(예: 시설명|점검년도 누적키). row에서 뽑은 값과 합친다 */
+  extraKeyValues?: string[]
+  /**
+   * true면 상세를 중첩 Dialog 대신 목록 아래 인라인으로 연다.
+   * (이미 Dialog 안에 넣을 때 중첩 모달이 안 보이는 경우)
+   */
+  detailInline?: boolean
+  /**
+   * true면 속성·변경전·변경후를 목록과 같은 한 줄에 펼친다.
+   * (후보지 변경이력 모달용)
+   */
+  flatRows?: boolean
+}
+
+type FlatLine = {
+  key: string
+  hist: HistoryRow
+  attr: string
+  before: string
+  after: string
+  isCompare: boolean
 }
 
 const PAGE_SIZE = 30
@@ -116,9 +138,13 @@ export function WtlFacilityDataHistoryTab({
   fields,
   serEng = DEFAULT_SER_ENG,
   onReverted,
+  extraKeyValues,
+  detailInline = false,
+  flatRows = false,
 }: Props) {
   const canWrite = useSerWriteAccess(serEng)
   const [rows, setRows] = useState<HistoryRow[]>([])
+  const [flatLines, setFlatLines] = useState<FlatLine[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -135,11 +161,16 @@ export function WtlFacilityDataHistoryTab({
     [row.tableName, row.fieldsTable]
   )
 
-  const keyValues = useMemo(() => collectKeyValues(row, fields), [row, fields])
+  const keyValues = useMemo(() => {
+    const base = collectKeyValues(row, fields)
+    const extra = (extraKeyValues ?? []).map((v) => String(v ?? '').trim()).filter(Boolean)
+    return [...new Set([...base, ...extra])]
+  }, [row, fields, extraKeyValues])
 
   const loadList = useCallback(async () => {
     if (!tableName || keyValues.length === 0) {
       setRows([])
+      setFlatLines([])
       setTotal(0)
       setError(null)
       return
@@ -161,20 +192,93 @@ export function WtlFacilityDataHistoryTab({
       const data = res?.data ?? res
       if (!data?.success) {
         setRows([])
+        setFlatLines([])
         setTotal(0)
         setError(String(data?.error ?? '이력을 불러오지 못했습니다.'))
         return
       }
-      setRows((data.data as HistoryRow[]) ?? [])
+      const list = (data.data as HistoryRow[]) ?? []
+      setRows(list)
       setTotal(Number(data.total ?? 0))
+
+      if (flatRows) {
+        const withDetail = await Promise.all(
+          list.map(async (item) => {
+            if (!item.canDetail) {
+              return { ...item, details: [] as DetailAttr[] }
+            }
+            try {
+              const dRes = await call('', 'POST', {
+                service: 'dataHistoryService',
+                action: 'getDataHistoryDetail',
+                params: { id: item.id },
+              })
+              const dData = dRes?.data ?? dRes
+              const details =
+                dData?.success && Array.isArray(dData?.data?.details)
+                  ? (dData.data.details as DetailAttr[])
+                  : []
+              return { ...item, details }
+            } catch {
+              return { ...item, details: [] as DetailAttr[] }
+            }
+          })
+        )
+        const shortenHistVal = (raw: string, attrName: string) => {
+          const s = cellText(raw)
+          if (s === '—') return s
+          const isGeom =
+            /geom/i.test(attrName) ||
+            s.startsWith('{') ||
+            s.includes('"type":"Multi') ||
+            s.includes('"type":"Line') ||
+            s.includes('"coordinates"')
+          if (isGeom) return '도형 변경'
+          if (s.length > 80) return `${s.slice(0, 80)}…`
+          return s
+        }
+        const lines: FlatLine[] = []
+        for (const h of withDetail) {
+          const isCompare = h.workType === '수정' || h.workType === '되돌리기'
+          const details = h.details ?? []
+          if (details.length === 0) {
+            const summary = String(h.contents ?? '').trim()
+            lines.push({
+              key: `${h.id}-empty`,
+              hist: h,
+              attr: summary || (String(h.category ?? '').includes('SHP') ? 'SHP 반영' : '—'),
+              before: '—',
+              after: summary || '—',
+              isCompare,
+            })
+            continue
+          }
+          details.forEach((d, i) => {
+            const attr = cellText(d.name)
+            const afterRaw = isCompare ? cellText(d.after) : cellText(d.value ?? d.after)
+            lines.push({
+              key: `${h.id}-${d.ddKey ?? d.colName ?? d.name}-${i}`,
+              hist: h,
+              attr,
+              before: isCompare ? shortenHistVal(cellText(d.before), attr) : '—',
+              after: shortenHistVal(afterRaw, attr),
+              isCompare,
+            })
+          })
+        }
+        setFlatLines(lines)
+      } else {
+        setFlatLines([])
+      }
     } catch (e: unknown) {
       setRows([])
+      setFlatLines([])
       setTotal(0)
       setError(e instanceof Error ? e.message : String(e))
     } finally {
       setLoading(false)
     }
-  }, [tableName, keyValues])
+  }, [tableName, keyValues, flatRows])
 
   useEffect(() => {
     setDetailRow(null)
@@ -257,16 +361,165 @@ export function WtlFacilityDataHistoryTab({
     )
   }
 
-  const histColCount = canWrite ? 4 : 3
+  if (flatRows) {
+    const flatColCount = 6
+    return (
+      <div className="flex h-full min-h-0 flex-col overflow-hidden">
+        <div className="standard-list-scroll min-h-0 flex-1">
+          <table className="standard-detail-tab-table">
+            <colgroup>
+              <col style={{ width: '9rem' }} />
+              <col style={{ width: '6.5rem' }} />
+              <col style={{ width: '5.5rem' }} />
+              <col style={{ width: '7rem' }} />
+              <col />
+              <col />
+            </colgroup>
+            <thead className="standard-detail-table-thead">
+              <tr>
+                <th className="standard-detail-table-th standard-table-th-left">일자</th>
+                <th className="standard-detail-table-th standard-table-th-left">사용자</th>
+                <th className="standard-detail-table-th standard-table-th-left whitespace-nowrap">
+                  작업
+                </th>
+                <th className="standard-detail-table-th standard-table-th-left">속성</th>
+                <th className="standard-detail-table-th standard-table-th-left">변경 전</th>
+                <th className="standard-detail-table-th standard-table-th-left">변경 후</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                Array.from({ length: 12 }, (_, ri) => (
+                  <tr key={`sk-flat-${ri}`} className="pointer-events-none" aria-hidden>
+                    {Array.from({ length: flatColCount }, (_, ci) => (
+                      <td key={`sk-flat-${ri}-${ci}`} className="standard-detail-tab-td">
+                        <div className="h-3 w-[70%] animate-pulse rounded bg-muted" />
+                      </td>
+                    ))}
+                  </tr>
+                ))
+              ) : error ? (
+                <tr>
+                  <td colSpan={flatColCount} className="standard-table-empty text-destructive">
+                    {error}
+                  </td>
+                </tr>
+              ) : flatLines.length === 0 ? (
+                <tr>
+                  <td colSpan={flatColCount} className="standard-table-empty">
+                    이 데이터의 이력이 없습니다.
+                  </td>
+                </tr>
+              ) : (
+                flatLines.map((line) => {
+                  const r = line.hist
+                  const userLabel =
+                    [r.userName, r.userId].filter((s) => String(s ?? '').trim()).join(' / ') || '—'
+                  const src = String(r.category ?? '').trim()
+                  const workLabel =
+                    src && (src.includes('SHP') || src.includes('Excel') || src.includes('엑셀'))
+                      ? `${cellText(r.workType)} · ${src.replace(/\s*업로드$/, '')}`
+                      : cellText(r.workType)
+                  return (
+                    <tr key={line.key} className="standard-list-row">
+                      <td className="standard-detail-tab-td whitespace-nowrap" title={r.date}>
+                        {cellText(r.date)}
+                      </td>
+                      <td className="standard-detail-tab-td" title={userLabel}>
+                        {userLabel}
+                      </td>
+                      <td className="standard-detail-tab-td whitespace-nowrap" title={workLabel}>
+                        {workLabel}
+                      </td>
+                      <td className="standard-detail-tab-td" title={line.attr}>
+                        {line.attr}
+                      </td>
+                      <td className="standard-detail-tab-td break-all" title={line.before}>
+                        {line.isCompare ? line.before : '—'}
+                      </td>
+                      <td className="standard-detail-tab-td break-all" title={line.after}>
+                        {line.after}
+                      </td>
+                    </tr>
+                  )
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+        <div className="standard-list-footer">
+          {loading
+            ? '조회 중…'
+            : `총 ${total}건 이력 · ${flatLines.length}개 항목${total > rows.length ? ` (최근 ${rows.length}건 이력)` : ''}`}
+        </div>
+      </div>
+    )
+  }
+
+  const histColCount = canWrite ? 5 : 4
+
+  const detailBody = (
+    <>
+      {detailLoading ? (
+        <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> 불러오는 중…
+        </div>
+      ) : !(detailRow?.details?.length) ? (
+        <p className="py-6 text-center text-xs text-muted-foreground">변경된 속성이 없습니다.</p>
+      ) : (
+        <div className="overflow-hidden rounded border border-border">
+          <table className="w-full text-xs">
+            <thead className="standard-detail-table-thead">
+              <tr>
+                <th className="standard-detail-table-th standard-table-th-left">속성</th>
+                {isCompare ? (
+                  <>
+                    <th className="standard-detail-table-th standard-table-th-left">변경 전</th>
+                    <th className="standard-detail-table-th standard-table-th-left">변경 후</th>
+                  </>
+                ) : (
+                  <th className="standard-detail-table-th standard-table-th-left">값</th>
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {detailRow!.details!.map((d, i) => (
+                <tr key={`${d.name}-${i}`} className="border-t border-border">
+                  <td className="px-2 py-1.5 align-top text-muted-foreground" title={d.name}>
+                    {cellText(d.name)}
+                  </td>
+                  {isCompare ? (
+                    <>
+                      <td className="break-all px-2 py-1.5 align-top" title={d.before}>
+                        {cellText(d.before)}
+                      </td>
+                      <td className="break-all px-2 py-1.5 align-top" title={d.after}>
+                        {cellText(d.after)}
+                      </td>
+                    </>
+                  ) : (
+                    <td className="break-all px-2 py-1.5 align-top" title={d.value ?? d.after}>
+                      {cellText(d.value ?? d.after)}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  )
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
-      <div className="standard-list-scroll">
+      <div className="standard-list-scroll min-h-0 flex-1">
         <table className="standard-detail-tab-table">
           <colgroup>
             <col style={{ width: '9.5rem' }} />
+            <col style={{ width: '7rem' }} />
+            <col style={{ width: '4.5rem' }} />
             <col />
-            <col style={{ width: '5.5rem' }} />
             {canWrite ? <col style={{ width: '5rem' }} /> : null}
           </colgroup>
           <thead className="standard-detail-table-thead">
@@ -283,6 +536,9 @@ export function WtlFacilityDataHistoryTab({
               >
                 작업
               </th>
+              <th className="standard-detail-table-th standard-table-th-left" title="변경내용">
+                변경내용
+              </th>
               {canWrite ? (
                 <th
                   className="standard-detail-table-th text-center max-w-none whitespace-nowrap"
@@ -296,24 +552,13 @@ export function WtlFacilityDataHistoryTab({
           <tbody>
             {loading ? (
               Array.from({ length: 5 }, (_, ri) => (
-                <tr
-                  key={`sk-hist-${ri}`}
-                  className="pointer-events-none"
-                  aria-hidden
-                >
+                <tr key={`sk-hist-${ri}`} className="pointer-events-none" aria-hidden>
                   {Array.from({ length: histColCount }, (_, ci) => (
-                    <td
-                      key={`sk-hist-${ri}-${ci}`}
-                      className="standard-detail-tab-td"
-                    >
+                    <td key={`sk-hist-${ri}-${ci}`} className="standard-detail-tab-td">
                       <div
                         className={cn(
                           'h-3 animate-pulse rounded bg-muted',
-                          ci === 0
-                            ? 'w-[72%]'
-                            : ci === 1
-                              ? 'w-[88%]'
-                              : 'w-[60%]'
+                          ci === 0 ? 'w-[72%]' : ci === 1 ? 'w-[88%]' : 'w-[60%]'
                         )}
                       />
                     </td>
@@ -335,18 +580,19 @@ export function WtlFacilityDataHistoryTab({
             ) : (
               rows.map((r) => {
                 const userLabel =
-                  [r.userName, r.userId].filter((s) => String(s ?? '').trim()).join(' / ') ||
-                  '—'
+                  [r.userName, r.userId].filter((s) => String(s ?? '').trim()).join(' / ') || '—'
                 const showRevert = canWrite && canShowRevert(r)
+                const summary = String(r.contents ?? '').trim()
                 const revertEnabled = showRevert && canExecuteRevert(r)
                 return (
                   <tr
                     key={r.id}
                     className={cn(
                       'standard-list-row',
-                      r.canDetail && 'cursor-pointer'
+                      r.canDetail && 'cursor-pointer',
+                      detailInline && detailRow?.id === r.id && 'bg-muted/50'
                     )}
-                    title={r.canDetail ? '상세보기' : undefined}
+                    title={r.canDetail ? '상세보기(변경 전·후)' : undefined}
                     onClick={() => {
                       if (r.canDetail) void openDetail(r)
                     }}
@@ -362,6 +608,11 @@ export function WtlFacilityDataHistoryTab({
                       title={r.workType}
                     >
                       {cellText(r.workType)}
+                    </td>
+                    <td className="standard-detail-tab-td" title={summary || undefined}>
+                      <span className="line-clamp-2 break-all text-[11px] text-muted-foreground">
+                        {summary || (r.canDetail ? '행을 눌러 변경 항목 보기' : '—')}
+                      </span>
                     </td>
                     {canWrite ? (
                       <td className="standard-detail-tab-td max-w-none text-center">
@@ -403,110 +654,59 @@ export function WtlFacilityDataHistoryTab({
         {loading ? '조회 중…' : `총 ${total}건${total > rows.length ? ` (최근 ${rows.length}건)` : ''}`}
       </div>
 
-      <Dialog open={!!detailRow} onOpenChange={(open) => !open && setDetailRow(null)}>
-        <DialogContent className="flex max-h-[80vh] flex-col gap-2 overflow-hidden sm:max-w-2xl">
-          <DialogHeader className="shrink-0">
-            <DialogTitle className="text-base">데이터 이력 상세</DialogTitle>
-            {detailRow ? (
-              <p className="wrap-break-word text-xs text-muted-foreground">
-                {cellText(detailRow.date)} · {cellText(detailRow.workType)} ·{' '}
-                {cellText(detailRow.category)} · {cellText(detailRow.keyField)} |{' '}
-                {cellText(detailRow.keyValue)}
-              </p>
-            ) : null}
-            {canWrite &&
-            detailRow &&
-            canExecuteRevert(detailRow) &&
-            (detailRow.canRevertAll ||
-              (detailRow.details ?? []).some((d) => d.canRevert && d.ddKey)) ? (
-              <div className="flex justify-end pt-1">
-                <button
-                  type="button"
-                  className="standard-detail-hdr-btn"
-                  title="전체 되돌리기"
-                  disabled={actionLoading || detailLoading}
-                  onClick={() => void handleRevertRow(detailRow)}
-                >
-                  <Undo2 className="h-3 w-3" aria-hidden />
-                  전체 되돌리기
-                </button>
-              </div>
-            ) : null}
-          </DialogHeader>
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            {detailLoading ? (
-              <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> 불러오는 중…
-              </div>
-            ) : !(detailRow?.details?.length) ? (
-              <p className="py-6 text-center text-xs text-muted-foreground">
-                변경된 속성이 없습니다.
-              </p>
-            ) : (
-              <div className="overflow-hidden rounded border border-border">
-                <table className="w-full text-xs">
-                  <thead className="standard-detail-table-thead">
-                    <tr>
-                      <th className="standard-detail-table-th standard-table-th-left">
-                        속성
-                      </th>
-                      {isCompare ? (
-                        <>
-                          <th className="standard-detail-table-th standard-table-th-left">
-                            변경 전
-                          </th>
-                          <th className="standard-detail-table-th standard-table-th-left">
-                            변경 후
-                          </th>
-                        </>
-                      ) : (
-                        <th className="standard-detail-table-th standard-table-th-left">
-                          값
-                        </th>
-                      )}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {detailRow!.details!.map((d, i) => (
-                      <tr key={`${d.name}-${i}`} className="border-t border-border">
-                        <td
-                          className="px-2 py-1.5 align-top text-muted-foreground"
-                          title={d.name}
-                        >
-                          {cellText(d.name)}
-                        </td>
-                        {isCompare ? (
-                          <>
-                            <td
-                              className="break-all px-2 py-1.5 align-top"
-                              title={d.before}
-                            >
-                              {cellText(d.before)}
-                            </td>
-                            <td
-                              className="break-all px-2 py-1.5 align-top"
-                              title={d.after}
-                            >
-                              {cellText(d.after)}
-                            </td>
-                          </>
-                        ) : (
-                          <td
-                            className="break-all px-2 py-1.5 align-top"
-                            title={d.value ?? d.after}
-                          >
-                            {cellText(d.value ?? d.after)}
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+      {detailInline && detailRow ? (
+        <div className="shrink-0 border-t border-border px-2 py-2">
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <p className="min-w-0 flex-1 truncate text-xs font-semibold text-foreground">
+              변경 상세 · {cellText(detailRow.date)} · {cellText(detailRow.workType)}
+            </p>
+            <button
+              type="button"
+              className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground"
+              onClick={() => setDetailRow(null)}
+            >
+              닫기
+            </button>
           </div>
-        </DialogContent>
-      </Dialog>
+          <div className="max-h-[40vh] overflow-y-auto">{detailBody}</div>
+        </div>
+      ) : null}
+
+      {!detailInline ? (
+        <Dialog open={!!detailRow} onOpenChange={(open) => !open && setDetailRow(null)}>
+          <DialogContent className="flex max-h-[80vh] flex-col gap-2 overflow-hidden sm:max-w-2xl">
+            <DialogHeader className="shrink-0">
+              <DialogTitle className="text-base">데이터 이력 상세</DialogTitle>
+              {detailRow ? (
+                <p className="break-words text-xs text-muted-foreground">
+                  {cellText(detailRow.date)} · {cellText(detailRow.workType)} ·{' '}
+                  {cellText(detailRow.category)} · {cellText(detailRow.keyField)} |{' '}
+                  {cellText(detailRow.keyValue)}
+                </p>
+              ) : null}
+              {canWrite &&
+              detailRow &&
+              canExecuteRevert(detailRow) &&
+              (detailRow.canRevertAll ||
+                (detailRow.details ?? []).some((d) => d.canRevert && d.ddKey)) ? (
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    className="standard-detail-hdr-btn"
+                    title="전체 되돌리기"
+                    disabled={actionLoading || detailLoading}
+                    onClick={() => void handleRevertRow(detailRow)}
+                  >
+                    <Undo2 className="h-3 w-3" aria-hidden />
+                    전체 되돌리기
+                  </button>
+                </div>
+              ) : null}
+            </DialogHeader>
+            <div className="min-h-0 flex-1 overflow-y-auto">{detailBody}</div>
+          </DialogContent>
+        </Dialog>
+      ) : null}
     </div>
   )
 }

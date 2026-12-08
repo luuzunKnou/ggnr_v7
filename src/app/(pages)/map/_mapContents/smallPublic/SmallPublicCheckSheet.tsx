@@ -177,7 +177,7 @@ export function SmallPublicCheckSheet({
                         value={v ? String(v.score) : ''}
                         onChange={(e) => setScore(it.key, e.target.value)}
                         className={cn(
-                          'h-6 w-full rounded border bg-background px-1 text-center text-[11px] outline-none focus:border-primary focus:ring-1 focus:ring-primary/25',
+                          'h-6 w-full rounded border bg-background px-1 text-center text-[11px] outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/25',
                           invalid ? 'border-destructive' : 'border-border'
                         )}
                         aria-label={`${no}번 점수`}

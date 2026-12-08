@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpDown, Download, Eye, FileText, Loader2, Pencil, Save, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, Download, FileText, Loader2, Pencil, Save, Trash2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { smallPublicBtnDanger, smallPublicBtnGhost, smallPublicBtnPrimary } from './smallPublicConfig'
 import {
@@ -658,7 +658,7 @@ export function SmallPublicFileRow({
   file: SmallPublicFileRef
   /** 전체 미리보기 화면 */
   onPreview: () => void
-  /** 있으면 이름 클릭은 선택만(아래 인라인 미리보기 전환), 미리보기는 눈 아이콘 */
+  /** 있으면 이름 클릭은 선택만(아래 인라인 미리보기 전환). 눈 아이콘은 없음 */
   onSelect?: () => void
   onDownload: () => void
   onRemove?: () => void
@@ -686,20 +686,6 @@ export function SmallPublicFileRow({
         {label}
       </button>
       {!file.url ? <span className="shrink-0 text-[10px] text-muted-foreground">예시</span> : null}
-      {selectMode ? (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation()
-            onPreview()
-          }}
-          className="shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-          title="미리보기"
-          aria-label="미리보기"
-        >
-          <Eye className="h-3.5 w-3.5" />
-        </button>
-      ) : null}
       <button
         type="button"
         onClick={(e) => {
@@ -1024,6 +1010,8 @@ export function SmallPublicCrudBar({
   onEdit,
   onDelete,
   saveDisabled,
+  deleteDisabled,
+  deleteLabel = '삭제',
   leading,
   trailing,
   className,
@@ -1034,6 +1022,8 @@ export function SmallPublicCrudBar({
   onEdit?: () => void
   onDelete?: () => void
   saveDisabled?: boolean
+  deleteDisabled?: boolean
+  deleteLabel?: string
   /** 왼쪽 안내 문구 등 */
   leading?: ReactNode
   /** 저장·수정·삭제 앞(보고서 등) */
@@ -1070,9 +1060,15 @@ export function SmallPublicCrudBar({
           </button>
         ) : null}
         {onDelete ? (
-          <button type="button" className={smallPublicBtnDanger} onClick={onDelete}>
+          <button
+            type="button"
+            className={smallPublicBtnDanger}
+            disabled={deleteDisabled}
+            title={deleteDisabled ? '점검 기록이 있어 삭제할 수 없습니다' : undefined}
+            onClick={onDelete}
+          >
             <Trash2 className="h-3 w-3" />
-            삭제
+            {deleteLabel}
           </button>
         ) : null}
       </div>

@@ -1,0 +1,318 @@
+[
+  {
+    "define_code_name": "4793025021",
+    "define_code_kor_name": "읍내리"
+  },
+  {
+    "define_code_name": "4793025022",
+    "define_code_kor_name": "읍남리"
+  },
+  {
+    "define_code_name": "4793025023",
+    "define_code_kor_name": "연지리"
+  },
+  {
+    "define_code_name": "4793025024",
+    "define_code_kor_name": "온양리"
+  },
+  {
+    "define_code_name": "4793025025",
+    "define_code_kor_name": "명도리"
+  },
+  {
+    "define_code_name": "4793025026",
+    "define_code_kor_name": "고성리"
+  },
+  {
+    "define_code_name": "4793025027",
+    "define_code_kor_name": "정림리"
+  },
+  {
+    "define_code_name": "4793025028",
+    "define_code_kor_name": "신림리"
+  },
+  {
+    "define_code_name": "4793025029",
+    "define_code_kor_name": "대흥리"
+  },
+  {
+    "define_code_name": "4793025030",
+    "define_code_kor_name": "호월리"
+  },
+  {
+    "define_code_name": "4793025321",
+    "define_code_kor_name": "평해리"
+  },
+  {
+    "define_code_name": "4793025322",
+    "define_code_kor_name": "학곡리"
+  },
+  {
+    "define_code_name": "4793025323",
+    "define_code_kor_name": "삼달리"
+  },
+  {
+    "define_code_name": "4793025324",
+    "define_code_kor_name": "오곡리"
+  },
+  {
+    "define_code_name": "4793025325",
+    "define_code_kor_name": "월송리"
+  },
+  {
+    "define_code_name": "4793025326",
+    "define_code_kor_name": "직산리"
+  },
+  {
+    "define_code_name": "4793025327",
+    "define_code_kor_name": "거일리"
+  },
+  {
+    "define_code_name": "4793031021",
+    "define_code_kor_name": "부구리"
+  },
+  {
+    "define_code_name": "4793031022",
+    "define_code_kor_name": "나곡리"
+  },
+  {
+    "define_code_name": "4793031023",
+    "define_code_kor_name": "검성리"
+  },
+  {
+    "define_code_name": "4793031024",
+    "define_code_kor_name": "주인리"
+  },
+  {
+    "define_code_name": "4793031025",
+    "define_code_kor_name": "덕구리"
+  },
+  {
+    "define_code_name": "4793031026",
+    "define_code_kor_name": "상당리"
+  },
+  {
+    "define_code_name": "4793031027",
+    "define_code_kor_name": "두천리"
+  },
+  {
+    "define_code_name": "4793031028",
+    "define_code_kor_name": "하당리"
+  },
+  {
+    "define_code_name": "4793031029",
+    "define_code_kor_name": "사계리"
+  },
+  {
+    "define_code_name": "4793031030",
+    "define_code_kor_name": "소곡리"
+  },
+  {
+    "define_code_name": "4793031031",
+    "define_code_kor_name": "고목리"
+  },
+  {
+    "define_code_name": "4793031032",
+    "define_code_kor_name": "신화리"
+  },
+  {
+    "define_code_name": "4793033021",
+    "define_code_kor_name": "노음리"
+  },
+  {
+    "define_code_name": "4793033022",
+    "define_code_kor_name": "수산리"
+  },
+  {
+    "define_code_name": "4793033023",
+    "define_code_kor_name": "행곡리"
+  },
+  {
+    "define_code_name": "4793033024",
+    "define_code_kor_name": "수곡리"
+  },
+  {
+    "define_code_name": "4793033025",
+    "define_code_kor_name": "구산리"
+  },
+  {
+    "define_code_name": "4793033026",
+    "define_code_kor_name": "진복리"
+  },
+  {
+    "define_code_name": "4793033027",
+    "define_code_kor_name": "산포리"
+  },
+  {
+    "define_code_name": "4793035021",
+    "define_code_kor_name": "척산리"
+  },
+  {
+    "define_code_name": "4793035022",
+    "define_code_kor_name": "기성리"
+  },
+  {
+    "define_code_name": "4793035023",
+    "define_code_kor_name": "사동리"
+  },
+  {
+    "define_code_name": "4793035024",
+    "define_code_kor_name": "망양리"
+  },
+  {
+    "define_code_name": "4793035025",
+    "define_code_kor_name": "삼산리"
+  },
+  {
+    "define_code_name": "4793035026",
+    "define_code_kor_name": "방율리"
+  },
+  {
+    "define_code_name": "4793035027",
+    "define_code_kor_name": "이평리"
+  },
+  {
+    "define_code_name": "4793035028",
+    "define_code_kor_name": "다천리"
+  },
+  {
+    "define_code_name": "4793035029",
+    "define_code_kor_name": "정명리"
+  },
+  {
+    "define_code_name": "4793035030",
+    "define_code_kor_name": "황보리"
+  },
+  {
+    "define_code_name": "4793035031",
+    "define_code_kor_name": "구산리"
+  },
+  {
+    "define_code_name": "4793035032",
+    "define_code_kor_name": "봉산리"
+  },
+  {
+    "define_code_name": "4793036021",
+    "define_code_kor_name": "소태리"
+  },
+  {
+    "define_code_name": "4793036022",
+    "define_code_kor_name": "온정리"
+  },
+  {
+    "define_code_name": "4793036023",
+    "define_code_kor_name": "조금리"
+  },
+  {
+    "define_code_name": "4793036024",
+    "define_code_kor_name": "덕산리"
+  },
+  {
+    "define_code_name": "4793036025",
+    "define_code_kor_name": "덕인리"
+  },
+  {
+    "define_code_name": "4793036026",
+    "define_code_kor_name": "금천리"
+  },
+  {
+    "define_code_name": "4793036027",
+    "define_code_kor_name": "광품리"
+  },
+  {
+    "define_code_name": "4793036028",
+    "define_code_kor_name": "선구리"
+  },
+  {
+    "define_code_name": "4793036029",
+    "define_code_kor_name": "외선미리"
+  },
+  {
+    "define_code_name": "4793037021",
+    "define_code_kor_name": "죽변리"
+  },
+  {
+    "define_code_name": "4793037022",
+    "define_code_kor_name": "후정리"
+  },
+  {
+    "define_code_name": "4793037023",
+    "define_code_kor_name": "화성리"
+  },
+  {
+    "define_code_name": "4793037024",
+    "define_code_kor_name": "봉평리"
+  },
+  {
+    "define_code_name": "4793038021",
+    "define_code_kor_name": "후포리"
+  },
+  {
+    "define_code_name": "4793038022",
+    "define_code_kor_name": "삼율리"
+  },
+  {
+    "define_code_name": "4793038023",
+    "define_code_kor_name": "금음리"
+  },
+  {
+    "define_code_name": "4793039021",
+    "define_code_kor_name": "삼근리"
+  },
+  {
+    "define_code_name": "4793039022",
+    "define_code_kor_name": "하원리"
+  },
+  {
+    "define_code_name": "4793039023",
+    "define_code_kor_name": "왕피리"
+  },
+  {
+    "define_code_name": "4793039024",
+    "define_code_kor_name": "쌍전리"
+  },
+  {
+    "define_code_name": "4793039025",
+    "define_code_kor_name": "소광리"
+  },
+  {
+    "define_code_name": "4793039026",
+    "define_code_kor_name": "전곡리"
+  },
+  {
+    "define_code_name": "4793039027",
+    "define_code_kor_name": "광회리"
+  },
+  {
+    "define_code_name": "4793040021",
+    "define_code_kor_name": "매화리"
+  },
+  {
+    "define_code_name": "4793040022",
+    "define_code_kor_name": "금매리"
+  },
+  {
+    "define_code_name": "4793040023",
+    "define_code_kor_name": "오산리"
+  },
+  {
+    "define_code_name": "4793040024",
+    "define_code_kor_name": "덕신리"
+  },
+  {
+    "define_code_name": "4793040025",
+    "define_code_kor_name": "신흥리"
+  },
+  {
+    "define_code_name": "4793040026",
+    "define_code_kor_name": "기양리"
+  },
+  {
+    "define_code_name": "4793040027",
+    "define_code_kor_name": "갈면리"
+  },
+  {
+    "define_code_name": "4793040028",
+    "define_code_kor_name": "길곡리"
+  }
+]
