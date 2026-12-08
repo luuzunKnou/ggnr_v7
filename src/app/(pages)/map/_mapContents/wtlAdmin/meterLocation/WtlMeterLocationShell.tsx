@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Loader2, Printer, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { call } from '@/lib/api'
@@ -116,17 +116,17 @@ export function WtlMeterLocationShell({ leftOffsetPx, onTotalWidthChange, onClos
     setPrinting(false)
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onTotalWidthChange(width)
+    return () => onTotalWidthChange(0)
   }, [onTotalWidthChange, width])
 
   useEffect(() => {
     return () => {
       cancelPrintCapture()
-      onTotalWidthChange(0)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- unmount cleanup only
-  }, [onTotalWidthChange])
+  }, [])
 
   useEffect(() => {
     let cancelled = false

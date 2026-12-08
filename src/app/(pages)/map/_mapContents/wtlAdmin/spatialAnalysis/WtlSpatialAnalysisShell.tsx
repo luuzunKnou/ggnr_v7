@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { MapSideListPanel } from '../../../_mapComponents/MapSideListPanel'
@@ -40,13 +40,10 @@ export function WtlSpatialAnalysisShell({ leftOffsetPx, onTotalWidthChange, onCl
   const detailShown = tab === '위상검증' && topoDetailOpen
   const totalWidth = listWidth + (detailShown ? detailWidth : 0)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onTotalWidthChange(totalWidth)
-  }, [totalWidth, onTotalWidthChange])
-
-  useEffect(() => {
     return () => onTotalWidthChange(0)
-  }, [onTotalWidthChange])
+  }, [totalWidth, onTotalWidthChange])
 
   /** 탭이 켠 레이어를 속성조회 tables에 합침 — 지하시설물 범례 없이도 검색 */
   useEffect(() => {
