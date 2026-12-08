@@ -12,50 +12,58 @@ import {
 type SetVisible = Dispatch<SetStateAction<Set<string>>>;
 
 /**
- * 시스템 진입·업무 메뉴 없음 → 대표 레이어 묶음을 기본으로 켠다.
- * 시스템 전환 시 allLayersOff가 같은 틱에 visible을 비우므로,
- * 즉시 적용 + macrotask에서 한 번 더 적용해 WMS 요청이 나가게 한다.
+ * 시스템(도로·하천·건축)이면 검색바 토글·기본 레이어를 유지한다.
+ * 다른 부서 업무 패널(serviceMenuKey)이 열려도 버튼·켜짐 상태를 유지하고,
+ * 시스템이 바뀔 때만 이전 묶음을 정리한다.
  */
 export function useSystemDefaultLayers(opts: {
   systemKey: string;
-  serviceMenuKey: string;
+  /** @deprecated 업무 메뉴와 무관하게 유지 — 호출부 호환용 */
+  serviceMenuKey?: string;
   setVisibleLayerNames?: SetVisible | null;
   setSystemDefaultLayersActive?: ((active: boolean) => void) | null;
   setSystemDefaultLayersKind?: ((kind: SystemDefaultLayersKind | null) => void) | null;
   setRoadDefaultViewActive?: ((active: boolean) => void) | null;
+  setRiverDefaultViewActive?: ((active: boolean) => void) | null;
   layersOn?: boolean;
   setLayersOn?: ((on: boolean | ((prev: boolean) => boolean)) => void) | null;
 }): boolean {
   const {
     systemKey,
-    serviceMenuKey,
     setVisibleLayerNames,
     setSystemDefaultLayersActive,
     setSystemDefaultLayersKind,
     setRoadDefaultViewActive,
+    setRiverDefaultViewActive,
     layersOn = true,
     setLayersOn,
   } = opts;
 
   const kind = resolveSystemDefaultLayersKind(systemKey);
-  const active = kind != null && String(serviceMenuKey ?? "").trim() === "";
+  /** 버튼 노출·기본보기 가능 여부 — 업무 메뉴와 무관 */
+  const active = kind != null;
   const sourceMode = useRoadNetworkSourceMode();
   const prevKindRef = useRef<SystemDefaultLayersKind | null>(kind);
 
   useEffect(() => {
     setSystemDefaultLayersActive?.(active);
-    setSystemDefaultLayersKind?.(active ? kind : null);
-    setRoadDefaultViewActive?.(active && kind === "road");
+    setSystemDefaultLayersKind?.(kind);
+    const layersLive = active && layersOn;
+    setRoadDefaultViewActive?.(layersLive && kind === "road");
+    setRiverDefaultViewActive?.(layersLive && kind === "river");
   }, [
     active,
     kind,
+    layersOn,
     setSystemDefaultLayersActive,
     setSystemDefaultLayersKind,
     setRoadDefaultViewActive,
+    setRiverDefaultViewActive,
   ]);
 
   useEffect(() => {
     if (!active) return;
+    /** 시스템 재진입 시 기본은 켜짐 */
     setLayersOn?.(true);
   }, [active, kind, setLayersOn]);
 
@@ -65,6 +73,9 @@ export function useSystemDefaultLayers(opts: {
     if (!setVisibleLayerNames) return;
     if (prev && prev !== kind) {
       clearSystemDefaultLayers(prev, setVisibleLayerNames);
+    }
+    if (!kind) {
+      if (prev) clearSystemDefaultLayers(prev, setVisibleLayerNames);
     }
   }, [kind, setVisibleLayerNames]);
 
@@ -76,14 +87,12 @@ export function useSystemDefaultLayers(opts: {
         clearSystemDefaultLayers(kind, setVisibleLayerNames);
         return;
       }
-      // 도로망 모드 조회 전이면 legacy로라도 먼저 켜서 요청이 나가게 함
       applySystemDefaultLayers(kind, setVisibleLayerNames, {
         roadNetworkSourceMode: sourceMode ?? "legacy",
       });
     };
 
     run();
-    /** allLayersOff(시스템 전환)가 같은 commit의 뒤쪽 effect에서 visible을 비움 → 그 다음 틱에 재적용 */
     const t0 = window.setTimeout(run, 0);
     const t1 = window.setTimeout(run, 50);
     return () => {
