@@ -1,5 +1,5 @@
 {
-  "_comment": "상수 시설·설비, 하수 관망·처리시설·배수설비 상단 탭. 키=serEng(wtlFacility·wtlEquipment·swlNetwork·swlFacility·swlDrainage), 값은 define_table_name(영문). 화면 탭 문구는 tables.json 한글명. 서버 런타임 조회로 재빌드 없이 수정 반영.",
+  "_comment": "상수 시설·설비, 하수 관망·시설관리·배수설비 상단 탭. 키=serEng(wtlFacility·wtlEquipment·swlNetwork·swlFacility·swlDrainage), 값은 define_table_name(영문). 화면 탭 문구는 tables.json 한글명. 서버 런타임 조회로 재빌드 없이 수정 반영.",
   "wtlFacility": [
     "wtl_gain_ps",
     "wtl_puri_as",
@@ -35,6 +35,10 @@
     "swl_dran_ps",
     "swl_pump_ps",
     "swl_drwl_ps",
+    "swl_clay_ps",
+    "swl_spew_ps",
+    "swl_rsph_ps",
+    "swl_vent_ps",
     "swl_aodp_as",
     "swl_dodp_as",
     "swl_aodr_as"

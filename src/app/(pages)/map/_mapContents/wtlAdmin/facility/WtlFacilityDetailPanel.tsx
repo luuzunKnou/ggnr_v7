@@ -10,6 +10,7 @@ import {
 } from 'react'
 import {
   ClipboardList,
+  Factory,
   FileText,
   History,
   Loader2,
@@ -35,6 +36,8 @@ import { cn } from '@/lib/utils'
 import { useSerWriteAccess } from '@/hooks/useSerWriteAccess'
 import { useResolvedThemeSafe } from '@/app/(pages)/(index)/theme-provider'
 import { MapFloatingPanel } from '../../../_mapComponents/MapFloatingPanel'
+import { SwlPlantInnerTab } from '../../swlAdmin/SwlPlantInnerTab'
+import { swlInnerKindOfTable } from '../../swlAdmin/swlPlantInnerSample'
 import { useMapContext } from '../../../_mapComponents/MapContext'
 import { COMPLAINT_DETAIL_PANEL_DEFAULT_TOP } from '../../../_mapComponents/complaint/complaintPanelLayout'
 import {
@@ -821,8 +824,12 @@ export function WtlFacilityDetailPanel({
   const historyCardEnabled =
     showHistoryCard || isTankHistoryGubun(String(row.tableName ?? ''))
 
+  /** 하수처리장·펌프장 — 내부시설(예시) 탭 */
+  const swlInnerKind = swlInnerKindOfTable(String(row.tableName ?? ''))
+
   const tabs = useMemo(() => {
     const out: { id: ActiveTab; label: string; icon: ElementType }[] = []
+    if (swlInnerKind) out.push({ id: 'swlInner', label: '내부시설', icon: Factory })
     for (const t of relatedTabs) {
       out.push({ id: t.table, label: t.label, icon: FileText })
     }
@@ -832,7 +839,7 @@ export function WtlFacilityDetailPanel({
     out.push({ id: 'attach', label: '첨부파일', icon: Paperclip })
     out.push({ id: 'dataHistory', label: '데이터 이력관리', icon: History })
     return out
-  }, [relatedTabs, historyCardEnabled])
+  }, [relatedTabs, historyCardEnabled, swlInnerKind])
 
   useEffect(() => {
     const first = tabs[0]?.id
@@ -1580,7 +1587,13 @@ export function WtlFacilityDetailPanel({
           </div>
 
           <div className="h-[250px] shrink-0 overflow-hidden">
-            {activeTab === 'attach' ? (
+            {activeTab === 'swlInner' && swlInnerKind ? (
+              <SwlPlantInnerTab
+                kind={swlInnerKind}
+                facilityKey={String(ftrIdn || row.id || row.ogcFid || '')}
+                builtYear={String((row.record as Record<string, unknown> | undefined)?.ist_ymd ?? '')}
+              />
+            ) : activeTab === 'attach' ? (
               <div className="flex h-full min-h-0 flex-col overflow-hidden px-3 py-2">
                 <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card">
                   <WtlNetworkMapAttachmentSection
