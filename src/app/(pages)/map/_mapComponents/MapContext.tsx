@@ -428,6 +428,25 @@ export type MapContextValue = {
       inline?: boolean;
     } | null>
   >;
+  /** 영덕 로컬 도로대장(p_*) 패널 열림 */
+  localRoadLedgerPanelOpen: boolean;
+  setLocalRoadLedgerPanelOpen: Dispatch<SetStateAction<boolean>>;
+  localRoadLedgerIdentifyRow: Record<string, unknown> | null;
+  setLocalRoadLedgerIdentifyRow: Dispatch<SetStateAction<Record<string, unknown> | null>>;
+  localRoadLedgerFacilityModal: {
+    row: Record<string, unknown>;
+    defineTableName: string;
+    defineTableTitle: string;
+    pickFromMap?: boolean;
+  } | null;
+  setLocalRoadLedgerFacilityModal: Dispatch<
+    SetStateAction<{
+      row: Record<string, unknown>;
+      defineTableName: string;
+      defineTableTitle: string;
+      pickFromMap?: boolean;
+    } | null>
+  >;
   /** 도로망도 임시 목록(CRUD 반영) */
   roadNetworkRows: RoadNetworkRow[];
   setRoadNetworkRows: Dispatch<SetStateAction<RoadNetworkRow[]>>;
@@ -915,6 +934,16 @@ export function MapContextProvider({ children }: { children: React.ReactNode }) 
     pickFromMap?: boolean;
     inline?: boolean;
   } | null>(null);
+  const [localRoadLedgerPanelOpen, setLocalRoadLedgerPanelOpen] = useState(false);
+  const [localRoadLedgerIdentifyRow, setLocalRoadLedgerIdentifyRow] = useState<
+    Record<string, unknown> | null
+  >(null);
+  const [localRoadLedgerFacilityModal, setLocalRoadLedgerFacilityModal] = useState<{
+    row: Record<string, unknown>;
+    defineTableName: string;
+    defineTableTitle: string;
+    pickFromMap?: boolean;
+  } | null>(null);
   const [roadNetworkRows, setRoadNetworkRows] = useState<RoadNetworkRow[]>([]);
   const [roadNetworkSelectedId, setRoadNetworkSelectedId] = useState<string | null>(null);
   const [roadNetworkWholeRoad, setRoadNetworkWholeRoad] = useState(false);
@@ -1223,6 +1252,12 @@ export function MapContextProvider({ children }: { children: React.ReactNode }) 
         setRoadLedgerIdentifyRow,
         roadLedgerFacilityModal,
         setRoadLedgerFacilityModal,
+        localRoadLedgerPanelOpen,
+        setLocalRoadLedgerPanelOpen,
+        localRoadLedgerIdentifyRow,
+        setLocalRoadLedgerIdentifyRow,
+        localRoadLedgerFacilityModal,
+        setLocalRoadLedgerFacilityModal,
         roadNetworkRows,
         setRoadNetworkRows,
         roadNetworkSelectedId,

@@ -1,8 +1,7 @@
 <GeoServerTileLayer>
-  <id>LayerInfoImpl-3c0551ac:1a0e4074eaf:-7d35</id>
+  <id>LayerInfoImpl--2cbad922:1a23aa439c7:-7ea7</id>
   <enabled>true</enabled>
-  <inMemoryCached>true</inMemoryCached>
-  <name>ggnr:sd_mois_displaced_temp_housing</name>
+  <name>ggnr:p_sndp</name>
   <mimeFormats>
     <string>image/png</string>
     <string>image/jpeg</string>
@@ -10,9 +9,25 @@
   <gridSubsets>
     <gridSubset>
       <gridSetName>EPSG:4326</gridSetName>
+      <extent>
+        <coords>
+          <double>129.41137589021093</double>
+          <double>36.581605523831634</double>
+          <double>129.41192848882093</double>
+          <double>36.58240825540576</double>
+        </coords>
+      </extent>
     </gridSubset>
     <gridSubset>
       <gridSetName>EPSG:900913</gridSetName>
+      <extent>
+        <coords>
+          <double>-2.003750834E7</double>
+          <double>-2.003750834E7</double>
+          <double>2.003750834E7</double>
+          <double>2.003750834E7</double>
+        </coords>
+      </extent>
     </gridSubset>
   </gridSubsets>
   <metaWidthHeight>
@@ -26,7 +41,7 @@
       <key>STYLES</key>
       <defaultValue></defaultValue>
       <availableStyles class="sorted-set"/>
-      <defaultStyle>generic</defaultStyle>
+      <defaultStyle>p_sndp</defaultStyle>
     </styleParameterFilter>
   </parameterFilters>
   <gutter>0</gutter>

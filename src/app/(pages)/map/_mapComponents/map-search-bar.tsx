@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { Search, X, ChevronDown, LayoutGrid, Check, Loader2, History, EyeOff, Scaling, Route, Waves, Building2 } from 'lucide-react';
 import { systemDefaultLayersTitle } from '../_mapContents/systemDefaultLayers/systemDefaultLayersConfig';
+import { getCachedRoadSystemDefaultLayerPrefs } from '../_mapContents/systemDefaultLayers/roadSystemDefaultLayerPrefs';
 import { Input } from '@/app/shadcnComponents/ui/input';
 import {
   Dialog,
@@ -1011,7 +1012,11 @@ export function MapSearchBar({
               kind === 'river' ? Waves : kind === 'build' ? Building2 : Route;
             return (
               <MapSearchBarIconButton
-                title={systemDefaultLayersTitle(kind, layersOn)}
+                title={systemDefaultLayersTitle(
+                  kind,
+                  layersOn,
+                  kind === 'road' ? getCachedRoadSystemDefaultLayerPrefs() : null
+                )}
                 active={layersOn}
                 onClick={() =>
                   mapContext.setSystemDefaultLayersOn((on) => !on)

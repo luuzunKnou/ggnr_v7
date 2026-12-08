@@ -1,0 +1,19 @@
+<layer>
+  <name>p_sndp</name>
+  <id>LayerInfoImpl--2cbad922:1a23aa439c7:-7ea7</id>
+  <type>VECTOR</type>
+  <defaultStyle>
+    <id>StyleInfoImpl--2cbad922:1a23aa439c7:-7ea6</id>
+  </defaultStyle>
+  <resource class="featureType">
+    <id>FeatureTypeInfoImpl--2cbad922:1a23aa439c7:-7ea8</id>
+  </resource>
+  <queryable>true</queryable>
+  <opaque>false</opaque>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-12-08 04:24:26.888 UTC</dateCreated>
+  <dateModified>2026-12-08 04:24:27.156 UTC</dateModified>
+</layer>

@@ -147,6 +147,7 @@ import {
 import { useOfficialLandPriceMapLayer } from './hooks/useOfficialLandPriceMapLayer';
 import { useAddressParcelHighlight, parseParcelGeomField } from './hooks/useAddressParcelHighlight';
 import { useRoadLedgerMapHighlight } from './hooks/useRoadLedgerMapHighlight';
+import { useLocalRoadLedgerMapHighlight } from './hooks/useLocalRoadLedgerMapHighlight';
 import { useRoadNetworkMapHighlight } from './hooks/useRoadNetworkMapHighlight';
 import { useRoadNetworkOverlayLayer } from './hooks/useRoadNetworkOverlayLayer';
 import { useRoadFrontageMarkerPointPickLayer } from './hooks/useRoadFrontageMarkerPointPickLayer';
@@ -164,6 +165,14 @@ import {
   ROAD_LEDGER_RDID_MIN_LEN_FOR_FACILITY_JOIN,
 } from '../_mapContents/road/roadLedger/roadLedgerDocLayerMap';
 import { pickRoadLedgerField } from '../_mapContents/road/roadLedger/roadLedgerFormat';
+import {
+  getAllLocalRoadLedgerFacilityLayerIds,
+  LOCAL_ROAD_LEDGER_SUMMARY_LAYER_ID,
+} from '../_mapContents/road/localRoadLedger/localRoadLedgerConfig';
+import {
+  pickLocalRoadLedgerField,
+  pickLocalRoadLedgerGid,
+} from '../_mapContents/road/localRoadLedger/localRoadLedgerFormat';
 import {
   USAGE_DATA_AS_WMS_LAYER_ID,
   USAGE_DATA_AS_WMS_LAYER_IDS,
@@ -1844,6 +1853,7 @@ export default function OpenLayersMap({
   const addressInfoDetail = mapContext?.addressInfoDetail ?? null;
   useAddressParcelHighlight(mapReady, addressInfoDetail);
   useRoadLedgerMapHighlight(mapReady);
+  useLocalRoadLedgerMapHighlight(mapReady);
   useRoadNetworkMapHighlight(mapReady);
   useRoadNetworkOverlayLayer(mapReady);
   useRoadFrontageMarkerPointPickLayer(mapReady);
@@ -1893,6 +1903,8 @@ export default function OpenLayersMap({
     offRef.current = () => {
       setActiveControls((prev) => prev.filter((id) => !LAYER_IDS_OFF_ON_ALL_OFF.includes(id)));
       mapContextRef.current?.setVisibleLayerNames?.(new Set());
+      /** 검색바 기본 레이어 토글과 지도 상태를 맞춤 (눈가림만 하고 버튼은 켜짐으로 남는 것 방지) */
+      mapContextRef.current?.setSystemDefaultLayersOn?.(false);
       // 우측 컨트롤 패널 체크박스 상태 (null=전체표시, 빈 Set=전체숨김)
       setVisibleJimokLayerNames(new Set());
       setVisibleLandownLayerNames(new Set());
@@ -2179,14 +2191,39 @@ export default function OpenLayersMap({
             }
           }
 
+          // 지번·도로명: 내부 DB(필지번호·건물·도로구간) 조합 우선, 비는 값만 브이월드로 보완
+          if (coord3857) {
+            try {
+              const addrRes = await call('', 'POST', {
+                service: 'standardService',
+                action: 'getAddressAtPoint',
+                params: { x: coord3857[0], y: coord3857[1], pnu: pnu ?? '' },
+              });
+              const addrPayload = (addrRes?.data ?? addrRes) as {
+                road?: string | null;
+                jibun?: string | null;
+              };
+              const dbRoad = addrPayload?.road?.trim() || '';
+              const dbJibun = addrPayload?.jibun?.trim() || '';
+              if (dbRoad) road = dbRoad;
+              if (dbJibun) jibun = dbJibun;
+            } catch {
+              // DB 주소 조합 실패 시 브이월드로 이어감
+            }
+          }
+
           const [lon, lat] = wgs84;
           const apiKey = mapContext?.vworldApiKey?.trim();
-          if (!apiKey) {
+          // 지적 지번·필지번호·DB 도로명이 모두 있으면 브이월드 호출 생략
+          const needVworld = !road || !jibun || !pnu;
+          if (!needVworld) {
+            // 외부 주소 조회 불필요
+          } else if (!apiKey) {
             addressError = true;
           } else {
             try {
               const result = await getAddressFromCoord(lon, lat, { apiKey });
-              let roadText = result?.road?.trim() || '';
+              let roadText = road?.trim() || result?.road?.trim() || '';
               if (!roadText) {
                 const roadOnly = await getAddressFromCoord(lon, lat, { apiKey, type: 'ROAD' });
                 roadText = roadOnly?.road?.trim() || '';
@@ -3311,6 +3348,94 @@ export default function OpenLayersMap({
         }
       }
 
+      /** 영덕 로컬 도로대장: p_* 시설 → 모달 / p_mroad 노선 → 상세 */
+      if (mapContext?.localRoadLedgerPanelOpen && mapContext.setLocalRoadLedgerIdentifyRow) {
+        const facilityIdSet = new Set(getAllLocalRoadLedgerFacilityLayerIds());
+        const facilityHit = withFeat.find((r) => {
+          const tn = String(r.tableName ?? '')
+            .trim()
+            .toLowerCase();
+          return facilityIdSet.has(tn) && r.features.length > 0;
+        });
+        if (facilityHit && mapContext.setLocalRoadLedgerFacilityModal) {
+          const shouldOpenRouteDetail = !mapContext.localRoadLedgerIdentifyRow;
+          const tableName = String(facilityHit.tableName ?? '')
+            .trim()
+            .toLowerCase();
+          const raw = facilityHit.features[0]?.data;
+          const dataRow =
+            raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+          const gid = pickLocalRoadLedgerGid(dataRow) ?? pickIdentifyOgcFid(dataRow ?? undefined);
+          if (gid != null) {
+            try {
+              const pickRes = await call('', 'POST', {
+                service: 'localRoadLedgerService',
+                action: 'getLocalRoadLedgerFacilityFeatureByGid',
+                params: { tableName, gid },
+              });
+              if (cancelled) return;
+              const pdata = pickRes?.data ?? pickRes;
+              const fullRow = pdata?.row as Record<string, unknown> | null | undefined;
+              const kor = String(pdata?.tableKorName ?? '').trim();
+              if (fullRow && typeof fullRow === 'object') {
+                if (shouldOpenRouteDetail && mapContext.setLocalRoadLedgerIdentifyRow) {
+                  const rNo = String(pickLocalRoadLedgerField(fullRow, 'r_no') ?? '').trim();
+                  const gNo = String(pickLocalRoadLedgerField(fullRow, 'g_no') ?? '').trim();
+                  if (rNo && gNo) {
+                    try {
+                      const masterRes = await call('', 'POST', {
+                        service: 'localRoadLedgerService',
+                        action: 'getLocalRoadLedgerMasterRowForFacilityRoute',
+                        params: { rNo, gNo },
+                      });
+                      if (!cancelled) {
+                        const mdata = masterRes?.data ?? masterRes;
+                        const masterRow = mdata?.row as Record<string, unknown> | null | undefined;
+                        if (masterRow && typeof masterRow === 'object') {
+                          mapContext.setLocalRoadLedgerIdentifyRow(masterRow);
+                        }
+                      }
+                    } catch {
+                      // 노선 상세 없이 시설 모달만
+                    }
+                  }
+                }
+                mapContext.setLocalRoadLedgerFacilityModal({
+                  row: fullRow,
+                  defineTableName: tableName,
+                  defineTableTitle: kor || tableName,
+                  pickFromMap: true,
+                });
+              }
+            } catch (e) {
+              if (!cancelled) {
+                window.alert(
+                  e instanceof Error ? e.message : '시설 정보를 불러오지 못했습니다.',
+                );
+              }
+            }
+            clearIdentifyIntake();
+            return;
+          }
+        }
+
+        const localRoadHit = withFeat.find(
+          (r) =>
+            String(r.tableName ?? '')
+              .trim()
+              .toLowerCase() === LOCAL_ROAD_LEDGER_SUMMARY_LAYER_ID && r.features.length > 0
+        );
+        if (localRoadHit) {
+          mapContext.setLocalRoadLedgerFacilityModal?.(null);
+          const row = localRoadHit.features[0]?.data;
+          if (row && typeof row === 'object') {
+            mapContext.setLocalRoadLedgerIdentifyRow(row as Record<string, unknown>);
+          }
+          clearIdentifyIntake();
+          return;
+        }
+      }
+
       if (hitOpenScan) {
         if (cancelled) return;
         window.alert('하천 기본계획 패널이 열린 상태입니다. 스캔 보기는 추후 구현 예정입니다.');
@@ -3447,6 +3572,7 @@ export default function OpenLayersMap({
           occupationLedgerPanelOpen: mapContext.occupationLedgerPanelOpen,
           useFeePanelOpen: mapContext.useFeePanelOpen,
           roadLedgerPanelOpen: mapContext.roadLedgerPanelOpen,
+          localRoadLedgerPanelOpen: mapContext.localRoadLedgerPanelOpen,
           roadDefaultViewActive: mapContext.roadDefaultViewActive,
           riverDefaultViewActive: mapContext.riverDefaultViewActive,
           fmsLinkagePanelOpen: mapContext.fmsLinkagePanelOpen,

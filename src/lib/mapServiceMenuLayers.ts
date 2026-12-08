@@ -1,6 +1,7 @@
 import type { MapContextValue } from '@/app/(pages)/map/_mapComponents/MapContext';
 import { UNDERGROUND_FACILITY_LAYERS } from '@/app/(pages)/map/_mapComponents/layerFactory/undergroundFacilityLayerFactory';
 import { ROAD_LEDGER_SUMMARY_LAYER_ID } from '@/app/(pages)/map/_mapContents/road/roadLedger/roadLedgerDocLayerMap';
+import { LOCAL_ROAD_LEDGER_SUMMARY_LAYER_ID } from '@/app/(pages)/map/_mapContents/road/localRoadLedger/localRoadLedgerConfig';
 
 type ServiceMenuLayerClearTarget = Partial<
   Pick<
@@ -19,6 +20,9 @@ type ServiceMenuLayerClearTarget = Partial<
 /** 도로대장 총괄(a0020000)을 기본으로 켜 두는 좌측 서비스 메뉴 */
 export const SERVICE_MENUS_WITH_ROAD_LEDGER_SUMMARY = new Set(['roadLedger']);
 
+/** 영덕 로컬 도로대장 총괄(p_mroad)을 기본으로 켜 두는 좌측 서비스 메뉴 */
+export const SERVICE_MENUS_WITH_LOCAL_ROAD_LEDGER_SUMMARY = new Set(['localRoadLedger']);
+
 /**
  * 우측 «지하시설물» 패널 선택은 visibleLayerNames에 미러된다.
  * 좌측 업무 메뉴 전환 시 서비스 WMS만 끄고, 지하시설물 켠 상태는 유지한다.
@@ -32,6 +36,8 @@ export type ClearServiceMenuLayerOptions = {
   nextServiceMenuKey?: string;
   /** CCTV 통행 모드 등으로 총괄 레이어를 켜지 않을 때 */
   skipRoadLedgerSummary?: boolean;
+  /** 로컬 도로대장 총괄을 켜지 않을 때 */
+  skipLocalRoadLedgerSummary?: boolean;
 };
 
 function setsEqual(a: Set<string>, b: Set<string>): boolean {
@@ -60,17 +66,32 @@ export function shouldKeepRoadLedgerSummaryLayer(
   return key.length > 0 && SERVICE_MENUS_WITH_ROAD_LEDGER_SUMMARY.has(key);
 }
 
+export function shouldKeepLocalRoadLedgerSummaryLayer(
+  nextServiceMenuKey: string | undefined,
+  opts?: Pick<ClearServiceMenuLayerOptions, 'skipLocalRoadLedgerSummary'>
+): boolean {
+  if (opts?.skipLocalRoadLedgerSummary) return false;
+  const key = String(nextServiceMenuKey ?? '').trim();
+  return key.length > 0 && SERVICE_MENUS_WITH_LOCAL_ROAD_LEDGER_SUMMARY.has(key);
+}
+
 function resolveClearedVisibleLayerNames(
   prev: Set<string>,
   options?: ClearServiceMenuLayerOptions
 ): Set<string> {
   const summaryId = ROAD_LEDGER_SUMMARY_LAYER_ID.toLowerCase();
+  const localSummaryId = LOCAL_ROAD_LEDGER_SUMMARY_LAYER_ID.toLowerCase();
   const keepSummary = shouldKeepRoadLedgerSummaryLayer(options?.nextServiceMenuKey, options);
+  const keepLocalSummary = shouldKeepLocalRoadLedgerSummaryLayer(
+    options?.nextServiceMenuKey,
+    options
+  );
   const preserved = pickPreservedVisibleLayerNames(prev);
 
-  if (keepSummary) {
+  if (keepSummary || keepLocalSummary) {
     const next = new Set<string>(preserved);
-    next.add(summaryId);
+    if (keepSummary) next.add(summaryId);
+    if (keepLocalSummary) next.add(localSummaryId);
     if (setsEqual(prev, next)) return prev;
     return next;
   }
@@ -87,6 +108,19 @@ export function ensureRoadLedgerSummaryLayer(
   const id = ROAD_LEDGER_SUMMARY_LAYER_ID.toLowerCase();
   ctx.setVisibleLayerNames((prev) => {
     if (prev.has(id) || prev.has(ROAD_LEDGER_SUMMARY_LAYER_ID)) return prev;
+    const next = new Set(prev);
+    next.add(id);
+    return next;
+  });
+}
+
+export function ensureLocalRoadLedgerSummaryLayer(
+  ctx: Pick<ServiceMenuLayerClearTarget, 'setVisibleLayerNames'> | null | undefined
+) {
+  if (!ctx?.setVisibleLayerNames) return;
+  const id = LOCAL_ROAD_LEDGER_SUMMARY_LAYER_ID.toLowerCase();
+  ctx.setVisibleLayerNames((prev) => {
+    if (prev.has(id) || prev.has(LOCAL_ROAD_LEDGER_SUMMARY_LAYER_ID)) return prev;
     const next = new Set(prev);
     next.add(id);
     return next;
