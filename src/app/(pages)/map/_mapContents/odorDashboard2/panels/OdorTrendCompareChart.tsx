@@ -102,7 +102,17 @@ export function OdorTrendCompareChart({ series, thresholdPpm, zones }: Props) {
   const { resolvedTheme } = useTheme()
   /** 마커 SVG 로드 완료 시 다시 그리기 */
   const [iconTick, setIconTick] = useState(0)
+  /**
+   * 이번 렌더에서 마커 이미지가 모두 준비됐는지 — chartData가 이 값으로 아이콘/삼각형을 고른다.
+   * (이미지가 렌더와 effect 사이에 로드되면 load 이벤트를 놓치므로, effect에서 이 값과 비교해 다시 그린다)
+   */
+  const iconsReady =
+    typeof window !== 'undefined' &&
+    series.every((s) =>
+      (['start', 'end'] as const).every((kind) => getMarkerIcon(kind, s.color)?.complete === true)
+    )
   useEffect(() => {
+    if (iconsReady) return
     let alive = true
     const pending: HTMLImageElement[] = []
     for (const s of series) {
@@ -111,7 +121,11 @@ export function OdorTrendCompareChart({ series, thresholdPpm, zones }: Props) {
         if (img && !img.complete) pending.push(img)
       }
     }
-    if (pending.length === 0) return
+    /* 렌더 때는 미완료였는데 지금은 완료 — 이벤트는 이미 지나갔으니 바로 다시 그림 */
+    if (pending.length === 0) {
+      setIconTick((t) => t + 1)
+      return
+    }
     let left = pending.length
     const done = () => {
       left -= 1
@@ -128,7 +142,7 @@ export function OdorTrendCompareChart({ series, thresholdPpm, zones }: Props) {
         img.removeEventListener('error', done)
       }
     }
-  }, [series])
+  }, [series, iconsReady])
   /** 라이트: 검정 · 다크(dark/dark_v2): 화이트 */
   const extremaLabelColor =
     resolvedTheme === 'dark' ? 'rgb(255, 255, 255)' : 'rgb(15, 23, 42)'
@@ -192,6 +206,8 @@ export function OdorTrendCompareChart({ series, thresholdPpm, zones }: Props) {
       const { starts, ends } = abatementMarkers(s.points)
       const startIcon = getMarkerIcon('start', s.color)
       const endIcon = getMarkerIcon('end', s.color)
+      const startReady = startIcon?.complete === true
+      const endReady = endIcon?.complete === true
       datasets.push({
         type: 'scatter',
         label: `${s.label}·시작`,
@@ -199,10 +215,10 @@ export function OdorTrendCompareChart({ series, thresholdPpm, zones }: Props) {
         backgroundColor: s.color,
         borderColor: '#fff',
         borderWidth: 1,
-        /** 이미지 로드 전·SSR은 삼각형으로 대체 */
-        pointStyle: startIcon?.complete ? startIcon : 'triangle',
-        radius: MARKER_ICON_PX / 2,
-        hoverRadius: MARKER_ICON_PX / 2 + 1,
+        /** 이미지 로드 전·SSR은 마커를 그리지 않음(대체 도형 없음) — 로드 후 아이콘으로 표시 */
+        pointStyle: startReady ? startIcon : 'circle',
+        radius: startReady ? MARKER_ICON_PX / 2 : 0,
+        hoverRadius: startReady ? MARKER_ICON_PX / 2 + 1 : 0,
         order: 1,
         spanGaps: false,
         datalabels: { display: false },
@@ -214,10 +230,9 @@ export function OdorTrendCompareChart({ series, thresholdPpm, zones }: Props) {
         backgroundColor: s.color,
         borderColor: '#fff',
         borderWidth: 1,
-        pointStyle: endIcon?.complete ? endIcon : 'triangle',
-        rotation: endIcon?.complete ? 0 : 180,
-        radius: MARKER_ICON_PX / 2,
-        hoverRadius: MARKER_ICON_PX / 2 + 1,
+        pointStyle: endReady ? endIcon : 'circle',
+        radius: endReady ? MARKER_ICON_PX / 2 : 0,
+        hoverRadius: endReady ? MARKER_ICON_PX / 2 + 1 : 0,
         order: 1,
         spanGaps: false,
         datalabels: { display: false },
@@ -227,7 +242,7 @@ export function OdorTrendCompareChart({ series, thresholdPpm, zones }: Props) {
     return { labels, datasets } satisfies ChartData
     // iconTick: 마커 SVG 로드 후 이미지로 교체
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [series, extremaLabelColor, iconTick])
+  }, [series, extremaLabelColor, iconTick, iconsReady])
 
   const chartOptions = useMemo<ChartOptions>(
     () => ({
