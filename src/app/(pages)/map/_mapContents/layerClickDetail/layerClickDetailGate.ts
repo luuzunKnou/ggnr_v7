@@ -95,6 +95,8 @@ export function isLayerClickDetailBlockedByPanelFlags(flags: {
   useFeePanelOpen?: boolean
   roadLedgerPanelOpen?: boolean
   localRoadLedgerPanelOpen?: boolean
+  /** 도로 시스템 기본 합쳐보기 — 목록 없이도 identify 가로채기 */
+  roadDefaultViewActive?: boolean
   fmsLinkagePanelOpen?: boolean
 }): boolean {
   return Boolean(
@@ -108,6 +110,7 @@ export function isLayerClickDetailBlockedByPanelFlags(flags: {
       flags.useFeePanelOpen ||
       flags.roadLedgerPanelOpen ||
       flags.localRoadLedgerPanelOpen ||
+      flags.roadDefaultViewActive ||
       flags.fmsLinkagePanelOpen
   )
 }

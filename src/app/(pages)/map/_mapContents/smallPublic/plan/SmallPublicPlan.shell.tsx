@@ -1,12 +1,20 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { call } from '@/lib/api'
 import { exportSmallPublicPlanExcel } from './exportSmallPublicPlanExcel'
-import type { PlanDbPeriod, PlanDbRow, PlanSaveEntry, PlanSheetPayload } from './smallPublicPlanDb'
+import {
+  flattenPlanLeaves,
+  parsePlanPeriodLabel,
+  planPeriodLabel,
+  type PlanDbRow,
+  type PlanPeriod,
+  type PlanRankEntry,
+  type PlanSaveEntry,
+  type PlanSheetPayload,
+} from './smallPublicPlanDb'
 import { useSmallPublicPlanRefreshSeq } from './smallPublicPlanRefresh'
-import { SmallPublicPlanPeriodModal } from './SmallPublicPlanPeriodModal'
 import { SmallPublicPlanSheet, type SmallPublicPlanFilter } from './SmallPublicPlanSheet'
 
 const MIN_WIDTH = 720
@@ -40,7 +48,7 @@ async function callPlanService<T>(action: string, params: Record<string, unknown
 }
 
 /**
- * 정비계획 — DB(정비계획·계획시설) 기준 중기 명세서. 시설명·위치는 관리번호로 시설/묶음에서 조회.
+ * 정비계획 — 5개년 구간 필터(데이터에 있는 구간만) + 시설별 1건. 소교량은 읍면·리·구간 통합 행으로 묶어 접어 둔다.
  */
 export function SmallPublicPlanShell({ leftOffsetPx, onTotalWidthChange, onClose }: Props) {
   const viewport = useViewportWidth()
@@ -48,15 +56,12 @@ export function SmallPublicPlanShell({ leftOffsetPx, onTotalWidthChange, onClose
   const width = Math.max(MIN_WIDTH, viewport - leftOffsetPx)
   const refreshSeq = useSmallPublicPlanRefreshSeq()
 
-  const [periods, setPeriods] = useState<PlanDbPeriod[]>([])
-  const [planId, setPlanId] = useState<number | null>(null)
   const [dbRows, setDbRows] = useState<PlanDbRow[]>([])
+  const [periods, setPeriods] = useState<PlanPeriod[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [loadSeq, setLoadSeq] = useState(0)
-  const [filter, setFilter] = useState<SmallPublicPlanFilter>({ keyword: '', emd: '' })
-  const [periodModalOpen, setPeriodModalOpen] = useState(false)
-  const planIdRef = useRef<number | null>(null)
+  const [filter, setFilter] = useState<SmallPublicPlanFilter>({ keyword: '', emd: '', period: '' })
 
   useEffect(() => {
     onTotalWidthChange(width)
@@ -64,19 +69,23 @@ export function SmallPublicPlanShell({ leftOffsetPx, onTotalWidthChange, onClose
 
   useEffect(() => () => onTotalWidthChange(0), [onTotalWidthChange])
 
-  /** 연도구간(미지정 시 서버 기본)의 명세서를 불러온다 */
-  const load = useCallback(async (requested: number | null): Promise<boolean> => {
+  const load = useCallback(async (): Promise<boolean> => {
     try {
-      const data = await callPlanService<PlanSheetPayload>('getPlanSheet', requested == null ? {} : { planId: requested })
-      if (!data || data.success === false || !Array.isArray(data.rows) || !Array.isArray(data.plans)) {
+      const data = await callPlanService<PlanSheetPayload>('getPlanSheet', {})
+      if (!data || data.success === false || !Array.isArray(data.rows)) {
         setLoadError(data?.error ?? '응답 오류')
         setLoading(false)
         return false
       }
-      planIdRef.current = data.planId
-      setPeriods(data.plans)
-      setPlanId(data.planId)
       setDbRows(data.rows)
+      const list = Array.isArray(data.periods) ? data.periods : []
+      setPeriods(list)
+      /* 선택한 구간이 없어졌거나 처음이면 가장 최근 구간 */
+      setFilter((prev) => {
+        const labels = list.map(planPeriodLabel)
+        if (prev.period && labels.includes(prev.period)) return prev
+        return { ...prev, period: labels[labels.length - 1] ?? '' }
+      })
       setLoadError('')
       setLoadSeq((s) => s + 1)
       setLoading(false)
@@ -88,66 +97,47 @@ export function SmallPublicPlanShell({ leftOffsetPx, onTotalWidthChange, onClose
     }
   }, [])
 
-  /** 최초 진입·이관 직후 다시 불러오기 */
   useEffect(() => {
-    void load(planIdRef.current)
+    void load()
   }, [load, refreshSeq])
 
-  const handlePlanChange = useCallback(
-    (next: number) => {
-      setLoading(true)
-      void load(next)
-    },
-    [load]
-  )
-
   const handleSave = useCallback(
-    async (entries: PlanSaveEntry[]): Promise<boolean> => {
-      if (planId == null) return false
+    async (entries: PlanSaveEntry[], ranks: PlanRankEntry[]): Promise<boolean> => {
       try {
-        const data = await callPlanService<object>('savePlanRows', { planId, entries })
+        const data = await callPlanService<object>('savePlanRows', { entries, ranks })
         if (!data || data.success === false) return false
-        await load(planId)
+        await load()
         return true
       } catch {
         return false
       }
     },
-    [planId, load]
-  )
-
-  const handleRegisterPeriod = useCallback(
-    async ({ startYear, endYear }: { startYear: number; endYear: number }) => {
-      try {
-        const data = await callPlanService<{ planId?: number }>('createPlanPeriod', { startYear, endYear })
-        if (!data || data.success === false || data.planId == null) {
-          window.alert(data?.error ?? '연도를 등록하지 못했습니다.')
-          return
-        }
-        setLoading(true)
-        await load(data.planId)
-      } catch {
-        window.alert('연도를 등록하지 못했습니다.')
-      }
-    },
     [load]
   )
 
-  const startYear = useMemo(
-    () => periods.find((p) => p.id === planId)?.startYear ?? new Date().getFullYear(),
-    [periods, planId]
+  const periodOptions = useMemo(() => periods.map(planPeriodLabel), [periods])
+  /** 화면 연차 머리글 시작연도 — 선택한 구간의 시작연도 */
+  const startYear = parsePlanPeriodLabel(filter.period)?.startYear ?? new Date().getFullYear()
+  /** 선택한 구간의 행 (읍면·검색 조건 전) */
+  const periodRows = useMemo(
+    () => dbRows.filter((r) => !filter.period || planPeriodLabel(r) === filter.period),
+    [dbRows, filter.period]
   )
   const emdOptions = useMemo(
     () =>
-      [...new Set(dbRows.map((r) => r.emd).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko')),
-    [dbRows]
+      [...new Set(periodRows.map((r) => r.emd).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko')),
+    [periodRows]
   )
   const rows = useMemo(() => {
     const q = filter.keyword.trim().toLowerCase()
-    return dbRows
+    return periodRows
       .filter((r) => !filter.emd || r.emd === filter.emd)
-      .filter((r) => !q || [r.name, r.ri, r.emd].join(' ').toLowerCase().includes(q))
-  }, [dbRows, filter])
+      .filter(
+        (r) =>
+          !q ||
+          [r.name, r.ri, r.emd, ...r.children.map((c) => c.name)].join(' ').toLowerCase().includes(q)
+      )
+  }, [periodRows, filter.emd, filter.keyword])
 
   return (
     <>
@@ -158,23 +148,22 @@ export function SmallPublicPlanShell({ leftOffsetPx, onTotalWidthChange, onClose
               style={{ left: leftOffsetPx }}
             >
               <SmallPublicPlanSheet
-                key={`${planId ?? 'none'}-${loadSeq}`}
+                key={`plan-${loadSeq}`}
                 filter={filter}
                 onFilterChange={(patch) => setFilter((prev) => ({ ...prev, ...patch }))}
                 emdOptions={emdOptions}
-                periods={periods}
-                planId={planId}
-                onPlanChange={handlePlanChange}
-                onRegisterPeriod={() => setPeriodModalOpen(true)}
+                periodOptions={periodOptions}
                 startYear={startYear}
                 rows={rows}
-                all={dbRows}
+                all={periodRows}
                 loading={loading}
                 loadError={loadError}
                 onSave={handleSave}
                 onExport={() => {
-                  /** 화면에서 고른 연도구간·읍면 그대로 내려받기 (연도구간은 불러온 명세서가 이미 그 구간) */
-                  const target = filter.emd ? dbRows.filter((r) => r.emd === filter.emd) : dbRows
+                  /* 통합 행은 이중 집계라 제외 — 실제 시설 행만 */
+                  const target = flattenPlanLeaves(
+                    filter.emd ? periodRows.filter((r) => r.emd === filter.emd) : periodRows
+                  )
                   void exportSmallPublicPlanExcel(target, startYear, filter.emd).catch(() =>
                     window.alert('엑셀 파일을 만들지 못했습니다.')
                   )
@@ -185,15 +174,6 @@ export function SmallPublicPlanShell({ leftOffsetPx, onTotalWidthChange, onClose
             document.body
           )
         : null}
-      {periodModalOpen ? (
-        <SmallPublicPlanPeriodModal
-          overlayLeftPx={leftOffsetPx}
-          overlayWidthPx={width}
-          defaultStartYear={startYear}
-          onClose={() => setPeriodModalOpen(false)}
-          onRegister={(period) => void handleRegisterPeriod(period)}
-        />
-      ) : null}
     </>
   )
 }

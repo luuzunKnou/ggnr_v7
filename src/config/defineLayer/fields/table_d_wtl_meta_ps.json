@@ -651,7 +651,7 @@
   },
   {
     "define_field_name": "hom_cde",
-    "define_field_kor_name": "hom_cde",
+    "define_field_kor_name": "수용가행정읍/면/동",
     "define_field_type": "CODE",
     "define_field_idx": 7,
     "define_field_is_required": false,

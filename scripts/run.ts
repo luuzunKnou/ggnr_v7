@@ -122,6 +122,14 @@ async function setupDb(): Promise<void> {
 
   // start(ggnr_start/nssm): 고정 정책 additive — DROP 대화형 Abort로 기동 실패 방지
   // dev: TTY면 기존 대화형 drizzle-kit push, 비TTY·스킵 플래그는 additive (에이전트/백그라운드 기동 멈춤 방지)
+  // GGNR_SKIP_ADDITIVE_SYNC=1 이면 PostGIS만 확인하고 스키마 sync 전부 생략 (기동만)
+  const skipAdditiveSync =
+    process.env.GGNR_SKIP_ADDITIVE_SYNC === '1' ||
+    process.env.GGNR_SKIP_ADDITIVE_SYNC === 'true';
+  if (skipAdditiveSync) {
+    console.log('[run] drizzle additive sync 생략 (GGNR_SKIP_ADDITIVE_SYNC)');
+    return;
+  }
   const skipInteractivePush =
     process.env.GGNR_SKIP_DRIZZLE_PUSH === '1' ||
     process.env.GGNR_SKIP_DRIZZLE_PUSH === 'true' ||
@@ -496,7 +504,11 @@ function spawnNext(cmd: NextCmd): void {
   // Windows + cwd 공백: shell:true 일 때 미인용 경로가 잘림 → next.cmd 인용
   const bin =
     process.platform === 'win32' && /[\s()]/.test(nextBin) ? `"${nextBin}"` : nextBin;
-  const args = cmd === 'dev' && /\s/.test(process.cwd()) ? [cmd, '--webpack'] : [cmd];
+  // Windows: Turbopack이 instrumentation 컴파일에서 멈추는 경우가 있어 webpack 고정
+  const args =
+    cmd === 'dev' && (process.platform === 'win32' || /\s/.test(process.cwd()))
+      ? [cmd, '--webpack']
+      : [cmd];
   console.log(`[run] starting Next.js (${cmd})...`);
   const proc = spawn(bin, args, {
     cwd: process.cwd(),

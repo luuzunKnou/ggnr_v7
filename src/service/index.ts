@@ -24,6 +24,7 @@ import * as permissionService from './permissionService';
 import * as usrService from './usrService';
 import * as userLogService from './userLogService';
 import * as loginLogService from './loginLogService';
+import * as featureUsageService from './featureUsageService';
 import * as riverBasicPlanService from './riverBasicPlanService';
 import * as riverIndexOrientationService from './riverIndexOrientationService';
 import * as riverIllegalOccupationService from './riverIllegalOccupationService';
@@ -46,6 +47,8 @@ import * as roadFrontageBuildingService from './roadFrontageBuildingService';
 import * as roadFrontageMarkerService from './roadFrontageMarkerService';
 import * as radiationShelterService from './radiationShelterService';
 import * as securityLightService from './securityLightService';
+import * as streetLightService from './streetLightService';
+import * as panelBoxService from './panelBoxService';
 import * as waterPlaySignService from './waterPlaySignService';
 import * as riverUseLedgerService from './riverUseLedgerService';
 import * as usageDataAsService from './usageDataAsService';
@@ -110,9 +113,11 @@ import * as odorSensorService from './odorSensorService';
 import * as realTransactionPriceService from './realTransactionPriceService';
 import * as smallPublicService from './smallPublicService';
 import * as smallPublicPlanService from './smallPublicPlanService';
+import * as smallPublicSyncService from './smallPublicSyncService';
 import * as dataRequestService from './dataRequestService';
 import * as layerDownloadAuthService from './layerDownloadAuthService';
 import * as systemFeedbackService from './systemFeedbackService';
+import * as userLayerStyleService from './userLayerStyleService';
 
 export {
   configService,
@@ -140,6 +145,7 @@ export {
   usrService,
   userLogService,
   loginLogService,
+  featureUsageService,
   riverBasicPlanService,
   riverIndexOrientationService,
   riverIllegalOccupationService,
@@ -162,6 +168,8 @@ export {
   roadFrontageMarkerService,
   radiationShelterService,
   securityLightService,
+  streetLightService,
+  panelBoxService,
   waterPlaySignService,
   riverUseLedgerService,
   usageDataAsService,
@@ -223,7 +231,9 @@ export {
   realTransactionPriceService,
   smallPublicService,
   smallPublicPlanService,
+  smallPublicSyncService,
   dataRequestService,
   layerDownloadAuthService,
   systemFeedbackService,
+  userLayerStyleService,
 };

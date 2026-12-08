@@ -1,4 +1,4 @@
-// src/app/(pages)/map/map-layout-client.tsx
+﻿// src/app/(pages)/map/map-layout-client.tsx
 "use client"
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, Suspense } from "react"
@@ -37,19 +37,34 @@ import { LOCAL_ROAD_LEDGER_OPENED_KEY } from "./_mapContents/road/localRoadLedge
 import { RoadNetworkListPanel } from "./_mapContents/road/roadNetwork/RoadNetworkListPanel"
 import { RoadNetworkDetailPanel } from "./_mapContents/road/roadNetwork/RoadNetworkDetailPanel"
 import { clearRoadNetworkWmsLayers } from "./_mapContents/road/roadNetwork/roadNetworkMapSync"
-import { BikeRoadListPanel } from "./_mapContents/road/bikeRoad/BikeRoadListPanel"
-import { BikeRoadDetailPanel } from "./_mapContents/road/bikeRoad/BikeRoadDetailPanel"
+import { useSystemDefaultLayers } from "./_mapContents/systemDefaultLayers/useSystemDefaultLayers"
+import {
+  applySystemDefaultLayers,
+  resolveSystemDefaultLayersKind,
+} from "./_mapContents/systemDefaultLayers/systemDefaultLayersConfig"
+import { useRoadDefaultNetworkPick } from "./_mapContents/road/roadDefaultView/useRoadDefaultNetworkPick"
+import { BikeRoadDetailOverlay } from "./_mapContents/road/bikeRoad/BikeRoadDetailOverlay"
+import { BikeRoadMaintenancePanel } from "./_mapContents/road/bikeRoad/BikeRoadMaintenancePanel"
 import { BikeRoadMapOverlay } from "./_mapContents/road/bikeRoad/BikeRoadMapOverlay"
+import { patchBikeRoadSegmentMaintenance } from "./_mapContents/road/bikeRoad/bikeRoadMaintenance"
 import {
   BIKE_ROAD_MOCK_ROUTES,
   createEmptyBikeRoadRoute,
   isNewBikeRoadRouteId,
+  nextBikeRoadSerialPrefix,
+  type BikeRoadMaintenanceKey,
   type BikeRoadRoute,
 } from "./_mapContents/road/bikeRoad/bikeRoadMock"
 import { SecurityLightListPanel } from "./_mapContents/road/securityLight/SecurityLightListPanel"
 import { SecurityLightSupplyDetailPanel } from "./_mapContents/road/securityLight/SecurityLightSupplyDetailPanel"
 import { SecurityLightPublicDetailPanel } from "./_mapContents/road/securityLight/SecurityLightPublicDetailPanel"
 import { parseSecurityLightKey } from "./_mapContents/road/securityLight/securityLightTypes"
+import { StreetLightListPanel } from "./_mapContents/road/streetLight/StreetLightListPanel"
+import { StreetLightSupplyDetailPanel } from "./_mapContents/road/streetLight/StreetLightSupplyDetailPanel"
+import { StreetLightPublicDetailPanel } from "./_mapContents/road/streetLight/StreetLightPublicDetailPanel"
+import { parseStreetLightKey } from "./_mapContents/road/streetLight/streetLightTypes"
+import { PanelBoxListPanel } from "./_mapContents/road/panelBox/PanelBoxListPanel"
+import { PanelBoxDetailPanel } from "./_mapContents/road/panelBox/PanelBoxDetailPanel"
 import { SafetyMapLayerPanel } from "./_mapContents/safty/safetyMap/SafetyMapLayerPanel"
 import { SafetyInfoLayerPanel } from "./_mapContents/safty/safetyInfo/SafetyInfoLayerPanel"
 import { SafetyWaterShell } from "./_mapContents/safty/safetyWater/SafetyWaterShell"
@@ -309,12 +324,14 @@ import {
   writeLastMapSystemKey,
 } from "./_mapComponents/hooks/useMapStatePersist"
 import { call } from "@/lib/api"
-import { dataRequestNavHref, withBasePathNav } from "@/lib/basePath"
+import { dataRequestNavHref, withBasePath, withBasePathNav } from "@/lib/basePath"
+import { cn } from "@/lib/utils"
 import { useSystemAccessGate } from "@/hooks/useSystemAccessGate"
 import { ResourceAccessDeniedDialog } from "@/app/(pages)/_components/AccessRequest"
 import { MapSidebar } from "./_mapComponents/map-sidebar"
 import { MapSearchBar } from "./_mapComponents/map-search-bar"
 import { MapContextProvider, useMapContext } from "./_mapComponents/MapContext"
+import { useUserLayerStyleSync } from "./_mapContents/layerStyle/useUserLayerStyleSync"
 import { applyViewPaddingPreservingVisualCenter } from "./_mapComponents/config/mapVisualCenter"
 import { MapSideListPanel } from "./_mapComponents/MapSideListPanel"
 import { PrivateLandAnalysisRoot } from "./_mapContents/privateLandAnalysis/PrivateLandAnalysisContext"
@@ -329,7 +346,6 @@ import {
 } from "./_mapContents/userDataUpload/userDataUploadConfig"
 import { MyMapListPanel } from "./_mapContents/myMap/MyMapListPanel"
 import { MyMapCreatePanel } from "./_mapContents/myMap/MyMapCreatePanel"
-import { MyMapDetailPanel } from "./_mapContents/myMap/MyMapDetailPanel"
 import {
   MY_MAP_DETAIL_DEFAULT_WIDTH,
   MY_MAP_DETAIL_MAX_WIDTH,
@@ -340,6 +356,15 @@ import {
   MY_MAP_PANEL_MIN_WIDTH,
   matchMyMapDropFiles,
 } from "./_mapContents/myMap/myMapConfig"
+import { PopulationChangePanel } from "./_mapContents/populationChange/PopulationChangePanel"
+import { PopulationChangeProvider } from "./_mapContents/populationChange/populationChangeContext"
+import { PopulationChangeMapLegend } from "./_mapContents/populationChange/PopulationChangeMapLegend"
+import {
+  POPULATION_CHANGE_OPENED_KEY,
+  POPULATION_CHANGE_PANEL_DEFAULT_WIDTH,
+  POPULATION_CHANGE_PANEL_MAX_WIDTH,
+  POPULATION_CHANGE_PANEL_MIN_WIDTH,
+} from "./_mapContents/populationChange/populationChangeConfig"
 import { DrawingDisplayControl } from "./_mapContents/drawingDisplay/DrawingDisplayControl"
 import {
   DRAWING_DISPLAY_OPENED_KEY,
@@ -493,6 +518,18 @@ const SECURITY_LIGHT_LIST_MAX_WIDTH = 560
 const SECURITY_LIGHT_DETAIL_DEFAULT_WIDTH = 360
 const SECURITY_LIGHT_DETAIL_MIN_WIDTH = 300
 const SECURITY_LIGHT_DETAIL_MAX_WIDTH = 480
+const STREET_LIGHT_LIST_DEFAULT_WIDTH = 380
+const STREET_LIGHT_LIST_MIN_WIDTH = 320
+const STREET_LIGHT_LIST_MAX_WIDTH = 520
+const STREET_LIGHT_DETAIL_DEFAULT_WIDTH = 360
+const STREET_LIGHT_DETAIL_MIN_WIDTH = 300
+const STREET_LIGHT_DETAIL_MAX_WIDTH = 480
+const PANEL_BOX_LIST_DEFAULT_WIDTH = 380
+const PANEL_BOX_LIST_MIN_WIDTH = 320
+const PANEL_BOX_LIST_MAX_WIDTH = 520
+const PANEL_BOX_DETAIL_DEFAULT_WIDTH = 360
+const PANEL_BOX_DETAIL_MIN_WIDTH = 300
+const PANEL_BOX_DETAIL_MAX_WIDTH = 480
 
 const SAFETY_MAP_PANEL_DEFAULT_WIDTH = 360
 const SAFETY_MAP_PANEL_MIN_WIDTH = 280
@@ -599,6 +636,8 @@ const ROAD_LEDGER_OPENED_KEY = "roadLedger"
 const ROAD_NETWORK_OPENED_KEY = "roadNetwork"
 const BIKE_ROAD_OPENED_KEY = "bikeRoad"
 const SECURITY_LIGHT_OPENED_KEY = "securityLight"
+const STREET_LIGHT_OPENED_KEY = "streetLight"
+const PANEL_BOX_OPENED_KEY = "panelBox"
 const SAFETY_MAP_OPENED_KEY = "safetyMap"
 const SAFETY_INFO_OPENED_KEY = "safetyInfo"
 const SAFETY_WATER_OPENED_KEY = "safetyWater"
@@ -733,7 +772,8 @@ const ROAD_REWARD_DETAIL_MAX_WIDTH = 720
 
 /** serviceList `ser_eng`: unpaidLandCompensation — 미지급용지(목업) */
 const UNPAID_LAND_COMPENSATION_OPENED_KEY = "unpaidLandCompensation"
-const UNPAID_LAND_COMPENSATION_PANEL_DEFAULT_WIDTH = 1120
+/** 표 전체 폭(1144px)+세로 스크롤바가 가로 스크롤 없이 보이도록 — 맨 끝 삭제 열이 가려지지 않게 */
+const UNPAID_LAND_COMPENSATION_PANEL_DEFAULT_WIDTH = 1180
 const UNPAID_LAND_COMPENSATION_PANEL_MIN_WIDTH = 800
 const UNPAID_LAND_COMPENSATION_PANEL_MAX_WIDTH = 1400
 
@@ -767,6 +807,7 @@ function MapLayoutContent({
   const searchParams = useSearchParams()
   const shootingUiEnabled = useShootingRequestUiEnabled()
   const mapContext = useMapContext()
+  useUserLayerStyleSync()
   /** Provider `value`는 매 렌더 새 객체 — effect deps에 `mapContext` 넣으면 visibleLayerNames만 바뀌어도 재실행됨 */
   const mapInstanceRef = mapContext?.mapInstanceRef
   const setMapPaddingLeft = mapContext?.setMapPaddingLeft
@@ -780,6 +821,10 @@ function MapLayoutContent({
   const setOccupationLedgerPanelOpen = mapContext?.setOccupationLedgerPanelOpen
   const setUseFeePanelOpen = mapContext?.setUseFeePanelOpen
   const setRoadLedgerPanelOpen = mapContext?.setRoadLedgerPanelOpen
+  const setRoadDefaultViewActive = mapContext?.setRoadDefaultViewActive
+  const setSystemDefaultLayersActive = mapContext?.setSystemDefaultLayersActive
+  const setSystemDefaultLayersKind = mapContext?.setSystemDefaultLayersKind
+  const setSystemDefaultLayersOn = mapContext?.setSystemDefaultLayersOn
   const setRoadLedgerIdentifyRow = mapContext?.setRoadLedgerIdentifyRow
   const setRoadLedgerFacilityModal = mapContext?.setRoadLedgerFacilityModal
   const setLocalRoadLedgerPanelOpen = mapContext?.setLocalRoadLedgerPanelOpen
@@ -866,18 +911,56 @@ function MapLayoutContent({
   const map3dDataOpen = openedWindows.includes(MAP_3D_DATA_OPENED_KEY)
   const riverBasicPlanOpen = openedWindows.includes(RIVER_BASIC_PLAN_OPENED_KEY)
   const roadLedgerOpen = openedWindows.includes(ROAD_LEDGER_OPENED_KEY)
-  const roadLedgerDetailOpen =
-    roadLedgerOpen && Boolean(mapContext?.roadLedgerIdentifyRow)
   const localRoadLedgerOpen = openedWindows.includes(LOCAL_ROAD_LEDGER_OPENED_KEY)
   const localRoadLedgerDetailOpen =
     localRoadLedgerOpen && Boolean(mapContext?.localRoadLedgerIdentifyRow)
   const roadNetworkOpen = openedWindows.includes(ROAD_NETWORK_OPENED_KEY)
+  const systemDefaultLayersActive = useSystemDefaultLayers({
+    systemKey: systemKeyFromUrl,
+    serviceMenuKey,
+    setVisibleLayerNames,
+    setSystemDefaultLayersActive,
+    setSystemDefaultLayersKind,
+    setRoadDefaultViewActive,
+    layersOn: mapContext?.systemDefaultLayersOn ?? true,
+    setLayersOn: setSystemDefaultLayersOn,
+  })
+  const roadDefaultViewActive =
+    systemDefaultLayersActive && systemKeyFromUrl.trim() === "road"
+  useRoadDefaultNetworkPick(roadDefaultViewActive)
+
+  /** 검색바에서 기본 묶음 끄면 도로 상세·강조도 닫음 */
+  useEffect(() => {
+    if (!roadDefaultViewActive) return
+    if (mapContext?.systemDefaultLayersOn ?? true) return
+    setRoadLedgerIdentifyRow?.(null)
+    setRoadLedgerFacilityModal?.(null)
+    setRoadNetworkSelectedId?.(null)
+    setRoadNetworkOverlayRows?.([])
+  }, [
+    roadDefaultViewActive,
+    mapContext?.systemDefaultLayersOn,
+    setRoadLedgerIdentifyRow,
+    setRoadLedgerFacilityModal,
+    setRoadNetworkSelectedId,
+    setRoadNetworkOverlayRows,
+  ])
+  const roadLedgerDetailOpen =
+    Boolean(mapContext?.roadLedgerIdentifyRow) &&
+    (roadLedgerOpen || roadDefaultViewActive)
   const roadNetworkDetailOpen =
-    roadNetworkOpen && Boolean(mapContext?.roadNetworkSelectedId)
+    Boolean(mapContext?.roadNetworkSelectedId) &&
+    (roadNetworkOpen || roadDefaultViewActive)
   const roadNetworkSelectedRow =
-    mapContext?.roadNetworkRows?.find((r) => r.id === mapContext?.roadNetworkSelectedId) ?? null
+    mapContext?.roadNetworkRows?.find((r) => r.id === mapContext?.roadNetworkSelectedId) ??
+    mapContext?.roadNetworkOverlayRows?.find(
+      (r) => r.id === mapContext?.roadNetworkSelectedId
+    ) ??
+    null
   const bikeRoadOpen = openedWindows.includes(BIKE_ROAD_OPENED_KEY)
   const securityLightOpen = openedWindows.includes(SECURITY_LIGHT_OPENED_KEY)
+  const streetLightOpen = openedWindows.includes(STREET_LIGHT_OPENED_KEY)
+  const panelBoxOpen = openedWindows.includes(PANEL_BOX_OPENED_KEY)
   const safetyMapOpen = openedWindows.includes(SAFETY_MAP_OPENED_KEY)
   const safetyInfoOpen = openedWindows.includes(SAFETY_INFO_OPENED_KEY)
   const safetyWaterOpen = openedWindows.includes(SAFETY_WATER_OPENED_KEY)
@@ -991,11 +1074,17 @@ function MapLayoutContent({
   const myMapOpen = openedWindows.includes(MY_MAP_OPENED_KEY)
   const [myMapPanelWidth, setMyMapPanelWidth] = useState(MY_MAP_PANEL_DEFAULT_WIDTH)
   const [myMapDetailWidth, setMyMapDetailWidth] = useState(MY_MAP_DETAIL_DEFAULT_WIDTH)
+  const populationChangeOpen = openedWindows.includes(POPULATION_CHANGE_OPENED_KEY)
+  const [populationChangePanelWidth, setPopulationChangePanelWidth] = useState(
+    POPULATION_CHANGE_PANEL_DEFAULT_WIDTH
+  )
   const [myMapSelectedTable, setMyMapSelectedTable] = useState<string | null>(null)
   const [myMapListRefreshKey, setMyMapListRefreshKey] = useState(0)
   const [myMapCreateOpen, setMyMapCreateOpen] = useState(false)
   const [myMapSeedFiles, setMyMapSeedFiles] = useState<File[] | null>(null)
   const [myMapCreateKey, setMyMapCreateKey] = useState(0)
+  const [myMapMapFileDragOver, setMyMapMapFileDragOver] = useState(false)
+  const myMapMapFileDragDepthRef = useRef(0)
   const myMapDetailOpen = myMapOpen && Boolean(myMapSelectedTable)
   const drawingDisplayOpen = openedWindows.includes(DRAWING_DISPLAY_OPENED_KEY)
   const [drawingDisplayPanelWidth, setDrawingDisplayPanelWidth] = useState(DRAWING_DISPLAY_PANEL_DEFAULT_WIDTH)
@@ -1216,8 +1305,10 @@ function MapLayoutContent({
   )
   const [roadNetworkListWidth, setRoadNetworkListWidth] = useState(ROAD_NETWORK_LIST_DEFAULT_WIDTH)
   const [roadNetworkDetailWidth, setRoadNetworkDetailWidth] = useState(ROAD_NETWORK_DETAIL_DEFAULT_WIDTH)
-  const [bikeRoadListWidth, setBikeRoadListWidth] = useState(BIKE_ROAD_LIST_DEFAULT_WIDTH)
-  const [bikeRoadDetailWidth, setBikeRoadDetailWidth] = useState(BIKE_ROAD_DETAIL_DEFAULT_WIDTH)
+  /** 정비내역 표 패널 너비 — 예전 목록+상세 합친 폭을 기본으로 */
+  const [bikeRoadListWidth, setBikeRoadListWidth] = useState(
+    BIKE_ROAD_LIST_DEFAULT_WIDTH + BIKE_ROAD_DETAIL_DEFAULT_WIDTH
+  )
   const [securityLightListWidth, setSecurityLightListWidth] = useState(
     SECURITY_LIGHT_LIST_DEFAULT_WIDTH
   )
@@ -1227,12 +1318,25 @@ function MapLayoutContent({
   const [securityLightSelectedKey, setSecurityLightSelectedKey] = useState<string | null>(null)
   const securityLightParsed = parseSecurityLightKey(securityLightSelectedKey)
   const securityLightDetailOpen = securityLightOpen && Boolean(securityLightParsed)
+  const [streetLightListWidth, setStreetLightListWidth] = useState(STREET_LIGHT_LIST_DEFAULT_WIDTH)
+  const [streetLightDetailWidth, setStreetLightDetailWidth] = useState(
+    STREET_LIGHT_DETAIL_DEFAULT_WIDTH
+  )
+  const [streetLightSelectedKey, setStreetLightSelectedKey] = useState<string | null>(null)
+  const streetLightParsed = parseStreetLightKey(streetLightSelectedKey)
+  const streetLightDetailOpen = streetLightOpen && Boolean(streetLightParsed)
+  const [panelBoxListWidth, setPanelBoxListWidth] = useState(PANEL_BOX_LIST_DEFAULT_WIDTH)
+  const [panelBoxDetailWidth, setPanelBoxDetailWidth] = useState(PANEL_BOX_DETAIL_DEFAULT_WIDTH)
+  const [panelBoxSelectedKey, setPanelBoxSelectedKey] = useState<string | null>(null)
+  const panelBoxDetailOpen = panelBoxOpen && Boolean(panelBoxSelectedKey)
   const [bikeRoadSelectedId, setBikeRoadSelectedId] = useState<string | null>(null)
   const [bikeRoadRoutes, setBikeRoadRoutes] = useState<BikeRoadRoute[]>(() => [
     ...BIKE_ROAD_MOCK_ROUTES,
   ])
   const bikeRoadSelectedRoute =
     bikeRoadRoutes.find((r) => r.id === bikeRoadSelectedId) ?? null
+  /** 정비내역 표는 왼쪽 패널. 상세는 화면 위 오버레이(레이아웃 폭에 안 넣음) */
+  const bikeRoadListOpen = bikeRoadOpen
   const bikeRoadDetailOpen = bikeRoadOpen && Boolean(bikeRoadSelectedRoute)
   const [safetyMapPanelWidth, setSafetyMapPanelWidth] = useState(SAFETY_MAP_PANEL_DEFAULT_WIDTH)
   const [safetyInfoPanelWidth, setSafetyInfoPanelWidth] = useState(SAFETY_INFO_PANEL_DEFAULT_WIDTH)
@@ -1408,10 +1512,13 @@ function MapLayoutContent({
     (localRoadLedgerDetailOpen ? localRoadLedgerDetailWidth : 0) +
     (roadNetworkOpen ? roadNetworkListWidth : 0) +
     (roadNetworkDetailOpen ? roadNetworkDetailWidth : 0) +
-    (bikeRoadOpen ? bikeRoadListWidth : 0) +
-    (bikeRoadDetailOpen ? bikeRoadDetailWidth : 0) +
+    (bikeRoadListOpen ? bikeRoadListWidth : 0) +
     (securityLightOpen ? securityLightListWidth : 0) +
     (securityLightDetailOpen ? securityLightDetailWidth : 0) +
+    (streetLightOpen ? streetLightListWidth : 0) +
+    (streetLightDetailOpen ? streetLightDetailWidth : 0) +
+    (panelBoxOpen ? panelBoxListWidth : 0) +
+    (panelBoxDetailOpen ? panelBoxDetailWidth : 0) +
     (buildPublicLandOpen ? buildPublicLandPanelWidth : 0) +
     (buildPublicLandDetailOpen ? buildPublicLandDetailWidth : 0) +
     (roadUseLedgerOpen ? roadUseLedgerPanelWidth : 0) +
@@ -1504,7 +1611,8 @@ function MapLayoutContent({
     (odorAlertView2Open ? odorAlertView2TotalWidth : 0) +
     odorAdminV2TotalWidth +
     (odorReportViewOpen ? odorReportViewTotalWidth : 0) +
-    (odorSystemStatusOpen ? odorSystemStatusTotalWidth : 0)
+    (odorSystemStatusOpen ? odorSystemStatusTotalWidth : 0) +
+    (populationChangeOpen ? populationChangePanelWidth : 0)
   const searchBarOffset = {
     leftPx: SIDEBAR_WIDTH + totalListPanelWidth + SEARCH_BAR_MARGIN,
     topPx: 16,
@@ -1540,14 +1648,20 @@ function MapLayoutContent({
     roadNetworkListLeftPx + (roadNetworkOpen ? roadNetworkListWidth : 0)
   const bikeRoadListLeftPx =
     roadNetworkDetailLeftPx + (roadNetworkDetailOpen ? roadNetworkDetailWidth : 0)
-  const bikeRoadDetailLeftPx =
-    bikeRoadListLeftPx + (bikeRoadOpen ? bikeRoadListWidth : 0)
   const securityLightListLeftPx =
-    bikeRoadDetailLeftPx + (bikeRoadDetailOpen ? bikeRoadDetailWidth : 0)
+    bikeRoadListLeftPx + (bikeRoadListOpen ? bikeRoadListWidth : 0)
   const securityLightDetailLeftPx =
     securityLightListLeftPx + (securityLightOpen ? securityLightListWidth : 0)
-  const buildPublicLandPanelLeftPx =
+  const streetLightListLeftPx =
     securityLightDetailLeftPx + (securityLightDetailOpen ? securityLightDetailWidth : 0)
+  const streetLightDetailLeftPx =
+    streetLightListLeftPx + (streetLightOpen ? streetLightListWidth : 0)
+  const panelBoxListLeftPx =
+    streetLightDetailLeftPx + (streetLightDetailOpen ? streetLightDetailWidth : 0)
+  const panelBoxDetailLeftPx =
+    panelBoxListLeftPx + (panelBoxOpen ? panelBoxListWidth : 0)
+  const buildPublicLandPanelLeftPx =
+    panelBoxDetailLeftPx + (panelBoxDetailOpen ? panelBoxDetailWidth : 0)
   const buildPublicLandDetailLeftPx =
     buildPublicLandPanelLeftPx + (buildPublicLandOpen ? buildPublicLandPanelWidth : 0)
   const roadUseLedgerPanelLeftPx =
@@ -1753,6 +1867,8 @@ function MapLayoutContent({
     odorAdminV2PanelLeftPx + odorAdminV2TotalWidth
   const odorSystemStatusPanelLeftPx =
     odorReportViewPanelLeftPx + (odorReportViewOpen ? odorReportViewTotalWidth : 0)
+  const populationChangePanelLeftPx =
+    odorSystemStatusPanelLeftPx + (odorSystemStatusOpen ? odorSystemStatusTotalWidth : 0)
   const mapPaddingLeft = SIDEBAR_WIDTH + totalListPanelWidth
   /** 패딩은 useLayoutEffect — 자식 useEffect(도로대장 fit 등)보다 먼저 적용되어야 함.
    * 거리뷰 ON일 때만 맵 중심(A)을 새 센터마크 위치에 맞춤.
@@ -1838,13 +1954,17 @@ function MapLayoutContent({
     setRoadLedgerPanelOpen?.(roadLedgerOpen)
   }, [setRoadLedgerPanelOpen, roadLedgerOpen])
 
+  const prevRoadNetworkOpenRef = useRef(roadNetworkOpen)
   useEffect(() => {
     setLocalRoadLedgerPanelOpen?.(localRoadLedgerOpen)
   }, [setLocalRoadLedgerPanelOpen, localRoadLedgerOpen])
 
   useEffect(() => {
     setRoadNetworkPanelOpen?.(roadNetworkOpen)
-    if (!roadNetworkOpen) {
+    const wasOpen = prevRoadNetworkOpenRef.current
+    prevRoadNetworkOpenRef.current = roadNetworkOpen
+    /** 목록을 닫을 때만 정리. 기본 합쳐보기 중 false 유지 시 선택·레이어를 지우지 않음 */
+    if (!roadNetworkOpen && wasOpen) {
       setRoadNetworkSelectedId?.(null)
       setRoadNetworkOverlayRows?.([])
       setSpatialDrawRequest?.(null)
@@ -1923,12 +2043,40 @@ function MapLayoutContent({
     setSpatialFilterWkt,
   ])
 
+  const prevRoadLedgerOpenRef = useRef(roadLedgerOpen)
   useEffect(() => {
-    if (!roadLedgerOpen) {
+    const wasOpen = prevRoadLedgerOpenRef.current
+    prevRoadLedgerOpenRef.current = roadLedgerOpen
+    if (!roadLedgerOpen && wasOpen) {
       setRoadLedgerIdentifyRow?.(null)
       setRoadLedgerFacilityModal?.(null)
     }
   }, [roadLedgerOpen, setRoadLedgerIdentifyRow, setRoadLedgerFacilityModal])
+
+  /** 기본 합쳐보기 종료 시 상세·강조만 비움(레이어는 메뉴 전환·시스템 이탈 훅이 처리) */
+  const prevRoadDefaultViewRef = useRef(roadDefaultViewActive)
+  useEffect(() => {
+    const wasActive = prevRoadDefaultViewRef.current
+    prevRoadDefaultViewRef.current = roadDefaultViewActive
+    if (wasActive && !roadDefaultViewActive) {
+      if (!roadLedgerOpen) {
+        setRoadLedgerIdentifyRow?.(null)
+        setRoadLedgerFacilityModal?.(null)
+      }
+      if (!roadNetworkOpen) {
+        setRoadNetworkSelectedId?.(null)
+        setRoadNetworkOverlayRows?.([])
+      }
+    }
+  }, [
+    roadDefaultViewActive,
+    roadLedgerOpen,
+    roadNetworkOpen,
+    setRoadLedgerIdentifyRow,
+    setRoadLedgerFacilityModal,
+    setRoadNetworkSelectedId,
+    setRoadNetworkOverlayRows,
+  ])
 
   useEffect(() => {
     if (!localRoadLedgerOpen) {
@@ -1971,8 +2119,8 @@ function MapLayoutContent({
       setRoadCctvUnderlayMode?.("traffic")
       setRoadCctvExtentWgs84?.(null)
       const id = ROAD_LEDGER_SUMMARY_LAYER_ID.toLowerCase()
-      if (!roadLedgerOpen) {
-        /** 도로대장 목록이 열려 있으면 RoadLedgerListPanel이 총괄 레이어를 관리하므로 건드리지 않음 */
+      if (!roadLedgerOpen && !roadDefaultViewActive) {
+        /** 도로대장 목록·기본 합쳐보기가 총괄 레이어를 쓰는 동안은 건드리지 않음 */
         setVisibleLayerNames?.((prev) => {
           if (!prev.has(id)) return prev
           const next = new Set(prev)
@@ -1984,6 +2132,7 @@ function MapLayoutContent({
   }, [
     roadCctvOpen,
     roadLedgerOpen,
+    roadDefaultViewActive,
     setRoadCctvOverlay,
     setRoadCctvUnderlayMode,
     setRoadCctvExtentWgs84,
@@ -2010,7 +2159,7 @@ function MapLayoutContent({
         if (prev.has(id)) return prev
         return new Set(prev).add(id)
       })
-    } else if (!roadLedgerOpen) {
+    } else if (!roadLedgerOpen && !roadDefaultViewActive) {
       setVisibleLayerNames((prev) => {
         if (!prev.has(id)) return prev
         const next = new Set(prev)
@@ -2018,7 +2167,13 @@ function MapLayoutContent({
         return next
       })
     }
-  }, [roadCctvOpen, roadCctvUnderlayMode, roadLedgerOpen, setVisibleLayerNames])
+  }, [
+    roadCctvOpen,
+    roadCctvUnderlayMode,
+    roadLedgerOpen,
+    roadDefaultViewActive,
+    setVisibleLayerNames,
+  ])
 
   const handleCloseMap3dData = () => {
     const current = new URLSearchParams(Array.from(searchParams.entries()))
@@ -2169,6 +2324,21 @@ function MapLayoutContent({
     if (systemChanged) {
       mapContext?.allLayersOffRef?.current?.()
       if (isOdorSystemKey) odorDefaultOpenedHandledRef.current = false
+      /** allLayersOff 직후 시스템 기본 레이어 다시 켬 → WMS 요청 발생 */
+      const defaultKind = resolveSystemDefaultLayersKind(systemKeyFromUrl)
+      const menuOpen = String(serviceMenuKey ?? "").trim() !== ""
+      if (defaultKind && !menuOpen && setVisibleLayerNames) {
+        setSystemDefaultLayersOn?.(true)
+        applySystemDefaultLayers(defaultKind, setVisibleLayerNames, {
+          roadNetworkSourceMode: "legacy",
+        })
+        window.setTimeout(() => {
+          if (!setVisibleLayerNames) return
+          applySystemDefaultLayers(defaultKind, setVisibleLayerNames, {
+            roadNetworkSourceMode: "legacy",
+          })
+        }, 0)
+      }
     }
     if (!isOdorSystemKey) odorDefaultOpenedHandledRef.current = false
 
@@ -2199,7 +2369,15 @@ function MapLayoutContent({
 
     router.replace(`/map?${current.toString()}`)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- system·opened·목록 기준
-  }, [systemKeyFromUrl, openedParamKey, systemListForOpened, isOdorSystemKey])
+  }, [
+    systemKeyFromUrl,
+    openedParamKey,
+    systemListForOpened,
+    isOdorSystemKey,
+    serviceMenuKey,
+    setVisibleLayerNames,
+    setSystemDefaultLayersOn,
+  ])
 
   const setOpened = (keys: string[]) => {
     updateMapUrl({ opened: keys })
@@ -2263,6 +2441,17 @@ function MapLayoutContent({
     }
   }, [bikeRoadOpen])
 
+  /** 정비내역 표 칸 입력 — 노선 선택·상세는 건드리지 않고 구간 값만 갱신 */
+  const handleChangeBikeRoadMaintenance = (
+    routeId: string,
+    segmentId: string,
+    key: BikeRoadMaintenanceKey,
+    value: string
+  ) => {
+    setBikeRoadRoutes((prev) =>
+      patchBikeRoadSegmentMaintenance(prev, routeId, segmentId, key, value)
+    )
+  }
   const handleCloseSecurityLight = () => {
     setSecurityLightSelectedKey(null)
     const next = openedWindows.filter((w) => w !== SECURITY_LIGHT_OPENED_KEY)
@@ -2273,8 +2462,29 @@ function MapLayoutContent({
     if (!securityLightOpen) setSecurityLightSelectedKey(null)
   }, [securityLightOpen])
 
+  const handleCloseStreetLight = () => {
+    setStreetLightSelectedKey(null)
+    const next = openedWindows.filter((w) => w !== STREET_LIGHT_OPENED_KEY)
+    setOpened(next)
+  }
+
+  useEffect(() => {
+    if (!streetLightOpen) setStreetLightSelectedKey(null)
+  }, [streetLightOpen])
+
+  const handleClosePanelBox = () => {
+    setPanelBoxSelectedKey(null)
+    const next = openedWindows.filter((w) => w !== PANEL_BOX_OPENED_KEY)
+    setOpened(next)
+  }
+
+  useEffect(() => {
+    if (!panelBoxOpen) setPanelBoxSelectedKey(null)
+  }, [panelBoxOpen])
+
   const handleAddBikeRoad = () => {
-    const draft = createEmptyBikeRoadRoute()
+    const prefix = nextBikeRoadSerialPrefix(bikeRoadRoutes)
+    const draft = createEmptyBikeRoadRoute({ routePrefix: prefix })
     setBikeRoadRoutes((prev) => [
       ...prev.filter((r) => !isNewBikeRoadRouteId(r.id)),
       draft,
@@ -2554,6 +2764,10 @@ function MapLayoutContent({
     setOpened(openedWindows.filter((w) => w !== USER_DATA_UPLOAD_OPENED_KEY))
   }
 
+  const handleClosePopulationChange = () => {
+    setOpened(openedWindows.filter((w) => w !== POPULATION_CHANGE_OPENED_KEY))
+  }
+
   const handleCloseMyMap = () => {
     setMyMapCreateOpen(false)
     setMyMapSelectedTable(null)
@@ -2572,23 +2786,14 @@ function MapLayoutContent({
     return serviceList.includes("myMap")
   }, [systemListForOpened, systemKeyFromUrl])
 
-  const handleMyMapMapDrop = useCallback(
-    (event: React.DragEvent) => {
-      event.preventDefault()
-      event.stopPropagation()
-      const matched = matchMyMapDropFiles(event.dataTransfer.files)
-      if (!matched) {
-        const n = event.dataTransfer.files?.length ?? 0
-        if (n > 0) {
-          window.alert("shp·shx·dbf 파일 혹은 Excel 파일 업로드를 지원합니다.")
-        }
-        return
-      }
+  const openMyMapCreateWithFiles = useCallback(
+    (files: File[] | null) => {
       if (!currentSystemHasMyMap) {
         window.alert("이 시스템에서는 나의지도를 사용할 수 없습니다.")
         return
       }
-      setMyMapSeedFiles(matched)
+      setMyMapSelectedTable(null)
+      setMyMapSeedFiles(files)
       setMyMapCreateKey((k) => k + 1)
       setMyMapCreateOpen(true)
       if (!openedWindows.includes(MY_MAP_OPENED_KEY)) {
@@ -2598,10 +2803,67 @@ function MapLayoutContent({
     [currentSystemHasMyMap, openedWindows, setOpened]
   )
 
-  const handleMyMapMapDragOver = useCallback((event: React.DragEvent) => {
-    event.preventDefault()
-    event.stopPropagation()
+  const resetMyMapMapFileDrag = useCallback(() => {
+    myMapMapFileDragDepthRef.current = 0
+    setMyMapMapFileDragOver(false)
   }, [])
+
+  const handleMyMapMapDragEnter = useCallback(
+    (event: React.DragEvent) => {
+      if (!currentSystemHasMyMap) return
+      if (![...event.dataTransfer.types].includes("Files")) return
+      event.preventDefault()
+      event.stopPropagation()
+      myMapMapFileDragDepthRef.current += 1
+      setMyMapMapFileDragOver(true)
+    },
+    [currentSystemHasMyMap]
+  )
+
+  const handleMyMapMapDragLeave = useCallback(
+    (event: React.DragEvent) => {
+      if (!currentSystemHasMyMap) return
+      if (![...event.dataTransfer.types].includes("Files")) return
+      event.preventDefault()
+      event.stopPropagation()
+      myMapMapFileDragDepthRef.current = Math.max(0, myMapMapFileDragDepthRef.current - 1)
+      if (myMapMapFileDragDepthRef.current === 0) setMyMapMapFileDragOver(false)
+    },
+    [currentSystemHasMyMap]
+  )
+
+  const handleMyMapMapDragOver = useCallback(
+    (event: React.DragEvent) => {
+      if (!currentSystemHasMyMap) return
+      if (![...event.dataTransfer.types].includes("Files")) return
+      event.preventDefault()
+      event.stopPropagation()
+      event.dataTransfer.dropEffect = "copy"
+    },
+    [currentSystemHasMyMap]
+  )
+
+  const handleMyMapMapDrop = useCallback(
+    (event: React.DragEvent) => {
+      event.preventDefault()
+      event.stopPropagation()
+      resetMyMapMapFileDrag()
+      if (!currentSystemHasMyMap) {
+        window.alert("이 시스템에서는 나의지도를 사용할 수 없습니다.")
+        return
+      }
+      const matched = matchMyMapDropFiles(event.dataTransfer.files)
+      if (!matched) {
+        const n = event.dataTransfer.files?.length ?? 0
+        if (n > 0) {
+          window.alert("shp·shx·dbf 파일 혹은 Excel 파일 업로드를 지원합니다.")
+        }
+        return
+      }
+      openMyMapCreateWithFiles(matched)
+    },
+    [currentSystemHasMyMap, openMyMapCreateWithFiles, resetMyMapMapFileDrag]
+  )
 
   const handleCloseDrawingDisplay = () => {
     setOpened(openedWindows.filter((w) => w !== DRAWING_DISPLAY_OPENED_KEY))
@@ -2647,17 +2909,26 @@ function MapLayoutContent({
   }, [roadUseLedgerOpen])
 
   useEffect(() => {
-    if (
-      roadNetworkOpen &&
-      mapContext?.roadNetworkSelectedId &&
-      !(mapContext.roadNetworkRows ?? []).some((r) => r.id === mapContext.roadNetworkSelectedId)
-    ) {
+    if (!mapContext?.roadNetworkSelectedId) return
+    const inRows = (mapContext.roadNetworkRows ?? []).some(
+      (r) => r.id === mapContext.roadNetworkSelectedId
+    )
+    const inOverlay = (mapContext.roadNetworkOverlayRows ?? []).some(
+      (r) => r.id === mapContext.roadNetworkSelectedId
+    )
+    if (roadNetworkOpen && !inRows) {
+      setRoadNetworkSelectedId?.(null)
+      return
+    }
+    if (roadDefaultViewActive && !inRows && !inOverlay) {
       setRoadNetworkSelectedId?.(null)
     }
   }, [
     roadNetworkOpen,
+    roadDefaultViewActive,
     mapContext?.roadNetworkSelectedId,
     mapContext?.roadNetworkRows,
+    mapContext?.roadNetworkOverlayRows,
     setRoadNetworkSelectedId,
   ])
 
@@ -3169,6 +3440,7 @@ function MapLayoutContent({
 
   return (
     <SearchBarOffsetContext.Provider value={searchBarOffset}>
+      <PopulationChangeProvider open={populationChangeOpen}>
       <div className="relative w-full h-screen overflow-hidden bg-slate-100">
         <HangulSearchIme />
         {mapContext?.layerRowGeomEdit && (
@@ -3178,11 +3450,23 @@ function MapLayoutContent({
           />
         )}
         <div
-          className="absolute inset-0 z-0"
+          className={cn(
+            "absolute inset-0 z-0",
+            myMapMapFileDragOver && currentSystemHasMyMap && "ring-2 ring-inset ring-primary"
+          )}
+          onDragEnter={handleMyMapMapDragEnter}
+          onDragLeave={handleMyMapMapDragLeave}
           onDragOver={handleMyMapMapDragOver}
           onDrop={handleMyMapMapDrop}
         >
           {children}
+          {myMapMapFileDragOver && currentSystemHasMyMap && (
+            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-primary/10">
+              <p className="rounded-md border border-primary/40 bg-background px-3 py-2 text-[12px] font-medium text-primary shadow-sm">
+                Excel 또는 SHP 묶음을 놓으면 업로드
+              </p>
+            </div>
+          )}
         </div>
 
         <MapSidebar indexLogoSrc={indexLogoSrc} />
@@ -3369,7 +3653,7 @@ function MapLayoutContent({
               </MapSideListPanel>
             </div>
           )}
-          {roadLedgerOpen && mapContext?.roadLedgerIdentifyRow && (
+          {roadLedgerDetailOpen && mapContext?.roadLedgerIdentifyRow && (
             <div className="pointer-events-auto shrink-0">
               <MapSideListPanel
                 width={roadLedgerDetailWidth}
@@ -3429,7 +3713,7 @@ function MapLayoutContent({
               </MapSideListPanel>
             </div>
           )}
-          {roadNetworkOpen && roadNetworkSelectedRow && (
+          {roadNetworkDetailOpen && roadNetworkSelectedRow && (
             <div className="pointer-events-auto flex h-full shrink-0 flex-col">
               <MapSideListPanel
                 width={roadNetworkDetailWidth}
@@ -3440,10 +3724,13 @@ function MapLayoutContent({
                 contentClassName="overflow-hidden" serEng="roadNetwork">
                 <RoadNetworkDetailPanel
                   row={roadNetworkSelectedRow}
-                  onClose={() => setRoadNetworkSelectedId?.(null)}
+                  onClose={() => {
+                    setRoadNetworkSelectedId?.(null)
+                    setRoadNetworkOverlayRows?.([])
+                  }}
                   overlayLeftPx={roadNetworkListLeftPx}
                   overlayWidthPx={
-                    roadNetworkListWidth +
+                    (roadNetworkOpen ? roadNetworkListWidth : 0) +
                     (roadNetworkDetailOpen ? roadNetworkDetailWidth : 0)
                   }
                 />
@@ -3455,52 +3742,46 @@ function MapLayoutContent({
             selectedId={bikeRoadSelectedId}
             routes={bikeRoadRoutes}
           />
-          {bikeRoadOpen && (
+          {bikeRoadListOpen && (
             <div className="pointer-events-auto flex h-full shrink-0 flex-col">
               <MapSideListPanel
                 width={bikeRoadListWidth}
-                minWidth={BIKE_ROAD_LIST_MIN_WIDTH}
-                maxWidth={BIKE_ROAD_LIST_MAX_WIDTH}
+                minWidth={BIKE_ROAD_LIST_MIN_WIDTH + BIKE_ROAD_DETAIL_MIN_WIDTH}
+                maxWidth={BIKE_ROAD_LIST_MAX_WIDTH + BIKE_ROAD_DETAIL_MAX_WIDTH}
                 leftOffsetPx={bikeRoadListLeftPx}
                 onWidthChange={setBikeRoadListWidth}
                 contentClassName="overflow-hidden"
                 serEng="bikeRoad"
               >
-                <BikeRoadListPanel
-                  onClose={handleHideBikeRoad}
-                  selectedId={bikeRoadSelectedId}
-                  onSelect={(id) => {
+                <BikeRoadMaintenancePanel
+                  routes={bikeRoadRoutes}
+                  selectedRouteId={bikeRoadSelectedId}
+                  onChangeCell={handleChangeBikeRoadMaintenance}
+                  onOpenRoute={(id) => {
                     setBikeRoadRoutes((prev) =>
                       prev.filter((r) => !isNewBikeRoadRouteId(r.id) || r.id === id)
                     )
                     setBikeRoadSelectedId(id)
                   }}
                   onAdd={handleAddBikeRoad}
-                  routes={bikeRoadRoutes}
+                  onClose={handleHideBikeRoad}
                 />
               </MapSideListPanel>
             </div>
           )}
-          {bikeRoadOpen && bikeRoadSelectedRoute && (
-            <div className="pointer-events-auto flex h-full shrink-0 flex-col">
-              <MapSideListPanel
-                width={bikeRoadDetailWidth}
-                minWidth={BIKE_ROAD_DETAIL_MIN_WIDTH}
-                maxWidth={BIKE_ROAD_DETAIL_MAX_WIDTH}
-                leftOffsetPx={bikeRoadDetailLeftPx}
-                onWidthChange={setBikeRoadDetailWidth}
-                contentClassName="overflow-hidden"
-                serEng="bikeRoad"
-              >
-                <BikeRoadDetailPanel
-                  route={bikeRoadSelectedRoute}
-                  onClose={() => setBikeRoadSelectedId(null)}
-                  onSave={handleSaveBikeRoad}
-                  onDelete={handleDeleteBikeRoad}
-                />
-              </MapSideListPanel>
-            </div>
-          )}
+          {bikeRoadDetailOpen && bikeRoadSelectedRoute ? (
+            <BikeRoadDetailOverlay
+              route={bikeRoadSelectedRoute}
+              overlayLeftPx={bikeRoadListLeftPx}
+              overlayWidthPx={bikeRoadListWidth}
+              onClose={() => {
+                setBikeRoadRoutes((prev) => prev.filter((r) => !isNewBikeRoadRouteId(r.id)))
+                setBikeRoadSelectedId(null)
+              }}
+              onSave={handleSaveBikeRoad}
+              onDelete={handleDeleteBikeRoad}
+            />
+          ) : null}
           {securityLightOpen && (
             <div className="pointer-events-auto flex h-full shrink-0 flex-col">
               <MapSideListPanel
@@ -3552,6 +3833,98 @@ function MapLayoutContent({
                 <SecurityLightPublicDetailPanel
                   id={securityLightParsed.id}
                   onClose={() => setSecurityLightSelectedKey(null)}
+                />
+              </MapSideListPanel>
+            </div>
+          )}
+          {streetLightOpen && (
+            <div className="pointer-events-auto flex h-full shrink-0 flex-col">
+              <MapSideListPanel
+                width={streetLightListWidth}
+                minWidth={STREET_LIGHT_LIST_MIN_WIDTH}
+                maxWidth={STREET_LIGHT_LIST_MAX_WIDTH}
+                leftOffsetPx={streetLightListLeftPx}
+                onWidthChange={setStreetLightListWidth}
+                contentClassName="overflow-hidden"
+                serEng="streetLight"
+              >
+                <StreetLightListPanel
+                  onClose={handleCloseStreetLight}
+                  selectedKey={streetLightSelectedKey}
+                  onSelectKey={setStreetLightSelectedKey}
+                />
+              </MapSideListPanel>
+            </div>
+          )}
+          {streetLightDetailOpen && streetLightParsed?.source === "supply" && (
+            <div className="pointer-events-auto flex h-full shrink-0 flex-col">
+              <MapSideListPanel
+                width={streetLightDetailWidth}
+                minWidth={STREET_LIGHT_DETAIL_MIN_WIDTH}
+                maxWidth={STREET_LIGHT_DETAIL_MAX_WIDTH}
+                leftOffsetPx={streetLightDetailLeftPx}
+                onWidthChange={setStreetLightDetailWidth}
+                contentClassName="overflow-hidden"
+                serEng="streetLight"
+              >
+                <StreetLightSupplyDetailPanel
+                  id={streetLightParsed.id}
+                  onClose={() => setStreetLightSelectedKey(null)}
+                />
+              </MapSideListPanel>
+            </div>
+          )}
+          {streetLightDetailOpen && streetLightParsed?.source === "public" && (
+            <div className="pointer-events-auto flex h-full shrink-0 flex-col">
+              <MapSideListPanel
+                width={streetLightDetailWidth}
+                minWidth={STREET_LIGHT_DETAIL_MIN_WIDTH}
+                maxWidth={STREET_LIGHT_DETAIL_MAX_WIDTH}
+                leftOffsetPx={streetLightDetailLeftPx}
+                onWidthChange={setStreetLightDetailWidth}
+                contentClassName="overflow-hidden"
+                serEng="streetLight"
+              >
+                <StreetLightPublicDetailPanel
+                  id={streetLightParsed.id}
+                  onClose={() => setStreetLightSelectedKey(null)}
+                />
+              </MapSideListPanel>
+            </div>
+          )}
+          {panelBoxOpen && (
+            <div className="pointer-events-auto flex h-full shrink-0 flex-col">
+              <MapSideListPanel
+                width={panelBoxListWidth}
+                minWidth={PANEL_BOX_LIST_MIN_WIDTH}
+                maxWidth={PANEL_BOX_LIST_MAX_WIDTH}
+                leftOffsetPx={panelBoxListLeftPx}
+                onWidthChange={setPanelBoxListWidth}
+                contentClassName="overflow-hidden"
+                serEng="panelBox"
+              >
+                <PanelBoxListPanel
+                  onClose={handleClosePanelBox}
+                  selectedKey={panelBoxSelectedKey}
+                  onSelectKey={setPanelBoxSelectedKey}
+                />
+              </MapSideListPanel>
+            </div>
+          )}
+          {panelBoxDetailOpen && (
+            <div className="pointer-events-auto flex h-full shrink-0 flex-col">
+              <MapSideListPanel
+                width={panelBoxDetailWidth}
+                minWidth={PANEL_BOX_DETAIL_MIN_WIDTH}
+                maxWidth={PANEL_BOX_DETAIL_MAX_WIDTH}
+                leftOffsetPx={panelBoxDetailLeftPx}
+                onWidthChange={setPanelBoxDetailWidth}
+                contentClassName="overflow-hidden"
+                serEng="panelBox"
+              >
+                <PanelBoxDetailPanel
+                  id={panelBoxSelectedKey ?? ""}
+                  onClose={() => setPanelBoxSelectedKey(null)}
                 />
               </MapSideListPanel>
             </div>
@@ -4901,15 +5274,11 @@ function MapLayoutContent({
               >
                 <MyMapListPanel
                   onClose={handleCloseMyMap}
-                  onAdd={() => {
-                    setMyMapSelectedTable(null)
-                    setMyMapSeedFiles(null)
-                    setMyMapCreateKey((k) => k + 1)
-                    setMyMapCreateOpen(true)
-                  }}
+                  onDropFiles={(files) => openMyMapCreateWithFiles(files)}
                   selectedTableName={myMapSelectedTable}
                   onSelectTableName={setMyMapSelectedTable}
                   refreshKey={myMapListRefreshKey}
+                  onOpenDataPanel={handleOpenDataPanel}
                 />
               </MapSideListPanel>
             </div>
@@ -4920,11 +5289,18 @@ function MapLayoutContent({
               open={myMapCreateOpen}
               initialFiles={myMapSeedFiles}
               onClose={handleCloseMyMapCreate}
-              onCreated={() => {
+              onCreated={(tableName) => {
                 handleCloseMyMapCreate()
                 setMyMapListRefreshKey((k) => k + 1)
                 if (!openedWindows.includes(MY_MAP_OPENED_KEY)) {
                   setOpened([...openedWindows, MY_MAP_OPENED_KEY])
+                }
+                const name = String(tableName ?? "").trim()
+                if (name && setVisibleLayerNames) {
+                  setVisibleLayerNames((prev) => {
+                    if (prev.has(name)) return prev
+                    return new Set(prev).add(name)
+                  })
                 }
               }}
             />
@@ -4937,12 +5313,70 @@ function MapLayoutContent({
                 maxWidth={MY_MAP_DETAIL_MAX_WIDTH}
                 leftOffsetPx={myMapDetailLeftPx}
                 onWidthChange={setMyMapDetailWidth}
-                serEng="myMap"
+                serEng="dataQuery"
               >
-                <MyMapDetailPanel
-                  tableName={myMapSelectedTable}
-                  onClose={() => setMyMapSelectedTable(null)}
-                  onChanged={() => setMyMapListRefreshKey((k) => k + 1)}
+                <LayerDataPanel
+                  dataTable={myMapSelectedTable}
+                  onClose={() => {
+                    setMyMapSelectedTable(null)
+                    handleDataKeyChange(null)
+                  }}
+                  onDataKeyChange={handleDataKeyChange}
+                  onDataTableChange={(tableName) => {
+                    const name = String(tableName ?? "").trim()
+                    setMyMapSelectedTable(name || null)
+                    handleDataKeyChange(null)
+                  }}
+                  initialDataKey={
+                    dataTableFromUrl === myMapSelectedTable
+                      ? dataKeyFromUrl || undefined
+                      : undefined
+                  }
+                  emphasizeEditableFields
+                  panelFooterExtra={
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const tableName = myMapSelectedTable
+                        // 화면 이동 없이 fetch → blob → 숨은 링크로 저장
+                        void (async () => {
+                          try {
+                            const res = await fetch(
+                              withBasePath(
+                                `/api/myMap/download?tableName=${encodeURIComponent(tableName)}`
+                              ),
+                              { credentials: "same-origin" }
+                            )
+                            if (!res.ok) {
+                              let msg = "SHP 내보내기에 실패했습니다."
+                              try {
+                                const j = (await res.json()) as { error?: string }
+                                if (j?.error) msg = j.error
+                              } catch {
+                                /* ignore */
+                              }
+                              window.alert(msg)
+                              return
+                            }
+                            const blob = await res.blob()
+                            const url = URL.createObjectURL(blob)
+                            const a = document.createElement("a")
+                            a.href = url
+                            a.download = `${tableName}.zip`
+                            document.body.appendChild(a)
+                            a.click()
+                            a.remove()
+                            window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+                          } catch (e) {
+                            window.alert(e instanceof Error ? e.message : String(e))
+                          }
+                        })()
+                      }}
+                      className="rounded border border-border bg-background px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-muted/50"
+                    >
+                      SHP 받기
+                    </button>
+                  }
                 />
               </MapSideListPanel>
             </div>
@@ -5249,6 +5683,7 @@ function MapLayoutContent({
             setOpened={setOpened}
             leftOffsetPx={odorAdminV2PanelLeftPx}
             onTotalWidthChange={setOdorAdminV2TotalWidth}
+            systemActive={systemKeyFromUrl === "odorAdminV2"}
           />
           <OdorAlertPopupHost enabled={systemKeyFromUrl === "odorAdmin"} />
           {odorReportViewOpen && (
@@ -5265,6 +5700,21 @@ function MapLayoutContent({
               onClose={handleCloseOdorSystemStatus}
             />
           )}
+          {populationChangeOpen && (
+            <div className="pointer-events-auto shrink-0">
+              <MapSideListPanel
+                width={populationChangePanelWidth}
+                minWidth={POPULATION_CHANGE_PANEL_MIN_WIDTH}
+                maxWidth={POPULATION_CHANGE_PANEL_MAX_WIDTH}
+                leftOffsetPx={populationChangePanelLeftPx}
+                onWidthChange={setPopulationChangePanelWidth}
+                serEng="populationChange"
+                contentClassName="overflow-hidden"
+              >
+                <PopulationChangePanel onClose={handleClosePopulationChange} />
+              </MapSideListPanel>
+            </div>
+          )}
           <div className="flex-1 min-w-0 relative">
             <div className="pointer-events-auto">
               <MapSearchBar
@@ -5273,6 +5723,11 @@ function MapLayoutContent({
               />
             </div>
             <div className="absolute inset-0 pointer-events-none p-4">
+              {populationChangeOpen && (
+                <div className="absolute bottom-16 left-4 z-20">
+                  <PopulationChangeMapLegend />
+                </div>
+              )}
               {riverBasicPlanOpen && <RiverBasicPlanMapDrawingFromMapHandler />}
               <RoadLedgerFacilityAttrModal
                 overlayLeftPx={roadLedgerListLeftPx}
@@ -5607,6 +6062,7 @@ function MapLayoutContent({
           </div>
         </div>
       </div>
+      </PopulationChangeProvider>
     </SearchBarOffsetContext.Provider>
   )
 }

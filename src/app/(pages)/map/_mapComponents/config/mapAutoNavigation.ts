@@ -205,23 +205,84 @@ export function scheduleFitMapToExtent3857(
 /** 지도 중심 애니메이트 시작 — 다중 레이어 선택 모달 등 구독용 */
 export const MAP_CENTER_ANIMATE_EVENT = "ggnr:map-center-animate";
 
+/**
+ * 좌표가 화면의 targetPixel에 오도록 view center 계산 (회전 0 가정).
+ * OpenLayers View.centerOn 과 동일 식.
+ */
+export function center3857ForPixelPosition(
+  coordinate3857: [number, number],
+  mapSize: [number, number],
+  targetPixel: [number, number],
+  resolution: number
+): [number, number] {
+  return [
+    coordinate3857[0] - (targetPixel[0] - mapSize[0] / 2) * resolution,
+    coordinate3857[1] + (targetPixel[1] - mapSize[1] / 2) * resolution,
+  ];
+}
+
+export type MapCenterAnimateOptions = Pick<
+  MapAutoNavOptions,
+  "duration" | "applyMapViewPadding"
+> & {
+  /**
+   * 가려진 영역 여백 [top, right, bottom, left] (px).
+   * 있으면 좌표를 «남는 가시 영역» 중앙에 맞춤 (하단 시트·좌측 패널 대응).
+   */
+  viewportInsets?: FitPadding;
+  /** 이동 애니메이션 종료 후 */
+  onComplete?: () => void;
+};
+
 /** 패널을 고려한 중심 이동 */
 export function scheduleAnimateMapToCenter3857(
   map: Map,
   center3857: [number, number],
   zoom: number,
-  options?: Pick<MapAutoNavOptions, "duration" | "applyMapViewPadding">
+  options?: MapCenterAnimateOptions
 ): void {
   const run = () => {
     prepareMapForPanelAwareNavigation(map, options?.applyMapViewPadding);
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent(MAP_CENTER_ANIMATE_EVENT));
     }
-    map.getView().animate({
-      center: center3857,
-      zoom,
-      duration: options?.duration ?? 450,
-    });
+    const view = map.getView();
+    const duration = options?.duration ?? 450;
+    const insets = options?.viewportInsets;
+    const size = map.getSize() as [number, number] | undefined;
+    /** OL: 콜백 인자 true = 애니메 정상 완료(중단 시 false) */
+    const finish = (completed?: boolean) => {
+      if (completed === false) return;
+      options?.onComplete?.();
+    };
+    if (insets && size && size[0] > 0 && size[1] > 0) {
+      const [top, right, bottom, left] = insets;
+      const visW = Math.max(40, size[0] - left - right);
+      const visH = Math.max(40, size[1] - top - bottom);
+      const targetPixel: [number, number] = [
+        left + visW / 2,
+        top + visH / 2,
+      ];
+      const resolution = view.getResolutionForZoom(zoom);
+      if (Number.isFinite(resolution) && resolution > 0) {
+        const center = center3857ForPixelPosition(
+          center3857,
+          size,
+          targetPixel,
+          resolution
+        );
+        view.animate({ center, zoom, duration }, finish);
+        return;
+      }
+    }
+    view.animate(
+      {
+        center: center3857,
+        zoom,
+        duration,
+      },
+      finish
+    );
   };
   queueMicrotask(() => {
     requestAnimationFrame(() => {

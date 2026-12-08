@@ -52,7 +52,7 @@ type Props = {
   /** 미지정 시 stackOffset>0 → detailRelated, 아니면 detailFloating */
   zLayer?: MapUiZLayer
   /** Search 아이콘 등 — 지정 시 해당 화면 좌표에 모달 배치 */
-  anchorPosition?: { top: number; left: number } | null
+  anchorPosition?: { top: number; left: number; maxHeightPx?: number } | null
   /** 다른 상세를 새로 열어도 접힘 유지 */
   collapsed: boolean
   onToggleCollapsed: () => void
@@ -83,7 +83,7 @@ function FloatingChrome({
   onClose: () => void
   stackOffset: number
   left: number
-  anchorPosition?: { top: number; left: number } | null
+  anchorPosition?: { top: number; left: number; maxHeightPx?: number } | null
   zLayer: MapUiZLayer
   collapsed: boolean
   onToggleCollapsed: () => void
@@ -94,7 +94,11 @@ function FloatingChrome({
       viewport
       zLayer={zLayer}
       width="420px"
-      maxHeight="70vh"
+      maxHeight={
+        anchorPosition?.maxHeightPx != null
+          ? `${anchorPosition.maxHeightPx}px`
+          : '70vh'
+      }
       className="bg-background backdrop-blur-none"
       defaultPosition={{
         top:
@@ -189,7 +193,7 @@ export function WtlMappedFacilityFloating({
   collapsed: boolean
   onToggleCollapsed: () => void
   /** Search 아이콘 화면 좌표 — 있으면 그 위치에 모달 오픈 */
-  anchorPosition?: { top: number; left: number } | null
+  anchorPosition?: { top: number; left: number; maxHeightPx?: number } | null
   /** 데이터 이력관리 조회 서비스명 */
   serviceName?: string | null
 }) {

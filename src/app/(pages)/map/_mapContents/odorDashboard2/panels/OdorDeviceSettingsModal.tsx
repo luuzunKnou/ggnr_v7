@@ -84,10 +84,10 @@ function FieldRow({
   return (
     <div className="flex flex-col gap-0.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="shrink-0 text-[11px] font-medium text-muted-foreground">{label}</span>
+        <span className="shrink-0 text-[12px] font-medium text-muted-foreground">{label}</span>
         {children}
       </div>
-      {hint ? <p className="text-[10px] text-muted-foreground">{hint}</p> : null}
+      {hint ? <p className="text-[12px] text-muted-foreground">{hint}</p> : null}
     </div>
   )
 }
@@ -125,7 +125,7 @@ function LabeledSquareSwitch({
     >
       <span
         className={cn(
-          'inline-flex min-w-[2.25rem] items-center justify-center px-1.5 text-[10px] font-semibold',
+          'inline-flex min-w-[2.25rem] items-center justify-center px-1.5 text-[12px] font-semibold',
           checked
             ? 'bg-primary text-white'
             : 'bg-background text-muted-foreground'
@@ -136,7 +136,7 @@ function LabeledSquareSwitch({
       <span className="w-px self-stretch bg-border" aria-hidden />
       <span
         className={cn(
-          'inline-flex min-w-[2.25rem] items-center justify-center px-1.5 text-[10px] font-semibold',
+          'inline-flex min-w-[2.25rem] items-center justify-center px-1.5 text-[12px] font-semibold',
           !checked
             ? 'bg-primary text-white'
             : 'bg-background text-muted-foreground'
@@ -180,13 +180,13 @@ function NumInput({
         onChange={(e) => onChange(Number(e.target.value))}
         className="standard-detail-input h-7 w-20 text-right tabular-nums disabled:cursor-not-allowed disabled:opacity-50"
       />
-      {unit ? <span className="text-[10px] text-muted-foreground">{unit}</span> : null}
+      {unit ? <span className="text-[12px] text-muted-foreground">{unit}</span> : null}
     </div>
   )
 }
 
 /**
- * 대시보드2 상세 — 측정 기기 설정 모달.
+ * 대시보드2 상세 — 측정 지점 설정 모달.
  * 가람환경기술 전용 명령 + 공통 농도/수집/수동 설정.
  */
 type GaramSwitchState = {
@@ -262,7 +262,7 @@ export function OdorDeviceSettingsModal({ open, agency, sensorLabel, onClose }: 
       )}
       role="dialog"
       aria-modal="true"
-      aria-label="측정 기기 설정"
+      aria-label="측정 지점 설정"
       onClick={onClose}
     >
       <div
@@ -271,8 +271,8 @@ export function OdorDeviceSettingsModal({ open, agency, sensorLabel, onClose }: 
       >
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
           <div className="min-w-0">
-            <h3 className="truncate text-[13px] font-semibold text-foreground">측정 기기 설정</h3>
-            <p className="truncate text-[10px] text-muted-foreground" title={`${sensorLabel} · ${agency}`}>
+            <h3 className="truncate text-[13px] font-semibold text-foreground">측정 지점 설정</h3>
+            <p className="truncate text-[12px] text-muted-foreground" title={`${sensorLabel} · ${agency}`}>
               {sensorLabel} · {agency || '미지정'}
             </p>
           </div>
@@ -291,7 +291,7 @@ export function OdorDeviceSettingsModal({ open, agency, sensorLabel, onClose }: 
             <h4 className="shrink-0 text-[12px] font-semibold text-foreground">공통 설정</h4>
             <ul className="min-h-0 flex-1 overflow-hidden rounded border border-border">
               <li className="space-y-1.5 border-b border-border px-2 py-1.5">
-                <p className="text-[11px] font-medium text-foreground">농도제어 (기준 1분)</p>
+                <p className="text-[12px] font-medium text-foreground">농도제어 (기준 1분)</p>
                 <div className="flex flex-wrap items-center gap-3">
                   <FieldRow label="시작농도">
                     <NumInput
@@ -325,8 +325,8 @@ export function OdorDeviceSettingsModal({ open, agency, sensorLabel, onClose }: 
               </li>
               <li className="flex items-start gap-2 border-b border-border px-2 py-1.5">
                 <div className="min-w-0 flex-1">
-                  <p className="text-[11px] font-medium text-foreground">수집주기</p>
-                  <p className="text-[10px] text-muted-foreground">단위: 분</p>
+                  <p className="text-[12px] font-medium text-foreground">수집주기</p>
+                  <p className="text-[12px] text-muted-foreground">단위: 분</p>
                 </div>
                 <div className="flex shrink-0 items-start pt-0.5">
                   <NumInput
@@ -341,8 +341,8 @@ export function OdorDeviceSettingsModal({ open, agency, sensorLabel, onClose }: 
               </li>
               <li className="flex items-start gap-2 px-2 py-1.5">
                 <div className="min-w-0 flex-1">
-                  <p className="text-[11px] font-medium text-foreground">수동 동작시간</p>
-                  <p className="text-[10px] text-muted-foreground">수동제어 · 단위: 분</p>
+                  <p className="text-[12px] font-medium text-foreground">수동 동작시간</p>
+                  <p className="text-[12px] text-muted-foreground">수동제어 · 단위: 분</p>
                 </div>
                 <div className="flex shrink-0 items-start pt-0.5">
                   <NumInput
@@ -362,7 +362,7 @@ export function OdorDeviceSettingsModal({ open, agency, sensorLabel, onClose }: 
             <div className="flex shrink-0 items-center justify-between gap-2">
               <h4 className="text-[12px] font-semibold text-foreground">가람환경기술 명령</h4>
               {!garamEnabled ? (
-                <span className="text-[10px] text-muted-foreground">해당 업체만 활성</span>
+                <span className="text-[12px] text-muted-foreground">해당 업체만 활성</span>
               ) : null}
             </div>
             <ul className="min-h-0 flex-1 overflow-y-auto rounded border border-border">
@@ -374,9 +374,9 @@ export function OdorDeviceSettingsModal({ open, agency, sensorLabel, onClose }: 
                     className="flex items-start gap-2 border-b border-border px-2 py-1.5"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="text-[11px] font-medium text-foreground">{row.label}</p>
-                      <p className="text-[10px] text-muted-foreground">{row.desc}</p>
-                      <p className="text-[10px] text-muted-foreground/80">{row.note}</p>
+                      <p className="text-[12px] font-medium text-foreground">{row.label}</p>
+                      <p className="text-[12px] text-muted-foreground">{row.desc}</p>
+                      <p className="text-[12px] text-muted-foreground/80">{row.note}</p>
                     </div>
                     <div className="flex shrink-0 items-start pt-0.5">
                       <LabeledSquareSwitch
@@ -393,11 +393,11 @@ export function OdorDeviceSettingsModal({ open, agency, sensorLabel, onClose }: 
               })}
               <li className="space-y-1.5 px-2 py-1.5">
                 <div className="min-w-0">
-                  <p className="text-[11px] font-medium text-foreground">자동제어 임계값 설정</p>
-                  <p className="text-[10px] text-muted-foreground">
+                  <p className="text-[12px] font-medium text-foreground">자동제어 임계값 설정</p>
+                  <p className="text-[12px] text-muted-foreground">
                     H2S ≥ ON → 가동 / H2S ≤ OFF → 정지 (EC1·EC2 최대값 기준)
                   </p>
-                  <p className="text-[10px] text-muted-foreground/80">
+                  <p className="text-[12px] text-muted-foreground/80">
                     조건: 0~100, ON &gt; OFF. «적용» 시 함께 전송. 재부팅 후 유지
                   </p>
                 </div>

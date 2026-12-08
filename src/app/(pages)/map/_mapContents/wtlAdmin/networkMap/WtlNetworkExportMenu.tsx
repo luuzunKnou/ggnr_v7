@@ -140,6 +140,10 @@ export function WtlNetworkExportMenu({
   const [digitalMapError, setDigitalMapError] = useState<string | null>(null)
   const [aerialError, setAerialError] = useState<string | null>(null)
   const layerListScrollRef = useRef<HTMLDivElement | null>(null)
+  /** 모달이 방금 열린 때만 초기화 — 열린 중 layers/available 갱신으로 범위·체크 리셋 금지 */
+  const wasOpenRef = useRef(false)
+  /** 사용자가 부가·전체선택을 만진 뒤에는 수치지형도 기본 자동체크를 덮어쓰지 않음 */
+  const extrasTouchedRef = useRef(false)
 
   const selectedKeySet = useMemo(() => {
     const list =
@@ -162,22 +166,47 @@ export function WtlNetworkExportMenu({
 
   useEffect(() => {
     if (!open) {
+      wasOpenRef.current = false
+      extrasTouchedRef.current = false
       setDigitalMapChecked(new Set())
       setAerialChecked(new Set())
       return
     }
-    setScope('all')
-    setTargetSrs(WTL_NETWORK_SHP_DEFAULT_SRS)
-    setDigitalMapFormat('original')
-    setAerialChecked(new Set())
-    const next = new Set<string>()
-    for (const layer of layers) {
-      if (!isLayerAvailable(layer.key)) continue
-      if (selectedKeySet.has(layer.key.toLowerCase())) next.add(layer.key)
+
+    const justOpened = !wasOpenRef.current
+    wasOpenRef.current = true
+
+    if (justOpened) {
+      extrasTouchedRef.current = false
+      setScope('all')
+      setTargetSrs(WTL_NETWORK_SHP_DEFAULT_SRS)
+      setDigitalMapFormat('original')
+      setAerialChecked(new Set())
+      const next = new Set<string>()
+      for (const layer of layers) {
+        if (!isLayerAvailable(layer.key)) continue
+        if (selectedKeySet.has(layer.key.toLowerCase())) next.add(layer.key)
+      }
+      setChecked(next)
+      return
     }
-    setChecked(next)
-    // 수치지형도 기본 선택은 listExportFolders 응답에서 설정(레이어 갱신 시 유지)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- open 시 스냅샷
+
+    // 열린 중: 선택 유지. 더 이상 선택 불가한 키만 제거.
+    const validKeys = new Set(
+      layers
+        .filter((layer) => isLayerAvailable(layer.key))
+        .map((layer) => layer.key)
+    )
+    setChecked((prev) => {
+      let changed = false
+      const next = new Set<string>()
+      for (const key of prev) {
+        if (validKeys.has(key)) next.add(key)
+        else changed = true
+      }
+      return changed ? next : prev
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- open 전환·목록 갱신만
   }, [open, layers, selectedKeySet, availableKeys])
 
   useEffect(() => {
@@ -204,7 +233,7 @@ export function WtlNetworkExportMenu({
               '수치지형도 목록을 불러오지 못했습니다.'
           )
           setDigitalMapItems([])
-          setDigitalMapChecked(new Set())
+          if (!extrasTouchedRef.current) setDigitalMapChecked(new Set())
           return
         }
         const data = (res.data ?? res) as {
@@ -220,14 +249,16 @@ export function WtlNetworkExportMenu({
           })
           .filter((x): x is ExtraListItem => x != null)
         setDigitalMapItems(items)
-        /** 수치지형도가 있으면 기본 선택 */
-        setDigitalMapChecked(new Set(items.map((it) => it.id)))
+        /** 수치지형도 기본 선택 — 사용자가 이미 전체선택/부가를 건드렸으면 유지 */
+        if (!extrasTouchedRef.current) {
+          setDigitalMapChecked(new Set(items.map((it) => it.id)))
+        }
       })
       .catch((e) => {
         if (cancelled) return
         setDigitalMapError(e instanceof Error ? e.message : String(e))
         setDigitalMapItems([])
-        setDigitalMapChecked(new Set())
+        if (!extrasTouchedRef.current) setDigitalMapChecked(new Set())
       })
       .finally(() => {
         if (!cancelled) setDigitalMapLoading(false)
@@ -347,6 +378,7 @@ export function WtlNetworkExportMenu({
     setter: Dispatch<SetStateAction<Set<string>>>,
     id: string
   ) => {
+    extrasTouchedRef.current = true
     setter((prev) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
@@ -360,6 +392,7 @@ export function WtlNetworkExportMenu({
     items: ExtraListItem[],
     on: boolean
   ) => {
+    extrasTouchedRef.current = true
     setter((prev) => {
       const next = new Set(prev)
       for (const it of items) {
@@ -371,6 +404,7 @@ export function WtlNetworkExportMenu({
   }
 
   const toggleAllLayers = (on: boolean) => {
+    extrasTouchedRef.current = true
     setChecked((prev) => {
       const next = new Set(prev)
       for (const it of selectableLayers) {
@@ -380,11 +414,20 @@ export function WtlNetworkExportMenu({
       return next
     })
     if (!showExtrasInList) return
-    if (digitalMapSelectable.length > 0) {
-      toggleExtraGroup(setDigitalMapChecked, digitalMapSelectable, on)
+    // 로딩 중이어도 응답 후 기본 자동체크가 다시 켜지지 않도록 표시
+    const dmItems =
+      digitalMapSelectable.length > 0 ? digitalMapSelectable : digitalMapItems
+    const aerialItemsForToggle =
+      aerialSelectable.length > 0 ? aerialSelectable : aerialItems
+    if (dmItems.length > 0) {
+      toggleExtraGroup(setDigitalMapChecked, dmItems, on)
+    } else if (!on) {
+      setDigitalMapChecked(new Set())
     }
-    if (aerialSelectable.length > 0) {
-      toggleExtraGroup(setAerialChecked, aerialSelectable, on)
+    if (aerialItemsForToggle.length > 0) {
+      toggleExtraGroup(setAerialChecked, aerialItemsForToggle, on)
+    } else if (!on) {
+      setAerialChecked(new Set())
     }
   }
 

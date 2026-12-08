@@ -22,6 +22,7 @@ import { UserManager } from "./UserManager"
 import { SignUpApprove } from "./SignUpApprove"
 import { UserMgmtHistory } from "./UserMgmtHistory"
 import { UserAccessStats } from "./UserAccessStats"
+import { FeatureUsageStats } from "./FeatureUsageStats"
 import { KrasPiiAccessHub } from "./KrasPiiAccessHub"
 import { RuntimeEnvEditor } from "./RuntimeEnvEditor"
 import { SystemControlContent } from "./SystemControlContent"
@@ -34,6 +35,7 @@ import type { AdminConsoleMenuGroup } from "@/app/(pages)/_components/AdminConso
 import { DEV_CONSOLE_MENUS, type DevConsoleMenuId } from "@/lib/consoleMenuAccess/menus/dev"
 import { InstallManualClient } from "../install-manual/InstallManualClient"
 import { BaseDataManualClient } from "../base-data-manual/BaseDataManualClient"
+import { ServerRestartManualClient } from "../server-restart-manual/ServerRestartManualClient"
 
 export const DEV_SUBMENUS = DEV_CONSOLE_MENUS
 
@@ -107,7 +109,7 @@ export const DEV_MENU_GROUPS: readonly AdminConsoleMenuGroup[] = [
     id: "manualList",
     label: "매뉴얼 목록",
     icon: Book,
-    menuIds: ["installManual", "baseDataManual"],
+    menuIds: ["installManual", "baseDataManual", "serverRestartManual"],
   },
 ]
 
@@ -156,7 +158,7 @@ export function getDevMenuDescription(menuId: string): string {
     case "accessRequestQueue":
       return "비공개 리소스 개별 신청 승인·반려"
     case "featureUsageStats":
-      return "기능(서비스)별 사용 횟수·현황 통계 (구현 예정)"
+      return "지도 좌측 메뉴에서 기능을 연 횟수를 기간·시스템별로 집계하고, 기능별 사용자 현황을 조회합니다."
     case "userAccessStats":
       return "로그인 접속 이력·기간별 통계 그래프·도표를 조회합니다."
     case "userMgmtHistory":
@@ -207,6 +209,8 @@ export function getDevMenuDescription(menuId: string): string {
       return "매뉴얼 수정시 InstallManualClient.tsx 파일을 수정하세요."
     case "baseDataManual":
       return "매뉴얼 수정시 BaseDataManualClient.tsx 파일을 수정하세요."
+    case "serverRestartManual":
+      return "v7 배포이후, 서버가 정지됐을 경우 확인해야할 목록을 정리한 매뉴얼입니다. 매뉴얼 수정시 ServerRestartManualClient.tsx 파일을 수정하세요."
     default:
       return `${devMenuLabel(menuId)} 설정 화면입니다. (구현 예정)`
   }
@@ -237,6 +241,11 @@ export function renderDevMenuContent(menuId: string): ReactNode {
         </div>
       )
     case "featureUsageStats":
+      return (
+        <div className="flex min-h-0 flex-col">
+          <FeatureUsageStats />
+        </div>
+      )
     case "userPermHistory":
       return (
         <div className="rounded-md border border-dashed border-muted-foreground/25 bg-muted/20 px-4 py-10 text-center">
@@ -404,6 +413,12 @@ export function renderDevMenuContent(menuId: string): ReactNode {
       return (
         <div className="flex flex-col overflow-hidden min-h-0 h-[calc(100vh-14rem)]">
           <BaseDataManualClient />
+        </div>
+      )
+    case "serverRestartManual":
+      return (
+        <div className="flex flex-col overflow-hidden min-h-0 h-[calc(100vh-14rem)]">
+          <ServerRestartManualClient />
         </div>
       )
     default:

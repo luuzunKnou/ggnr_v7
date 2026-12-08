@@ -25,6 +25,15 @@ import {
 } from '@/service/systemControlService';
 import { runWithAuditClientIpHint } from '@/lib/auditClientIpContext';
 import { maskPersonFieldByLength } from '@/lib/personInfoMask';
+import {
+  krasMsgChange,
+  krasMsgLandInfo,
+  krasMsgLandRow,
+  krasMsgLandUse,
+  krasMsgMove,
+  krasMsgPrice,
+  krasMsgShare,
+} from '@/lib/krasQueryLogMessage';
 import { getSessionUsrId } from '@/lib/auth/guard';
 import {
   PARCEL_ANALYSIS_LINKAGE_CONCURRENCY,
@@ -181,24 +190,30 @@ function scheduleKrasProbeLogs(args: {
   groupKey?: string;
   clientIp?: string | null;
   probes: Array<{ svcId: string; probe: LinkageProbeResult }>;
+  /** 호출이 성공(ok·empty)했을 때 응답 요약 메시지. 없으면 행망 응답 코드 문구 */
+  summaries?: Record<string, { message: string; empty?: boolean }>;
 }) {
   const groupKey = args.groupKey ?? newLlqGroupKey();
   const clientIp = args.clientIp?.trim() || undefined;
   const entries: QueryLogInsert[] = args.probes
     .filter((p) => (LLQ_AUDIT_KRAS_SVC_IDS as readonly string[]).includes(p.svcId))
-    .map((p) => ({
-      groupKey,
-      channel: args.channel,
-      system: llqSystemForSvc(p.svcId),
-      svcId: p.svcId,
-      pnu: args.pnu,
-      sgg: args.sgg,
-      status: statusFromProbe(p.probe),
-      ms: p.probe.ms ?? null,
-      http: p.probe.httpStatus || null,
-      message: p.probe.error || hangmangCallFromProbe(p.svcId, p.probe).detail || null,
-      clientIp,
-    }));
+    .map((p) => {
+      const base = statusFromProbe(p.probe);
+      const summary = base === 'ok' || base === 'empty' ? args.summaries?.[p.svcId] : undefined;
+      return {
+        groupKey,
+        channel: args.channel,
+        system: llqSystemForSvc(p.svcId),
+        svcId: p.svcId,
+        pnu: args.pnu,
+        sgg: args.sgg,
+        status: summary?.empty ? ('empty' as const) : base,
+        ms: p.probe.ms ?? null,
+        http: p.probe.httpStatus || null,
+        message: summary?.message ?? (p.probe.error || hangmangCallFromProbe(p.svcId, p.probe).detail || null),
+        clientIp,
+      };
+    });
   scheduleAppendQueryLogs(entries);
 }
 
@@ -527,7 +542,7 @@ async function fetchKrasForPnu(
         sgg: cfg.sggCode,
         status: statusFromXmlResult(r, !!row),
         ms,
-        message: r.error || (!row ? '토지대장 응답에 필지 항목이 없습니다.' : undefined),
+        message: r.error || (!row ? '토지대장 응답에 필지 항목이 없습니다.' : krasMsgLandRow()),
       },
     ]);
   }
@@ -596,7 +611,11 @@ async function fetchKorepsPriceForPnu(
         sgg: cfg.sggCode,
         status: statusFromXmlResult(r, price != null && price > 0),
         ms,
-        message: r.error || (price == null || !(price > 0) ? '공시지가 응답 없음' : undefined),
+        message:
+          r.error ||
+          (price == null || !(price > 0)
+            ? '공시지가 응답 없음'
+            : krasMsgPrice({ year: latest?.baseYear, price })),
       },
     ]);
   }
@@ -769,7 +788,7 @@ async function fetchKrasLandUseZonesForPnu(
         sgg: cfg.sggCode,
         status: statusFromXmlResult(r, zones.length > 0),
         ms,
-        message: r.error || (!zones.length ? '이용계획 응답 없음' : undefined),
+        message: r.error || (!zones.length ? '이용계획 응답 없음' : krasMsgLandUse(zones.length)),
       },
     ]);
   }
@@ -890,20 +909,36 @@ export async function fetchParcelLandInfoTab(params: {
     }
 
     const probed = await probeHangmangCalls(pnu, cfg);
+    const landRow = parseKrasLandInfoRows(probed.landXml)[0] ?? null;
+    const useRows = parseKrasBodyFieldMaps(probed.useXml);
+    const krasTab = mapKrasToParcelLandInfoTab(landRow, useRows);
+    // 소유자명: 통합제어 또는 KRAS 권한 회수 / 등록번호·주소: KRAS 권한 회수만(v6 필지정보 범위)
+    const { maskOwnerNm, maskWide } = await getPersonInfoMaskFlagsForSession();
     if (writeAudit) {
+      // 이력 메시지: 응답 요약(건수·원문 제공/마스킹 여부). 성명·등록번호·주소 값은 남기지 않음
+      const zoneCount = zonesFromKrasLandUseRows(useRows).length;
       scheduleKrasProbeLogs({
         pnu,
         sgg: cfg.sggCode,
         channel,
         clientIp,
         probes: probed.auditProbes,
+        summaries: {
+          [KRAS_LAND_QUERY_ID]: landRow
+            ? {
+                message: krasMsgLandInfo({
+                  maskOwnerNm,
+                  maskWide,
+                  hasOwner: krasTab.possessions.length > 0,
+                }),
+              }
+            : { message: '토지대장 응답에 필지 항목이 없습니다.', empty: true },
+          [KRAS_LAND_USE_QUERY_ID]: zoneCount
+            ? { message: krasMsgLandUse(zoneCount) }
+            : { message: '이용계획 응답 없음', empty: true },
+        },
       });
     }
-    const landRow = parseKrasLandInfoRows(probed.landXml)[0] ?? null;
-    const useRows = parseKrasBodyFieldMaps(probed.useXml);
-    const krasTab = mapKrasToParcelLandInfoTab(landRow, useRows);
-    // 소유자명: 통합제어 또는 KRAS 권한 회수 / 등록번호·주소: KRAS 권한 회수만(v6 필지정보 범위)
-    const { maskOwnerNm, maskWide } = await getPersonInfoMaskFlagsForSession();
     if (maskOwnerNm || maskWide) {
       krasTab.possessions = krasTab.possessions.map((row) => {
         const next = { ...row };
@@ -1056,7 +1091,9 @@ export async function fetchKorepsPriceHistory(params: { pnu?: string }): Promise
         status: statusFromXmlResult(r, rows.length > 0),
         ms,
         http: 200,
-        message: rows.length ? undefined : '요청된 공시지가 데이터가 없습니다.',
+        message: rows.length
+          ? krasMsgPrice({ count: rows.length, year: rows[0].year, price: rows[0].price })
+          : '요청된 공시지가 데이터가 없습니다.',
       },
     ]);
     return { rows };
@@ -1206,7 +1243,13 @@ async function fetchParcelLandModalListInner(params: {
           status: statusFromXmlResult(r, rows.length > 0),
           ms,
           http: 200,
-          message: rows.length ? undefined : '요청된 공시지가 데이터가 없습니다.',
+          message: rows.length
+            ? krasMsgPrice({
+                count: rows.length,
+                year: pickLatestKorepsPrice(parsed)?.baseYear,
+                price: pickLatestKorepsPrice(parsed)?.pannJiga,
+              })
+            : '요청된 공시지가 데이터가 없습니다.',
         },
       ]);
       return {
@@ -1253,7 +1296,7 @@ async function fetchParcelLandModalListInner(params: {
       return { ok: false, kind, headers: [], rows: [], error: r.error };
     }
     let maps = parseKrasBodyFieldMaps(r.xml);
-    const logModalOk = (rowCount: number, emptyMessage: string) => {
+    const logModalOk = (rowCount: number, emptyMessage: string, okMessage: string) => {
       scheduleAppendQueryLogs([
         {
           groupKey: newLlqGroupKey(),
@@ -1265,7 +1308,7 @@ async function fetchParcelLandModalListInner(params: {
           status: statusFromXmlResult(r, rowCount > 0),
           ms,
           http: 200,
-          message: rowCount > 0 ? undefined : emptyMessage,
+          message: rowCount > 0 ? okMessage : emptyMessage,
         },
       ]);
     };
@@ -1299,7 +1342,7 @@ async function fetchParcelLandModalListInner(params: {
         formatKrasYmd(toStr(item.OWN_RGT_CHG_DEL_YMD)) || '-',
       ]);
       const emptyMessage = '요청된 대상지의 공유지연명부 정보가 없습니다.';
-      logModalOk(rows.length, emptyMessage);
+      logModalOk(rows.length, emptyMessage, krasMsgShare({ count: rows.length, maskOwnerNm }));
       return {
         ok: true,
         kind,
@@ -1337,7 +1380,7 @@ async function fetchParcelLandModalListInner(params: {
         ];
       });
       const emptyMessage = '요청된 이동연혁 데이터가 없습니다.';
-      logModalOk(rows.length, emptyMessage);
+      logModalOk(rows.length, emptyMessage, krasMsgMove(rows.length));
       return {
         ok: true,
         kind,
@@ -1358,7 +1401,7 @@ async function fetchParcelLandModalListInner(params: {
       toStr(item.SHR_CNT) ? `${toStr(item.SHR_CNT)}명` : '-',
     ]);
     const emptyMessage = '요청된 변동연혁 데이터가 없습니다.';
-    logModalOk(rows.length, emptyMessage);
+    logModalOk(rows.length, emptyMessage, krasMsgChange({ count: rows.length, maskOwnerNm }));
     return {
       ok: true,
       kind,

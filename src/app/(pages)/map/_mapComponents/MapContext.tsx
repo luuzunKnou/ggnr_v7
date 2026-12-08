@@ -210,6 +210,18 @@ export type MapContextValue = {
   /** 측정 초기화 패널 등 — 지도 Draw·측정 입력 일시 중단 (메뉴 선택 상태는 유지) */
   mapDrawInputSuspended: boolean;
   setMapDrawInputSuspended: Dispatch<SetStateAction<boolean>>;
+  /**
+   * null이면 본지도 전체. 숫자(px)면 좌측 스트립만 렌더(타일 절약).
+   * 예: 실시간 통합 현황 — 사이드바 뒤 비침만 유지
+   */
+  mapRenderStripWidthPx: number | null;
+  setMapRenderStripWidthPx: Dispatch<SetStateAction<number | null>>;
+  /**
+   * true면 주소검색·우측 맵컨트롤(지적·시설·측정 등) UI 숨김.
+   * 예: 실시간 통합 현황 풀오버레이
+   */
+  mapChromeSuppressed: boolean;
+  setMapChromeSuppressed: Dispatch<SetStateAction<boolean>>;
   /** 뷰 왼쪽 패딩(px). 레이아웃에서 설정. 크로스헤어 위치 재계산용 */
   mapPaddingLeft: number;
   setMapPaddingLeft: Dispatch<SetStateAction<number>>;
@@ -370,6 +382,23 @@ export type MapContextValue = {
   /** 도로대장 패널(URL opened) 열림 — 지도 식별 시 a0020000만 상세로 보내기 */
   roadLedgerPanelOpen: boolean;
   setRoadLedgerPanelOpen: Dispatch<SetStateAction<boolean>>;
+  /**
+   * 도로 시스템 기본 합쳐보기(메뉴 없이 망도·대장 WMS).
+   * 목록 opened 없이도 지도 클릭 → 상세.
+   */
+  roadDefaultViewActive: boolean;
+  setRoadDefaultViewActive: Dispatch<SetStateAction<boolean>>;
+  /** 시스템 기본 레이어 묶음 모드 (메뉴 없음) */
+  systemDefaultLayersActive: boolean;
+  setSystemDefaultLayersActive: Dispatch<SetStateAction<boolean>>;
+  /** 현재 기본 묶음 종류 — 검색바 아이콘·툴팁 */
+  systemDefaultLayersKind: "road" | "river" | "build" | null;
+  setSystemDefaultLayersKind: Dispatch<
+    SetStateAction<"road" | "river" | "build" | null>
+  >;
+  /** 시스템 기본 레이어 묶음 on/off (검색바 아이콘 1개) */
+  systemDefaultLayersOn: boolean;
+  setSystemDefaultLayersOn: Dispatch<SetStateAction<boolean>>;
   /** 지도 클릭으로 식별된 도로대장(a0020000) 피처 속성 — 상세 패널 표시 */
   roadLedgerIdentifyRow: Record<string, unknown> | null;
   setRoadLedgerIdentifyRow: Dispatch<SetStateAction<Record<string, unknown> | null>>;
@@ -807,6 +836,8 @@ export function MapContextProvider({ children }: { children: React.ReactNode }) 
     'distance' | 'area' | 'altitude' | 'slope' | null
   >(null);
   const [mapDrawInputSuspended, setMapDrawInputSuspended] = useState(false);
+  const [mapRenderStripWidthPx, setMapRenderStripWidthPx] = useState<number | null>(null);
+  const [mapChromeSuppressed, setMapChromeSuppressed] = useState(false);
   const [mapPaddingLeft, setMapPaddingLeft] = useState(0);
   const [mapPaddingRight, setMapPaddingRight] = useState(
     MAP_SPLIT_CONTROL_RIGHT_MENU_RESERVE_PX
@@ -882,6 +913,12 @@ export function MapContextProvider({ children }: { children: React.ReactNode }) 
   >(null);
   const [useFeeMapHitOptions, setUseFeeMapHitOptions] = useState<MapHitOverlapOption[]>([]);
   const [roadLedgerPanelOpen, setRoadLedgerPanelOpen] = useState(false);
+  const [roadDefaultViewActive, setRoadDefaultViewActive] = useState(false);
+  const [systemDefaultLayersActive, setSystemDefaultLayersActive] = useState(false);
+  const [systemDefaultLayersKind, setSystemDefaultLayersKind] = useState<
+    "road" | "river" | "build" | null
+  >(null);
+  const [systemDefaultLayersOn, setSystemDefaultLayersOn] = useState(true);
   const [roadLedgerIdentifyRow, setRoadLedgerIdentifyRow] = useState<Record<string, unknown> | null>(null);
   const [roadLedgerFacilityModal, setRoadLedgerFacilityModal] = useState<{
     row: Record<string, unknown>;
@@ -1135,6 +1172,10 @@ export function MapContextProvider({ children }: { children: React.ReactNode }) 
         setMapMeasureTool,
         mapDrawInputSuspended,
         setMapDrawInputSuspended,
+        mapRenderStripWidthPx,
+        setMapRenderStripWidthPx,
+        mapChromeSuppressed,
+        setMapChromeSuppressed,
         mapPaddingLeft,
         setMapPaddingLeft,
         mapPaddingRight,
@@ -1190,6 +1231,14 @@ export function MapContextProvider({ children }: { children: React.ReactNode }) 
         setUseFeeMapHitOptions,
         roadLedgerPanelOpen,
         setRoadLedgerPanelOpen,
+        roadDefaultViewActive,
+        setRoadDefaultViewActive,
+        systemDefaultLayersActive,
+        setSystemDefaultLayersActive,
+        systemDefaultLayersKind,
+        setSystemDefaultLayersKind,
+        systemDefaultLayersOn,
+        setSystemDefaultLayersOn,
         roadLedgerIdentifyRow,
         setRoadLedgerIdentifyRow,
         roadLedgerFacilityModal,

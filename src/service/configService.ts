@@ -10,6 +10,11 @@ import { join } from "path"
 import { unstable_noStore as noStore } from "next/cache"
 import { invalidateDataRequestKeepCache } from "@/lib/dataRequestKeep"
 import { getGeoServerInternalBase } from "@/lib/geoserverUrl"
+import {
+  OCCUPATION_REPEAT_FEATURES_ENV_KEY,
+  parseOccupationRepeatFeatures,
+  serializeOccupationRepeatFeatures,
+} from "@/lib/occupationLedgerRepeatFeatures"
 import { buildFeatureListReportBuffer } from "@/service/featureListReportExcel"
 
 /** package.json 이 있는 디렉터리를 프로젝트 루트로 사용 (Next 등에서 cwd 가 달라도 동작) */
@@ -315,6 +320,9 @@ function parseSidoSigunguFromAddress(address: string): { sido: string; sigungu: 
   return { sido, sigungu }
 }
 
+/** VWorld 응답이 느리면 지도 SSR이 멈춘 것처럼 보이므로 짧게 끊는다 */
+const VWORLD_GEOCODE_TIMEOUT_MS = 2500
+
 async function geocodeAddressVworld(
   address: string,
   apiKey: string,
@@ -331,7 +339,11 @@ async function geocodeAddressVworld(
   u.searchParams.set("format", "json")
   u.searchParams.set("key", apiKey)
   try {
-    const res = await fetch(u.toString(), { method: "GET", cache: "no-store" })
+    const res = await fetch(u.toString(), {
+      method: "GET",
+      cache: "no-store",
+      signal: AbortSignal.timeout(VWORLD_GEOCODE_TIMEOUT_MS),
+    })
     if (!res.ok) return null
     const data = (await res.json()) as {
       response?: {
@@ -361,6 +373,11 @@ export function getIndexFooterConfig(_params?: unknown): {
   }
 }
 
+/** 프로세스 내 캐시 — 지도 메뉴를 연속으로 열 때 VWorld를 매번 기다리지 않음 */
+let cachedMapCenter:
+  | { key: string; value: { lon: number; lat: number } | null }
+  | null = null
+
 /**
  * runtime.env 의 FOOTER_ADDR 마지막 주소 조각을 파싱해 기본 지도 중심 좌표를 구합니다.
  * 예: "영주시 | 054-639-6000 | 36040 경상북도 영주시 시청로 1" → "경상북도 영주시 시청로 1"
@@ -371,9 +388,16 @@ export async function getDefaultMapCenterFromFooter(): Promise<{ lon: number; la
   const address = extractAddressFromFooterAddr(footerAddr)
   const apiKey = vars.VWORLD_API_KEY?.trim() ?? ""
   if (!address || !apiKey) return null
-  const road = await geocodeAddressVworld(address, apiKey, "ROAD")
-  if (road) return road
-  return geocodeAddressVworld(address, apiKey, "PARCEL")
+  const cacheKey = `${address}|${apiKey}`
+  if (cachedMapCenter?.key === cacheKey) return cachedMapCenter.value
+  /** 도로·지번 병행 — 둘 다 실패해도 최대 타임아웃 1회분만 대기 */
+  const [road, parcel] = await Promise.all([
+    geocodeAddressVworld(address, apiKey, "ROAD"),
+    geocodeAddressVworld(address, apiKey, "PARCEL"),
+  ])
+  const value = road ?? parcel
+  cachedMapCenter = { key: cacheKey, value }
+  return value
 }
 
 /**
@@ -1207,6 +1231,14 @@ function collectDefineLayerGroupNames(): string[] {
   }
 }
 
+/** 점용대장 변동·허가조건 자식 표 on/off (현재 기동 프로젝트 runtime.env) */
+export function getOccupationRepeatFeatures(): {
+  change: boolean
+  condition: boolean
+} {
+  return parseOccupationRepeatFeatures(getRuntimeEnvVars()[OCCUPATION_REPEAT_FEATURES_ENV_KEY])
+}
+
 /** 개발자 콘솔 «프로젝트 구성» 조회 */
 export function getProjectCompose(params?: { project?: string }): {
   project: string
@@ -1218,6 +1250,10 @@ export function getProjectCompose(params?: { project?: string }): {
   /** ENABLED_SYSTEMS 미설정(전체 노출) 여부 */
   enabledSystemsUnset: boolean
   disabledServices: string[]
+  /** 점용 변동사항 표 */
+  occupationRepeatChange: boolean
+  /** 점용 허가조건·이행 표 */
+  occupationRepeatCondition: boolean
   systems: ProjectComposeSystemItem[]
   services: ProjectComposeServiceItem[]
   layerGroupOptions: string[]
@@ -1247,6 +1283,9 @@ export function getProjectCompose(params?: { project?: string }): {
         .map((s) => s.trim())
         .filter(Boolean)
   const disabledServices = [...parseCsvEnvSet(projectVars.DISABLED_SERVICES)]
+  const occupationRepeat = parseOccupationRepeatFeatures(
+    projectVars[OCCUPATION_REPEAT_FEATURES_ENV_KEY]
+  )
   const overlay = parseSystemLayerGroups(projectVars.SYSTEM_LAYER_GROUPS ?? "")
   const layerGroupOptions = [
     ...new Set([
@@ -1290,18 +1329,22 @@ export function getProjectCompose(params?: { project?: string }): {
     enabledSystems,
     enabledSystemsUnset,
     disabledServices,
+    occupationRepeatChange: occupationRepeat.change,
+    occupationRepeatCondition: occupationRepeat.condition,
     systems,
     services,
     layerGroupOptions,
   }
 }
 
-/** 개발자 콘솔 «프로젝트 구성» 저장 — ENABLED_SYSTEMS / DISABLED_SERVICES / SYSTEM_LAYER_GROUPS */
+/** 개발자 콘솔 «프로젝트 구성» 저장 — ENABLED_SYSTEMS / DISABLED_SERVICES / SYSTEM_LAYER_GROUPS / 점용 자식 표 */
 export function saveProjectCompose(params: {
   project?: string
   enabledSystems?: string[]
   disabledServices?: string[]
   systemLayerGroups?: Record<string, string[]>
+  occupationRepeatChange?: boolean
+  occupationRepeatCondition?: boolean
 }): { saved: number; project: string } {
   const enabledSystems = Array.isArray(params?.enabledSystems)
     ? params.enabledSystems.map((s) => String(s ?? "").trim()).filter(Boolean)
@@ -1313,6 +1356,9 @@ export function saveProjectCompose(params: {
     params?.systemLayerGroups && typeof params.systemLayerGroups === "object"
       ? params.systemLayerGroups
       : null
+  const occupationRepeatTouched =
+    typeof params?.occupationRepeatChange === "boolean" ||
+    typeof params?.occupationRepeatCondition === "boolean"
 
   const patch: Record<string, string | null> = {}
   if (enabledSystems) {
@@ -1324,6 +1370,13 @@ export function saveProjectCompose(params: {
   if (systemLayerGroups) {
     const serialized = serializeSystemLayerGroups(systemLayerGroups)
     patch.SYSTEM_LAYER_GROUPS = serialized || null
+  }
+  if (occupationRepeatTouched) {
+    const serialized = serializeOccupationRepeatFeatures({
+      change: params?.occupationRepeatChange === true,
+      condition: params?.occupationRepeatCondition === true,
+    })
+    patch[OCCUPATION_REPEAT_FEATURES_ENV_KEY] = serialized || null
   }
   const project = String(params?.project ?? "").trim()
   const { saved } = patchRuntimeEnvKeys(patch, project || undefined)

@@ -89,8 +89,8 @@ export function SmallPublicInspectionListPanel({
             type="search"
             value={keyword}
             onChange={(e) => onKeywordChange(e.target.value)}
-            placeholder="보고서명·작성자 검색"
-            className="h-7 w-full rounded-md border border-border bg-background pl-7 pr-2 text-[12px] outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
+            placeholder="연도·보고서명 검색"
+            className="h-7 w-full rounded-md border border-border bg-background pl-7 pr-2 text-[12px] outline-none placeholder:text-muted-foreground focus:border-primary/50 focus:ring-1 focus:ring-primary/25"
           />
         </div>
       </div>
@@ -124,7 +124,7 @@ export function SmallPublicInspectionListPanel({
             ) : sortedRows.length === 0 ? (
               <tr>
                 <td colSpan={4} className="px-3 py-8 text-center text-muted-foreground">
-                  보고서가 없습니다. «보고서 추가»로 만드세요.
+                  안전점검 연도가 없습니다. «보고서 추가»로 올해를 만드세요.
                 </td>
               </tr>
             ) : (

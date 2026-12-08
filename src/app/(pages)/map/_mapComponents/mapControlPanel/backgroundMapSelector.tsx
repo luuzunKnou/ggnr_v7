@@ -172,7 +172,7 @@ function BackgroundMapGroupSection({
                   key={option.id}
                   className={cn(
                     'standard-map-float-row-hover flex items-center gap-2 px-3 py-1.5',
-                    (leftOn || rightOn) && 'bg-blue-50 dark:bg-white/20'
+                    (leftOn || rightOn) && 'bg-blue-50 dark:bg-white/20 dark_v2:bg-primary/10'
                   )}
                 >
                   <span
@@ -219,7 +219,7 @@ function BackgroundMapGroupSection({
                 key={option.id}
                 className={cn(
                   'standard-map-float-row-hover flex items-center px-3 py-1.5',
-                  selectedValue === option.id && 'bg-blue-50 dark:bg-white/20'
+                  selectedValue === option.id && 'bg-blue-50 dark:bg-white/20 dark_v2:bg-primary/10'
                 )}
               >
                 <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">

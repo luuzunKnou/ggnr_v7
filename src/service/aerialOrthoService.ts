@@ -22,7 +22,7 @@ import { detectTifSourceCrs, runAerialOrthoTifToXyz, runAerialSatelliteTifToXyz 
 const ORTHO_ZOOM_LIMIT_REL = path.join('config', 'aerial_ortho_zoom_limit.json');
 const ORTHO_ZOOM_LIMIT_CONTROL = 'orthoZoomLimit';
 const ORTHO_ZOOM_LIMIT_DEFAULT_MAX = 16;
-const ORTHO_ZOOM_FULL_MAX = 19;
+const ORTHO_ZOOM_FULL_MAX = 23;
 
 function throwHttp(status: number, message: string): never {
   throw Object.assign(new Error(message), { status });

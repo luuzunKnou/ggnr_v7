@@ -51,4 +51,4 @@ export const smallPublicBtnGhost =
 export const smallPublicBtnDanger =
   'inline-flex h-7 items-center gap-1 rounded border border-destructive/30 bg-background px-2 text-[11px] font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50'
 export const smallPublicFieldClass =
-  'h-7 w-full min-w-0 rounded border border-border bg-background px-1.5 text-[11px] outline-none focus:border-primary focus:ring-1 focus:ring-primary/25'
+  'h-7 w-full min-w-0 rounded border border-border bg-background px-1.5 text-[11px] outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/25'

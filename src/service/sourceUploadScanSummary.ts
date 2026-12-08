@@ -80,7 +80,7 @@ export function formatScanDetail(summary: SourceScanSummary, currentPath?: strin
     `패키지 ${summary.packages}`,
   ];
   if (summary.schemaDbDiffCount > 0) {
-    parts.push(`스키마 SQL ↔ DB 차이 ${summary.schemaDbDiffCount}건`);
+    parts.push(`앱 테이블 정의 ↔ DB 차이 ${summary.schemaDbDiffCount}건`);
   }
   if (currentPath) {
     const short = currentPath.length > 40 ? `...${currentPath.slice(-37)}` : currentPath;

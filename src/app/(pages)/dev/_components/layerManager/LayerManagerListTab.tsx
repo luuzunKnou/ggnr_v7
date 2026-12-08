@@ -58,7 +58,7 @@ type TableColumnDef =
     }
   | { id: string; label: string; width: string; kind: "infra_status"; infraKey: "table" | "layer" | "style" }
   | { id: string; label: string; width: string; kind: "style_legend" }
-  | { id: string; label: string; width: string; kind: "download_auth"; authKey: "shpExcel" }
+  | { id: string; label: string; width: string; kind: "download_auth"; authKey: "authType" }
   | { id: string; label: string; width: string; kind: "updated_at" }
   | { id: string; label: string; width: string; kind: "row_actions" }
 
@@ -88,7 +88,7 @@ const TABLE_COLUMNS: TableColumnDef[] = [
   { id: "__infra_table", label: "테이블", width: "52px", kind: "infra_status", infraKey: "table" },
   { id: "__infra_layer", label: "레이어", width: "52px", kind: "infra_status", infraKey: "layer" },
   { id: "__infra_style", label: "스타일", width: "52px", kind: "infra_status", infraKey: "style" },
-  { id: "__auth_shp_excel", label: "승인권한", width: "96px", kind: "download_auth", authKey: "shpExcel" },
+  { id: "__auth_type", label: "승인권한", width: "110px", kind: "download_auth", authKey: "authType" },
   { id: "__row_actions", label: "", width: "88px", kind: "row_actions" },
 ]
 
@@ -218,9 +218,15 @@ export function LayerManagerListTab() {
   const [downloadingShp, setDownloadingShp] = useState<string | null>(null)
   const [downloadingExcel, setDownloadingExcel] = useState<string | null>(null)
   const [authMap, setAuthMap] = useState<
-    Record<string, { shpExcel: LayerDownloadAuthValue }>
+    Record<string, { authType: LayerDownloadAuthValue; authDetail: string[] | null }>
   >({})
   const [authSavingKey, setAuthSavingKey] = useState<string | null>(null)
+  const [ugNameOptions, setUgNameOptions] = useState<string[]>([])
+  const [teamAuthTarget, setTeamAuthTarget] = useState<{
+    row: LayerManagerRow
+    mapKey: string
+    draft: string[]
+  } | null>(null)
   const [cadModalOpen, setCadModalOpen] = useState(false)
   const [historyTarget, setHistoryTarget] = useState<{ tableName: string; korName: string } | null>(
     null
@@ -356,18 +362,27 @@ export function LayerManagerListTab() {
         params: {},
       })
       const data = res?.data ?? res
-      const map: Record<string, { shpExcel: LayerDownloadAuthValue }> = {}
+      const map: Record<
+        string,
+        { authType: LayerDownloadAuthValue; authDetail: string[] | null }
+      > = {}
       if (data?.success && Array.isArray(data.rows)) {
         for (const row of data.rows as Array<{
           tableSchema?: string
           tableName?: string
+          authType?: string
           shpExcel?: string
+          authDetail?: string[] | null
         }>) {
           const schema = String(row.tableSchema ?? "layer").trim() || "layer"
           const name = String(row.tableName ?? "").trim()
           if (!name) continue
+          const detail = Array.isArray(row.authDetail)
+            ? row.authDetail.map((x) => String(x ?? "").trim()).filter(Boolean)
+            : null
           map[`${schema}:${name.toLowerCase()}`] = {
-            shpExcel: normalizeLayerDownloadAuth(row.shpExcel),
+            authType: normalizeLayerDownloadAuth(row.authType ?? row.shpExcel),
+            authDetail: detail?.length ? detail : null,
           }
         }
       }
@@ -377,29 +392,74 @@ export function LayerManagerListTab() {
     }
   }, [])
 
+  const loadUgOptions = useCallback(async () => {
+    try {
+      const res = await call("", "POST", {
+        service: "usrService",
+        action: "getUserMeta",
+        params: {},
+      })
+      const data = res?.data ?? res
+      const ugRows = (data?.data?.ug ?? data?.ug ?? []) as Array<{
+        ugName?: string | null
+        ugIsDel?: boolean | null
+        ugIsHidden?: boolean | null
+      }>
+      // 관리자·개발자는 항상 승인 가능 → 팀장 부서 선택 목록에서 제외
+      const EXCLUDED = new Set(["관리자", "개발자"])
+      const names = ugRows
+        .filter((u) => !u.ugIsDel && !u.ugIsHidden)
+        .map((u) => String(u.ugName ?? "").trim())
+        .filter((n) => n && !EXCLUDED.has(n))
+      setUgNameOptions(Array.from(new Set(names)).sort((a, b) => a.localeCompare(b, "ko")))
+    } catch {
+      setUgNameOptions([])
+    }
+  }, [])
+
   const updateDownloadAuth = useCallback(
     async (
       row: LayerManagerRow,
-      field: "shpExcel",
-      value: LayerDownloadAuthValue
+      authType: LayerDownloadAuthValue,
+      authDetail?: string[] | null
     ) => {
       const tableName = row.define_table_name
       if (!tableName) return
       const schema = row.define_table_schema === "public_layer" ? "public_layer" : "layer"
       const mapKey = `${schema}:${tableName.toLowerCase()}`
-      const saveKey = `${mapKey}:${field}`
+      const saveKey = `${mapKey}:authType`
       setAuthSavingKey(saveKey)
+      const nextDetail =
+        authType === "team"
+          ? authDetail && authDetail.length
+            ? authDetail
+            : authMap[mapKey]?.authDetail ?? null
+          : null
       setAuthMap((prev) => ({
         ...prev,
         [mapKey]: {
-          shpExcel: value,
+          authType,
+          authDetail: nextDetail,
         },
       }))
       try {
+        const params: Record<string, unknown> = {
+          schema,
+          tableName,
+          authType,
+          value: authType,
+        }
+        if (authType === "team") {
+          if (nextDetail && nextDetail.length) {
+            params.authDetail = nextDetail
+          }
+        } else {
+          params.authDetail = null
+        }
         const res = await call("", "POST", {
           service: "layerDownloadAuthService",
           action: "upsertLayerDownloadAuth",
-          params: { schema, tableName, field, value },
+          params,
         })
         const data = res?.data ?? res
         if (!data?.success) {
@@ -413,8 +473,28 @@ export function LayerManagerListTab() {
         setAuthSavingKey(null)
       }
     },
-    [loadAuthMap]
+    [authMap, loadAuthMap]
   )
+
+  const openTeamAuthPicker = useCallback(
+    (row: LayerManagerRow, mapKey: string) => {
+      const current = authMap[mapKey]?.authDetail ?? []
+      setTeamAuthTarget({ row, mapKey, draft: [...current] })
+      if (!ugNameOptions.length) void loadUgOptions()
+    },
+    [authMap, loadUgOptions, ugNameOptions.length]
+  )
+
+  const saveTeamAuthPicker = useCallback(async () => {
+    if (!teamAuthTarget) return
+    if (!teamAuthTarget.draft.length) {
+      setError("팀장 승인 시 부서를 1개 이상 선택하세요.")
+      return
+    }
+    const { row, draft } = teamAuthTarget
+    setTeamAuthTarget(null)
+    await updateDownloadAuth(row, "team", draft)
+  }, [teamAuthTarget, updateDownloadAuth])
 
   /** WMS 범례 실패 시 CSS/SLD를 읽어 미리보기. 심볼 URL 있으면 모달 SYMBOL과 동일하게 아이콘 표시 */
   const loadCssFallback = useCallback((key: string, force = false) => {
@@ -916,35 +996,63 @@ export function LayerManagerListTab() {
                       const schema =
                         row.define_table_schema === "public_layer" ? "public_layer" : "layer"
                       const mapKey = `${schema}:${tableName.toLowerCase()}`
+                      const entry = authMap[mapKey]
                       const current =
-                        authMap[mapKey]?.shpExcel ?? ("auto" as LayerDownloadAuthValue)
-                      const saveKey = `${mapKey}:${col.authKey}`
+                        entry?.authType ?? ("auto" as LayerDownloadAuthValue)
+                      const detailCount = entry?.authDetail?.length ?? 0
+                      const saveKey = `${mapKey}:authType`
                       const busy = authSavingKey === saveKey
+                      const teamLabel =
+                        current === "team" && detailCount > 0
+                          ? `팀장(${detailCount})`
+                          : undefined
                       return (
                         <div
                           key={col.id}
-                          className={`${cellClass} justify-center p-0`}
+                          className={`${cellClass} flex-col justify-center gap-0 p-0`}
                           style={cellStyle}
                         >
                           <select
-                            className="h-full min-h-[28px] w-full cursor-pointer border-0 bg-transparent px-1 text-center text-[11px] text-foreground outline-none disabled:opacity-50"
-                            title={col.label}
+                            className="h-7 w-full cursor-pointer border-0 bg-transparent px-1 text-center text-[11px] text-foreground outline-none disabled:opacity-50"
+                            title={
+                              teamLabel
+                                ? `${col.label}: ${entry?.authDetail?.join(", ")}`
+                                : col.label
+                            }
                             value={current}
                             disabled={busy || !tableName}
                             onChange={(e) => {
-                              void updateDownloadAuth(
-                                row,
-                                col.authKey,
-                                normalizeLayerDownloadAuth(e.target.value)
-                              )
+                              const next = normalizeLayerDownloadAuth(e.target.value)
+                              if (next === "team") {
+                                openTeamAuthPicker(row, mapKey)
+                                return
+                              }
+                              void updateDownloadAuth(row, next, null)
                             }}
                           >
                             {DOWNLOAD_AUTH_OPTIONS.map((opt) => (
                               <option key={opt.value} value={opt.value}>
-                                {opt.label}
+                                {opt.value === "team" && teamLabel
+                                  ? teamLabel
+                                  : opt.label}
                               </option>
                             ))}
                           </select>
+                          {current === "team" ? (
+                            <button
+                              type="button"
+                              className="h-5 w-full truncate px-1 text-[10px] text-primary underline-offset-2 hover:underline disabled:opacity-50"
+                              title={
+                                entry?.authDetail?.length
+                                  ? entry.authDetail.join(", ")
+                                  : "부서 미지정 시 자동승인 — 승인 부서 선택"
+                              }
+                              disabled={busy || !tableName}
+                              onClick={() => openTeamAuthPicker(row, mapKey)}
+                            >
+                              {entry?.authDetail?.length ? "부서선택" : "부서없음·자동승인"}
+                            </button>
+                          ) : null}
                         </div>
                       )
                     }
@@ -1175,6 +1283,69 @@ export function LayerManagerListTab() {
               onClick={() => void confirmDropTable()}
             >
               {dropping ? "삭제 중..." : "예"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!teamAuthTarget}
+        onOpenChange={(open) => {
+          if (!open) setTeamAuthTarget(null)
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>팀장 승인 부서 선택</DialogTitle>
+          </DialogHeader>
+          <p className="text-xs text-muted-foreground">
+            선택한 부서의 팀장만 해당 레이어 다운로드를 승인할 수 있습니다. (여러 부서 선택 가능)
+            관리자·개발자·슈퍼관리자는 부서 지정과 관계없이 승인할 수 있어 목록에 나오지 않습니다.
+          </p>
+          <div className="max-h-64 overflow-y-auto rounded border px-2 py-1">
+            {ugNameOptions.length === 0 ? (
+              <p className="py-4 text-center text-xs text-muted-foreground">부서 목록이 없습니다.</p>
+            ) : (
+              ugNameOptions.map((name) => {
+                const checked = teamAuthTarget?.draft.includes(name) ?? false
+                return (
+                  <label
+                    key={name}
+                    className="flex cursor-pointer items-center gap-2 border-b border-border/40 py-1.5 text-sm last:border-b-0"
+                  >
+                    <input
+                      type="checkbox"
+                      className="h-3.5 w-3.5 accent-primary"
+                      checked={checked}
+                      onChange={() => {
+                        setTeamAuthTarget((prev) => {
+                          if (!prev) return prev
+                          const set = new Set(prev.draft)
+                          if (set.has(name)) set.delete(name)
+                          else set.add(name)
+                          return { ...prev, draft: Array.from(set) }
+                        })
+                      }}
+                    />
+                    <span className="truncate">{name}</span>
+                  </label>
+                )
+              })
+            )}
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setTeamAuthTarget(null)}
+            >
+              취소
+            </Button>
+            <Button type="button" onClick={() => void saveTeamAuthPicker()}>
+              저장
+              {teamAuthTarget?.draft.length
+                ? ` (${teamAuthTarget.draft.length})`
+                : ""}
             </Button>
           </DialogFooter>
         </DialogContent>

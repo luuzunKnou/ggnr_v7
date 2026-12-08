@@ -562,6 +562,9 @@ export function ShpWizardModal({
   const [consistencyChecking, setConsistencyChecking] = useState(false);
   const [consistencyDone, setConsistencyDone] = useState(false);
   const [keyFieldModalTable, setKeyFieldModalTable] = useState<string | null>(null);
+  /** 누적 모드: 지난 연도 등 DB에만 있는 행을 삭제 후보로 올리지 않음 (소규모 공공시설 등) */
+  const [accumulateMode, setAccumulateMode] = useState(false);
+  const accumulateModeRef = useRef(false);
   const [componentSetupRunning, setComponentSetupRunning] = useState(false);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [syncModalTarget, setSyncModalTarget] = useState<{
@@ -811,6 +814,7 @@ export function ShpWizardModal({
         pathOrResult: row.pathOrResult,
         sourceSrsOverride: layerRow?.epsg != null ? `EPSG:${layerRow.epsg}` : undefined,
         ...(dhKeyBefore != null ? { dhKey: dhKeyBefore } : {}),
+        ...(accumulateModeRef.current ? { accumulate: true } : {}),
       },
     });
     const d = res?.data ?? res;
@@ -3113,6 +3117,22 @@ export function ShpWizardModal({
                     <Check className="h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" />
                     SHP · DB 데이터 정합성
                   </p>
+                  <label className="flex items-start gap-2 text-xs text-muted-foreground cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={accumulateMode}
+                      disabled={consistencyChecking}
+                      onChange={(e) => {
+                        const v = e.target.checked;
+                        setAccumulateMode(v);
+                        accumulateModeRef.current = v;
+                      }}
+                    />
+                    <span>
+                      누적 모드 — 파일에 없는 DB 행(지난 연도 등)을 삭제 후보로 올리지 않습니다. 검증을 다시 실행해야 반영됩니다.
+                    </span>
+                  </label>
                   <p className="text-xs leading-snug text-muted-foreground">
                     {consistencyChecking
                       ? '기존 layer 테이블과 SHP 데이터를 비교하는 중입니다…'

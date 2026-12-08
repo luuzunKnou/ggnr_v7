@@ -349,6 +349,32 @@
   cursor: pointer;
 }
 
+/* dark / dark_v2 — 달력 아이콘 가독성 */
+.dark .input-date-primary::-webkit-calendar-picker-indicator,
+.dark_v2 .input-date-primary::-webkit-calendar-picker-indicator {
+  filter: invert(72%) sepia(42%) saturate(620%) hue-rotate(152deg) brightness(95%) contrast(92%);
+  opacity: 0.9;
+}
+
+/* odorComplaint 날짜·시간 — dark_v2 토큰(일반 dark 회색과 구분) */
+.odor-complaint-dt-field {
+  color-scheme: light;
+  accent-color: var(--primary);
+}
+.dark .odor-complaint-dt-field,
+.dark_v2 .odor-complaint-dt-field {
+  color-scheme: dark;
+  background-color: var(--card);
+  color: var(--foreground);
+  border-color: var(--border);
+}
+.dark_v2 .odor-complaint-dt-field::-webkit-calendar-picker-indicator,
+.dark .odor-complaint-dt-field::-webkit-calendar-picker-indicator {
+  filter: invert(72%) sepia(42%) saturate(620%) hue-rotate(152deg) brightness(95%) contrast(92%);
+  cursor: pointer;
+  opacity: 0.9;
+}
+
 /*
  * 대장 서식처럼 좁은 표 칸 안의 date input.
  * line-height:1 이면 내부 편집 영역이 글자보다 낮아 연·월·일이 위아래로 잘리고,

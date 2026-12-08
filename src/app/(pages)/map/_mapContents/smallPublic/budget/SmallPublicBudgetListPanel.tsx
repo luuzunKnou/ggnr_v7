@@ -91,7 +91,7 @@ export function SmallPublicBudgetListPanel({ overlay, planById }: { overlay: Sma
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="사업명 검색"
-            className="h-8 w-full rounded-md border border-border bg-background pl-8 pr-3 text-xs outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
+            className="h-8 w-full rounded-md border border-border bg-background pl-8 pr-3 text-xs outline-none placeholder:text-muted-foreground focus:border-primary/50 focus:ring-1 focus:ring-primary/25"
           />
         </div>
         <div className="ml-auto flex items-center gap-1">

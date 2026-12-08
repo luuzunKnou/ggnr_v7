@@ -576,7 +576,7 @@
   },
   {
     "define_field_name": "prs_hsl",
-    "define_field_kor_name": "prs_hsl",
+    "define_field_kor_name": "가압장표고",
     "define_field_type": "NUMBER",
     "define_field_idx": 6,
     "define_field_is_required": false,
@@ -601,7 +601,7 @@
   },
   {
     "define_field_name": "prs_saf",
-    "define_field_kor_name": "prs_saf",
+    "define_field_kor_name": "가압능력",
     "define_field_type": "NUMBER",
     "define_field_idx": 7,
     "define_field_is_required": false,
@@ -626,7 +626,7 @@
   },
   {
     "define_field_name": "prs_cnt",
-    "define_field_kor_name": "prs_cnt",
+    "define_field_kor_name": "가압수혜가구",
     "define_field_type": "NUMBER",
     "define_field_idx": 8,
     "define_field_is_required": false,

@@ -9,6 +9,8 @@ export type OdorSensorMockRow = {
   sensorKorNm: string;
   lon: number;
   lat: number;
+  /** 행정동 (목업) */
+  emdNm?: string;
 };
 
 export const MOCK_ODOR_SENSORS_FROM_DB: ReadonlyArray<OdorSensorMockRow> = [
@@ -31,6 +33,4 @@ export const MOCK_ODOR_SENSORS_FROM_DB: ReadonlyArray<OdorSensorMockRow> = [
   { sensorKey: 17, agency: '디오솔류션', sensorNm: '4', sensorKorNm: '영일대 #4', lon: 129.38475206012723, lat: 36.0645066274399 },
   { sensorKey: 18, agency: '삼도환경', sensorNm: 'S1', sensorKorNm: '해도항 #1', lon: 129.375412, lat: 36.048216 },
   { sensorKey: 19, agency: '삼도환경', sensorNm: 'S2', sensorKorNm: '해도항 #2', lon: 129.376891, lat: 36.049104 },
-  { sensorKey: 20, agency: '삼도환경', sensorNm: 'S3', sensorKorNm: '송도해변', lon: 129.372055, lat: 36.051883 },
-  { sensorKey: 21, agency: '삼도환경', sensorNm: 'S4', sensorKorNm: '죽도시장 인근', lon: 129.365812, lat: 36.029447 },
 ];

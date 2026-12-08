@@ -1,17 +1,17 @@
 'use client'
 
+import '@/app/(pages)/map/_mapComponents/config/projections'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Map from 'ol/Map'
 import View from 'ol/View'
-import TileLayer from 'ol/layer/Tile'
 import ImageLayer from 'ol/layer/Image'
-import XYZ from 'ol/source/XYZ'
 import ImageWMS from 'ol/source/ImageWMS'
 import GeoJSON from 'ol/format/GeoJSON'
 import { Crosshair } from 'lucide-react'
 import { getGeoServerBase } from '@/lib/geoserverUrl'
 import { geoserverWmsImageLoadFunction } from '@/lib/geoserverWmsImageLoad'
-import { PARCEL_ANALYSIS_VWORLD_SATELLITE_URL } from '../parcelAnalysis/parcelAnalysis.mapStyle'
+import { FALLBACK_BACKGROUND_MAP_ID } from '../../_mapComponents/mapControlPanel/backgroundMapSelector'
+import { useBackgroundLayer } from '../../_mapComponents/hooks/useBackgroundLayer'
 import { WORKSPACE } from '../../_mapComponents/layerFactory/serviceLayerFactory'
 import type { LayerClickHit } from './useLayerClickDetail'
 
@@ -130,11 +130,13 @@ type Props = {
   keyValue: string | null
   /** 열 때 계산해 둔 3857 extent (geom 미저장 대비) */
   extent3857?: [number, number, number, number] | null
+  /** 새 창 연 시점 메인 배경지도 id */
+  backgroundMapId?: string | null
 }
 
 /**
  * blank 상세 「지도」탭 —
- * VWorld 항공 + GeoServer ImageWMS(STYLES=테이블명, 단건 CQL).
+ * 메인과 동일 배경 + GeoServer ImageWMS(STYLES=테이블명, 단건 CQL).
  * 벡터로 피처를 그리지 않음.
  */
 export function LayerClickDetailBlankMapTab({
@@ -142,17 +144,22 @@ export function LayerClickDetailBlankMapTab({
   keyField,
   keyValue,
   extent3857 = null,
+  backgroundMapId = null,
 }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<Map | null>(null)
   const extentRef = useRef<[number, number, number, number] | null>(null)
+  const [map, setMap] = useState<Map | null>(null)
   const [canGoToFeature, setCanGoToFeature] = useState(false)
 
+  const resolvedBackgroundId =
+    String(backgroundMapId ?? '').trim() || FALLBACK_BACKGROUND_MAP_ID
+
   const fitExtent = useCallback(
-    (map: Map | null, extent: [number, number, number, number] | null) => {
-      if (!map || !extent) return false
+    (target: Map | null, extent: [number, number, number, number] | null) => {
+      if (!target || !extent) return false
       const padded = expandExtentForFit(extent)
-      map.getView().fit(padded, {
+      target.getView().fit(padded, {
         padding: [28, 28, 28, 28],
         maxZoom: 18,
         duration: 350,
@@ -184,17 +191,7 @@ export function LayerClickDetailBlankMapTab({
     const geoServerBase = getGeoServerBase()
     const wmsUrl = `${geoServerBase}/${WORKSPACE}/wms`
 
-    const aerial = new TileLayer({
-      source: new XYZ({
-        url: PARCEL_ANALYSIS_VWORLD_SATELLITE_URL,
-        attributions: '© VWorld',
-        crossOrigin: 'anonymous',
-        maxZoom: 19,
-      }),
-      zIndex: 0,
-    })
-
-    const layers: Array<TileLayer<XYZ> | ImageLayer<ImageWMS>> = [aerial]
+    const layers: ImageLayer<ImageWMS>[] = []
 
     // 키가 없어도 레이어는 올리고, CQL은 있을 때만 (빈 맵 방지·디버깅)
     if (tableName) {
@@ -221,7 +218,7 @@ export function LayerClickDetailBlankMapTab({
       )
     }
 
-    const map = new Map({
+    const nextMap = new Map({
       target: el,
       layers,
       view: new View({
@@ -231,7 +228,8 @@ export function LayerClickDetailBlankMapTab({
       }),
       controls: [],
     })
-    mapRef.current = map
+    mapRef.current = nextMap
+    setMap(nextMap)
 
     let cancelled = false
     const applyFit = (extent: [number, number, number, number] | null) => {
@@ -239,7 +237,7 @@ export function LayerClickDetailBlankMapTab({
       const padded = expandExtentForFit(extent)
       extentRef.current = padded
       setCanGoToFeature(true)
-      fitExtent(map, padded)
+      fitExtent(nextMap, padded)
     }
 
     if (extentRef.current) {
@@ -251,15 +249,15 @@ export function LayerClickDetailBlankMapTab({
     }
 
     const ro = new ResizeObserver(() => {
-      map.updateSize()
+      nextMap.updateSize()
     })
     ro.observe(el)
     requestAnimationFrame(() => {
-      map.updateSize()
+      nextMap.updateSize()
       requestAnimationFrame(() => {
-        map.updateSize()
+        nextMap.updateSize()
         // 탭 표시 직후 size 0이었다가 커진 경우 WMS 재요청
-        map.getLayers().forEach((ly) => {
+        nextMap.getLayers().forEach((ly) => {
           const src = (ly as ImageLayer<ImageWMS>).getSource?.()
           src?.changed?.()
         })
@@ -269,10 +267,13 @@ export function LayerClickDetailBlankMapTab({
     return () => {
       cancelled = true
       ro.disconnect()
-      map.setTarget(undefined)
+      nextMap.setTarget(undefined)
       mapRef.current = null
+      setMap(null)
     }
   }, [hit.tableName, keyField, keyValue, fitExtent])
+
+  useBackgroundLayer(map, resolvedBackgroundId)
 
   return (
     <div className="relative h-full min-h-0 w-full flex-1 overflow-hidden">

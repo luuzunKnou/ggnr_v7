@@ -1,5 +1,5 @@
 <featureType>
-  <id>FeatureTypeInfoImpl-b3cf9b6:1a1e371a7b9:-7be2</id>
+  <id>FeatureTypeInfoImpl-60bb683b:1a210a4aecd:-7de3</id>
   <name>sd_tsunami_emergency_evac_site</name>
   <nativeName>sd_tsunami_emergency_evac_site</nativeName>
   <namespace>
@@ -31,17 +31,17 @@
   AUTHORITY[&quot;EPSG&quot;,&quot;5181&quot;]]</nativeCRS>
   <srs>EPSG:5181</srs>
   <nativeBoundingBox>
-    <minx>412733.50840158353</minx>
-    <maxx>419579.4158365278</maxx>
-    <miny>310872.5540999421</miny>
-    <maxy>352180.03860823135</maxy>
+    <minx>409542.4003706126</minx>
+    <maxx>421199.98346943024</maxx>
+    <miny>352372.54954140005</miny>
+    <maxy>407550.57683692756</maxy>
     <crs class="projected">EPSG:5181</crs>
   </nativeBoundingBox>
   <latLonBoundingBox>
-    <minx>129.3678419</minx>
-    <maxx>129.4509249</maxx>
-    <miny>36.2722141</miny>
-    <maxy>36.64346239999999</maxy>
+    <minx>129.3570828</minx>
+    <maxx>129.4756928</maxx>
+    <miny>36.64517500000001</miny>
+    <maxy>37.1435368</maxy>
     <crs>EPSG:4326</crs>
   </latLonBoundingBox>
   <projectionPolicy>FORCE_DECLARED</projectionPolicy>

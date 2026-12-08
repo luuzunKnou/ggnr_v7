@@ -443,6 +443,26 @@ function buildRoadLedgerFacilityRdidJoinFilter(masterRdid: string): string | nul
   return `(SUBSTRING(TRIM(BOTH FROM COALESCE("rdid"::text, '')) FROM ${start1} FOR ${len}) = '${p}')`;
 }
 
+/** 여러 구간(RDID) 동시 조인 — 16자 구간 키 IN 조건. 유효한 RDID가 없으면 null */
+function buildRoadLedgerFacilityRdidsJoinFilter(masterRdids: string[]): string | null {
+  const segments = new Set<string>();
+  for (const raw of masterRdids) {
+    const t = String(raw ?? '').trim();
+    if (t.length < ROAD_LEDGER_RDID_MIN_LEN_FOR_FACILITY_JOIN) continue;
+    segments.add(
+      t.slice(ROAD_LEDGER_RDID_LAYER_LEN, ROAD_LEDGER_RDID_LAYER_LEN + ROAD_LEDGER_RDID_JOIN_SEGMENT_LEN)
+    );
+  }
+  if (segments.size === 0) return null;
+  const list = [...segments].map((s) => `'${esc(s)}'`).join(',');
+  const start1 = ROAD_LEDGER_RDID_LAYER_LEN + 1;
+  const len = ROAD_LEDGER_RDID_JOIN_SEGMENT_LEN;
+  return `(SUBSTRING(TRIM(BOTH FROM COALESCE("rdid"::text, '')) FROM ${start1} FOR ${len}) IN (${list}))`;
+}
+
+/** 엑셀 내보내기 조인 필터 최대 길이 (standardService 상한과 동일) */
+const FACILITY_EXPORT_FILTER_MAX_LEN = 30000;
+
 /**
  * 시설 행의 RDID로 도로대장총괄(a0020000) 노선 1건 — 목록만 열린 채 지도에서 시설을 고를 때 상세 패널을 열기 위해 사용.
  * RDID 조인 규칙은 시설 하위 목록과 동일.
@@ -498,16 +518,24 @@ export type RoadLedgerFacilitySection = {
  * 도로대장총괄 RDID prefix(19자)로 시설 하위 테이블 조회용 fetcher(캐시 공유).
  * define 분할 레이어는 부모 테이블 + div_query + RDID 조건을 AND로 결합.
  */
-async function createRoadLedgerFacilityTableFetcher(masterRdid: string): Promise<{
+async function createRoadLedgerFacilityTableFetcher(masterRdid: string | string[]): Promise<{
   fetchTableRows: (defineTableName: string) => Promise<{
     rows: Record<string, unknown>[];
     total: number;
     error?: string;
   }>;
   fetchTableCount: (defineTableName: string) => Promise<{ total: number; error?: string }>;
+  /** 엑셀 내보내기용 — 캐시·500건 제한 없이 offset/limit 페이지 조회 */
+  fetchTablePage: (
+    defineTableName: string,
+    offset: number,
+    limit: number
+  ) => Promise<{ rows: Record<string, unknown>[]; total: number; error?: string }>;
   defineMap: Map<string, DefineLayerRowLite>;
 }> {
-  const rdidJoinBuilt = buildRoadLedgerFacilityRdidJoinFilter(masterRdid);
+  const rdidJoinBuilt = Array.isArray(masterRdid)
+    ? buildRoadLedgerFacilityRdidsJoinFilter(masterRdid)
+    : buildRoadLedgerFacilityRdidJoinFilter(masterRdid);
   if (!rdidJoinBuilt) {
     throw new Error('RDID가 비었거나 조인 최소 길이 미만입니다.');
   }
@@ -552,7 +580,10 @@ async function createRoadLedgerFacilityTableFetcher(masterRdid: string): Promise
     if (divPart) {
       combined = `(${divPart}) AND ${rdidJoinSql}`;
     }
-    const safeCombined = sanitizeDefineLayerRowFilter(combined);
+    const safeCombined = sanitizeDefineLayerRowFilter(
+      combined,
+      Array.isArray(masterRdid) ? FACILITY_EXPORT_FILTER_MAX_LEN : 800
+    );
     if (!safeCombined) {
       return { error: '행 필터 구성 실패(CQL/길이)' };
     }
@@ -629,7 +660,30 @@ async function createRoadLedgerFacilityTableFetcher(masterRdid: string): Promise
     return out;
   }
 
-  return { fetchTableRows, fetchTableCount, defineMap };
+  async function fetchTablePage(
+    defineTableName: string,
+    offset: number,
+    limit: number
+  ): Promise<{ rows: Record<string, unknown>[]; total: number; error?: string }> {
+    const target = resolveFacilityTarget(defineTableName);
+    if ('error' in target) return { rows: [], total: 0, error: target.error };
+    const res = await getTableData({
+      table: target.physical,
+      schema: target.schema,
+      rowFilter: target.safeCombined,
+      rowFilterMaxLen: FACILITY_EXPORT_FILTER_MAX_LEN,
+      excludeGeom: true,
+      limit,
+      offset,
+    });
+    return {
+      rows: omitGeomFromRows((res.rows ?? []) as Record<string, unknown>[]),
+      total: typeof res.total === 'number' ? res.total : 0,
+      ...(res.error ? { error: res.error } : {}),
+    };
+  }
+
+  return { fetchTableRows, fetchTableCount, fetchTablePage, defineMap };
 }
 
 /**
@@ -744,5 +798,148 @@ export async function getRoadLedgerFacilityGroupDataCounts(params: {
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     return { counts: {}, error: msg };
+  }
+}
+
+export type RoadLedgerFacilityExportGroup = {
+  groupKey: RoadLedgerDocButtonKey;
+  tables: { defineTableName: string; title: string; total: number }[];
+};
+
+/** 내보내기 대상 RDID 정리 — 단일 rdid 또는 rdids(여러 구간). 조인 최소 길이 미만은 제외 */
+function normalizeExportRdids(params: { rdid?: string; rdids?: string[] }): string[] {
+  const out: string[] = [];
+  const push = (v: unknown) => {
+    const t = String(v ?? '').trim();
+    if (t.length >= ROAD_LEDGER_RDID_MIN_LEN_FOR_FACILITY_JOIN) out.push(t);
+  };
+  if (Array.isArray(params?.rdids)) params.rdids.forEach(push);
+  else push(params?.rdid);
+  return out;
+}
+
+/** 일괄 내보내기 구간 수 상한 (조인 필터 길이 제한 내) */
+const FACILITY_EXPORT_MAX_RDIDS = 1000;
+
+/**
+ * 엑셀 내보내기 선택 창·일괄용 — 대상 RDID(단일 또는 여러 구간)에 자료(1건 이상)가 있는 시설 종류를 구분별로 반환.
+ * 주요시설~기하구조 6개 구분만 대상(도면 제외).
+ */
+export async function getRoadLedgerFacilityExportTables(params: {
+  rdid?: string;
+  rdids?: string[];
+}): Promise<{ groups: RoadLedgerFacilityExportGroup[]; error?: string }> {
+  const rdids = normalizeExportRdids(params);
+  if (rdids.length === 0) return { groups: [] };
+  if (rdids.length > FACILITY_EXPORT_MAX_RDIDS) {
+    return { groups: [], error: `구간이 너무 많습니다(최대 ${FACILITY_EXPORT_MAX_RDIDS}개).` };
+  }
+  try {
+    const existingDefineIds = await getRoadLedgerExistingDefineLayerIdSet();
+    const { fetchTableCount, defineMap } = await createRoadLedgerFacilityTableFetcher(
+      Array.isArray(params?.rdids) ? rdids : rdids[0]!
+    );
+
+    const jobs: { groupKey: RoadLedgerDocButtonKey; dn: string }[] = [];
+    for (const groupKey of ROAD_LEDGER_DOC_LABELS_WITH_LAYER_COUNT) {
+      for (const raw of ROAD_LEDGER_DOC_LAYERS[groupKey] ?? []) {
+        const dn = String(raw ?? '').trim().toLowerCase();
+        if (dn && existingDefineIds.has(dn)) jobs.push({ groupKey, dn });
+      }
+    }
+    const counts = await mapLimit(jobs, FACILITY_COUNT_CONCURRENCY, (job) => fetchTableCount(job.dn));
+
+    const groups: RoadLedgerFacilityExportGroup[] = [];
+    for (const groupKey of ROAD_LEDGER_DOC_LABELS_WITH_LAYER_COUNT) {
+      const tables: RoadLedgerFacilityExportGroup['tables'] = [];
+      jobs.forEach((job, i) => {
+        if (job.groupKey !== groupKey) return;
+        const c = counts[i];
+        if (!c || c.error || c.total <= 0) return;
+        const title = String(defineMap.get(job.dn)?.define_table_kor_name ?? '').trim() || job.dn;
+        tables.push({ defineTableName: job.dn, title, total: c.total });
+      });
+      if (tables.length > 0) groups.push({ groupKey, tables });
+    }
+    return { groups };
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return { groups: [], error: msg };
+  }
+}
+
+const FACILITY_EXPORT_MAX_LIMIT = 2000;
+
+/**
+ * 엑셀 내보내기용 — 시설 종류 하나의 전체 행을 offset/limit 로 나눠 반환(RDID 조인 조건 동일).
+ * rdid(단일) 또는 rdids(여러 구간). 주요시설~기하구조 6개 구분에 속한 레이어만 허용. 지오메트리는 제외.
+ */
+export async function getRoadLedgerFacilityExportRows(params: {
+  rdid?: string;
+  rdids?: string[];
+  defineTableName?: string;
+  offset?: number;
+  limit?: number;
+}): Promise<{ rows: Record<string, unknown>[]; total: number; error?: string }> {
+  const rdids = normalizeExportRdids(params);
+  const dn = String(params?.defineTableName ?? '').trim().toLowerCase();
+  if (rdids.length === 0 || !dn) {
+    return { rows: [], total: 0, error: 'RDID와 시설 종류가 필요합니다.' };
+  }
+  if (rdids.length > FACILITY_EXPORT_MAX_RDIDS) {
+    return { rows: [], total: 0, error: `구간이 너무 많습니다(최대 ${FACILITY_EXPORT_MAX_RDIDS}개).` };
+  }
+  const allowed = ROAD_LEDGER_DOC_LABELS_WITH_LAYER_COUNT.some((g) =>
+    (ROAD_LEDGER_DOC_LAYERS[g] ?? []).some((x) => String(x).trim().toLowerCase() === dn)
+  );
+  if (!allowed) return { rows: [], total: 0, error: '허용되지 않은 시설 종류입니다.' };
+
+  const offset = typeof params?.offset === 'number' && params.offset >= 0 ? params.offset : 0;
+  let limit = typeof params?.limit === 'number' && params.limit > 0 ? params.limit : 1000;
+  if (limit > FACILITY_EXPORT_MAX_LIMIT) limit = FACILITY_EXPORT_MAX_LIMIT;
+
+  try {
+    const { fetchTablePage } = await createRoadLedgerFacilityTableFetcher(
+      Array.isArray(params?.rdids) ? rdids : rdids[0]!
+    );
+    return await fetchTablePage(dn, offset, limit);
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return { rows: [], total: 0, error: msg };
+  }
+}
+
+/**
+ * 일괄 엑셀용 — ogc_fid 목록에 해당하는 도로대장총괄(a0020000) 행(지오메트리 제외).
+ * 반환 순서는 정하지 않으므로 호출 측에서 ogc_fid 로 매핑.
+ */
+export async function getRoadLedgerMasterRowsByOgcFids(params: {
+  ogcFids?: number[];
+}): Promise<{ rows: Record<string, unknown>[]; error?: string }> {
+  const ids = [
+    ...new Set(
+      (Array.isArray(params?.ogcFids) ? params.ogcFids : [])
+        .map((n) => Math.floor(Number(n)))
+        .filter((n) => Number.isFinite(n) && n > 0)
+    ),
+  ];
+  if (ids.length === 0) return { rows: [] };
+  if (ids.length > 1000) return { rows: [], error: '구간이 너무 많습니다(최대 1000개).' };
+  try {
+    const tableName = await resolveLayerTableName('a0020000');
+    const res = await getTableData({
+      table: tableName,
+      schema: 'layer',
+      rowFilter: `"ogc_fid" IN (${ids.join(',')})`,
+      rowFilterMaxLen: 30000,
+      excludeGeom: true,
+      limit: 2000,
+      offset: 0,
+    });
+    if (res.error) return { rows: [], error: res.error };
+    return { rows: omitGeomFromRows((res.rows ?? []) as Record<string, unknown>[]) };
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return { rows: [], error: msg };
   }
 }

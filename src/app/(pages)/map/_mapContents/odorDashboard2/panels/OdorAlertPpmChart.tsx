@@ -49,17 +49,18 @@ export function OdorAlertPpmChart({ ppm, grade }: Props) {
     <div className="w-full">
       <div className="mb-1 flex items-baseline justify-between gap-2">
         <span
-          className="text-[12px] font-semibold"
+          className="text-[12px] font-medium"
           style={{ color: ODOR_GRADE_BAR_COLORS[grade] }}
         >
           {grade}등급
         </span>
         <span
-          className="text-[18px] font-semibold tabular-nums text-orange-500 dark:text-orange-400"
+          className="text-[18px] font-medium tabular-nums"
+          style={{ color: ODOR_GRADE_BAR_COLORS[grade] }}
           title={`현재 ${ppm.toFixed(1)} ppm`}
         >
           {ppm.toFixed(1)}
-          <span className="ml-0.5 text-[12px] font-normal text-orange-500/80 dark:text-orange-400/80">
+          <span className="ml-0.5 text-[12px] font-normal opacity-80">
             ppm
           </span>
         </span>

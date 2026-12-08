@@ -25,6 +25,31 @@ import {
 
 import { getGeoServerInternalBase } from '@/lib/geoserverUrl';
 import { resolveGgnrDataDir } from '@/lib/turbopackFsPath';
+import { SPF_TYPE_TABLES } from '@/lib/smallPublicTypeTables';
+import { spfNewerSurvSql, spfOlderSurvSql, spfSurvNumSql } from '@/lib/smallPublicSpfSync';
+import { recordSpfHistoryOnly } from './smallPublicSyncService';
+
+/**
+ * 소규모 공공시설 6개 테이블 — 시설명(sisul_name)이 키, 시설당 현재 1건.
+ * 업로드 점검일이 더 늦을 때만 현재 값을 갱신하고, 더 이른 값은 «이력 전용» 로그로만 남긴다.
+ * SHP에 없는 시설은 삭제 후보로 올리지 않는다(삭제 없음, 구분 «제외»로만 처리).
+ * (예전 «누적 모드» 시설명|연도 키는 더 이상 쓰지 않는다.)
+ */
+const SPF_ACCUM_TABLE_SET = new Set<string>(SPF_TYPE_TABLES.map((t) => t.table));
+
+function isSpfAccumTable(tableName: string): boolean {
+  return SPF_ACCUM_TABLE_SET.has(String(tableName ?? '').trim().toLowerCase());
+}
+
+/** alias.sisul_name | left(surv_date,4) — 시설명·점검연도 비면 NULL */
+function spfAccumKeySql(alias: string): string {
+  const a = alias ? `${alias}.` : '';
+  return `(CASE
+    WHEN NULLIF(btrim(COALESCE(${a}sisul_name::text, '')), '') IS NULL THEN NULL
+    WHEN left(btrim(COALESCE(${a}surv_date::text, '')), 4) !~ '^[0-9]{4}$' THEN NULL
+    ELSE btrim(${a}sisul_name::text) || '|' || left(btrim(${a}surv_date::text), 4)
+  END)`;
+}
 
 /** 데이터 루트 — GGNR_DATA_UNC_ROOT(G:→UNC) 적용 */
 function getGgnrDataDir(): string {
@@ -2255,6 +2280,8 @@ export async function createTableFromShp(params: {
   tableNameOverride?: string;
   /** false면 공간 인덱스를 만들지 않음(임시 테이블명 충돌 방지). 기본 true */
   spatialIndex?: boolean;
+  /** overwrite(기본): 테이블 교체 · append: 기존 테이블에 행 추가 */
+  writeMode?: 'overwrite' | 'append';
 }): Promise<{ success: boolean; error?: string }> {
   const pathOrResult = params?.pathOrResult?.trim();
   if (!pathOrResult) return { success: false, error: 'pathOrResult가 필요합니다.' };
@@ -2317,6 +2344,8 @@ export async function createTableFromShp(params: {
     return iconv.decode(buf, 'utf8');
   };
 
+  const writeMode = params.writeMode === 'append' ? 'append' : 'overwrite';
+
   const runOgr2ogr = (encoding: string, transformArgs: string[]) =>
     new Promise<{ code: number; stderr: string }>((resolve) => {
       const ogr2ogrArgs = [
@@ -2331,7 +2360,7 @@ export async function createTableFromShp(params: {
         ...(params.spatialIndex === false ? (['-lco', 'SPATIAL_INDEX=NO'] as const) : []),
         // 깨진 Real(24.15) 등 → 폭 제거 + 자릿수 없는 NUMERIC
         ...ogrBrokenNumericFieldArgs(columnTypesLco),
-        '-overwrite',
+        writeMode === 'append' ? '-append' : '-overwrite',
       ];
       const execArgs = ogr2ogrRunPrefix.length > 0 ? [...ogr2ogrRunPrefix, ...ogr2ogrArgs] : ogr2ogrArgs;
       const child = spawnGdalProcess(ogr2ogrCmd, execArgs, gdalEnv);
@@ -2377,6 +2406,14 @@ export async function createTableFromShp(params: {
 
     if (result.code !== 0) {
       const openFail = /Unable to open datasource/i.test(result.stderr ?? '');
+      if (writeMode === 'append') {
+        return {
+          success: false,
+          error:
+            mapOgrError(result.code, result.stderr) ||
+            '기존 레이어에 추가하지 못했습니다. 컬럼·도형 타입이 맞는지 확인하세요.',
+        };
+      }
       if (emptyBundle || openFail) {
         try {
           await createEmptyLayerTableFromShp(dbSchema, tableName);
@@ -2735,6 +2772,15 @@ export async function createGeoServerLayer(params: {
     await ensureDefineLayerEntry(layerName, geometryType, params.group, dbSchema);
     const layerRes = await createOrUpdateGeoServerLayer({ layerName, url: params?.url });
     if (!layerRes.success) return { success: false, error: layerRes.error };
+    /** 소규모 시설 — WMS는 *_latest 뷰(최신 점검년도·비삭제·비제외) */
+    if (isSpfAccumTable(layerName)) {
+      try {
+        const { republishSpfLatestNativeNames } = await import('./smallPublicGeoServerLatest');
+        await republishSpfLatestNativeNames();
+      } catch {
+        /* GeoServer 재지정 실패는 발행 성공과 분리 */
+      }
+    }
     return { success: true };
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
@@ -5293,10 +5339,16 @@ async function compareShpWithTableImpl(params: {
   sourceSrsOverride?: string;
   /** 있으면 이 상세 이력의 kept만 «유지 인정». 없으면 kept 무시(이전 업로드 유지가 새 비교를 가리지 않음). */
   dhKey?: number;
+  /**
+   * 누적 모드: DB에만 있는 키(지난 연도 행 등)를 삭제 후보·sync_log remove로 올리지 않는다.
+   * 기존 레이어 업로드 기본 동작은 false(삭제 후보 포함).
+   */
+  accumulate?: boolean;
 }): Promise<CompareResult> {
   const empty: CompareResult = { success: false, appendCount: 0, conflictCount: 0, removeCount: 0, unchangedCount: 0, conflicts: [], removes: [] };
   const pathOrResult = params?.pathOrResult?.trim();
   if (!pathOrResult) return { ...empty, error: 'pathOrResult가 필요합니다.' };
+  const accumulate = params.accumulate === true;
   const scopeDhKey =
     params.dhKey != null && Number.isFinite(Number(params.dhKey)) && Number(params.dhKey) > 0
       ? Math.trunc(Number(params.dhKey))
@@ -5420,16 +5472,42 @@ async function compareShpWithTableImpl(params: {
       return { ...empty, error: `key 필드 '${keyField}'가 테이블에 존재하지 않습니다.` };
     }
 
+    /**
+     * 소규모 공공시설 + 누적 모드: define 키(관리번호) 대신
+     * 시설명|안전점검일(연도) 표현식으로 비교 (물리 키 컬럼 추가 없음).
+     */
+    /** 예전 시설명|연도 누적 키는 폐기 — 키는 시설명 */
+    const useSpfAccumKey = false;
+    if (useSpfAccumKey) {
+      const hasNameSync = syncColumns.some((c) => c.toLowerCase() === 'sisul_name');
+      const hasSurvSync = syncColumns.some((c) => c.toLowerCase() === 'surv_date');
+      const hasNameDb = dbColumns.some((c) => c.toLowerCase() === 'sisul_name');
+      const hasSurvDb = dbColumns.some((c) => c.toLowerCase() === 'surv_date');
+      if (!hasNameSync || !hasSurvSync || !hasNameDb || !hasSurvDb) {
+        timing.flush({ success: false, error: 'spf_accum_key_cols_missing' });
+        flushed = true;
+        return {
+          ...empty,
+          error:
+            '소규모 공공시설 누적 비교에는 시설명(sisul_name)·안전점검일(surv_date) 컬럼이 필요합니다.',
+        };
+      }
+    }
+
     // sync_log.sl_key_value NOT NULL — 키 값이 비어 있으면 비교·저장 전에 막는다.
+    const nullKeySyncSql = useSpfAccumKey
+      ? `SELECT count(*)::int AS cnt FROM ${dbSchema}."${syncTableName}" t
+         WHERE ${spfAccumKeySql('t')} IS NULL`
+      : `SELECT count(*)::int AS cnt FROM ${dbSchema}."${syncTableName}"
+         WHERE "${resolvedKeySync}" IS NULL OR btrim("${resolvedKeySync}"::text) = ''`;
+    const nullKeyDbSql = useSpfAccumKey
+      ? `SELECT count(*)::int AS cnt FROM ${dbSchema}."${tableName}" e
+         WHERE ${spfAccumKeySql('e')} IS NULL`
+      : `SELECT count(*)::int AS cnt FROM ${dbSchema}."${tableName}"
+         WHERE "${resolvedKeyDb}" IS NULL OR btrim("${resolvedKeyDb}"::text) = ''`;
     const [nullKeySyncRes, nullKeyDbRes] = await Promise.all([
-      db.execute(sql.raw(
-        `SELECT count(*)::int AS cnt FROM ${dbSchema}."${syncTableName}"
-         WHERE "${resolvedKeySync}" IS NULL OR btrim("${resolvedKeySync}"::text) = ''`
-      )),
-      db.execute(sql.raw(
-        `SELECT count(*)::int AS cnt FROM ${dbSchema}."${tableName}"
-         WHERE "${resolvedKeyDb}" IS NULL OR btrim("${resolvedKeyDb}"::text) = ''`
-      )),
+      db.execute(sql.raw(nullKeySyncSql)),
+      db.execute(sql.raw(nullKeyDbSql)),
     ]);
     const nullKeySyncCnt = (nullKeySyncRes.rows as Array<{ cnt: number }>)[0]?.cnt ?? 0;
     const nullKeyDbCnt = (nullKeyDbRes.rows as Array<{ cnt: number }>)[0]?.cnt ?? 0;
@@ -5437,12 +5515,50 @@ async function compareShpWithTableImpl(params: {
       const parts: string[] = [];
       if (nullKeySyncCnt > 0) parts.push(`SHP ${nullKeySyncCnt}건`);
       if (nullKeyDbCnt > 0) parts.push(`DB ${nullKeyDbCnt}건`);
+      const keyLabel = useSpfAccumKey
+        ? '시설명|안전점검일(연도)'
+        : resolvedKeyDb;
       timing.flush({ success: false, error: 'null_key_value' });
       flushed = true;
       return {
         ...empty,
-        error: `key 필드 '${resolvedKeyDb}'에 빈 값이 있습니다 (${parts.join(', ')}). 키로 쓸 수 없는 행이 있어 정합성 검증을 중단합니다.`,
+        error: `key '${keyLabel}'에 빈 값이 있습니다 (${parts.join(', ')}). 키로 쓸 수 없는 행이 있어 정합성 검증을 중단합니다.`,
       };
+    }
+
+    /** 소규모 공공시설: 파일 안 같은 시설명은 점검일이 가장 늦은 1건만 남기고, 다른 유형 테이블과 겹치는 시설명은 막는다 */
+    if (isSpfAccumTable(tableName)) {
+      await db.execute(sql.raw(
+        `DELETE FROM ${dbSchema}."${syncTableName}" t
+         USING (
+           SELECT s.ctid AS cid,
+                  row_number() OVER (
+                    PARTITION BY btrim(s."${resolvedKeySync}"::text)
+                    ORDER BY ${spfSurvNumSql('s')} DESC NULLS LAST, s.ctid DESC
+                  ) AS rn
+           FROM ${dbSchema}."${syncTableName}" s
+         ) d
+         WHERE t.ctid = d.cid AND d.rn > 1`
+      ));
+      const otherDupNames: string[] = [];
+      for (const other of SPF_TYPE_TABLES) {
+        if (other.table === tableName) continue;
+        const dupRes = await db.execute(sql.raw(
+          `SELECT btrim(t."${resolvedKeySync}"::text) AS n
+           FROM ${dbSchema}."${syncTableName}" t
+           JOIN ${dbSchema}."${other.table}" o ON btrim(o.sisul_name::text) = btrim(t."${resolvedKeySync}"::text)
+           LIMIT 5`
+        )).catch(() => null);
+        for (const r of (dupRes?.rows ?? []) as Array<{ n: string }>) otherDupNames.push(`${r.n}(${other.kor})`);
+      }
+      if (otherDupNames.length > 0) {
+        timing.flush({ success: false, error: 'spf_name_duplicate_other_table' });
+        flushed = true;
+        return {
+          ...empty,
+          error: `시설명이 다른 시설 유형 테이블에도 있어 업로드할 수 없습니다: ${otherDupNames.slice(0, 5).join(', ')}`,
+        };
+      }
     }
 
     await db.execute(sql.raw(
@@ -5496,24 +5612,42 @@ async function compareShpWithTableImpl(params: {
 )`
       : 'FALSE';
 
-    const whereClause = `(${attrClause}) OR (${geomClause})`;
-    const unchangedWhere = `NOT ((${attrClause}) OR (${geomClause}))`;
+    /** 소규모 공공시설: 점검일이 더 늦은 업로드만 갱신 대상 (같거나 이르거나 비어 있으면 현재 값 유지) */
+    const spfFacilityTable = isSpfAccumTable(tableName);
+    const whereClause = spfFacilityTable
+      ? `((${attrClause}) OR (${geomClause})) AND ${spfNewerSurvSql('t', 'e')}`
+      : `(${attrClause}) OR (${geomClause})`;
+    const unchangedWhere = spfFacilityTable
+      ? `NOT (${whereClause})`
+      : `NOT ((${attrClause}) OR (${geomClause}))`;
 
     const fidDb = resolveSyncedColumn(dbColumns, 'ogc_fid');
     const fidSync = resolveSyncedColumn(syncColumns, 'ogc_fid');
 
     const [dupDbRes, dupSyncRes] = await Promise.all([
       db.execute(sql.raw(
-        `SELECT EXISTS (
-           SELECT 1 FROM ${dbSchema}."${tableName}"
-           GROUP BY "${resolvedKeyDb}"::text HAVING count(*) > 1
-         ) AS d`
+        useSpfAccumKey
+          ? `SELECT EXISTS (
+               SELECT 1 FROM ${dbSchema}."${tableName}" e
+               WHERE ${spfAccumKeySql('e')} IS NOT NULL
+               GROUP BY ${spfAccumKeySql('e')} HAVING count(*) > 1
+             ) AS d`
+          : `SELECT EXISTS (
+               SELECT 1 FROM ${dbSchema}."${tableName}"
+               GROUP BY "${resolvedKeyDb}"::text HAVING count(*) > 1
+             ) AS d`
       )),
       db.execute(sql.raw(
-        `SELECT EXISTS (
-           SELECT 1 FROM ${dbSchema}."${syncTableName}"
-           GROUP BY "${resolvedKeySync}"::text HAVING count(*) > 1
-         ) AS d`
+        useSpfAccumKey
+          ? `SELECT EXISTS (
+               SELECT 1 FROM ${dbSchema}."${syncTableName}" t
+               WHERE ${spfAccumKeySql('t')} IS NOT NULL
+               GROUP BY ${spfAccumKeySql('t')} HAVING count(*) > 1
+             ) AS d`
+          : `SELECT EXISTS (
+               SELECT 1 FROM ${dbSchema}."${syncTableName}"
+               GROUP BY "${resolvedKeySync}"::text HAVING count(*) > 1
+             ) AS d`
       )),
     ]);
     const keyHasDup =
@@ -5560,7 +5694,9 @@ async function compareShpWithTableImpl(params: {
       useSpatialMatch = true;
     }
 
-    const joinOnKey = `t."${resolvedKeySync}" = e."${resolvedKeyDb}"`;
+    const joinOnKey = useSpfAccumKey
+      ? `${spfAccumKeySql('t')} = ${spfAccumKeySql('e')}`
+      : `t."${resolvedKeySync}" = e."${resolvedKeyDb}"`;
 
     // 추가속성 매핑이 있으면 키(또는 공간매칭) 일치 전 행 extra를 SHP 기준으로 일괄 갱신
     await bulkRefreshExtraFromSyncTemp({
@@ -5579,7 +5715,7 @@ async function compareShpWithTableImpl(params: {
     });
     timing.mark('extraBulkRefresh');
 
-    // 공간 매칭: pair 테이블 기준 1:1. 유일 key: 기존 key 조인.
+    // 공간 매칭: pair 테이블 기준 1:1. 유일 key: 기존 key 조인(또는 누적 시설명|연도).
     const conflictFrom = useSpatialMatch
       ? `FROM ${matchFq} p
          JOIN ${dbSchema}."${syncTableName}" t ON t."${fidSync}" = p.sync_fid
@@ -5591,7 +5727,14 @@ async function compareShpWithTableImpl(params: {
          WHERE NOT EXISTS (
            SELECT 1 FROM ${matchFq} p WHERE p.sync_fid = t."${fidSync}"
          )`
-      : `FROM ${dbSchema}."${syncTableName}" t
+      : useSpfAccumKey
+        ? `FROM ${dbSchema}."${syncTableName}" t
+           WHERE NOT EXISTS (
+             SELECT 1 FROM ${dbSchema}."${tableName}" e
+             WHERE ${spfAccumKeySql('e')} = ${spfAccumKeySql('t')}
+               AND ${spfAccumKeySql('t')} IS NOT NULL
+           )`
+        : `FROM ${dbSchema}."${syncTableName}" t
          LEFT JOIN ${dbSchema}."${tableName}" e ON ${joinOnKey}
          WHERE e."${resolvedKeyDb}" IS NULL`;
     const removeFrom = useSpatialMatch
@@ -5599,19 +5742,32 @@ async function compareShpWithTableImpl(params: {
          WHERE NOT EXISTS (
            SELECT 1 FROM ${matchFq} p WHERE p.db_fid = e."${fidDb}"
          )`
-      : `FROM ${dbSchema}."${tableName}" e
+      : useSpfAccumKey
+        ? `FROM ${dbSchema}."${tableName}" e
+           WHERE NOT EXISTS (
+             SELECT 1 FROM ${dbSchema}."${syncTableName}" t
+             WHERE ${spfAccumKeySql('t')} = ${spfAccumKeySql('e')}
+               AND ${spfAccumKeySql('e')} IS NOT NULL
+           )`
+        : `FROM ${dbSchema}."${tableName}" e
          LEFT JOIN ${dbSchema}."${syncTableName}" t ON ${joinOnKey}
          WHERE t."${resolvedKeySync}" IS NULL`;
 
     const keyValConflictSql = useSpatialMatch
       ? `(p.key_val || '#' || p.db_fid::text)`
-      : `t."${resolvedKeySync}"::text`;
+      : useSpfAccumKey
+        ? `${spfAccumKeySql('t')}::text`
+        : `t."${resolvedKeySync}"::text`;
     const keyValAppendSql = useSpatialMatch
       ? `(t."${resolvedKeySync}"::text || '#s' || t."${fidSync}"::text)`
-      : `t."${resolvedKeySync}"::text`;
+      : useSpfAccumKey
+        ? `${spfAccumKeySql('t')}::text`
+        : `t."${resolvedKeySync}"::text`;
     const keyValRemoveSql = useSpatialMatch
       ? `(e."${resolvedKeyDb}"::text || '#' || e."${fidDb}"::text)`
-      : `e."${resolvedKeyDb}"::text`;
+      : useSpfAccumKey
+        ? `${spfAccumKeySql('e')}::text`
+        : `e."${resolvedKeyDb}"::text`;
 
     const tExtra = useSpatialMatch
       ? `jsonb_build_object('${SYNC_MATCH_SYNC_FID}', t."${fidSync}")`
@@ -5732,7 +5888,8 @@ async function compareShpWithTableImpl(params: {
 
     const appendCount = (appendRes.rows as Array<{ cnt: number }>)[0]?.cnt ?? 0;
     const conflictCount = (conflictRes.rows as Array<{ cnt: number }>)[0]?.cnt ?? 0;
-    const removeCount = (removeRes.rows as Array<{ cnt: number }>)[0]?.cnt ?? 0;
+    /** 누적 모드에서는 SHP에 없는 DB 행(과거 연도)을 삭제 후보로 취급하지 않는다. */
+    const removeCount = accumulate || spfFacilityTable ? 0 : ((removeRes.rows as Array<{ cnt: number }>)[0]?.cnt ?? 0);
     const unchangedCount = (unchangedRes.rows as Array<{ cnt: number }>)[0]?.cnt ?? 0;
 
     let conflicts: SyncConflictRow[] = [];
@@ -5898,6 +6055,49 @@ async function compareShpWithTableImpl(params: {
            AND sl_old_data IS NOT NULL AND sl_new_data IS NOT NULL`
       ));
     }
+
+    /** 점검일이 더 이른 업로드 — 현재 값은 두고 이력 전용 로그로만 남긴다(되돌리기 불가) */
+    if (spfFacilityTable && attrComparePairs.length > 0) {
+      try {
+        const histSelect = [
+          `e."${resolvedKeyDb}" AS "spf_key"`,
+          ...attrComparePairs.flatMap((p) => [`e."${p.db}" AS "db_${p.db}"`, `t."${p.sync}" AS "shp_${p.db}"`]),
+        ].join(', ');
+        const histRes = await db.execute(sql.raw(
+          `SELECT ${histSelect}
+           ${conflictFrom}
+           WHERE ((${attrClause}) OR (${geomClause})) AND ${spfOlderSurvSql('t', 'e')}
+           LIMIT 2000`
+        ));
+        for (const r of histRes.rows as Array<Record<string, unknown>>) {
+          const uploaded: Record<string, string | null> = {};
+          const current: Record<string, string | null> = {};
+          for (const p of attrComparePairs) {
+            const a = r[`db_${p.db}`];
+            const b = r[`shp_${p.db}`];
+            current[p.db] = a == null ? null : String(a);
+            if (JSON.stringify(a) !== JSON.stringify(b) || p.db.toLowerCase() === 'surv_date') {
+              uploaded[p.db] = b == null ? null : String(b);
+            }
+          }
+          const name = String(r['spf_key'] ?? '').trim();
+          const surv = String(uploaded['surv_date'] ?? '').trim();
+          if (!name || !surv) continue;
+          await recordSpfHistoryOnly({
+            table: tableName,
+            sisulName: name,
+            survDate: surv,
+            uploaded,
+            current,
+            source: 'SHP 업로드',
+            batchKey: scopeDhKey != null ? `shp:dh:${scopeDhKey}` : null,
+          });
+        }
+      } catch {
+        /* 이력 전용 기록 실패는 비교 결과에 영향 없음 */
+      }
+    }
+    timing.mark('spfHistoryOnly');
 
     if (removeCount > 0) {
       await db.execute(sql.raw(

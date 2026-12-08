@@ -21,6 +21,7 @@ import {
   type BackgroundMapGroup,
 } from './mapControlPanel/backgroundMapSelector';
 import { JimokLandownLayerSelector } from './mapControlPanel/JimokLandownLayerSelector';
+import { useUserLayerStyleWms } from '../_mapContents/layerStyle/useUserLayerStyleWms';
 import { CadastralZoomHint } from './mapControlPanel/CadastralZoomHint';
 import { ThematicMapLayerSelector } from './mapControlPanel/ThematicMapLayerSelector';
 import { JIMOK_LAYERS } from './layerFactory/jimokLayerFactory';
@@ -501,6 +502,108 @@ export default function OpenLayersMap({
     applyMapViewPaddingRef?.current?.();
   }, [applyMapViewPaddingRef, mapReady]);
 
+  /**
+   * 통합현황 등 — 좌측 스트립만 본지도 렌더.
+   * 진입 시 왼쪽 지리 경계를 유지하도록 중심 1회 보정.
+   */
+  const mapRenderStripWidthPx = mapContext?.mapRenderStripWidthPx ?? null;
+  const mapChromeSuppressed = mapContext?.mapChromeSuppressed ?? false;
+  const mapViewPaddingOverrideRef = mapContext?.mapViewPaddingOverrideRef;
+  const mapStripRestoreRef = useRef<{
+    center: [number, number];
+    paddingOverride: [number, number, number, number] | null;
+  } | null>(null);
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    const el = mapRef.current;
+    if (!mapReady || !map || !el) return;
+
+    const clearStripStyles = () => {
+      el.style.position = '';
+      el.style.left = '';
+      el.style.top = '';
+      el.style.width = '';
+      el.style.height = '';
+      el.style.zIndex = '';
+      el.style.pointerEvents = '';
+    };
+
+    const stripW = mapRenderStripWidthPx;
+    if (stripW == null || stripW <= 0) {
+      if (mapStripRestoreRef.current) {
+        const saved = mapStripRestoreRef.current;
+        mapStripRestoreRef.current = null;
+        clearStripStyles();
+        map.getView().setCenter(saved.center);
+        if (mapViewPaddingOverrideRef) {
+          mapViewPaddingOverrideRef.current = saved.paddingOverride;
+        }
+        map.updateSize();
+        applyMapViewPaddingRef?.current?.();
+      }
+      return;
+    }
+
+    const view = map.getView();
+    if (!mapStripRestoreRef.current) {
+      const size = map.getSize();
+      const center = view.getCenter();
+      const resolution = view.getResolution();
+      if (
+        size &&
+        center &&
+        resolution != null &&
+        Number.isFinite(resolution) &&
+        resolution > 0
+      ) {
+        mapStripRestoreRef.current = {
+          center: [center[0], center[1]],
+          paddingOverride: mapViewPaddingOverrideRef?.current ?? null,
+        };
+        const leftX = center[0] - (size[0] / 2) * resolution;
+        view.setCenter([leftX + (stripW / 2) * resolution, center[1]]);
+      } else if (center) {
+        mapStripRestoreRef.current = {
+          center: [center[0], center[1]],
+          paddingOverride: mapViewPaddingOverrideRef?.current ?? null,
+        };
+      }
+      if (mapViewPaddingOverrideRef) {
+        mapViewPaddingOverrideRef.current = [0, 0, 0, 0];
+      }
+    }
+
+    el.style.position = 'fixed';
+    el.style.left = '0';
+    el.style.top = '0';
+    el.style.width = `${stripW}px`;
+    el.style.height = '100vh';
+    el.style.zIndex = '1';
+    el.style.pointerEvents = 'none';
+    map.updateSize();
+    applyMapViewPaddingRef?.current?.();
+
+    return () => {
+      const saved = mapStripRestoreRef.current;
+      mapStripRestoreRef.current = null;
+      clearStripStyles();
+      if (saved) {
+        map.getView().setCenter(saved.center);
+        if (mapViewPaddingOverrideRef) {
+          mapViewPaddingOverrideRef.current = saved.paddingOverride;
+        }
+      }
+      map.updateSize();
+      applyMapViewPaddingRef?.current?.();
+    };
+  }, [
+    mapRenderStripWidthPx,
+    mapReady,
+    mapInstanceRef,
+    applyMapViewPaddingRef,
+    mapViewPaddingOverrideRef,
+  ]);
+
   // 배경지도 등 오버레이 위에서도 Draw/측정 고무줄이 pointermove를 받도록
   useForwardOverlayPointerMoveToMap(mapReady ? mapInstanceRef.current : null, mapReady);
 
@@ -695,6 +798,16 @@ export default function OpenLayersMap({
     Record<string, LayerDbGeometryKind>
   >({});
   const [dbLayerTableNames, setDbLayerTableNames] = useState<ReadonlySet<string> | null>(null);
+
+  /** 통합현황 등 — 측정·레이어 패널 종료 */
+  useEffect(() => {
+    if (!mapChromeSuppressed) return;
+    setActiveControls([]);
+    setOpenSubPanel(null);
+    setIsBackgroundPanelExiting(false);
+    setIsAerialViewPanelExiting(false);
+    setAerialPanelOpen(false);
+  }, [mapChromeSuppressed]);
 
   // 자체항공영상(배경지도) 패널 높이 측정 → 지목/소유구분 maxHeight 기준으로 사용
   const backgroundPanelVisible =
@@ -1601,6 +1714,8 @@ export default function OpenLayersMap({
     visibleBuildingRoadLayerNames,
     buildingRoadCatalogLoading ? null : buildingRoadAvailableTableNames,
   );
+  // 지적도·건물도로·지목·소유구분 WMS 에 개인 스타일 반영
+  useUserLayerStyleWms(mapInstanceRef.current, mapReady, serviceWmsStyleByLayer);
   // 계량기위치 — 건물·도로 패널의 건물군만 켜기(전용 WMS 없음). 나갈 때 건물군은 항상 끔
   // 이때만 건물군 fill/stroke를 파란색으로 (SLD ENV)
   const meterLocationForceBuildingGroup = mapContext?.meterLocationForceBuildingGroup ?? false;
@@ -1938,6 +2053,15 @@ export default function OpenLayersMap({
   /** 그리기 시작 시 기본 모달만 닫기(고정창 kept 유지) */
   const closeLayerClickPrimaryRef = useRef(layerClickDetail.close);
   closeLayerClickPrimaryRef.current = layerClickDetail.close;
+  const closeLayerClickAllRef = useRef(layerClickDetail.closeAll);
+  closeLayerClickAllRef.current = layerClickDetail.closeAll;
+  /** «데이터 목록»·속성 플로팅을 함께 끄기 — 좌측 업무 패널과 동시에 안 남김 */
+  const dismissIdentifyChoosers = useCallback(() => {
+    setIdentifyHoverFeature(null);
+    closePopup();
+    mapContextRef.current?.setMapSplitIdentifyPopup?.(null);
+    closeLayerClickPrimaryRef.current?.();
+  }, [closePopup, setIdentifyHoverFeature]);
   /** 시설·설비 다건 → 기본 모달 선택 시 getFacilityAtPoint용 클릭 좌표 */
   const layerClickIdentifyCoordRef = useRef<[number, number] | null>(null);
   const [viewportSize, setViewportSize] = useState({ w: 1280, h: 720 });
@@ -1950,10 +2074,15 @@ export default function OpenLayersMap({
   }, []);
   const popupFeatureCount =
     popupState?.results?.reduce((s, r) => s + r.features.length, 0) ?? 0;
-  /** 데이터조회만 지도 위 Identify 팝업. 시설·설비 다건은 지도 기본 모달(레이어 선택) */
+  /** 도로 기본 합쳐보기(망도·대장 등) — 메뉴 없이 레이어만 켜진 상태 */
+  const isRoadDefaultIdentifyOverlay =
+    Boolean(mapContext?.roadDefaultViewActive) &&
+    !mapContext?.roadLedgerPanelOpen &&
+    !mapContext?.roadNetworkPanelOpen;
+  /** 데이터조회·도로 기본 합쳐보기 다건 → 지도 위 «데이터 목록». 시설·설비 다건은 지도 기본 모달 */
   const showIdentifyOverlay =
-    isDataQueryIdentifyMenu &&
-    mapContext?.dataQueryMapPickEnabled !== false &&
+    ((isDataQueryIdentifyMenu && mapContext?.dataQueryMapPickEnabled !== false) ||
+      isRoadDefaultIdentifyOverlay) &&
     popupState != null &&
     popupElRef.current != null &&
     popupFeatureCount > 1;
@@ -2599,9 +2728,13 @@ export default function OpenLayersMap({
         }
       }
 
-      /** 도로망도: rdl_* LINE → 목록·상세 선택 */
+      /**
+       * 도로망도: 목록 패널만 열림(기본 합쳐보기 아님).
+       * 기본 합쳐보기는 아래에서 대장 우선 후 망도로 처리.
+       */
       if (
         mapContext?.roadNetworkPanelOpen &&
+        !mapContext?.roadDefaultViewActive &&
         mapContext.applyRoadNetworkMapPickRef
       ) {
         const roadHit = withFeat.find((r) => {
@@ -2970,74 +3103,95 @@ export default function OpenLayersMap({
         }
       }
 
-      /** 도로대장: 시설 define 레이어 → 모달·줌 / a0020000 노선 → 상세 패널 */
-      if (mapContext?.roadLedgerPanelOpen && mapContext.setRoadLedgerIdentifyRow) {
-        const facilityIdSet = new Set(getAllRoadLedgerDocLayerIds());
-        const facilityHit = withFeat.find((r) => {
-          const tn = String(r.tableName ?? '')
-            .trim()
-            .toLowerCase();
-          return facilityIdSet.has(tn) && r.features.length > 0;
-        });
-        if (facilityHit && mapContext.setRoadLedgerFacilityModal) {
-          const shouldOpenRouteDetail = !mapContext.roadLedgerIdentifyRow;
-          const tableName = String(facilityHit.tableName ?? '')
-            .trim()
-            .toLowerCase();
-          const raw = facilityHit.features[0]?.data;
-          const dataRow =
-            raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
-          const ogc = pickIdentifyOgcFid(dataRow ?? undefined);
-          if (ogc != null) {
-            try {
-              const pickRes = await call('', 'POST', {
-                service: 'roadLedgerService',
-                action: 'getRoadLedgerFacilityFeatureByOgcFid',
-                params: { defineTableName: tableName, ogcFid: ogc },
-              });
-              if (cancelled) return;
-              const pdata = pickRes?.data ?? pickRes;
-              const fullRow = pdata?.row as Record<string, unknown> | null | undefined;
-              const kor = String(pdata?.defineTableKorName ?? '').trim();
-              if (fullRow && typeof fullRow === 'object') {
-                if (shouldOpenRouteDetail && mapContext.setRoadLedgerIdentifyRow) {
-                  const facilityRdid = String(pickRoadLedgerField(fullRow, 'rdid') ?? '').trim();
-                  if (facilityRdid.length >= ROAD_LEDGER_RDID_MIN_LEN_FOR_FACILITY_JOIN) {
-                    try {
-                      const masterRes = await call('', 'POST', {
-                        service: 'roadLedgerService',
-                        action: 'getRoadLedgerMasterRowForFacilityRdid',
-                        params: { facilityRdid },
-                      });
-                      if (!cancelled) {
-                        const mdata = masterRes?.data ?? masterRes;
-                        const masterRow = mdata?.row as Record<string, unknown> | null | undefined;
-                        if (masterRow && typeof masterRow === 'object') {
-                          mapContext.setRoadLedgerIdentifyRow(masterRow);
+      /**
+       * 도로대장 목록 또는 도로 시스템 기본 합쳐보기.
+       * 대장(a0020000) 우선 → 없으면 기본 모드에서만 망도.
+       * 시설 define는 대장 목록 패널이 열린 경우만.
+       * 기본 합쳐보기에서 다건이면 «데이터 목록»으로 고른 뒤 좌측 패널(대장·망도).
+       */
+      if (
+        (mapContext?.roadLedgerPanelOpen || mapContext?.roadDefaultViewActive) &&
+        mapContext.setRoadLedgerIdentifyRow
+      ) {
+        if (
+          mapContext.roadDefaultViewActive &&
+          !mapContext.roadLedgerPanelOpen &&
+          totalIdentifyCount > 1 &&
+          identifyIntakePopup === popupState
+        ) {
+          mapContext.setMapSplitIdentifyPopup?.(null);
+          processedIdentifyPopupRef.current = identifyIntakePopup;
+          return;
+        }
+
+        if (mapContext.roadLedgerPanelOpen) {
+          const facilityIdSet = new Set(getAllRoadLedgerDocLayerIds());
+          const facilityHit = withFeat.find((r) => {
+            const tn = String(r.tableName ?? '')
+              .trim()
+              .toLowerCase();
+            return facilityIdSet.has(tn) && r.features.length > 0;
+          });
+          if (facilityHit && mapContext.setRoadLedgerFacilityModal) {
+            const shouldOpenRouteDetail = !mapContext.roadLedgerIdentifyRow;
+            const tableName = String(facilityHit.tableName ?? '')
+              .trim()
+              .toLowerCase();
+            const raw = facilityHit.features[0]?.data;
+            const dataRow =
+              raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+            const ogc = pickIdentifyOgcFid(dataRow ?? undefined);
+            if (ogc != null) {
+              try {
+                const pickRes = await call('', 'POST', {
+                  service: 'roadLedgerService',
+                  action: 'getRoadLedgerFacilityFeatureByOgcFid',
+                  params: { defineTableName: tableName, ogcFid: ogc },
+                });
+                if (cancelled) return;
+                const pdata = pickRes?.data ?? pickRes;
+                const fullRow = pdata?.row as Record<string, unknown> | null | undefined;
+                const kor = String(pdata?.defineTableKorName ?? '').trim();
+                if (fullRow && typeof fullRow === 'object') {
+                  if (shouldOpenRouteDetail && mapContext.setRoadLedgerIdentifyRow) {
+                    const facilityRdid = String(pickRoadLedgerField(fullRow, 'rdid') ?? '').trim();
+                    if (facilityRdid.length >= ROAD_LEDGER_RDID_MIN_LEN_FOR_FACILITY_JOIN) {
+                      try {
+                        const masterRes = await call('', 'POST', {
+                          service: 'roadLedgerService',
+                          action: 'getRoadLedgerMasterRowForFacilityRdid',
+                          params: { facilityRdid },
+                        });
+                        if (!cancelled) {
+                          const mdata = masterRes?.data ?? masterRes;
+                          const masterRow = mdata?.row as Record<string, unknown> | null | undefined;
+                          if (masterRow && typeof masterRow === 'object') {
+                            mapContext.setRoadLedgerIdentifyRow(masterRow);
+                          }
                         }
+                      } catch {
+                        // 노선 상세 없이 시설 모달만
                       }
-                    } catch {
-                      // 노선 상세 없이 시설 모달만
                     }
                   }
+                  mapContext.setRoadLedgerFacilityModal({
+                    row: fullRow,
+                    defineTableName: tableName,
+                    defineTableTitle: kor || tableName,
+                    pickFromMap: true,
+                    inline: isRoadLedgerDrawingLayerId(tableName),
+                  });
                 }
-                mapContext.setRoadLedgerFacilityModal({
-                  row: fullRow,
-                  defineTableName: tableName,
-                  defineTableTitle: kor || tableName,
-                  pickFromMap: true,
-                  inline: isRoadLedgerDrawingLayerId(tableName),
-                });
+              } catch (e) {
+                if (!cancelled) {
+                  window.alert(
+                    e instanceof Error ? e.message : '시설 정보를 불러오지 못했습니다.',
+                  );
+                }
               }
-            } catch (e) {
-              if (!cancelled) {
-                window.alert(
-                  e instanceof Error ? e.message : '시설 정보를 불러오지 못했습니다.',
-                );
-              }
+              clearIdentifyIntake();
+              return;
             }
-            clearIdentifyIntake();
-            return;
           }
         }
 
@@ -3049,12 +3203,47 @@ export default function OpenLayersMap({
         );
         if (roadHit) {
           mapContext.setRoadLedgerFacilityModal?.(null);
+          mapContext.setRoadNetworkSelectedId?.(null);
+          mapContext.setRoadNetworkOverlayRows?.([]);
           const row = roadHit.features[0]?.data;
           if (row && typeof row === 'object') {
             mapContext.setRoadLedgerIdentifyRow(row as Record<string, unknown>);
           }
           clearIdentifyIntake();
           return;
+        }
+
+        if (
+          mapContext.roadDefaultViewActive &&
+          mapContext.applyRoadNetworkMapPickRef
+        ) {
+          const roadNetHit = withFeat.find((r) => {
+            const tn = String(r.tableName ?? '')
+              .trim()
+              .toLowerCase();
+            return isRoadNetworkWmsLayerId(tn) && r.features.length > 0;
+          });
+          if (roadNetHit) {
+            const tableName = String(roadNetHit.tableName ?? '')
+              .trim()
+              .toLowerCase();
+            const ogc = pickIdentifyOgcFid(roadNetHit.features[0]?.data);
+            if (ogc == null) {
+              if (!cancelled) {
+                window.alert('클릭한 도로망 도형의 고유 ID(ogc_fid)를 읽을 수 없습니다.');
+              }
+              clearIdentifyIntake();
+              return;
+            }
+            mapContext.setRoadLedgerIdentifyRow(null);
+            mapContext.setRoadLedgerFacilityModal?.(null);
+            mapContext.applyRoadNetworkMapPickRef.current?.({
+              rowId: buildRoadNetworkRowId(tableName, ogc),
+              extent3857: pickIdentifyExtent3857(roadNetHit.features[0]?.data),
+            });
+            clearIdentifyIntake();
+            return;
+          }
         }
       }
 
@@ -3283,6 +3472,7 @@ export default function OpenLayersMap({
           useFeePanelOpen: mapContext.useFeePanelOpen,
           roadLedgerPanelOpen: mapContext.roadLedgerPanelOpen,
           localRoadLedgerPanelOpen: mapContext.localRoadLedgerPanelOpen,
+          roadDefaultViewActive: mapContext.roadDefaultViewActive,
           fmsLinkagePanelOpen: mapContext.fmsLinkagePanelOpen,
         });
         const otherBlocked = hasNonMatchCloseBlockedOpened(openedTokens);
@@ -3933,12 +4123,15 @@ export default function OpenLayersMap({
         />
       ) : null}
       <div ref={mapRef} className="w-full h-full bg-black [&_.ol-viewport]:bg-black" />
-      <MapScaleIndicator
-        map={mapReady ? mapInstanceRef.current : null}
-        mapReady={mapReady}
-        editable
-        mapPaddingLeft={mapPaddingLeft}
-      />
+      {/* 풀오버레이 화면(실시간 통합현황·통신 상태)에서는 맵 크롬과 함께 축척도 숨김 */}
+      {!mapChromeSuppressed ? (
+        <MapScaleIndicator
+          map={mapReady ? mapInstanceRef.current : null}
+          mapReady={mapReady}
+          editable
+          mapPaddingLeft={mapPaddingLeft}
+        />
+      ) : null}
 
       <LayerRowGeomEditHandler centerPixel={centerPixel} />
 
@@ -3960,6 +4153,7 @@ export default function OpenLayersMap({
       </div>
       )}
 
+      {!mapChromeSuppressed ? (
       <CadastralZoomHint
         map={mapReady ? mapInstanceRef.current : null}
         mapReady={mapReady}
@@ -3967,10 +4161,11 @@ export default function OpenLayersMap({
         officialLandPriceEnabled={activeControls.includes('official-land-price')}
         officialLandPriceUnavailableMessage={officialLandPriceUnavailableMessage}
       />
+      ) : null}
 
       {/* 오른쪽 맵 컨트롤 — body 포털(목록·상세 z-10 위에 표시). 분할 시에도 화면 오른쪽 고정.
           래퍼 pointer-events-none: 확장 패널이 버튼열보다 짧을 때 flex 빈 영역이 지도 입력을 가로채지 않음 */}
-      {mapControlPortalReady &&
+      {mapControlPortalReady && !mapChromeSuppressed &&
         createPortal(
           <div
             ref={mapControlFixedRef}
@@ -4063,6 +4258,7 @@ export default function OpenLayersMap({
                 <div data-map-control-expand-panel className={`${overlayListPointerClass} animate-in fade-in-0 slide-in-from-right-4 duration-[400ms] h-fit max-h-[calc(100vh-30px)] overflow-y-auto`}>
                   <JimokLandownLayerSelector
                     title="지목"
+                    styleEnabled
                     layers={jimokPanelLayers}
                     selectedTableNames={visibleJimokLayerNames ?? new Set()}
                     onSelectionChange={(next) => {
@@ -4086,6 +4282,7 @@ export default function OpenLayersMap({
                 <div data-map-control-expand-panel className={`${overlayListPointerClass} animate-in fade-in-0 slide-in-from-right-4 duration-[400ms] h-fit max-h-[calc(100vh-30px)] overflow-y-auto`}>
                   <JimokLandownLayerSelector
                     title="소유구분"
+                    styleEnabled
                     layers={ownershipPanelLayers}
                     selectedTableNames={visibleLandownLayerNames ?? new Set()}
                     onSelectionChange={(next) => {
@@ -4109,6 +4306,7 @@ export default function OpenLayersMap({
                 <div data-map-control-expand-panel className={`${overlayListPointerClass} animate-in fade-in-0 slide-in-from-right-4 duration-[400ms] h-fit max-h-[calc(100vh-30px)] overflow-y-auto`}>
                   <JimokLandownLayerSelector
                     title="지적도"
+                    styleEnabled
                     layers={cadastralPanelLayers}
                     selectedTableNames={visibleCadastralLayerNames ?? new Set()}
                     onSelectionChange={(next: Set<string>) => {
@@ -4132,6 +4330,7 @@ export default function OpenLayersMap({
                 <div data-map-control-expand-panel className={`${overlayListPointerClass} animate-in fade-in-0 slide-in-from-right-4 duration-[400ms] h-fit max-h-[calc(100vh-30px)] overflow-y-auto`}>
                   <JimokLandownLayerSelector
                     title="건물·도로"
+                    styleEnabled
                     layers={buildingRoadPanelLayers}
                     selectedTableNames={visibleBuildingRoadLayerNames ?? new Set()}
                     onSelectionChange={(next: Set<string>) => {
@@ -4371,6 +4570,74 @@ export default function OpenLayersMap({
               }
               openLayerClickDetailRef.current(singlePopup, screenAnchor);
               closePopup();
+              return;
+            }
+            if (isRoadDefaultIdentifyOverlay) {
+              const tn = String(tableName ?? '')
+                .trim()
+                .toLowerCase();
+              if (tn === 'a0020000') {
+                dismissIdentifyChoosers();
+                closeLayerClickAllRef.current?.();
+                mapContext?.setRoadLedgerFacilityModal?.(null);
+                mapContext?.setRoadNetworkSelectedId?.(null);
+                mapContext?.setRoadNetworkOverlayRows?.([]);
+                if (feature && typeof feature === 'object') {
+                  mapContext?.setRoadLedgerIdentifyRow?.(feature);
+                }
+                return;
+              }
+              if (isRoadNetworkWmsLayerId(tn)) {
+                const ogc = pickIdentifyOgcFid(feature);
+                if (ogc == null) {
+                  window.alert('클릭한 도로망 도형의 고유 ID(ogc_fid)를 읽을 수 없습니다.');
+                  dismissIdentifyChoosers();
+                  return;
+                }
+                dismissIdentifyChoosers();
+                closeLayerClickAllRef.current?.();
+                mapContext?.setRoadLedgerIdentifyRow?.(null);
+                mapContext?.setRoadLedgerFacilityModal?.(null);
+                mapContext?.applyRoadNetworkMapPickRef?.current?.({
+                  rowId: buildRoadNetworkRowId(tn, ogc),
+                  extent3857: pickIdentifyExtent3857(feature),
+                });
+                return;
+              }
+              const layer =
+                popupState.results.find((r) => r.tableName === tableName) ?? null;
+              const singlePopup = {
+                ...popupState,
+                results: layer
+                  ? [
+                      {
+                        ...layer,
+                        features: [
+                          {
+                            titleValue:
+                              layer.features.find((f) => f.data === feature)
+                                ?.titleValue ?? '',
+                            data: feature,
+                          },
+                        ],
+                      },
+                    ]
+                  : [
+                      {
+                        tableName,
+                        korName: tableName,
+                        titleField: null,
+                        features: [{ titleValue: '', data: feature }],
+                      },
+                    ],
+              };
+              let screenAnchor: { top: number; left: number } | null = null;
+              const sp = popupState.screenPixel;
+              if (sp && Number.isFinite(sp.left) && Number.isFinite(sp.top)) {
+                screenAnchor = { left: sp.left, top: sp.top };
+              }
+              dismissIdentifyChoosers();
+              openLayerClickDetailRef.current(singlePopup, screenAnchor);
               return;
             }
             closePopup();
