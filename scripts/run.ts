@@ -504,9 +504,15 @@ function spawnNext(cmd: NextCmd): void {
   // Windows + cwd 공백: shell:true 일 때 미인용 경로가 잘림 → next.cmd 인용
   const bin =
     process.platform === 'win32' && /[\s()]/.test(nextBin) ? `"${nextBin}"` : nextBin;
-  // cwd에 공백이 있을 때만 webpack (경로 잘림 회피). 그 외는 Turbopack 기본
-  const args = cmd === 'dev' && /\s/.test(process.cwd()) ? [cmd, '--webpack'] : [cmd];
-  console.log(`[run] starting Next.js (${cmd})...`);
+  // 개발: 기본 Turbopack (메모리·HMR). 예전처럼 webpack이 필요하면 GGNR_DEV_WEBPACK=1
+  // 빌드(npm run build)는 package.json 에서 next build --webpack 유지 (Turbopack panic 회피)
+  const forceDevWebpack =
+    cmd === 'dev' &&
+    /^(1|true|yes)$/i.test((process.env.GGNR_DEV_WEBPACK ?? '').trim());
+  const args = forceDevWebpack ? [cmd, '--webpack'] : [cmd];
+  console.log(
+    `[run] starting Next.js (${cmd}${forceDevWebpack ? ', webpack' : cmd === 'dev' ? ', turbopack' : ''})...`
+  );
   const proc = spawn(bin, args, {
     cwd: process.cwd(),
     stdio: 'inherit',

@@ -822,6 +822,7 @@ function MapLayoutContent({
   const setUseFeePanelOpen = mapContext?.setUseFeePanelOpen
   const setRoadLedgerPanelOpen = mapContext?.setRoadLedgerPanelOpen
   const setRoadDefaultViewActive = mapContext?.setRoadDefaultViewActive
+  const setRiverDefaultViewActive = mapContext?.setRiverDefaultViewActive
   const setSystemDefaultLayersActive = mapContext?.setSystemDefaultLayersActive
   const setSystemDefaultLayersKind = mapContext?.setSystemDefaultLayersKind
   const setSystemDefaultLayersOn = mapContext?.setSystemDefaultLayersOn
@@ -922,29 +923,38 @@ function MapLayoutContent({
     setSystemDefaultLayersActive,
     setSystemDefaultLayersKind,
     setRoadDefaultViewActive,
+    setRiverDefaultViewActive,
     layersOn: mapContext?.systemDefaultLayersOn ?? true,
     setLayersOn: setSystemDefaultLayersOn,
   })
+  const systemDefaultLayersOn = mapContext?.systemDefaultLayersOn ?? true
   const roadDefaultViewActive =
-    systemDefaultLayersActive && systemKeyFromUrl.trim() === "road"
+    systemDefaultLayersActive &&
+    systemDefaultLayersOn &&
+    systemKeyFromUrl.trim() === "road"
+  const riverDefaultViewActive =
+    systemDefaultLayersActive &&
+    systemDefaultLayersOn &&
+    systemKeyFromUrl.trim() === "river"
   useRoadDefaultNetworkPick(roadDefaultViewActive)
 
   /** 검색바에서 기본 묶음 끄면 도로 상세·강조도 닫음 */
   useEffect(() => {
-    if (!roadDefaultViewActive) return
-    if (mapContext?.systemDefaultLayersOn ?? true) return
+    if (systemDefaultLayersOn) return
+    if (systemKeyFromUrl.trim() !== "road") return
     setRoadLedgerIdentifyRow?.(null)
     setRoadLedgerFacilityModal?.(null)
     setRoadNetworkSelectedId?.(null)
     setRoadNetworkOverlayRows?.([])
   }, [
-    roadDefaultViewActive,
-    mapContext?.systemDefaultLayersOn,
+    systemDefaultLayersOn,
+    systemKeyFromUrl,
     setRoadLedgerIdentifyRow,
     setRoadLedgerFacilityModal,
     setRoadNetworkSelectedId,
     setRoadNetworkOverlayRows,
   ])
+
   const roadLedgerDetailOpen =
     Boolean(mapContext?.roadLedgerIdentifyRow) &&
     (roadLedgerOpen || roadDefaultViewActive)
@@ -1169,7 +1179,17 @@ function MapLayoutContent({
   const usageDataAsDetailOpen = usageDataAsOpen && Boolean(usageDataAsDetailId)
   const [occupationLedgerDetailId, setOccupationLedgerDetailId] = useState<string | null>(null)
   const [occupationLedgerListRefreshKey, setOccupationLedgerListRefreshKey] = useState(0)
-  const occupationLedgerDetailOpen = occupationLedgerOpen && Boolean(occupationLedgerDetailId)
+  /** 하천 기본보기: 목록 없이 점용 상세 — serEng 고정 */
+  const riverDefaultOccupationSerEng = "waterOccupationLedger" as const
+  const occupationLedgerDetailSerEng =
+    occupationLedgerSerEng ??
+    (riverDefaultViewActive && occupationLedgerDetailId
+      ? riverDefaultOccupationSerEng
+      : null)
+  const occupationLedgerDetailOpen =
+    Boolean(occupationLedgerDetailId) &&
+    Boolean(occupationLedgerDetailSerEng) &&
+    (occupationLedgerOpen || riverDefaultViewActive)
   const [roadWorkHandbookDetail, setRoadWorkHandbookDetail] = useState<HandbookDetailSelection | null>(null)
   const [roadWorkHandbookMode, setRoadWorkHandbookMode] = useState<HandbookViewMode>("target")
   const roadWorkHandbookDetailOpen = roadDocOpen && roadWorkHandbookDetail != null
@@ -1290,6 +1310,17 @@ function MapLayoutContent({
   const [selectedRiverName, setSelectedRiverName] = useState("")
   const [riverBasicPlanPreferredPlan, setRiverBasicPlanPreferredPlan] =
     useState<RiverBasicPlanPreferredPlan | null>(null)
+  const riverBasicPlanDetailOpen =
+    Boolean(selectedRiverName) && (riverBasicPlanOpen || riverDefaultViewActive)
+
+  /** 검색바에서 기본 묶음 끄면 하천 상세도 닫음 */
+  useEffect(() => {
+    if (systemDefaultLayersOn) return
+    if (systemKeyFromUrl.trim() !== "river") return
+    setSelectedRiverName("")
+    setRiverBasicPlanPreferredPlan(null)
+    setOccupationLedgerDetailId(null)
+  }, [systemDefaultLayersOn, systemKeyFromUrl])
   const [standardListPanelWidth, setStandardListPanelWidth] = useState(STANDARD_LIST_DEFAULT_WIDTH)
   const [complaintPanelWidth, setComplaintPanelWidth] = useState(COMPLAINT_PANEL_DEFAULT_WIDTH)
   const [map3dDataPanelWidth, setMap3dDataPanelWidth] = useState(MAP_3D_DATA_PANEL_DEFAULT_WIDTH)
@@ -1505,7 +1536,7 @@ function MapLayoutContent({
     (layerListVisible ? standardListPanelWidth : 0) +
     (layerDataPanelOpen ? layerDataPanelWidth : 0) +
     (riverBasicPlanOpen ? riverBasicPlanListWidth : 0) +
-    (riverBasicPlanOpen && selectedRiverName ? riverBasicPlanDetailWidth : 0) +
+    (riverBasicPlanDetailOpen ? riverBasicPlanDetailWidth : 0) +
     (roadLedgerOpen ? roadLedgerListWidth : 0) +
     (roadLedgerDetailOpen ? roadLedgerDetailWidth : 0) +
     (localRoadLedgerOpen ? localRoadLedgerListWidth : 0) +
@@ -1634,7 +1665,7 @@ function MapLayoutContent({
   const riverBasicPlanDetailLeftPx =
     riverBasicPlanListLeftPx + (riverBasicPlanOpen ? riverBasicPlanListWidth : 0)
   const roadLedgerListLeftPx =
-    riverBasicPlanDetailLeftPx + (riverBasicPlanOpen && selectedRiverName ? riverBasicPlanDetailWidth : 0)
+    riverBasicPlanDetailLeftPx + (riverBasicPlanDetailOpen ? riverBasicPlanDetailWidth : 0)
   const roadLedgerDetailLeftPx =
     roadLedgerListLeftPx + (roadLedgerOpen ? roadLedgerListWidth : 0)
   const localRoadLedgerListLeftPx =
@@ -1910,19 +1941,21 @@ function MapLayoutContent({
     setRiverBasicPlanSelectedRiver?.(selectedRiverName)
   }, [setRiverBasicPlanPanelOpen, setRiverBasicPlanSelectedRiver, riverBasicPlanOpen, selectedRiverName])
 
-  /** 기본계획 열릴 때 마지막 기준(없으면 하천). 닫히면 초기화 */
+  /** 기본계획 열릴 때 마지막 기준(없으면 하천). 목록 닫혀도 기본보기의 상세 선택은 유지 */
   useEffect(() => {
     if (riverBasicPlanOpen) {
       if (riverBasicPlanListAxis == null) {
         setRiverBasicPlanListAxis(readRiverBasicPlanListAxis())
       }
-    } else {
-      setRiverBasicPlanListAxis(null)
+      return
+    }
+    setRiverBasicPlanListAxis(null)
+    if (!riverDefaultViewActive) {
       setRiverPlanTab("river")
       setRiverBasicPlanPreferredPlan(null)
       setSelectedRiverName("")
     }
-  }, [riverBasicPlanOpen])
+  }, [riverBasicPlanOpen, riverDefaultViewActive])
 
   useEffect(() => {
     setUsageDataAsPanelOpen?.(usageDataAsOpen)
@@ -1934,7 +1967,8 @@ function MapLayoutContent({
 
   useEffect(() => {
     setOccupationLedgerPanelOpen?.(occupationLedgerOpen)
-    if (!occupationLedgerOpen) {
+    /** 하천 기본보기가 점용 레이어를 쓰는 동안은 목록 닫아도 WMS를 지우지 않음 */
+    if (!occupationLedgerOpen && !riverDefaultViewActive) {
       clearOccupationLedgerWmsLayers(setVisibleLayerNames, {
         serEng: occupationLedgerSerEng,
       })
@@ -1942,8 +1976,49 @@ function MapLayoutContent({
   }, [
     setOccupationLedgerPanelOpen,
     occupationLedgerOpen,
+    riverDefaultViewActive,
     setVisibleLayerNames,
     occupationLedgerSerEng,
+  ])
+
+  /** 하천 기본보기 — 목록 패널 없이도 점용 지도 클릭 → 왼쪽 상세 */
+  useEffect(() => {
+    if (!riverDefaultViewActive || occupationLedgerOpen) return
+    const pickRef = mapContext?.applyOccupationLedgerMapPickRef
+    if (!pickRef) return
+    const serEng = riverDefaultOccupationSerEng
+    pickRef.current = (pick) => {
+      const rawKey = String(pick?.rowKey ?? "").trim()
+      if (!rawKey) return
+      const opts = Array.isArray(pick?.overlapOptions) ? pick.overlapOptions : []
+      if (opts.length > 1) {
+        mapContext?.setOccupationLedgerMapHitOptions?.(opts)
+      }
+      void (async () => {
+        let rowKey = rawKey
+        try {
+          const res = await call("", "POST", {
+            service: "occupationLedgerService",
+            action: "resolveOccupationLedgerRowKey",
+            params: { key: rawKey, serEng },
+          })
+          const data = res?.data ?? res
+          const resolved = String(data?.key ?? "").trim()
+          if (resolved) rowKey = resolved
+        } catch {
+          /* 원본 키로 상세 오픈 */
+        }
+        setOccupationLedgerDetailId(rowKey)
+      })()
+    }
+    return () => {
+      pickRef.current = null
+    }
+  }, [
+    riverDefaultViewActive,
+    occupationLedgerOpen,
+    mapContext,
+    riverDefaultOccupationSerEng,
   ])
 
   useEffect(() => {
@@ -3614,7 +3689,7 @@ function MapLayoutContent({
               </MapSideListPanel>
             </div>
           )}
-          {riverBasicPlanOpen && selectedRiverName && (
+          {riverBasicPlanDetailOpen && (
             <div className="pointer-events-auto shrink-0">
               <MapSideListPanel
                 width={riverBasicPlanDetailWidth}
@@ -4309,7 +4384,9 @@ function MapLayoutContent({
               </MapSideListPanel>
             </div>
           )}
-          {occupationLedgerOpen && occupationLedgerSerEng && occupationLedgerDetailId && (
+          {occupationLedgerDetailOpen &&
+            occupationLedgerDetailSerEng &&
+            occupationLedgerDetailId && (
             <div className="pointer-events-auto shrink-0">
               <MapSideListPanel
                 width={occupationLedgerDetailWidth}
@@ -4317,10 +4394,10 @@ function MapLayoutContent({
                 maxWidth={OCCUPATION_LEDGER_DETAIL_MAX_WIDTH}
                 leftOffsetPx={occupationLedgerDetailLeftPx}
                 onWidthChange={setOccupationLedgerDetailWidth}
-                contentClassName="overflow-hidden" serEng={occupationLedgerSerEng}>
+                contentClassName="overflow-hidden" serEng={occupationLedgerDetailSerEng}>
                 <OccupationLedgerDetailPanel
                   detailId={occupationLedgerDetailId}
-                  serEng={occupationLedgerSerEng}
+                  serEng={occupationLedgerDetailSerEng}
                   onClose={() => setOccupationLedgerDetailId(null)}
                   onSelectDetailId={setOccupationLedgerDetailId}
                   onSaved={() => setOccupationLedgerListRefreshKey((k) => k + 1)}
@@ -4333,7 +4410,10 @@ function MapLayoutContent({
                     setOccupationLedgerListRefreshKey((k) => k + 1)
                   }}
                   overlayLeftPx={occupationLedgerPanelLeftPx}
-                  overlayWidthPx={occupationLedgerPanelWidth + occupationLedgerDetailWidth}
+                  overlayWidthPx={
+                    (occupationLedgerOpen ? occupationLedgerPanelWidth : 0) +
+                    occupationLedgerDetailWidth
+                  }
                 />
               </MapSideListPanel>
             </div>

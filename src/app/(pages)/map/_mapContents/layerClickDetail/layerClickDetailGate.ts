@@ -95,8 +95,12 @@ export function isLayerClickDetailBlockedByPanelFlags(flags: {
   useFeePanelOpen?: boolean
   roadLedgerPanelOpen?: boolean
   localRoadLedgerPanelOpen?: boolean
-  /** 도로 시스템 기본 합쳐보기 — 목록 없이도 identify 가로채기 */
+  /**
+   * 도로·하천 기본보기는 전용 identify가 처리한 뒤 return 하므로
+   * 여기에서는 막지 않는다 — 미처리(망도 표지점 등)는 왼쪽 고정 속성으로 연다.
+   */
   roadDefaultViewActive?: boolean
+  riverDefaultViewActive?: boolean
   fmsLinkagePanelOpen?: boolean
 }): boolean {
   return Boolean(
@@ -110,7 +114,6 @@ export function isLayerClickDetailBlockedByPanelFlags(flags: {
       flags.useFeePanelOpen ||
       flags.roadLedgerPanelOpen ||
       flags.localRoadLedgerPanelOpen ||
-      flags.roadDefaultViewActive ||
       flags.fmsLinkagePanelOpen
   )
 }
