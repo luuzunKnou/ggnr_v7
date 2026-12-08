@@ -39,7 +39,6 @@ import * as wtlRequestService from './wtlRequestService';
 import * as wtlOutageService from './wtlOutageService';
 import * as wtlLeakService from './wtlLeakService';
 import * as wtlSupplyPathService from './wtlSupplyPathService';
-import * as swlSpatialService from './swlSpatialService';
 import * as wtlTopologyService from './wtlTopologyService';
 import * as wtlMeterLocationService from './wtlMeterLocationService';
 import * as roadUseLedgerService from './roadUseLedgerService';
@@ -160,7 +159,6 @@ export {
   wtlOutageService,
   wtlLeakService,
   wtlSupplyPathService,
-  swlSpatialService,
   wtlTopologyService,
   wtlMeterLocationService,
   roadUseLedgerService,

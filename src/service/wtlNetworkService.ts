@@ -93,28 +93,6 @@ const STATUS_FACILITY_LAYERS: readonly { key: string; label: string }[] = (
   return { key, label: wtlNetKorNameForTable(key) || key };
 });
 
-/** 하수행정 관망조회 현황 «시설» 개수 — 켜진 하수 키가 있을 때만 */
-const SWL_STATUS_FACILITY_LAYERS: readonly { key: string; label: string }[] = [
-  { key: 'swl_manh_ps_smu002', label: '오수맨홀' },
-  { key: 'swl_manh_ps_smu001', label: '우수맨홀' },
-  { key: 'swl_manh_ps_etc', label: '하수맨홀(기타)' },
-  { key: 'swl_spot_ps_sbd002', label: '오수받이' },
-  { key: 'swl_spot_ps_sbd001', label: '우수받이' },
-  { key: 'swl_spot_ps_etc', label: '물받이(기타)' },
-  { key: 'swl_spew_ps', label: '토구' },
-  { key: 'swl_rsph_ps', label: '역사이펀' },
-  { key: 'swl_vent_ps', label: '환기구' },
-  { key: 'swl_clay_ps', label: '우수토실' },
-  { key: 'swl_dran_ps', label: '하수처리장' },
-  { key: 'swl_pump_ps', label: '하수펌프장' },
-  { key: 'swl_bssb_ps', label: '배수설비' },
-];
-
-function statusFacilityLayers(enabledKeySet: Set<string> | null) {
-  const swlOn = !!enabledKeySet && [...enabledKeySet].some((k) => k.startsWith('swl_'));
-  return swlOn ? SWL_STATUS_FACILITY_LAYERS : STATUS_FACILITY_LAYERS;
-}
-
 const TABLES_JSON_PATH = path.join(
   process.cwd(),
   'src',
@@ -2709,7 +2687,7 @@ export async function getWtlNetworkStatusStats(params: {
         : new Set(listOpts.layerKeys.map((k) => k.toLowerCase()));
     return {
       ...emptyStatusStats(),
-      facilityCounts: statusFacilityLayers(enabledKeySet).filter(
+      facilityCounts: STATUS_FACILITY_LAYERS.filter(
         (fac) => !enabledKeySet || enabledKeySet.has(fac.key.toLowerCase())
       ).map((fac) => ({ label: fac.label, count: 0 })),
     };
@@ -2839,7 +2817,7 @@ export async function getWtlNetworkStatusStats(params: {
       };
     })(),
     Promise.all(
-      statusFacilityLayers(enabledKeySet).filter(
+      STATUS_FACILITY_LAYERS.filter(
         (fac) => !enabledKeySet || enabledKeySet.has(fac.key.toLowerCase())
       ).map(async (fac) => {
         const def = getWtlNetLayerDef(fac.key);

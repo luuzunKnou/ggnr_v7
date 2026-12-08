@@ -1935,7 +1935,9 @@ export function WtlNetworkMapShell({
         }
         if (locSelected && areaWkts5181.length === 0) {
           window.alert(
-            '선택한 위치 경계를 찾지 못했습니다. 읍면동·리·급수블록을 다시 선택하세요.'
+            domain === 'swl'
+              ? '선택한 위치 경계를 찾지 못했습니다. 읍면동·리를 다시 선택하세요.'
+              : '선택한 위치 경계를 찾지 못했습니다. 읍면동·리·급수블록을 다시 선택하세요.'
           )
           return
         }
@@ -3146,6 +3148,7 @@ export function WtlNetworkMapShell({
               busy={shpExporting}
               busyLabel="SHP…"
               variant="legacy"
+              domain={domain}
               layers={EXPORT_LAYER_OPTIONS}
               selectedKeys={enabledKeys}
               availableKeys={availableLayerKeys}
@@ -3174,6 +3177,7 @@ export function WtlNetworkMapShell({
               busy={excelExporting}
               busyLabel="엑셀…"
               variant="legacy"
+              domain={domain}
               layers={EXPORT_LAYER_OPTIONS}
               selectedKeys={enabledKeys}
               availableKeys={availableLayerKeys}
@@ -3264,6 +3268,8 @@ export function WtlNetworkMapShell({
                   <div className="grid grid-cols-3 gap-1">
                     {sourceButtons.map((src) => {
                       const on = mapSources.has(src.id)
+                      const srcLabel =
+                        domain === 'swl' ? src.label.replace(/상수/g, '하수') : src.label
                       return (
                         <button
                           key={src.id}
@@ -3272,10 +3278,10 @@ export function WtlNetworkMapShell({
                             'standard-layer-toggle-chip cursor-pointer truncate font-medium',
                             on ? GROUP_BTN_ON : GROUP_BTN_OFF
                           )}
-                          title={src.label}
+                          title={srcLabel}
                           onClick={() => toggleMapSource(src.id)}
                         >
-                          {src.label}
+                          {srcLabel}
                         </button>
                       )
                     })}

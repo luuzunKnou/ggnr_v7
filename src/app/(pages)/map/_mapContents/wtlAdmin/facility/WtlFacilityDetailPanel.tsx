@@ -1591,7 +1591,11 @@ export function WtlFacilityDetailPanel({
               <SwlPlantInnerTab
                 kind={swlInnerKind}
                 facilityKey={String(ftrIdn || row.id || row.ogcFid || '')}
-                builtYear={String((row.record as Record<string, unknown> | undefined)?.ist_ymd ?? '')}
+                builtYear={String(
+                  getRowValueByField(row.record ?? {}, 'ist_ymd') ??
+                    getRowValueByField(row.record ?? {}, '설치일자') ??
+                    ''
+                )}
               />
             ) : activeTab === 'attach' ? (
               <div className="flex h-full min-h-0 flex-col overflow-hidden px-3 py-2">
