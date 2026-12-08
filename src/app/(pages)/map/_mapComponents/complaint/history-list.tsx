@@ -1,9 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { CompdUI } from './types';
 import { Button } from '@/app/shadcnComponents/ui/button';
-import { CheckCircle2, Wrench, CircleDot, ClipboardList, ClipboardCheck, Plus } from 'lucide-react';
+import { CheckCircle2, Clock, Wrench, CircleDot, ClipboardList, ClipboardCheck, Plus } from 'lucide-react';
 import { HistoryAddDialog, type HistoryAddFormData } from './history-add-dialog';
 import { cn } from '@/lib/utils';
 import { getStateStyle } from './state-options';
@@ -14,23 +14,55 @@ interface HistoryListProps {
   onAddHistory: (data: HistoryAddFormData) => Promise<void>;
   onEditHistory?: (compdKey: number, data: HistoryAddFormData) => Promise<void>;
   onDeleteHistory?: (compdKey: number) => Promise<void>;
+  /** 미지정 시 공통 민원 상태 */
+  stateOptions?: readonly string[];
+  /** 이력에 한 번만 둘 수 있는 상태(예: 접수). 이미 있으면 다른 이력에서 선택할 수 없다 */
+  singleStates?: readonly string[];
+  /** 이력 추가 시 기본 선택 상태 */
+  resolveDefaultState?: (histories: CompdUI[]) => string | undefined;
 }
 
 const stateIconMap: Record<string, React.ReactNode> = {
-  접수: <ClipboardList className="h-4 w-4 text-[#1D6AE3]" />,
-  점검: <ClipboardCheck className="h-4 w-4 text-violet-600" />,
-  처리중: <Wrench className="h-4 w-4 text-orange-600" />,
-  완료: <CheckCircle2 className="h-4 w-4 text-green-600" />,
+  접수: <ClipboardList className="h-4 w-4 text-[#1D6AE3] dark:text-blue-300" />,
+  점검: <ClipboardCheck className="h-4 w-4 text-violet-600 dark:text-violet-300" />,
+  처리중: <Wrench className="h-4 w-4 text-orange-600 dark:text-orange-300" />,
+  지연: <Clock className="h-4 w-4 text-red-600 dark:text-red-300" />,
+  완료: <CheckCircle2 className="h-4 w-4 text-green-600 dark:text-green-300" />,
 };
 
 function getStateIcon(state: string | null) {
   return stateIconMap[state ?? ''] ?? <CircleDot className="h-4 w-4 text-muted-foreground" />;
 }
 
-export function HistoryList({ histories, compKey, onAddHistory, onEditHistory, onDeleteHistory }: HistoryListProps) {
+export function HistoryList({
+  histories,
+  compKey,
+  onAddHistory,
+  onEditHistory,
+  onDeleteHistory,
+  stateOptions,
+  singleStates,
+  resolveDefaultState,
+}: HistoryListProps) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [editingHistory, setEditingHistory] = useState<CompdUI | null>(null);
+  const editingKey = editingHistory?.compdKey ?? null;
+  /** 상태 구성이 바뀔 때만 선택지를 다시 계산(다이얼로그 입력값 초기화 방지) */
+  const usedKey = histories.map((h) => `${h.compdKey}:${h.compdState ?? ''}`).join('|');
+  const dialogStateOptions = useMemo(() => {
+    if (!stateOptions?.length || !singleStates?.length) return stateOptions;
+    const used = new Set(
+      usedKey
+        .split('|')
+        .filter(Boolean)
+        .map((t) => t.split(':'))
+        .filter(([k]) => Number(k) !== editingKey)
+        .map(([, st]) => st)
+    );
+    return stateOptions.filter((st) => !(singleStates.includes(st) && used.has(st)));
+  }, [stateOptions, singleStates, usedKey, editingKey]);
+  const defaultStateOverride = editingHistory ? undefined : resolveDefaultState?.(histories);
 
   const handleConfirm = async (data: HistoryAddFormData, editCompdKey?: number) => {
     setSubmitting(true);
@@ -155,6 +187,8 @@ export function HistoryList({ histories, compKey, onAddHistory, onEditHistory, o
         compKey={compKey}
         onConfirm={handleConfirm}
         onDelete={onDeleteHistory}
+        stateOptions={dialogStateOptions}
+        defaultStateOverride={defaultStateOverride}
         initialData={
           editingHistory
             ? {

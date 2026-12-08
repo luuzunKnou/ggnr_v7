@@ -6,13 +6,19 @@ import Overlay from 'ol/Overlay';
 import { call } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useMapContext } from '../../../_mapComponents/MapContext';
-import type { StreetLightListItem } from './streetLightTypes';
+import type { StreetLightListItem, StreetLightSourceFilter } from './streetLightTypes';
 import { SecurityLightHitPopup } from '../securityLight/SecurityLightHitPopup';
 import {
   flyToStreetLight,
   useStreetLightMapHighlight,
   type StreetLightMapHit,
 } from './useStreetLightMapHighlight';
+
+const SOURCE_TABS: { key: StreetLightSourceFilter; label: string }[] = [
+  { key: 'all', label: '전체' },
+  { key: 'supply', label: '도로과' },
+  { key: 'public', label: '재난안전' },
+];
 
 type Props = {
   onClose: () => void;
@@ -31,21 +37,25 @@ export function StreetLightListPanel({ onClose, selectedKey, onSelectKey }: Prop
   const [items, setItems] = useState<StreetLightListItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sourceFilter, setSourceFilter] = useState<StreetLightSourceFilter>('all');
   const [keyword, setKeyword] = useState('');
-  /** 지도 위 데이터 목록(Overlay) — 보안등과 같은 패턴 */
   const [mapHits, setMapHits] = useState<StreetLightMapHit[]>([]);
   const overlayRef = useRef<Overlay | null>(null);
   const popupElRef = useRef<HTMLDivElement | null>(null);
   const [, setPopupReady] = useState(0);
 
-  const fetchList = useCallback(async () => {
+  const fetchList = useCallback(async (source: StreetLightSourceFilter) => {
     setLoading(true);
     setError(null);
     try {
       const res = await call('', 'POST', {
         service: 'streetLightService',
         action: 'list',
-        params: { keyword: '', limit: 20000 },
+        params: {
+          keyword: '',
+          source: source === 'all' ? 'all' : source,
+          limit: 20000,
+        },
       });
       const data = res?.data ?? res;
       const rows = Array.isArray(data?.items) ? (data.items as StreetLightListItem[]) : [];
@@ -59,8 +69,8 @@ export function StreetLightListPanel({ onClose, selectedKey, onSelectKey }: Prop
   }, []);
 
   useEffect(() => {
-    void fetchList();
-  }, [fetchList]);
+    void fetchList(sourceFilter);
+  }, [sourceFilter, fetchList]);
 
   const clearMapHitPopup = useCallback(() => {
     setMapHits([]);
@@ -69,7 +79,7 @@ export function StreetLightListPanel({ onClose, selectedKey, onSelectKey }: Prop
 
   useEffect(() => {
     clearMapHitPopup();
-  }, [keyword, clearMapHitPopup]);
+  }, [sourceFilter, keyword, clearMapHitPopup]);
 
   useEffect(() => {
     if (!map) return;
@@ -93,11 +103,18 @@ export function StreetLightListPanel({ onClose, selectedKey, onSelectKey }: Prop
 
   const filtered = useMemo(() => {
     const q = keyword.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter(
-      (r) => r.location.toLowerCase().includes(q) || r.manageNo.toLowerCase().includes(q)
-    );
-  }, [items, keyword]);
+    let rows =
+      sourceFilter === 'all' ? items : items.filter((r) => r.source === sourceFilter);
+    if (q) {
+      rows = rows.filter(
+        (r) =>
+          r.location.toLowerCase().includes(q) ||
+          r.manageNo.toLowerCase().includes(q) ||
+          r.sourceLabel.includes(q)
+      );
+    }
+    return rows;
+  }, [items, sourceFilter, keyword]);
 
   useEffect(() => {
     if (!selectedKey) return;
@@ -162,6 +179,30 @@ export function StreetLightListPanel({ onClose, selectedKey, onSelectKey }: Prop
             className="h-8 w-full rounded border border-border bg-background pl-7 pr-2.5 text-xs outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
           />
         </div>
+
+        <div className="flex w-full flex-nowrap gap-0.5" role="group" aria-label="출처 필터">
+          {SOURCE_TABS.map((tab) => {
+            const active = sourceFilter === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setSourceFilter(tab.key)}
+                title={tab.label}
+                className={cn(
+                  'flex-auto whitespace-nowrap rounded border px-1 py-1 text-center text-[10px] font-medium leading-tight transition-colors',
+                  active
+                    ? 'border-primary bg-primary/10 text-primary'
+                    : 'border-border bg-background text-muted-foreground hover:border-border hover:bg-muted/50'
+                )}
+                aria-pressed={active}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
         <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
           <span>목록 {filtered.length.toLocaleString('ko-KR')}건</span>
           {loading ? <span>조회 중…</span> : null}
@@ -178,11 +219,13 @@ export function StreetLightListPanel({ onClose, selectedKey, onSelectKey }: Prop
         ) : (
           <table className="w-full table-fixed border-collapse text-xs">
             <colgroup>
+              <col className="w-[4.5rem]" />
               <col />
-              <col className="w-[9rem]" />
+              <col className="w-[7.5rem]" />
             </colgroup>
             <thead className="sticky top-0 z-[1] bg-muted/95 backdrop-blur-sm">
               <tr className="border-b border-border text-[11px] text-muted-foreground">
+                <th className="px-2 py-2 text-left font-medium">출처</th>
                 <th className="px-2 py-2 text-left font-medium">위치</th>
                 <th className="px-2 py-2 text-right font-medium">관리번호</th>
               </tr>
@@ -210,6 +253,19 @@ export function StreetLightListPanel({ onClose, selectedKey, onSelectKey }: Prop
                         : 'border-l-[3px] border-l-transparent hover:bg-muted/50'
                     )}
                   >
+                    <td className="px-2 py-2 align-middle">
+                      <span
+                        className={cn(
+                          'inline-flex w-full items-center justify-center whitespace-nowrap rounded border px-1 py-0.5 text-[10px] font-semibold leading-none',
+                          row.source === 'public'
+                            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                            : 'border-primary/40 bg-primary/10 text-primary'
+                        )}
+                        title={row.sourceLabel}
+                      >
+                        {row.sourceLabel}
+                      </span>
+                    </td>
                     <td className="min-w-0 overflow-hidden px-2 py-2">
                       <p
                         className={cn(

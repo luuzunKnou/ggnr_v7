@@ -1,12 +1,14 @@
 export const MY_MAP_OPENED_KEY = 'myMap';
 
-export const MY_MAP_PANEL_DEFAULT_WIDTH = 420;
-export const MY_MAP_PANEL_MIN_WIDTH = 360;
-export const MY_MAP_PANEL_MAX_WIDTH = 720;
+/** 데이터 조회(레이어 목록) 패널과 동일 */
+export const MY_MAP_PANEL_DEFAULT_WIDTH = 300;
+export const MY_MAP_PANEL_MIN_WIDTH = 300;
+export const MY_MAP_PANEL_MAX_WIDTH = 900;
 
-export const MY_MAP_DETAIL_DEFAULT_WIDTH = 400;
-export const MY_MAP_DETAIL_MIN_WIDTH = 340;
-export const MY_MAP_DETAIL_MAX_WIDTH = 640;
+/** 데이터 조회 상세(LayerDataPanel)와 동일 */
+export const MY_MAP_DETAIL_DEFAULT_WIDTH = 450;
+export const MY_MAP_DETAIL_MIN_WIDTH = 360;
+export const MY_MAP_DETAIL_MAX_WIDTH = 900;
 
 /** v6 지도 드롭과 동일 — Excel 1개 또는 shp+shx+dbf(±prj/cpg), zip 1개 */
 export function matchMyMapDropFiles(files: FileList | File[]): File[] | null {

@@ -52,6 +52,11 @@ const SERIES_COLORS = [
   'rgb(20, 184, 166)',
   'rgb(244, 63, 94)',
   'rgb(99, 102, 241)',
+  /* 추이비교 최대 12개 지점 — 색 중복 없이 */
+  'rgb(132, 204, 22)',
+  'rgb(217, 70, 239)',
+  'rgb(100, 116, 139)',
+  'rgb(180, 83, 9)',
 ]
 
 function hashSeed(id: string): number {
@@ -157,7 +162,7 @@ export function gradeBandBoxAnnotations(zones: PpmZoneBounds): Record<string, ob
   const colors = [
     'rgba(34, 197, 94, 0.18)',
     'rgba(74, 222, 128, 0.14)',
-    'rgba(0, 0, 0, 0)',
+    'rgba(250, 204, 21, 0.12)',
     'rgba(251, 146, 60, 0.16)',
     'rgba(248, 113, 113, 0.20)',
   ]

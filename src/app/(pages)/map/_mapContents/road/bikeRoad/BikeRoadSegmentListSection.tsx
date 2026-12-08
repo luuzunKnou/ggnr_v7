@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react";
+import type { ReactNode } from "react";
+import { Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   bikeFormFieldClass,
@@ -15,7 +15,8 @@ import {
   type BikeRoadSegment,
 } from "./bikeRoadMock";
 
-const actionBtn = "standard-detail-action-btn inline-flex h-7 items-center gap-1";
+const actionBtn =
+  "standard-detail-action-btn inline-flex h-6 items-center gap-1 px-1.5 text-[11px] leading-none";
 
 type EditableKey = Exclude<keyof BikeRoadSegment, "id">;
 
@@ -108,7 +109,10 @@ function ViewSpan({
   return <span className={cn("block truncate", className)}>{cellText(value)}</span>;
 }
 
-/** 구간 표 — sticky 헤더(제목 고정). 선은 formUi separate+한쪽 border로 스크롤 흔들림 방지 */
+/**
+ * 구간 표 — 접기 없음.
+ * 삭제|일련번호 칸을 항상 두어 수정 on/off 때 표 폭이 흔들리지 않게 함.
+ */
 export function BikeRoadSegmentListSection({
   segments,
   isEditing = false,
@@ -117,99 +121,81 @@ export function BikeRoadSegmentListSection({
   onChange,
   drawActive = false,
 }: Props) {
-  const [open, setOpen] = useState(true);
-
   const setField = (id: string, key: EditableKey, value: string) => {
     onChange?.(id, key, value);
   };
 
   return (
     <section className="relative shrink-0 border-b border-border">
-      <div className="flex shrink-0 items-center gap-1 px-2 py-1.5">
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          className="flex min-w-0 flex-1 items-center gap-1 text-left text-xs font-semibold text-foreground/90"
-        >
-          {open ? (
-            <ChevronDown className="h-3.5 w-3.5 shrink-0" />
-          ) : (
-            <ChevronRight className="h-3.5 w-3.5 shrink-0" />
-          )}
+      {/* 표와 같은 좌우 여백으로 맞춤 */}
+      <div className="flex h-8 shrink-0 items-center gap-1 px-3">
+        <div className="flex min-w-0 flex-1 items-center gap-1 text-xs font-semibold text-foreground/90">
           <span className="shrink-0">구간</span>
           <span className="font-normal tabular-nums text-muted-foreground">
             ({segments.length})
           </span>
-        </button>
+        </div>
         {isEditing && onAdd ? (
           <button
             type="button"
             className={cn(actionBtn)}
             disabled={drawActive}
-            onClick={(e) => {
-              e.stopPropagation();
-              onAdd();
-            }}
+            onClick={onAdd}
           >
-            <Plus className="h-3 w-3" />
+            <Plus className="h-3 w-3 shrink-0" />
             추가
           </button>
         ) : null}
       </div>
-      {open ? (
-        <div className="px-3 pb-2.5">
-          {/* 헤더+8행 높이 고정 — 행 수·빈 표와 무관하게 유지, 초과 시 스크롤 */}
-          <div className="map-side-detail-scroll h-[calc(3.5rem+8*1.875rem)] overflow-x-auto overflow-y-auto overscroll-contain scrollbar-thin !mr-0">
-            {segments.length === 0 ? (
-              <p className="flex h-full items-center justify-center text-center text-[11px] text-muted-foreground">
-                {isEditing
-                  ? "«추가»를 누르면 그리기 창에서 도로를 따라 구간을 넣을 수 있습니다."
-                  : "구간이 없습니다."}
-              </p>
-            ) : (
-              <>
-              {/* sticky 1px — 표 border-t는 스크롤 시 잘림. 위 선만 따로 고정 */}
+      <div className="px-3 pb-2.5">
+        <div className="map-side-detail-scroll h-[calc(3.5rem+8*1.875rem)] overflow-x-hidden overflow-y-auto overscroll-contain scrollbar-thin !mr-0">
+          {segments.length === 0 ? (
+            <p className="flex h-full items-center justify-center text-center text-[11px] text-muted-foreground">
+              {isEditing
+                ? "«추가»를 누르면 그리기 창에서 도로를 따라 구간을 넣을 수 있습니다."
+                : "구간이 없습니다."}
+            </p>
+          ) : (
+            <>
               <div
                 aria-hidden
-                className="sticky top-0 z-[3] h-px min-w-[56rem] bg-[var(--border)]"
+                className="sticky top-0 z-[3] h-px w-full bg-[var(--border)]"
               />
               <table
-                className={cn(
-                  bikeFormTableClass,
-                  "w-full min-w-[56rem] -mt-px border-t-0"
-                )}
+                className={cn(bikeFormTableClass, "w-full table-fixed -mt-px border-t-0")}
               >
                 <colgroup>
-                  {/* 2-10·2-11 두 자리까지 — px 고정으로 table-fixed 축소 방지 */}
-                  <col style={{ width: "60px", minWidth: "60px" }} />
-                  <col style={{ width: "7%" }} />
+                  {/* 삭제 24 · 일련번호 40 · 노선명 68 · 보도 90 · 유효폭원 80 */}
+                  <col style={{ width: "24px" }} />
+                  <col style={{ width: "40px" }} />
+                  <col style={{ width: "68px" }} />
                   <col style={{ width: "9%" }} />
                   <col style={{ width: "9%" }} />
                   <col style={{ width: "3.5%" }} />
-                  {/* 종점 열과 비슷한 폭 */}
-                  <col style={{ width: "85px", minWidth: "85px" }} />
-                  <col style={{ width: "5%" }} />
-                  <col style={{ width: "5.5%" }} />
-                  <col style={{ width: "5.5%" }} />
-                  <col style={{ width: "5.5%" }} />
-                  <col style={{ width: "6.5%" }} />
-                  <col style={{ width: "6.5%" }} />
                   <col style={{ width: "8%" }} />
+                  <col style={{ width: "5%" }} />
+                  <col style={{ width: "5%" }} />
+                  <col style={{ width: "5%" }} />
+                  <col style={{ width: "5%" }} />
+                  <col style={{ width: "6.5%" }} />
+                  <col style={{ width: "90px" }} />
+                  <col style={{ width: "80px" }} />
                   <col style={{ width: "5.5%" }} />
-                  <col style={{ width: "7.5%" }} />
-                  {isEditing ? <col style={{ width: "2.5%" }} /> : null}
+                  <col style={{ width: "80px" }} />
                 </colgroup>
                 <thead className="sticky top-0 z-[2] bg-muted shadow-[0_1px_0_0_var(--border)]">
                   <tr>
-                    <Th
-                      rowSpan={2}
-                      className="w-[60px] min-w-[60px] max-w-[60px] whitespace-nowrap"
-                    >
+                    <Th rowSpan={2} className="w-6 max-w-6 p-0">
+                      <span className="sr-only">삭제</span>
+                    </Th>
+                    <Th rowSpan={2} className="w-[40px]">
                       일련
                       <br />
                       번호
                     </Th>
-                    <Th rowSpan={2}>노선명</Th>
+                    <Th rowSpan={2} className="w-[68px]">
+                      노선명
+                    </Th>
                     <Th rowSpan={2}>기점</Th>
                     <Th rowSpan={2}>종점</Th>
                     <Th rowSpan={2}>
@@ -217,30 +203,44 @@ export function BikeRoadSegmentListSection({
                       <br />
                       연계
                     </Th>
-                    <Th
-                      rowSpan={2}
-                      className="w-[85px] min-w-[85px] max-w-[85px]"
-                    >
-                      종류
+                    <Th rowSpan={2}>종류</Th>
+                    <Th rowSpan={2}>
+                      총
+                      <br />
+                      연장
                     </Th>
-                    <Th rowSpan={2}>총 연장</Th>
-                    <Th rowSpan={2}>전용도로</Th>
-                    <Th rowSpan={2}>전용차로</Th>
-                    <Th rowSpan={2}>우선도로</Th>
+                    <Th rowSpan={2}>
+                      전용
+                      <br />
+                      도로
+                    </Th>
+                    <Th rowSpan={2}>
+                      전용
+                      <br />
+                      차로
+                    </Th>
+                    <Th rowSpan={2}>
+                      우선
+                      <br />
+                      도로
+                    </Th>
                     <Th colSpan={3}>겸용도로(분리)</Th>
                     <Th colSpan={2}>겸용도로(비분리)</Th>
-                    {isEditing ? (
-                      <Th rowSpan={2} className="p-0">
-                        <span className="sr-only">삭제</span>
-                      </Th>
-                    ) : null}
                   </tr>
                   <tr>
-                    <Th>자전거도로</Th>
+                    <Th>
+                      자전거
+                      <br />
+                      도로
+                    </Th>
                     <Th>보도</Th>
-                    <Th>유효폭원</Th>
-                    <Th>도로폭원</Th>
-                    <Th>유효폭원</Th>
+                    <Th className="whitespace-nowrap">유효폭원</Th>
+                    <Th>
+                      도로
+                      <br />
+                      폭원
+                    </Th>
+                    <Th className="whitespace-nowrap">유효폭원</Th>
                   </tr>
                 </thead>
                 <tbody>
@@ -250,8 +250,21 @@ export function BikeRoadSegmentListSection({
                       normalizeBikeRoadPathType(s.pathType) || s.pathType;
                     return (
                       <tr key={s.id}>
+                        <Td className="w-6 max-w-6 p-0 text-center">
+                          {isEditing && onRemove ? (
+                            <button
+                              type="button"
+                              onClick={() => onRemove(s.id)}
+                              className="inline-flex size-6 items-center justify-center text-muted-foreground hover:text-red-600 dark:hover:text-red-400"
+                              aria-label="구간 삭제"
+                              title="삭제"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          ) : null}
+                        </Td>
                         <Td
-                          className="w-[60px] min-w-[60px] max-w-[60px] overflow-visible whitespace-nowrap pl-[5px] pr-0.5 text-center tabular-nums"
+                          className="w-[40px] overflow-hidden pl-[5px] pr-0.5 text-center tabular-nums"
                           title={s.serialNo}
                         >
                           {isEditing ? (
@@ -309,7 +322,7 @@ export function BikeRoadSegmentListSection({
                           )}
                         </Td>
                         <Td
-                          className="w-[85px] min-w-[85px] max-w-[85px] overflow-visible whitespace-nowrap pl-[5px] pr-0.5"
+                          className="overflow-hidden pl-[5px] pr-0.5"
                           title={typeLabel}
                         >
                           {isEditing ? (
@@ -460,31 +473,15 @@ export function BikeRoadSegmentListSection({
                             <ViewSpan value={s.sharedNonSepEffective} />
                           )}
                         </Td>
-                        {isEditing ? (
-                          <Td className="p-0 text-center">
-                            {onRemove ? (
-                              <button
-                                type="button"
-                                onClick={() => onRemove(s.id)}
-                                className="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
-                                aria-label="구간 삭제"
-                                title="삭제"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            ) : null}
-                          </Td>
-                        ) : null}
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
-              </>
-            )}
-          </div>
+            </>
+          )}
         </div>
-      ) : null}
+      </div>
     </section>
   );
 }

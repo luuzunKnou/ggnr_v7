@@ -158,7 +158,7 @@ function TrendLegend({ running }: { running: boolean }) {
       </span>
       <span className="inline-flex items-center gap-1">
         <span className="inline-block w-3 border-t border-dashed border-red-500" aria-hidden />
-        자동가동 기준
+        가동 기준
       </span>
     </div>
   )

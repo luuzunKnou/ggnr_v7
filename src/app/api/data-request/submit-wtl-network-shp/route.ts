@@ -79,7 +79,12 @@ export async function POST(req: NextRequest) {
           ...body,
           userIp,
           abortSignal: workAbort.signal,
-          onProgress: (p: { done: number; total: number; message?: string }) => {
+          onProgress: (p: {
+            done: number;
+            total: number;
+            message?: string;
+            aggregating?: boolean;
+          }) => {
             if (workAbort.signal.aborted) return;
             const clamped = clampProgress(p.done, p.total || seedTotal);
             void send({
@@ -87,6 +92,7 @@ export async function POST(req: NextRequest) {
               done: clamped.done,
               total: clamped.total,
               message: p.message,
+              ...(p.aggregating ? { aggregating: true } : {}),
             });
           },
         });

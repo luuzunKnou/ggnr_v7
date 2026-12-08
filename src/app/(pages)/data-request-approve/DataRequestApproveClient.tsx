@@ -40,6 +40,7 @@ type FileDetail = {
   acceptLabel: string
   authorLabel: string
   fileAcceptUser: string | null
+  canAct?: boolean
 }
 
 type GroupRow = {
@@ -108,7 +109,7 @@ function formatAcceptUser(raw: string | null | undefined): string {
   return s
 }
 
-/** 승인상태 칩 — 거부=빨강, 대기=회색, 승인·자동승인=파랑 (standard-status-badge) */
+/** 승인상태 칩 — 반려=빨강, 대기=회색, 승인·자동승인=파랑 (standard-status-badge) */
 function AcceptStatusChip({
   accept,
   acceptLabel,
@@ -248,6 +249,43 @@ export function DataRequestApproveClient({ embedded = false }: Props) {
           return
         }
         const nextList: GroupRow[] = Array.isArray(d.data?.list) ? d.data.list : []
+        // #region agent log
+        {
+          const rejectish = nextList.filter((g) =>
+            /거부|반려/.test(String(g.acceptLabel ?? ''))
+          )
+          const emptyAuthor = nextList.filter((g) => !String(g.authorLabel ?? '').trim())
+          const payload = {
+            sessionId: '137ab9',
+            runId: 'post-fix',
+            hypothesisId: 'H3-H4',
+            location: 'DataRequestApproveClient.tsx:load',
+            message: 'client list labels',
+            data: {
+              count: nextList.length,
+              canApprove: Boolean(d.data?.canApprove),
+              filterAccept: fa || null,
+              rejectLabels: rejectish.map((g) => g.acceptLabel),
+              emptyAuthorCount: emptyAuthor.length,
+              emptyAuthorAccept: emptyAuthor.slice(0, 5).map((g) => g.acceptLabel),
+              sample: nextList.slice(0, 6).map((g) => ({
+                accept: g.acceptLabel,
+                author: g.authorLabel || '(empty)',
+                canAct: g.canAct,
+              })),
+            },
+            timestamp: Date.now(),
+          }
+          fetch('http://127.0.0.1:7661/ingest/72b25473-e2a6-4282-95b9-a6babaf12624', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Debug-Session-Id': '137ab9',
+            },
+            body: JSON.stringify(payload),
+          }).catch(() => {})
+        }
+        // #endregion
         setCanFilterByUser(Boolean(d.data?.canFilterByUser))
         setList(nextList)
         setTotalCnt(Number(d.data?.totalCnt) || 0)
@@ -830,7 +868,7 @@ export function DataRequestApproveClient({ embedded = false }: Props) {
 
                   {(selected.fileAccept === 'P' && selected.canAct) ||
                   canShowDownload ? (
-                    <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-[#fff] p-[6px]">
+                    <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-slate-50 px-3 py-1.5 dark:bg-white/5">
                       <div className="inline-flex items-center gap-1.5">
                         {selected.fileAccept === 'P' && selected.canAct ? (
                           <>

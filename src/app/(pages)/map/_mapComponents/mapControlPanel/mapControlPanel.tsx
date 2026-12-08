@@ -93,6 +93,9 @@ function MapControlButton({
         "hover:bg-slate-100 hover:text-primary",
         "dark:text-white/90 dark:hover:bg-white/10 dark:hover:text-primary",
         isActive && "bg-slate-100 text-primary dark:bg-white/20 dark:text-primary",
+        /* odor_ph dark_v2: 회색(white/N) 대신 primary 틴트 배경 + 밝은 시안 글자 */
+        "dark_v2:hover:bg-primary/10 dark_v2:hover:text-[#8fdcf0]",
+        isActive && "dark_v2:bg-primary/15 dark_v2:text-[#8fdcf0]",
         roundTop && "rounded-t-[4px]",
         roundBottom && "rounded-b-[4px]"
       )}

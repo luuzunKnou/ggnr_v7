@@ -7,6 +7,7 @@ import { call } from '@/lib/api'
 import { formatToYmdOrText } from '@/lib/formatDateYmd'
 import { Input } from '@/app/shadcnComponents/ui/input'
 import { Button } from '@/app/shadcnComponents/ui/button'
+import type { RelatedChildModalPlacement } from '../../_mapContents/layerClickDetail/relatedChildModalPlacement'
 import { useMapContext } from '../MapContext'
 import { MapSideDetailScroll } from '../MapSideDetailScroll'
 import { MapFloatingPanel } from '../MapFloatingPanel'
@@ -29,6 +30,8 @@ type Props = {
   item?: DataHistoryCardItem
   /** 업체(agency) 입력·표시 */
   showAgency?: boolean
+  /** 지도 기본 모달 기준 우측·위 배치. 없으면 사이드 패널 옆 기본 위치 */
+  placement?: RelatedChildModalPlacement | null
   onClose: () => void
   onSaved: () => void
 }
@@ -39,6 +42,7 @@ export function DataHistoryCardModal({
   ftrIdn,
   item,
   showAgency = false,
+  placement = null,
   onClose,
   onSaved,
 }: Props) {
@@ -47,6 +51,10 @@ export function DataHistoryCardModal({
   const isCreateMode = mode === 'add'
   const showTankExtra = isTankHistoryGubun(hisGubun)
   const floatingLeftPx = (mapContext?.mapPaddingLeft ?? 0) + 20
+  const panelTop = placement?.top ?? 80
+  const panelLeft = placement?.left ?? floatingLeftPx
+  const panelMaxHeight =
+    placement?.maxHeightPx != null ? `${placement.maxHeightPx}px` : '70vh'
 
   const [content, setContent] = useState('')
   const [author, setAuthor] = useState('')
@@ -333,10 +341,11 @@ export function DataHistoryCardModal({
 
   return (
     <MapFloatingPanel
+      key={`history-card-${panelLeft}-${panelTop}-${placement?.maxHeightPx ?? 'd'}`}
       viewport
       width="480px"
-      maxHeight="70vh"
-      defaultPosition={{ top: 80, left: floatingLeftPx }}
+      maxHeight={panelMaxHeight}
+      defaultPosition={{ top: panelTop, left: panelLeft }}
       header={
         <>
           <span className="text-xs font-medium text-muted-foreground">

@@ -227,7 +227,10 @@ export async function listMyBizNotifications(params?: {
     candidates.push(row);
   }
 
+  // 요청자 결과(승인/반려)만 «데이터요청». 승인자 pending은 내 정보 «승인요청» 전용.
   for (const row of dataReqRes.items ?? []) {
+    if (String(row.kind ?? '').trim() === 'pending') continue;
+    if (String(row.target ?? '').trim() === 'dataRequestApprove') continue;
     candidates.push({
       id: row.notifKey,
       notifKey: row.notifKey,
@@ -238,7 +241,7 @@ export async function listMyBizNotifications(params?: {
       important: true,
       target: row.target,
       targetId: String(row.fileGroupKey),
-      serEng: row.target === 'dataRequestApprove' ? 'dataRequestApprove' : 'dataRequest',
+      serEng: 'dataRequest',
       systemScope: '',
     });
   }

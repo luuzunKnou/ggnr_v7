@@ -13,6 +13,9 @@ import {
   normalizeBikeRoadKind,
   type BikeRoadRoute,
 } from "./bikeRoadMock";
+import { BikeRoadViewTabs, type BikeRoadListView } from "./BikeRoadViewTabs";
+
+export type { BikeRoadListView };
 
 type KindFilter = "전체" | "전용도로" | "겸용도로(양측)" | "겸용도로(편측)";
 
@@ -22,6 +25,8 @@ type Props = {
   onSelect: (id: string) => void;
   onAdd: () => void;
   routes?: BikeRoadRoute[];
+  view: BikeRoadListView;
+  onChangeView: (view: BikeRoadListView) => void;
 };
 
 function kindBadge(kind: string): {
@@ -66,6 +71,8 @@ export function BikeRoadListPanel({
   onSelect,
   onAdd,
   routes = BIKE_ROAD_MOCK_ROUTES,
+  view,
+  onChangeView,
 }: Props) {
   const mapContext = useMapContext();
   const [keyword, setKeyword] = useState("");
@@ -114,17 +121,19 @@ export function BikeRoadListPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
         <h2 className="text-sm font-semibold text-foreground">자전거도로</h2>
         <div className="flex items-center gap-1">
-          <LayerRowPanelButton
-            type="button"
-            onClick={onAdd}
-            title="노선 추가"
-          >
-            <Plus className="h-3 w-3 shrink-0" aria-hidden />
-            추가
-          </LayerRowPanelButton>
+          {view === "route" ? (
+            <LayerRowPanelButton
+              type="button"
+              onClick={onAdd}
+              title="노선 추가"
+            >
+              <Plus className="h-3 w-3 shrink-0" aria-hidden />
+              추가
+            </LayerRowPanelButton>
+          ) : null}
           <button
             type="button"
             onClick={onClose}
@@ -136,6 +145,8 @@ export function BikeRoadListPanel({
           </button>
         </div>
       </div>
+
+      <BikeRoadViewTabs view={view} onChangeView={onChangeView} />
 
       <div className="shrink-0 space-y-1.5 border-b border-border px-2.5 py-1.5">
         <div className="flex items-stretch gap-1.5">

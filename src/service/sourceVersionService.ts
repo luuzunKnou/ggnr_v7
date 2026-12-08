@@ -1297,12 +1297,9 @@ async function writeSiblingLauncher(params: {
     `$bat = ${q(batPath)}`,
     `$log = ${q(logPath)}`,
     `if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }`,
-    `$cmdArg = 'call "' + $bat + '"'`,
-    `& cmd.exe /d /c $cmdArg 2>&1 | ForEach-Object {`,
-    `  $line = $_.ToString()`,
-    `  Write-Host $line`,
-    `  Add-Content -LiteralPath $log -Value $line -Encoding utf8`,
-    `}`,
+    /** 파이프 버퍼링 대신 파일 리다이렉트 — npm/빌드 줄이 starter-install.log에 바로 쌓임 */
+    `$cmdArg = 'call "' + $bat + '" >> "' + $log + '" 2>&1'`,
+    `& cmd.exe /d /c $cmdArg`,
     '',
   ].join('\r\n');
   await fs.writeFile(ps1Path, `\uFEFF${body}`, 'utf8');
@@ -1325,6 +1322,15 @@ async function readStarterInstallLog(logPath: string): Promise<string> {
   return text;
 }
 
+function lastNonEmptyLogLine(text: string): string {
+  const lines = text.split(/\r?\n/).map((line) => line.trimEnd());
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i]?.trim();
+    if (line) return line;
+  }
+  return '';
+}
+
 async function tailSiblingStarterLog(params: {
   logPath: string;
   emit: (phase: ApplySourceProgressPhase, message: string, logLine?: string) => Promise<void>;
@@ -1333,6 +1339,7 @@ async function tailSiblingStarterLog(params: {
   const started = Date.now();
   let seen = '';
   let lastBeat = 0;
+  let lastProgressLine = '';
   while (Date.now() - started < limitMs) {
     await sleep(250);
     let text = '';
@@ -1341,7 +1348,11 @@ async function tailSiblingStarterLog(params: {
     } catch {
       text = '';
     }
-    if (text.length > seen.length && text.startsWith(seen)) {
+    if (text && !text.startsWith(seen)) {
+      /** 로그 파일이 교체·잘린 경우 처음부터 다시 읽음 */
+      seen = '';
+    }
+    if (text.length > seen.length && (seen === '' || text.startsWith(seen))) {
       const chunk = text.slice(seen.length);
       seen = text;
       const lines = chunk.split(/\r?\n/).map((line) => line.trimEnd()).filter((line) => line.trim());
@@ -1350,6 +1361,7 @@ async function tailSiblingStarterLog(params: {
       for (const line of lines) {
         if (line.includes('GGNR_STARTER_BUILD_OK')) buildOk = true;
         if (line.includes('GGNR_STARTER_FAIL')) failed = true;
+        lastProgressLine = line;
         await params.emit(siblingStarterPhase(line), line, `[SourceCodeUpload] ${line}`);
       }
       if (failed) return { buildOk, failed: true };
@@ -1362,7 +1374,13 @@ async function tailSiblingStarterLog(params: {
     } else if (Date.now() - lastBeat > 15_000) {
       lastBeat = Date.now();
       const sec = Math.round((Date.now() - started) / 1000);
-      await params.emit('build', `새 폴더에서 설치 중... (${sec}초 경과)`);
+      const tip = lastProgressLine || lastNonEmptyLogLine(seen);
+      if (tip) {
+        /** 진행 문구만 갱신 — 실시간 로그에 같은 줄 중복 추가하지 않음 */
+        await params.emit(siblingStarterPhase(tip), tip, '');
+      } else {
+        await params.emit('build', `설치 로그 대기 중... (${sec}초)`, '');
+      }
     }
   }
   throw new Error(

@@ -282,7 +282,7 @@ export async function POST(req: NextRequest) {
 
     await walk(workspaceRoot);
 
-    setUploadProgressPhase(progressId, 'dbCompare', '스키마 SQL ↔ DB 비교 중...', { progressPct: 11 });
+    setUploadProgressPhase(progressId, 'dbCompare', '앱 테이블 정의 ↔ DB 비교 중...', { progressPct: 11 });
     const dbCompare = await compareSchemaWithConnectedDb();
     scanSummary.schemaDbDiffCount = dbCompare.diffCount;
 
@@ -330,12 +330,12 @@ export async function POST(req: NextRequest) {
 
     if (schemaMismatch && !confirmDbMismatch) {
       /** 경고(확인 대기) — 실패 이력·error phase 금지 */
-      setUploadProgressPhase(progressId, 'dbCompare', 'DB 스키마 불일치 — 사용자 확인 필요', {
+      setUploadProgressPhase(progressId, 'dbCompare', '앱 테이블 정의와 DB 불일치 — 사용자 확인 필요', {
         progressPct: 12,
         schemaDbDiffCount: dbCompare.diffCount,
       });
       return uploadErrorResponse({
-        message: '접속 DB와 스키마 SQL이 다릅니다.',
+        message: '앱에 정의된 관리용 테이블과 접속 DB가 다릅니다.',
         failedStage: 'dbCompare',
         localStages,
         remoteStages,

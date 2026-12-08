@@ -132,7 +132,7 @@ export function JimokLandownLayerSelector({
               <div
                 className={cn(
                   'standard-map-float-row-hover flex items-center',
-                  checked && 'bg-blue-50 dark:bg-white/20'
+                  checked && 'bg-blue-50 dark:bg-white/20 dark_v2:bg-primary/10'
                 )}
               >
               <label

@@ -47,7 +47,10 @@ import {
   WtlNetworkWimsHistoryTab,
 } from './WtlNetworkWimsHistoryTab'
 import { isRelatedChildParentKey } from '../../layerClickDetail/layerClickDetailRelatedConfig'
-import { computeRelatedChildModalBesideParent } from '../../layerClickDetail/relatedChildModalPlacement'
+import {
+  computeRelatedChildModalBesideParent,
+  type RelatedChildModalPlacement,
+} from '../../layerClickDetail/relatedChildModalPlacement'
 import type { WtlNetworkRow } from './wtlNetworkTypes'
 
 export type WtlNetworkDetailRelatedOverlay = {
@@ -83,7 +86,7 @@ type Props = {
    */
   relatedChildAsModal?: boolean
   /**
-   * 지도 기본 모달 루트 — 있으면 자식 상세를 그 좌측(공간 없으면 위)에 배치.
+   * 지도 기본 모달 루트 — 있으면 자식 상세를 그 우측(공간 없으면 위·최대한 우측)에 배치.
    */
   relatedModalAnchorHostRef?: RefObject<HTMLElement | null>
   /** 데이터 이력관리 조회 서비스명 (펌프현황 등 자식 상세) */
@@ -215,10 +218,8 @@ export function WtlNetworkDetailRelatedTabs({
   const mapContext = useMapContext()
   const [relatedDetail, setRelatedDetail] = useState<RelatedRow | null>(null)
   const [relatedDetailCollapsed, setRelatedDetailCollapsed] = useState(false)
-  const [relatedDetailAnchor, setRelatedDetailAnchor] = useState<{
-    top: number
-    left: number
-  } | null>(null)
+  const [relatedDetailAnchor, setRelatedDetailAnchor] =
+    useState<RelatedChildModalPlacement | null>(null)
   const parentKey = useMemo(() => {
     const fromLayer = String(item.layerKey ?? '')
       .trim()
@@ -721,6 +722,7 @@ export function WtlNetworkDetailRelatedTabs({
               ftrIdn={ftrIdn}
               showAgency
               variant="panel"
+              relatedModalAnchorHostRef={relatedModalAnchorHostRef}
             />
           </div>
         ) : active === 'dataHistory' ? (

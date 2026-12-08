@@ -124,7 +124,7 @@ export function relayStageLabel(id: RelayStageId, opts?: RelayStageOptions): str
   if (opts?.applyLayout === 'sibling') {
     if (id === 'merge-apply') return '새 폴더에 풀기';
     if (id === 'npm-install') return '의존성 맞춤';
-    if (id === 'build') return '프로젝트 빌드';
+    if (id === 'build') return '설치 스크립트';
     if (id === 'app-stop') return '서비스 다시 등록';
   }
   const mode = effectiveRestartMode(opts);

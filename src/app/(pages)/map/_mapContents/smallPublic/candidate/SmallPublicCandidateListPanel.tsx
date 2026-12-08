@@ -118,7 +118,7 @@ export function SmallPublicCandidateListPanel({
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       <SmallPublicPanelHeader
-        title="후보지"
+        title="공공시설"
         onClose={onClose}
         actions={
           <LayerRowPanelButton onClick={onRegister}>
@@ -163,7 +163,7 @@ export function SmallPublicCandidateListPanel({
               value={filter.keyword}
               onChange={(e) => onFilterChange({ keyword: e.target.value })}
               placeholder={searchPlaceholder}
-              className="h-8 w-full rounded-md border border-border bg-background pl-8 pr-3 text-xs outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
+              className="h-8 w-full rounded-md border border-border bg-background pl-8 pr-3 text-xs outline-none placeholder:text-muted-foreground focus:border-primary/50 focus:ring-1 focus:ring-primary/25"
             />
           </div>
         </div>

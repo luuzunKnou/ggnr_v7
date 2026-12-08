@@ -673,160 +673,162 @@ export function SystemFeedbackModal({
             </button>
           </div>
 
-          <div className="flex shrink-0 flex-col gap-1.5 border-b border-border px-2.5 py-2">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <span className="shrink-0 text-xs font-medium text-muted-foreground">날짜</span>
-              <input
-                type="date"
-                value={dateFrom}
-                onChange={(e) => setDateFrom(e.target.value)}
-                title="시작일"
-                className="h-7 min-w-0 flex-1 rounded border border-border bg-background px-1.5 text-xs text-foreground outline-none scheme-light dark:scheme-dark"
-              />
-              <span className="shrink-0 text-xs text-muted-foreground">~</span>
-              <input
-                type="date"
-                value={dateTo}
-                onChange={(e) => setDateTo(e.target.value)}
-                title="종료일"
-                className="h-7 min-w-0 flex-1 rounded border border-border bg-background px-1.5 text-xs text-foreground outline-none scheme-light dark:scheme-dark"
-              />
-            </div>
-            <div className="standard-search-wrap">
-              <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-              <input
-                type="search"
-                value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
-                placeholder="통합검색"
-                title="통합검색"
-                className="h-7 w-full rounded border border-border bg-background py-1 pl-7 pr-2 text-xs text-foreground outline-none focus:border-border focus:ring-1 focus:ring-ring"
-              />
-            </div>
-          </div>
-
-          <div className="standard-list-body">
-            <div className="standard-list-scroll">
-              <table className="standard-list-table text-xs">
-                <colgroup>
-                  <col className="w-[22%]" />
-                  <col />
-                  <col className="w-[22%]" />
-                  <col className="w-[18%]" />
-                </colgroup>
-                <thead className="standard-table-thead">
-                  <tr>
-                    <th className="standard-table-th standard-table-th-left">기능</th>
-                    <th className="standard-table-th standard-table-th-left">내용</th>
-                    <th className="standard-table-th standard-table-th-left">작성일</th>
-                    <th className="standard-table-th standard-table-th-center">전송상태</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {listLoading && list.length === 0 ? (
-                    <tr>
-                      <td colSpan={4} className="standard-table-loading-cell text-xs">
-                        불러오는 중…
-                      </td>
-                    </tr>
-                  ) : list.length === 0 ? (
-                    <tr>
-                      <td colSpan={4} className="standard-table-empty">
-                        제출된 신고가 없습니다.
-                      </td>
-                    </tr>
-                  ) : (
-                    list.map((item) => {
-                      const active = mode === 'view' && viewDetail?.sfKey === item.sfKey;
-                      return (
-                        <tr
-                          key={item.sfKey}
-                          title={item.preview}
-                          className={cn(
-                            'standard-list-row',
-                            active && 'standard-list-row-selected'
-                          )}
-                          onClick={() => handleListRowClick(item)}
-                        >
-                          <td className="standard-table-td-compact font-medium text-foreground">
-                            {item.serviceKor || '선택 없음'}
-                          </td>
-                          <td className="standard-table-td-compact text-muted-foreground">
-                            {item.preview}
-                          </td>
-                          <td className="standard-table-td-compact tabular-nums text-muted-foreground">
-                            {shortDateLabel(item)}
-                          </td>
-                          <td className="standard-table-td-compact text-center">
-                            <span
-                              className={cn(
-                                'text-xs font-medium',
-                                item.gnmsSent ? 'text-emerald-600' : 'text-amber-600'
-                              )}
-                            >
-                              {item.gnmsSent ? '성공' : '전송오류'}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="standard-list-footer flex min-w-0 items-center justify-between gap-1 text-xs">
-              <span className="min-w-0 truncate tabular-nums">
-                {listTotal === 0
-                  ? '0건'
-                  : `${listFrom}–${listTo} / ${listTotal.toLocaleString()}건`}
-              </span>
-              <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  title="이전"
-                  disabled={safePage <= 1 || listLoading}
-                  className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-border bg-background text-foreground hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-40"
-                  onClick={() => setListPage((p) => Math.max(1, p - 1))}
-                >
-                  <ChevronLeft className="h-3.5 w-3.5" />
-                </button>
-                <span className="px-0.5 text-xs text-muted-foreground">{safePage}페이지</span>
-                <button
-                  type="button"
-                  title="다음"
-                  disabled={!hasNextPage || listLoading}
-                  className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-border bg-background text-foreground hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-40"
-                  onClick={() => setListPage((p) => p + 1)}
-                >
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </button>
+          <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden px-3 py-2.5">
+            <div className="flex shrink-0 flex-col gap-1.5 rounded border border-border px-2.5 py-2">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span className="shrink-0 text-xs font-medium text-muted-foreground">날짜</span>
+                <input
+                  type="date"
+                  value={dateFrom}
+                  onChange={(e) => setDateFrom(e.target.value)}
+                  title="시작일"
+                  className="h-7 min-w-0 flex-1 rounded border border-border bg-background px-1.5 text-xs text-foreground outline-none scheme-light dark:scheme-dark"
+                />
+                <span className="shrink-0 text-xs text-muted-foreground">~</span>
+                <input
+                  type="date"
+                  value={dateTo}
+                  onChange={(e) => setDateTo(e.target.value)}
+                  title="종료일"
+                  className="h-7 min-w-0 flex-1 rounded border border-border bg-background px-1.5 text-xs text-foreground outline-none scheme-light dark:scheme-dark"
+                />
+              </div>
+              <div className="standard-search-wrap">
+                <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                <input
+                  type="search"
+                  value={keyword}
+                  onChange={(e) => setKeyword(e.target.value)}
+                  placeholder="통합검색"
+                  title="통합검색"
+                  className="h-7 w-full rounded border border-border bg-background py-1 pl-7 pr-2 text-xs text-foreground outline-none focus:border-border focus:ring-1 focus:ring-ring"
+                />
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border bg-slate-50 px-3 py-2 dark:bg-white/5">
-              {showResend ? (
-                <button
-                  type="button"
-                  title="재전송"
-                  disabled={resending}
-                  className="inline-flex h-7 cursor-pointer items-center gap-1 rounded border border-amber-600 bg-amber-600 px-2.5 text-xs font-medium text-white hover:bg-amber-600/90 disabled:opacity-50"
-                  onClick={() => void handleResend()}
-                >
-                  {resending ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
-                  재전송
-                </button>
-              ) : null}
+            <div className="standard-list-body overflow-hidden rounded border border-border">
+              <div className="standard-list-scroll">
+                <table className="standard-list-table text-xs">
+                  <colgroup>
+                    <col className="w-[22%]" />
+                    <col />
+                    <col className="w-[22%]" />
+                    <col className="w-[18%]" />
+                  </colgroup>
+                  <thead className="standard-table-thead">
+                    <tr>
+                      <th className="standard-table-th standard-table-th-left">기능</th>
+                      <th className="standard-table-th standard-table-th-left">내용</th>
+                      <th className="standard-table-th standard-table-th-left">작성일</th>
+                      <th className="standard-table-th standard-table-th-center">전송상태</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {listLoading && list.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="standard-table-loading-cell text-xs">
+                          불러오는 중…
+                        </td>
+                      </tr>
+                    ) : list.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="standard-table-empty">
+                          제출된 신고가 없습니다.
+                        </td>
+                      </tr>
+                    ) : (
+                      list.map((item) => {
+                        const active = mode === 'view' && viewDetail?.sfKey === item.sfKey;
+                        return (
+                          <tr
+                            key={item.sfKey}
+                            title={item.preview}
+                            className={cn(
+                              'standard-list-row',
+                              active && 'standard-list-row-selected'
+                            )}
+                            onClick={() => handleListRowClick(item)}
+                          >
+                            <td className="standard-table-td-compact font-medium text-foreground">
+                              {item.serviceKor || '선택 없음'}
+                            </td>
+                            <td className="standard-table-td-compact text-muted-foreground">
+                              {item.preview}
+                            </td>
+                            <td className="standard-table-td-compact tabular-nums text-muted-foreground">
+                              {shortDateLabel(item)}
+                            </td>
+                            <td className="standard-table-td-compact text-center">
+                              <span
+                                className={cn(
+                                  'text-xs font-medium',
+                                  item.gnmsSent ? 'text-emerald-600' : 'text-amber-600'
+                                )}
+                              >
+                                {item.gnmsSent ? '성공' : '전송오류'}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="standard-list-footer flex min-w-0 items-center justify-between gap-1 text-xs">
+                <span className="min-w-0 truncate tabular-nums">
+                  {listTotal === 0
+                    ? '0건'
+                    : `${listFrom}–${listTo} / ${listTotal.toLocaleString()}건`}
+                </span>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    title="이전"
+                    disabled={safePage <= 1 || listLoading}
+                    className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-border bg-background text-foreground hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-40"
+                    onClick={() => setListPage((p) => Math.max(1, p - 1))}
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                  </button>
+                  <span className="px-0.5 text-xs text-muted-foreground">{safePage}페이지</span>
+                  <button
+                    type="button"
+                    title="다음"
+                    disabled={!hasNextPage || listLoading}
+                    className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-border bg-background text-foreground hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-40"
+                    onClick={() => setListPage((p) => p + 1)}
+                  >
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border bg-slate-50 px-3 py-2 dark:bg-white/5">
+            {showResend ? (
               <button
                 type="button"
-                title="새 신고"
-                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded border border-primary bg-primary px-2.5 text-xs font-medium text-white hover:bg-primary/90"
-                onClick={() => void startNewDraft()}
+                title="재전송"
+                disabled={resending}
+                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded border border-amber-600 bg-amber-600 px-2.5 text-xs font-medium text-white hover:bg-amber-600/90 disabled:opacity-50"
+                onClick={() => void handleResend()}
               >
-                <Plus className="h-3 w-3" />
-                새 신고
+                {resending ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+                재전송
               </button>
-            </div>
+            ) : null}
+            <button
+              type="button"
+              title="새 신고"
+              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded border border-primary bg-primary px-2.5 text-xs font-medium text-white hover:bg-primary/90"
+              onClick={() => void startNewDraft()}
+            >
+              <Plus className="h-3 w-3" />
+              새 신고
+            </button>
           </div>
         </div>
 

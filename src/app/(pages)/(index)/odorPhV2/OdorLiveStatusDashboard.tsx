@@ -3,16 +3,16 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   type CSSProperties,
   type ReactNode,
 } from 'react'
 import dynamic from 'next/dynamic'
-import { AlertTriangle, Fan, Wifi, WifiOff } from 'lucide-react'
+import { AlertTriangle, Fan } from 'lucide-react'
 import type { OdorSensorListItem } from '@/service/odorSensorService'
 import {
-  MOCK_ODOR_COMPLAINT_LINKS,
   buildDashboardGradeMock,
   buildTodayTrendMock,
   formatAlertTime,
@@ -20,15 +20,17 @@ import {
   mockOverallCommRate,
   mockPpmFromGrade,
   mockPointAbatementRunning,
-  mockPointCommOnline,
+  mockPointCommStatus,
   odorComplaintStatusLabel,
   sumGradeGroup,
   type EmdGradeStatusMock,
+  type OdorCommStatus,
   type OdorComplaintLinkMock,
   type OdorGradePointMock,
   type TodayTrendHourMock,
 } from '@/app/(pages)/(index)/odorPhV2/odorPhDashboardMock'
 import type { OdorIndexMenuId } from '@/app/(pages)/(index)/odorPhV2/odorIndexMenus'
+import { buildOdorComplaintSeedItems } from '@/app/(pages)/(index)/odorPhV2/odorComplaintSeed'
 import {
   ODOR_LIVE_ACTION_HEX,
   ODOR_LIVE_SEVERITY_HEX,
@@ -38,8 +40,11 @@ import {
   odorLiveSeverityLabel,
   odorLiveSeverityTagStyle,
 } from '@/app/(pages)/(index)/odorPhV2/odorLiveStatusColors'
-import { OdorControlStatusOverview } from '@/app/(pages)/(index)/odorPhV2/OdorControlStatusOverview'
-import { useOdorLightChrome } from '@/app/(pages)/(index)/odorPhV2/OdorLightChromeContext'
+import {
+  OdorCommStatusIcon,
+  OdorControlStatusOverview,
+  odorCommStatusHex,
+} from '@/app/(pages)/(index)/odorPhV2/OdorControlStatusOverview'
 import { useResolvedThemeSafe } from '@/app/(pages)/(index)/theme-provider'
 import { cn } from '@/lib/utils'
 
@@ -70,10 +75,92 @@ const OdorGradeDonutChart = dynamic(
   }
 )
 
-function HeavyPanelPlaceholder({ label }: { label: string }) {
+function Skel({
+  className,
+  style,
+}: {
+  className?: string
+  style?: CSSProperties
+}) {
   return (
-    <div className="flex h-full min-h-0 flex-1 items-center justify-center bg-muted/20 text-[12px] text-muted-foreground">
-      {label}
+    <div
+      className={cn('animate-pulse rounded-md bg-muted/55 dark:bg-muted/40', className)}
+      style={style}
+      aria-hidden
+    />
+  )
+}
+
+/** 패널 본문 스켈레톤 — 레이아웃(제목·격자)은 유지 */
+function PanelBodySkeleton({
+  variant,
+}: {
+  variant: 'donut' | 'bars' | 'map' | 'cards' | 'list'
+}) {
+  if (variant === 'donut') {
+    return (
+      <div className="flex h-full min-h-0 flex-col items-center justify-center gap-3 p-2">
+        <Skel className="h-[100px] w-[100px] rounded-full" />
+        <div className="flex w-full max-w-[200px] flex-col gap-1.5">
+          <Skel className="h-3 w-full" />
+          <Skel className="h-3 w-[80%]" />
+          <Skel className="h-3 w-[60%]" />
+        </div>
+      </div>
+    )
+  }
+  if (variant === 'bars') {
+    return (
+      <div className="flex h-full min-h-0 items-end gap-1.5 px-1 pb-4 pt-2">
+        {Array.from({ length: 8 }, (_, i) => (
+          <Skel
+            key={i}
+            className="min-w-0 flex-1 rounded-sm"
+            style={{ height: `${36 + ((i * 17) % 48)}%` }}
+          />
+        ))}
+      </div>
+    )
+  }
+  if (variant === 'map') {
+    return (
+      <div className="relative h-full min-h-0 w-full overflow-hidden">
+        <Skel className="absolute inset-0 rounded-none" />
+        <div className="absolute left-2 top-2 flex gap-1.5">
+          <Skel className="h-5 w-10" />
+          <Skel className="h-5 w-10" />
+          <Skel className="h-5 w-10" />
+        </div>
+      </div>
+    )
+  }
+  if (variant === 'cards') {
+    return (
+      <div className="grid h-full min-h-0 grid-cols-2 gap-2 overflow-hidden p-2 sm:grid-cols-3">
+        {Array.from({ length: 6 }, (_, i) => (
+          <div
+            key={i}
+            className="flex flex-col gap-2 rounded-lg border border-border/50 p-2.5"
+          >
+            <Skel className="h-3 w-[70%]" />
+            <Skel className="h-5 w-[50%]" />
+            <Skel className="h-3 w-full" />
+          </div>
+        ))}
+      </div>
+    )
+  }
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-2 p-2">
+      {Array.from({ length: 5 }, (_, i) => (
+        <div key={i} className="flex items-center gap-2 border-b border-border/40 pb-2">
+          <Skel className="h-8 w-8 shrink-0 rounded-full" />
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <Skel className="h-3 w-[75%]" />
+            <Skel className="h-3 w-[50%]" />
+          </div>
+        </div>
+      ))}
     </div>
   )
 }
@@ -84,6 +171,7 @@ const MAP_FOCUS_IDLE_MS = 30_000
 type MapFocusState = {
   point: OdorGradePointMock
   sensorKey: string
+  comm: OdorCommStatus
   online: boolean
   running: boolean
 }
@@ -92,7 +180,12 @@ type Props = {
   sensors: OdorSensorListItem[]
   /** 헤더 «조회 기준 시간»과 동일 — 선택 지점 오버레이 측정 시각 */
   queriedAt?: string
-  onGoMenu?: (menuId: OdorIndexMenuId, opts?: { sensorKey?: string }) => void
+  /** true면 KPI·목록·차트 본문 스켈레톤 (패널 뼈대는 유지) */
+  dataPending?: boolean
+  onGoMenu?: (
+    menuId: OdorIndexMenuId,
+    opts?: { sensorKey?: string; complaintId?: string }
+  ) => void
 }
 
 function formatOverlayQueryTime(iso?: string): string {
@@ -104,6 +197,16 @@ function formatOverlayQueryTime(iso?: string): string {
     minute: '2-digit',
     hour12: false,
   }).format(d)
+}
+
+function useDashboardLightB(): boolean {
+  const resolved = useResolvedThemeSafe()
+  /** 마운트 전·ThemeProvider 초기 light 구간에는 다크 크롬 — 스켈레톤 흰색 깜빡임 방지 */
+  const [ready, setReady] = useState(false)
+  useLayoutEffect(() => {
+    setReady(true)
+  }, [])
+  return ready && resolved === 'light'
 }
 
 function Panel({
@@ -121,9 +224,7 @@ function Panel({
   style?: CSSProperties
   children: ReactNode
 }) {
-  const resolved = useResolvedThemeSafe()
-  const lightChrome = useOdorLightChrome()
-  const lightB = resolved === 'light' && lightChrome === 'b'
+  const lightB = useDashboardLightB()
   return (
     <section
       style={style}
@@ -393,6 +494,7 @@ const COMPLAINT_STATUS_TONE: Record<
 > = {
   접수: 'bad',
   처리중: 'warn',
+  지연: 'bad',
   완료: 'ok',
 }
 
@@ -402,12 +504,13 @@ function ComplaintLinkPanel({
   onGoComplaint,
 }: {
   items: OdorComplaintLinkMock[]
-  onGoComplaint?: () => void
+  onGoComplaint?: (complaintId: string) => void
 }) {
   const rows = useMemo(
     () =>
       [...items].sort((a, b) => {
-        const rank = { 접수: 0, 처리중: 1, 완료: 2 } as const
+        /** 민원 관리 목록(OdorComplaintListPanel)과 동일 순서 */
+        const rank = { 지연: 0, 접수: 1, 처리중: 2, 완료: 3 } as const
         if (rank[a.status] !== rank[b.status]) return rank[a.status] - rank[b.status]
         return new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime()
       }),
@@ -433,7 +536,7 @@ function ComplaintLinkPanel({
               <button
                 type="button"
                 title="민원 관리로"
-                onClick={() => onGoComplaint?.()}
+                onClick={() => onGoComplaint?.(c.id)}
                 className="flex w-full cursor-pointer items-center gap-2 border-b border-border/50 px-2.5 py-2 text-left hover:bg-muted/40"
               >
                 <span className={tagBaseClass} style={odorLiveSeverityTagStyle(tone)}>
@@ -458,10 +561,14 @@ function ComplaintLinkPanel({
 }
 
 /** 시안 G P01 — 실시간 통합 현황 풀패널 (KPI + 3열×2행 고정) */
-export function OdorLiveStatusDashboard({ sensors, queriedAt, onGoMenu }: Props) {
-  const resolved = useResolvedThemeSafe()
-  const lightChrome = useOdorLightChrome()
-  const lightB = resolved === 'light' && lightChrome === 'b'
+export function OdorLiveStatusDashboard({
+  sensors,
+  queriedAt,
+  dataPending = false,
+  onGoMenu,
+}: Props) {
+  const lightB = useDashboardLightB()
+  const dataReady = !dataPending
   const { gradeCounts, points, emdStatuses, deviceTotal } = useMemo(
     () => buildDashboardGradeMock(sensors),
     [sensors]
@@ -522,9 +629,9 @@ export function OdorLiveStatusDashboard({ sensors, queriedAt, onGoMenu }: Props)
     }
     const raf = window.requestAnimationFrame(() => {
       if (typeof window.requestIdleCallback === 'function') {
-        idleId = window.requestIdleCallback(enable, { timeout: 450 })
+        idleId = window.requestIdleCallback(enable, { timeout: 900 })
       } else {
-        timeoutId = window.setTimeout(enable, 120)
+        timeoutId = window.setTimeout(enable, 280)
       }
     })
     return () => {
@@ -544,7 +651,7 @@ export function OdorLiveStatusDashboard({ sensors, queriedAt, onGoMenu }: Props)
     nowHour == null ? '—' : nowHour === 0 ? '0시 기준' : `0~${nowHour}시 기준`
   /** 등급 분포는 실시간 스냅샷 — 힌트는 집계 시각, 고시 근거는 차트 하단 */
   const gradeDataHint = nowHour == null ? '—' : `오늘 ${nowHour}시 기준`
-  const complaintItems = MOCK_ODOR_COMPLAINT_LINKS
+  const complaintItems = useMemo(() => buildOdorComplaintSeedItems(), [])
 
   /** KPI 상단 띠 — 정상은 초록 유지, 본문 숫자는 무채 강조 규칙과 분리 */
   const KPI_STRIPE_HEX: Record<'ok' | 'warn' | 'bad', string> = {
@@ -579,7 +686,7 @@ export function OdorLiveStatusDashboard({ sensors, queriedAt, onGoMenu }: Props)
             )}
             style={{ height: 80, minHeight: 80 }}
           >
-            {k.tone ? (
+            {dataReady && k.tone ? (
               <span
                 aria-hidden
                 className="absolute inset-x-0 top-0 h-1.5"
@@ -587,20 +694,26 @@ export function OdorLiveStatusDashboard({ sensors, queriedAt, onGoMenu }: Props)
               />
             ) : null}
             <div className="truncate text-[12px] text-muted-foreground">{k.label}</div>
-            <div
-              className={cn(
-                'mt-1 text-2xl font-extrabold tracking-tight',
-                (!k.tone || !odorLiveSeverityIsAccent(k.tone)) && 'text-foreground'
-              )}
-              style={
-                k.tone && odorLiveSeverityIsAccent(k.tone)
-                  ? odorLiveSeverityColorStyle(k.tone)
-                  : undefined
-              }
-            >
-              {k.value}
-              <small className="ml-0.5 text-[12px] font-medium text-muted-foreground">{k.unit}</small>
-            </div>
+            {dataReady ? (
+              <div
+                className={cn(
+                  'mt-1 text-2xl font-extrabold tracking-tight',
+                  (!k.tone || !odorLiveSeverityIsAccent(k.tone)) && 'text-foreground'
+                )}
+                style={
+                  k.tone && odorLiveSeverityIsAccent(k.tone)
+                    ? odorLiveSeverityColorStyle(k.tone)
+                    : undefined
+                }
+              >
+                {k.value}
+                <small className="ml-0.5 text-[12px] font-medium text-muted-foreground">
+                  {k.unit}
+                </small>
+              </div>
+            ) : (
+              <Skel className="mt-2 h-7 w-16" />
+            )}
           </div>
         ))}
       </div>
@@ -619,26 +732,30 @@ export function OdorLiveStatusDashboard({ sensors, queriedAt, onGoMenu }: Props)
       >
         <Panel
           title="악취 등급 분포"
-          hint={gradeDataHint}
+          hint={dataReady ? gradeDataHint : undefined}
           className="min-h-0"
           style={{ gridArea: 'grade' }}
           bodyClassName="overflow-hidden"
         >
-          {heavyReady ? (
+          {dataReady && heavyReady ? (
             <OdorGradeDonutChart counts={gradeCounts} total={deviceTotal} />
           ) : (
-            <HeavyPanelPlaceholder label="분포 준비 중…" />
+            <PanelBodySkeleton variant="donut" />
           )}
         </Panel>
 
         <Panel
           title="시간대별 경보"
-          hint={trendRangeHint}
+          hint={dataReady ? trendRangeHint : undefined}
           className="min-h-0"
           style={{ gridArea: 'trend' }}
           bodyClassName="flex flex-col overflow-hidden p-2"
         >
-          <TodayTrendChart hours={trendHours} nowHour={nowHour} />
+          {dataReady ? (
+            <TodayTrendChart hours={trendHours} nowHour={nowHour} />
+          ) : (
+            <PanelBodySkeleton variant="bars" />
+          )}
         </Panel>
 
         <Panel
@@ -653,13 +770,17 @@ export function OdorLiveStatusDashboard({ sensors, queriedAt, onGoMenu }: Props)
               if (mapFocus) bumpMapFocusIdle()
             }}
           >
-            <OdorControlStatusOverview
-              points={points}
-              focusedSensorKey={mapFocus?.sensorKey ?? null}
-              runningOverrides={runningOverrides}
-              onPointFocus={(payload) => setMapFocus(payload)}
-              className="h-full w-full"
-            />
+            {dataReady ? (
+              <OdorControlStatusOverview
+                points={points}
+                focusedSensorKey={mapFocus?.sensorKey ?? null}
+                runningOverrides={runningOverrides}
+                onPointFocus={(payload) => setMapFocus(payload)}
+                className="h-full w-full"
+              />
+            ) : (
+              <PanelBodySkeleton variant="cards" />
+            )}
           </div>
         </Panel>
 
@@ -668,61 +789,65 @@ export function OdorLiveStatusDashboard({ sensors, queriedAt, onGoMenu }: Props)
               mapFocus ? (
                 <span className="min-w-0 truncate text-sky-300">{mapFocus.point.label}</span>
               ) : (
-                '관제 지도'
+                '관제 지점'
               )
             }
             hint={
-              <button
-                type="button"
-                title={mapFocus ? '자세히 보기' : '지도에서 보기'}
-                onClick={() => {
-                  if (mapFocus) bumpMapFocusIdle()
-                  onGoMenu?.('controlMap', {
-                    sensorKey: mapFocus?.sensorKey || undefined,
-                  })
-                }}
-                className="h-6 shrink-0 cursor-pointer text-[12px] font-normal text-muted-foreground hover:text-foreground hover:underline"
-              >
-                {mapFocus ? '자세히 보기 →' : '지도에서 보기 →'}
-              </button>
+              dataReady ? (
+                <button
+                  type="button"
+                  title={mapFocus ? '자세히 보기' : '지도에서 보기'}
+                  onClick={() => {
+                    if (mapFocus) bumpMapFocusIdle()
+                    onGoMenu?.('controlMap', {
+                      sensorKey: mapFocus?.sensorKey || undefined,
+                    })
+                  }}
+                  className="h-6 shrink-0 cursor-pointer text-[12px] font-normal text-muted-foreground hover:text-foreground hover:underline"
+                >
+                  {mapFocus ? '자세히 보기 →' : '지도에서 보기 →'}
+                </button>
+              ) : undefined
             }
             className="min-h-0 min-w-0"
             style={{ gridArea: 'recent' }}
             bodyClassName="flex flex-col overflow-hidden p-0"
           >
-            <div className="flex shrink-0 flex-wrap items-center gap-2.5 border-b border-border/60 px-2 py-1 text-[12px] font-normal">
-              <span
-                className="inline-flex items-center gap-1 font-normal"
-                style={{ color: '#22c55e' }}
-              >
-                <span className="inline-block h-2 w-2 rounded-full bg-current" />
-                정상
-              </span>
-              <span
-                className="inline-flex items-center gap-1 font-normal"
-                style={odorLiveSeverityColorStyle('warn')}
-              >
-                <span className="inline-block h-2 w-2 rounded-full bg-current" />
-                주의
-              </span>
-              <span
-                className="inline-flex items-center gap-1 font-normal"
-                style={odorLiveSeverityColorStyle('bad')}
-              >
-                <span className="inline-block h-2 w-2 rounded-full bg-current" />
-                경보
-              </span>
-            </div>
+            {dataReady ? (
+              <div className="flex shrink-0 flex-wrap items-center gap-2.5 border-b border-border/60 px-2 py-1 text-[12px] font-normal">
+                <span
+                  className="inline-flex items-center gap-1 font-normal"
+                  style={{ color: '#22c55e' }}
+                >
+                  <span className="inline-block h-2 w-2 rounded-full bg-current" />
+                  정상
+                </span>
+                <span
+                  className="inline-flex items-center gap-1 font-normal"
+                  style={odorLiveSeverityColorStyle('warn')}
+                >
+                  <span className="inline-block h-2 w-2 rounded-full bg-current" />
+                  주의
+                </span>
+                <span
+                  className="inline-flex items-center gap-1 font-normal"
+                  style={odorLiveSeverityColorStyle('bad')}
+                >
+                  <span className="inline-block h-2 w-2 rounded-full bg-current" />
+                  경보
+                </span>
+              </div>
+            ) : null}
             <div
               className="relative min-h-0 flex-1"
               onPointerDownCapture={() => {
                 if (mapFocus) bumpMapFocusIdle()
               }}
             >
-              {heavyReady ? (
+              {dataReady && heavyReady ? (
                 <OdorIndexMiniMap
-                  key={mapFocus?.sensorKey ?? 'overview'}
                   embedded
+                  baseMapFailover
                   interactive={!mapFocus}
                   points={focusMapPoints}
                   emdStatuses={focusEmdStatuses}
@@ -742,7 +867,8 @@ export function OdorLiveStatusDashboard({ sensors, queriedAt, onGoMenu }: Props)
                       onGoMenu?.('controlMap', { sensorKey: sensorKey || undefined })
                       return
                     }
-                    const online = mockPointCommOnline(sensorKey, hit.agency)
+                    const comm = mockPointCommStatus(sensorKey, hit.agency)
+                    const online = comm !== '두절'
                     const override = runningOverrides[sensorKey]
                     const running =
                       online &&
@@ -752,6 +878,7 @@ export function OdorLiveStatusDashboard({ sensors, queriedAt, onGoMenu }: Props)
                     setMapFocus({
                       point: hit,
                       sensorKey,
+                      comm,
                       online,
                       running,
                     })
@@ -759,7 +886,7 @@ export function OdorLiveStatusDashboard({ sensors, queriedAt, onGoMenu }: Props)
                   className="h-full w-full rounded-none border-0"
                 />
               ) : (
-                <HeavyPanelPlaceholder label="지도 준비 중…" />
+                <PanelBodySkeleton variant="map" />
               )}
               {mapFocus ? (
                 <>
@@ -777,9 +904,7 @@ export function OdorLiveStatusDashboard({ sensors, queriedAt, onGoMenu }: Props)
                       const abatementHex = mapFocus.running
                         ? '#22c55e'
                         : ODOR_LIVE_SEVERITY_HEX.warn
-                      const commHex = mapFocus.online
-                        ? '#22c55e'
-                        : ODOR_LIVE_SEVERITY_HEX.bad
+                      const commHex = odorCommStatusHex(mapFocus.comm)
                       return (
                         <div className="flex flex-col gap-1.5 text-[12px] leading-none">
                           <div className="flex items-center justify-between gap-3">
@@ -813,12 +938,11 @@ export function OdorLiveStatusDashboard({ sensors, queriedAt, onGoMenu }: Props)
                               className="inline-flex items-center gap-1"
                               style={{ color: commHex }}
                             >
-                              {mapFocus.online ? (
-                                <Wifi className="h-3 w-3" strokeWidth={2.2} aria-hidden />
-                              ) : (
-                                <WifiOff className="h-3 w-3" strokeWidth={2.2} aria-hidden />
-                              )}
-                              {mapFocus.online ? '정상' : '오류'}
+                              <OdorCommStatusIcon
+                                comm={mapFocus.comm}
+                                className="h-3 w-3"
+                              />
+                              {mapFocus.comm}
                             </span>
                           </div>
                           <div className="flex items-center justify-between gap-3">
@@ -879,7 +1003,7 @@ export function OdorLiveStatusDashboard({ sensors, queriedAt, onGoMenu }: Props)
                       disabled={!mapFocus.online || mapFocus.running}
                       title={
                         !mapFocus.online
-                          ? '통신오류 · 제어 불가'
+                          ? '통신 두절 · 제어 불가'
                           : mapFocus.running
                             ? '가동중'
                             : '저감설비 가동'
@@ -901,7 +1025,7 @@ export function OdorLiveStatusDashboard({ sensors, queriedAt, onGoMenu }: Props)
                       disabled={!mapFocus.online || !mapFocus.running}
                       title={
                         !mapFocus.online
-                          ? '통신오류 · 제어 불가'
+                          ? '통신 두절 · 제어 불가'
                           : !mapFocus.running
                             ? '대기'
                             : '저감설비 중지'
@@ -926,23 +1050,29 @@ export function OdorLiveStatusDashboard({ sensors, queriedAt, onGoMenu }: Props)
         <Panel
           title="민원 현황"
           hint={
-            <button
-              type="button"
-              title="자세히 보기"
-              className="h-6 shrink-0 cursor-pointer text-[12px] font-normal text-muted-foreground hover:text-foreground hover:underline"
-              onClick={() => onGoMenu?.('complaintManage')}
-            >
-              자세히 보기 →
-            </button>
+            dataReady ? (
+              <button
+                type="button"
+                title="자세히 보기"
+                className="h-6 shrink-0 cursor-pointer text-[12px] font-normal text-muted-foreground hover:text-foreground hover:underline"
+                onClick={() => onGoMenu?.('complaintManage')}
+              >
+                자세히 보기 →
+              </button>
+            ) : undefined
           }
           className="min-h-0"
           style={{ gridArea: 'alarm' }}
           bodyClassName="overflow-hidden p-0"
         >
-          <ComplaintLinkPanel
-            items={complaintItems}
-            onGoComplaint={() => onGoMenu?.('complaintManage')}
-          />
+          {dataReady ? (
+            <ComplaintLinkPanel
+              items={complaintItems}
+              onGoComplaint={(complaintId) => onGoMenu?.('complaintManage', { complaintId })}
+            />
+          ) : (
+            <PanelBodySkeleton variant="list" />
+          )}
         </Panel>
       </div>
     </div>

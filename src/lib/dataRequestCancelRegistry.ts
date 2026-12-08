@@ -1,6 +1,6 @@
 /**
- * 데이터요청 NDJSON 접수 — 연결을 유지한 채 서버 작업만 취소.
- * (fetch abort 시 클라이언트가 먼저 끊겨 «취소 중» 대기가 불가능)
+ * 데이터요청 NDJSON 접수 — cancelId로 서버 작업만 중단.
+ * UI는 즉시 닫고, tmp 삭제 등 정리는 백그라운드에서 이어진다.
  */
 const registry = new Map<string, AbortController>()
 /** register 전에 도착한 cancel — 등록 즉시 abort */

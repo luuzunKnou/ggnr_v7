@@ -1,6 +1,6 @@
 // TODO: 보안서약 일시 비활성화 — 이후 확인 후 주석 해제 필요 (레이어 SHP/엑셀 권한·tableName 연동)
 // import { writeExcelWorkbookWithPledge } from '@/app/(pages)/_components/securityPledge/excelPledgeGate'
-import { applyThinBorders } from '../smallPublicExcelStyle'
+import { applyThinBorders, fitSheetColumns } from '../smallPublicExcelStyle'
 import { todayYmd } from './smallPublicPlanCalc'
 import {
   PLAN_DB_YEARS,
@@ -100,6 +100,7 @@ export async function exportSmallPublicPlanExcel(list: PlanDbRow[], startYear: n
     { s: c(afterCol + 2, 0), e: c(afterCol + 2, 2) },
   ]
   applyThinBorders(ws, XLSX.utils)
+  fitSheetColumns(ws, XLSX.utils)
   /** «위치» 칸 머리글에 엑셀 자동필터 — 읍면으로 걸러 볼 수 있게 (머리줄 3단 중 마지막 줄부터 끝까지) */
   ws['!autofilter'] = { ref: `B3:B${3 + 1 + rows.length}` }
 
@@ -124,6 +125,7 @@ export async function exportSmallPublicPlanExcel(list: PlanDbRow[], startYear: n
 
   const wsSummary = XLSX.utils.json_to_sheet(summary)
   applyThinBorders(wsSummary, XLSX.utils)
+  fitSheetColumns(wsSummary, XLSX.utils)
 
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, ws, '중기계획 명세서')

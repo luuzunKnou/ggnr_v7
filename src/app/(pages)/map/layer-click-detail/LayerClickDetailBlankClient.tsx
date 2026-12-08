@@ -25,6 +25,7 @@ import {
 import { useDefineLayerCodes } from '../_mapComponents/standard/useDefineLayerCodes'
 import { LayerClickDetailBlankMapTab } from '../_mapContents/layerClickDetail/LayerClickDetailBlankMapTab'
 import { LayerClickDetailRelatedTabs } from '../_mapContents/layerClickDetail/LayerClickDetailRelatedTabs'
+import { FALLBACK_BACKGROUND_MAP_ID } from '../_mapComponents/mapControlPanel/backgroundMapSelector'
 import {
   readLayerClickDetailBlankPayload,
   type LayerClickDetailBlankPayload,
@@ -350,6 +351,10 @@ function BlankBody() {
               keyField={keyField}
               keyValue={keyValue}
               extent3857={extent3857}
+              backgroundMapId={
+                String(payload?.backgroundMapId ?? '').trim() ||
+                FALLBACK_BACKGROUND_MAP_ID
+              }
             />
           }
         />

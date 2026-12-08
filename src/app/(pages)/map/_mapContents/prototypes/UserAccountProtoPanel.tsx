@@ -31,6 +31,10 @@ import {
   removeProtoPastNotifs,
   type ProtoNotifItem,
 } from '../bizNotif/bizNotifStore'
+import {
+  ODOR_ALERT_V2_NOTIF_KEY_PREFIX,
+  ODOR_ALERT_V2_NOTIF_OPEN_EVENT,
+} from '../odorAlertV2/odorAlertNotif'
 import { UserAccountMoreTab } from './UserAccountMoreTab'
 import { useMyShootingRequests } from '../shootingRequest/MyShootingRequestTab'
 import type { ShootingRequestDraft } from '../shootingRequest/shootingRequestMockData'
@@ -50,7 +54,7 @@ const PANEL_ROUND = 'rounded-sm'
 const BUBBLE_ROUND = 'rounded-[2px]'
 const TEXT_BODY = 'text-xs'
 const ACCENT = '#0f91b2'
-const DIVIDER = 'border-b border-[#e7e7e7]'
+const DIVIDER = 'border-b border-[#e7e7e7] dark_v2:border-border'
 
 /** 더보기 — 즐겨찾기·검색·시스템별 기능 */
 export const SHOW_USER_ACCOUNT_MORE_TAB = true
@@ -370,6 +374,20 @@ export function UserAccountProtoPanel({
     void dismissBizNotif(item)
   }, [])
 
+  /* odorAdminV2 실시간 경보 알림은 경보 메뉴 열기 이벤트로 처리 (호스트 onOpenLedger 로 넘기지 않음) */
+  const handleOpenLedger = useCallback(
+    (item: ProtoNotifItem) => {
+      if (String(item.notifKey ?? '').startsWith(ODOR_ALERT_V2_NOTIF_KEY_PREFIX)) {
+        window.dispatchEvent(
+          new CustomEvent(ODOR_ALERT_V2_NOTIF_OPEN_EVENT, { detail: { alertId: item.targetId } })
+        )
+        onClose()
+        return
+      }
+      onOpenLedger(item)
+    },
+    [onClose, onOpenLedger]
+  )
   const handleRemovePastNotif = useCallback((item: ProtoNotifItem) => {
     removeProtoPastNotifs([item])
   }, [])
@@ -404,7 +422,7 @@ export function UserAccountProtoPanel({
       <div
         ref={panelRef}
         className={cn(
-          'fixed bottom-[7px] z-[90] flex w-[340px] flex-col overflow-hidden border border-[#e7e7e7] bg-white shadow-2xl',
+          'fixed bottom-[7px] z-[90] flex w-[340px] flex-col overflow-hidden border border-[#e7e7e7] dark_v2:border-border bg-white dark_v2:bg-card shadow-2xl',
           USER_ACCOUNT_PANEL_HEIGHT,
           PANEL_SHELL_ROUND,
           panelClassName ?? 'left-[72px]'
@@ -432,7 +450,7 @@ export function UserAccountProtoPanel({
             void dismissAllBizNotifs()
           }}
           onMarkRead={handleMarkNotifRead}
-          onOpenLedger={onOpenLedger}
+          onOpenLedger={handleOpenLedger}
           onOpenFee={onOpenFee}
           onOpenMissingGeom={onOpenMissingGeom}
           onOpenDataRequest={onOpenDataRequest}
@@ -489,16 +507,16 @@ function InboxSummaryBar({
   onTogglePast: () => void
 }) {
   return (
-    <div className="flex h-10 shrink-0 items-center justify-end gap-[10px] border-b border-[#e7e7e7] bg-white px-[10px]">
+    <div className="flex h-10 shrink-0 items-center justify-end gap-[10px] border-b border-[#e7e7e7] dark_v2:border-border bg-white dark_v2:bg-card px-[10px]">
       <div className="flex min-w-0 flex-1 items-center justify-between">
-        <p className="text-[10px] leading-none text-[#8a8a8a]">
-          총 <span className="text-[#1a1a1a]">{count}</span>건
+        <p className="text-[10px] leading-none text-[#8a8a8a] dark_v2:text-muted-foreground">
+          총 <span className="text-[#1a1a1a] dark_v2:text-foreground">{count}</span>건
         </p>
         <button
           type="button"
           onClick={onClearAll}
           disabled={count === 0}
-          className="px-1 text-[10px] leading-none text-[#8a8a8a] hover:text-[#1a1a1a] disabled:pointer-events-none disabled:opacity-40"
+          className="px-1 text-[10px] leading-none text-[#8a8a8a] dark_v2:text-muted-foreground hover:text-[#1a1a1a] dark_v2:hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
         >
           모두 지우기
         </button>
@@ -518,8 +536,8 @@ function PastInboxToggle({ on, onToggle }: { on: boolean; onToggle: () => void }
       className={cn(
         'inline-flex h-7 shrink-0 cursor-pointer items-center justify-center rounded-[2px] border px-[6px] text-[10px] font-medium leading-none',
         on
-          ? 'border-[#0f91b2] bg-[rgba(199,233,242,0.62)] font-medium text-[#0f91b2]'
-          : 'border-[#e3e3e3] text-[#0f91b2] hover:bg-muted/40'
+          ? 'border-[#0f91b2] bg-[rgba(199,233,242,0.62)] dark_v2:bg-primary/20 font-medium text-[#0f91b2] dark_v2:text-[#5CC8E0]'
+          : 'border-[#e3e3e3] dark_v2:border-border text-[#0f91b2] dark_v2:text-[#5CC8E0] hover:bg-muted/40'
       )}
     >
       지난 알림
@@ -545,19 +563,19 @@ function InboxGroupHeader({
   return (
     <button
       type="button"
-      className="flex w-full items-center justify-between border-b border-[#e3e3e3] bg-white px-[10px] py-1 text-left hover:bg-[#fafafa]"
+      className="flex w-full items-center justify-between border-b border-[#e3e3e3] dark_v2:border-border bg-white dark_v2:bg-card px-[10px] py-1 text-left hover:bg-[#fafafa] dark_v2:hover:bg-secondary"
       onClick={onToggle}
       aria-expanded={expanded}
     >
-      <p className="min-w-0 flex-1 truncate text-[12px] text-[#696969]">
+      <p className="min-w-0 flex-1 truncate text-[12px] text-[#696969] dark_v2:text-muted-foreground">
         {prefix}
         <span className={cn('font-medium', accentClass)}>{accent}</span>
         이 <span className={cn('font-medium tabular-nums', accentClass)}>{count}</span>건 있습니다
       </p>
       {expanded ? (
-        <ChevronUp className="h-3.5 w-3.5 shrink-0 text-[#8a8a8a]" />
+        <ChevronUp className="h-3.5 w-3.5 shrink-0 text-[#8a8a8a] dark_v2:text-muted-foreground" />
       ) : (
-        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#8a8a8a]" />
+        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#8a8a8a] dark_v2:text-muted-foreground" />
       )}
     </button>
   )
@@ -575,28 +593,28 @@ function InboxItemRow({
   onDelete?: () => void
 }) {
   return (
-    <div className="flex h-[30px] items-center justify-between border-b border-[#e7e7e7] bg-[#fafafa] px-[10px] py-1.5">
+    <div className="flex h-[30px] items-center justify-between border-b border-[#e7e7e7] dark_v2:border-border bg-[#fafafa] dark_v2:bg-secondary px-[10px] py-1.5">
       <button
         type="button"
         className="flex min-w-0 flex-1 items-center gap-[5px] text-left"
         onClick={onOpen}
         title={`${title} | ${kind}`}
       >
-        <span className="truncate text-[10px] text-[#8a8a8a]">{title}</span>
-        <span className="h-[9px] w-px shrink-0 bg-[#e3e3e3]" aria-hidden />
-        <span className="shrink-0 text-[10px] text-[#8a8a8a]">{kind}</span>
+        <span className="truncate text-[10px] text-[#8a8a8a] dark_v2:text-muted-foreground">{title}</span>
+        <span className="h-[9px] w-px shrink-0 bg-[#e3e3e3] dark_v2:bg-border" aria-hidden />
+        <span className="shrink-0 text-[10px] text-[#8a8a8a] dark_v2:text-muted-foreground">{kind}</span>
       </button>
       {onDelete ? (
         <button
           type="button"
-          className="shrink-0 p-0.5 text-[#8a8a8a] hover:text-black"
+          className="shrink-0 p-0.5 text-[#8a8a8a] dark_v2:text-muted-foreground hover:text-black dark_v2:hover:text-foreground"
           onClick={onDelete}
           aria-label="삭제"
         >
           <Trash2 className="h-3.5 w-3.5" />
         </button>
       ) : (
-        <span className="shrink-0 p-0.5 text-[#d0d0d0]" aria-hidden>
+        <span className="shrink-0 p-0.5 text-[#d0d0d0] dark_v2:text-muted-foreground/40" aria-hidden>
           <Trash2 className="h-3.5 w-3.5" />
         </span>
       )}
@@ -706,7 +724,7 @@ function InlineInbox({
       prefix: '무인비행장치 촬영 신청서 ',
       accent: '승인요청',
       count: shootingList.length,
-      accentClass: 'text-[#0f91b2]',
+      accentClass: 'text-[#0f91b2] dark_v2:text-[#5CC8E0]',
       rows: shootingList.map((row) => ({
         id: row.id,
         title: row.purpose || '촬영 신청서',
@@ -724,7 +742,7 @@ function InlineInbox({
       prefix: '처리 대기 중인 ',
       accent: '승인요청',
       count: extraApproveRows.length,
-      accentClass: 'text-[#0f91b2]',
+      accentClass: 'text-[#0f91b2] dark_v2:text-[#5CC8E0]',
       rows: extraApproveRows.map((row) => ({
         id: row.id,
         title: row.title,
@@ -734,30 +752,34 @@ function InlineInbox({
     })
   }
 
-  groups.push({
-    key: 'geom',
-    prefix: '위치가 없는 사진·동영상 ',
-    accent: '알림',
-    count: geomList.length,
-    accentClass: 'text-[#c70036]',
-    rows: geomList.map((item) => {
-      const lab = notifRowLabel(item)
-      return {
-        id: item.id,
-        title: lab.title,
-        kind: lab.kind,
-        onOpen: () => openNotif(item),
-        onDelete: () => onDismissNotif(item),
-      }
-    }),
-  })
+  // 사진·동영상 위치없음 — UAV 계열이 켜진 프로젝트에서만 (water_us 등 미포함 시 숨김)
+  if (shootingEnabled) {
+    groups.push({
+      key: 'geom',
+      prefix: '위치가 없는 사진·동영상 ',
+      accent: '알림',
+      count: geomList.length,
+      accentClass: 'text-[#c70036] dark_v2:text-[#ff8a93]',
+      rows: geomList.map((item) => {
+        const lab = notifRowLabel(item)
+        return {
+          id: item.id,
+          title: lab.title,
+          kind: lab.kind,
+          onOpen: () => openNotif(item),
+          onDelete: () => onDismissNotif(item),
+        }
+      }),
+    })
+  }
 
   const extraBiz: { key: string; list: ProtoNotifItem[]; prefix: string; accent: string }[] = [
     { key: 'alert', list: alertList, prefix: '처리 대기 중인 ', accent: '경보' },
     { key: 'expiry', list: expiryList, prefix: '처리 대기 중인 ', accent: '점용 만료임박' },
     { key: 'fee', list: feeList, prefix: '처리 대기 중인 ', accent: '점사용료 미납임박' },
     { key: 'cons', list: consList, prefix: '처리 대기 중인 ', accent: '공사알림' },
-    { key: 'dataReq', list: dataReqList, prefix: '처리 대기 중인 ', accent: '데이터요청' },
+    // 요청자 결과(승인/반려) — 대기 건은 «승인요청»에만 둠
+    { key: 'dataReq', list: dataReqList, prefix: '처리 완료된 ', accent: '데이터요청' },
   ]
   for (const g of extraBiz) {
     if (g.list.length === 0) continue
@@ -766,7 +788,7 @@ function InlineInbox({
       prefix: g.prefix,
       accent: g.accent,
       count: g.list.length,
-      accentClass: 'text-[#0f91b2]',
+      accentClass: 'text-[#0f91b2] dark_v2:text-[#5CC8E0]',
       rows: g.list.map((item) => {
         const lab = notifRowLabel(item)
         return {
@@ -798,7 +820,7 @@ function InlineInbox({
         pastOn={showPast}
         onTogglePast={onTogglePast}
       />
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden border-b border-[#e3e3e3] bg-[#fafafa] scrollbar-thin">
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden border-b border-[#e3e3e3] dark_v2:border-border bg-[#fafafa] dark_v2:bg-secondary scrollbar-thin">
         {groups.map((group) => {
           const expanded = (openKeys[group.key] ?? false) && group.rows.length > 0
           return (
@@ -832,8 +854,8 @@ function InlineInbox({
 
 function PanelHeader({ onClose }: { onClose: () => void }) {
   return (
-    <div className={cn('flex shrink-0 items-center justify-between gap-2 bg-white px-2.5 py-2', DIVIDER)}>
-      <span className="text-[12px] font-semibold text-[#1a1a1a]">내 정보</span>
+    <div className={cn('flex shrink-0 items-center justify-between gap-2 bg-white dark_v2:bg-card px-2.5 py-2', DIVIDER)}>
+      <span className="text-[12px] font-semibold text-[#1a1a1a] dark_v2:text-foreground">내 정보</span>
       <button
         type="button"
         className={cn(
@@ -873,23 +895,22 @@ function ProfileSection({
         </div>
         <div className="flex min-w-0 flex-col gap-2">
           <div className="flex items-center gap-1.5">
-            <p className="truncate text-xs font-medium text-[#1a1a1a]">
+            <p className="truncate text-xs font-medium text-[#1a1a1a] dark_v2:text-foreground">
               {loading ? '불러오는 중…' : profile.name}
             </p>
             {profile.dept ? (
               <span
-                className="inline-flex shrink-0 items-center justify-center rounded-[2px] px-1.5 py-1 text-[10px] font-medium leading-none"
-                style={{ backgroundColor: 'rgba(199,233,242,0.62)', color: ACCENT }}
+                className="inline-flex shrink-0 items-center justify-center rounded-[2px] bg-[rgba(199,233,242,0.62)] px-1.5 py-1 text-[10px] font-medium leading-none text-[#0f91b2] dark_v2:bg-primary/20 dark_v2:text-[#5CC8E0]"
               >
                 {profile.dept}
               </span>
             ) : null}
           </div>
-          <p className="flex min-w-0 items-center gap-1 text-[8px] text-[#b3b3b3]">
-            <Phone className="h-2.5 w-2.5 shrink-0 text-[#8a8a8a]" />
+          <p className="flex min-w-0 items-center gap-1 text-[8px] text-[#b3b3b3] dark_v2:text-muted-foreground/70">
+            <Phone className="h-2.5 w-2.5 shrink-0 text-[#8a8a8a] dark_v2:text-muted-foreground" />
             <span className="tabular-nums">{loading ? '…' : phone}</span>
-            <span className="mx-0.5 h-1.5 w-px bg-[#e3e3e3]" aria-hidden />
-            <Mail className="h-2.5 w-2.5 shrink-0 text-[#8a8a8a]" />
+            <span className="mx-0.5 h-1.5 w-px bg-[#e3e3e3] dark_v2:bg-border" aria-hidden />
+            <Mail className="h-2.5 w-2.5 shrink-0 text-[#8a8a8a] dark_v2:text-muted-foreground" />
             <span className="truncate">{loading ? '…' : email}</span>
           </p>
         </div>
@@ -897,7 +918,7 @@ function ProfileSection({
       <button
         type="button"
         onClick={onLogout}
-        className="inline-flex shrink-0 items-center gap-1 rounded-[2px] border border-[#e3e3e3] px-1.5 py-1 text-[10px] text-[#b3b3b3] hover:bg-muted/40"
+        className="inline-flex shrink-0 items-center gap-1 rounded-[2px] border border-[#e3e3e3] dark_v2:border-border px-1.5 py-1 text-[10px] text-[#b3b3b3] dark_v2:text-muted-foreground/70 hover:bg-muted/40"
       >
         <LogOut className="h-2.5 w-2.5" />
         로그아웃
@@ -986,14 +1007,14 @@ export function ImportantNotifSidebarBubble({
     >
       <div
         className={cn(
-          'pointer-events-auto relative inline-flex max-w-full items-center gap-1.5 border border-rose-200/80 bg-rose-100/95 px-3 py-2 text-rose-800 shadow-lg backdrop-blur-sm',
+          'pointer-events-auto relative inline-flex max-w-full items-center gap-1.5 border border-rose-200/80 bg-rose-100/95 px-3 py-2 text-rose-800 shadow-lg backdrop-blur-sm dark_v2:border-[#e63946]/40 dark_v2:bg-[#2a1a22]/95 dark_v2:text-rose-200',
           BUBBLE_ROUND,
           TEXT_BODY
         )}
       >
         <span
           className={cn(
-            'absolute -left-1.5 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rotate-45 border-b border-l border-rose-200/80 bg-rose-100/95',
+            'absolute -left-1.5 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rotate-45 border-b border-l border-rose-200/80 bg-rose-100/95 dark_v2:border-[#e63946]/40 dark_v2:bg-[#2a1a22]/95',
             BUBBLE_ROUND
           )}
           aria-hidden
@@ -1010,7 +1031,7 @@ export function ImportantNotifSidebarBubble({
         </button>
         <button
           type="button"
-          className={cn('shrink-0 p-0.5 text-rose-600/80 hover:bg-rose-200/70 hover:text-rose-800', BUBBLE_ROUND)}
+          className={cn('shrink-0 p-0.5 text-rose-600/80 hover:bg-rose-200/70 hover:text-rose-800 dark_v2:text-rose-300/80 dark_v2:hover:bg-[#e63946]/20 dark_v2:hover:text-rose-100', BUBBLE_ROUND)}
           onClick={() => setDismissed(true)}
           aria-label="닫기"
         >

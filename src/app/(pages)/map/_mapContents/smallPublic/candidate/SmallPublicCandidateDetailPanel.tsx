@@ -1,11 +1,18 @@
 'use client'
 
-import { useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, Paperclip, Pencil, Plus, Trash2 } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
+import { ChevronDown, ChevronRight, History, Paperclip, Pencil, Plus, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { MapSideDetailScroll } from '../../../_mapComponents/MapSideDetailScroll'
 import { LayerRowPanelButton } from '../../../_mapComponents/layerRowEdit/LayerRowPanelButton'
-import { smallPublicBtnPrimary } from '../smallPublicConfig'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/app/shadcnComponents/ui/dialog'
+import { WtlFacilityDataHistoryTab } from '../../wtlAdmin/facility/WtlFacilityDataHistoryTab'
+import { spfTypeTableByType } from '@/lib/smallPublicTypeTables'
+import { smallPublicBtnGhost, smallPublicBtnPrimary } from '../smallPublicConfig'
 import type {
   SmallPublicCandidateEval,
   SmallPublicFacility,
@@ -15,7 +22,7 @@ import type {
 import { smallPublicInspectionFiles } from '../smallPublicMock'
 import { SmallPublicInspectionPeekModal } from './SmallPublicInspectionPeekModal'
 import { deleteSmallPublicFile, uploadSmallPublicFiles } from '../smallPublicAttachmentApi'
-import { smallPublicActions, useSmallPublicStore } from '../smallPublicStore'
+import { smallPublicActions } from '../smallPublicStore'
 import {
   SmallPublicAttrTable,
   SmallPublicCandidateResultBadge,
@@ -31,7 +38,7 @@ import {
 } from '../smallPublicUi'
 import type { SmallPublicModalOverlay } from '../inspection/SmallPublicInspectionModal'
 
-type Tab = 'candidate' | 'safety' | 'annex' | 'files'
+type Tab = 'candidate' | 'safety' | 'files'
 
 type Props = SmallPublicModalOverlay & {
   facility: SmallPublicFacility
@@ -39,9 +46,9 @@ type Props = SmallPublicModalOverlay & {
   candidateEvals: SmallPublicCandidateEval[]
   /** defineLayer show_detail — 등급 필드는 제외(점검만) */
   defineDetailFields?: Array<{ define_field_name?: string; define_field_kor_name?: string }>
+  /** SHP·화면 변경이력 조회용 키(ogc_fid·시설명|연도 등) */
+  historyLogKeys?: string[]
   /** 부속시설물 목록에서 지도 강조 중인 id */
-  annexLocateId?: string | null
-  onLocateAnnex?: (f: SmallPublicFacility) => void
   onAddCandidateEval: () => void
   onEditCandidateEval: (ev: SmallPublicCandidateEval) => void
   onEdit: () => void
@@ -217,96 +224,12 @@ function InspectionYearList({
   )
 }
 
-function AnnexTab({
-  facility,
-  locateId,
-  onLocate,
-}: {
-  facility: SmallPublicFacility
-  locateId?: string | null
-  onLocate?: (f: SmallPublicFacility) => void
-}) {
-  const { relatedByFacilityId, facilities } = useSmallPublicStore()
-  const related = (relatedByFacilityId[facility.id] ?? [])
-    .map((r) => facilities.find((f) => f.id === r.id) ?? r)
-    .sort((a, b) => {
-      const t = a.type.localeCompare(b.type, 'ko')
-      return t !== 0 ? t : a.name.localeCompare(b.name, 'ko')
-    })
-  const relationLabel = facility.type === '세천' ? '부속' : '상위'
-  const emptyHint =
-    facility.type === '세천'
-      ? '연결된 소교량·낙차공이 없습니다.'
-      : facility.type === '소교량' || facility.type === '낙차공'
-        ? '연결된 세천이 없습니다.'
-        : '부속시설물이 없습니다.'
-
-  if (related.length === 0) {
-    return (
-      <div className="rounded border border-dashed border-border py-6 text-center text-[11px] text-muted-foreground">
-        {emptyHint}
-      </div>
-    )
-  }
-
-  return (
-    <div className="overflow-hidden rounded-[5px] border border-border">
-      <table className="w-full table-fixed border-collapse text-left text-[11px] leading-snug">
-        <colgroup>
-          <col />
-          <col className="w-[4.5rem]" />
-          <col className="w-[5rem]" />
-          <col className="w-[3.5rem]" />
-        </colgroup>
-        <thead className="bg-muted">
-          <tr className="[&>th]:border-b [&>th]:border-border [&>th]:px-1.5 [&>th]:py-1 [&>th]:font-normal [&>th]:text-muted-foreground">
-            <th>시설명</th>
-            <th>유형</th>
-            <th>위치</th>
-            <th className="text-center">관계</th>
-          </tr>
-        </thead>
-        <tbody>
-          {related.map((c) => {
-            const active = locateId === c.id
-            const canLocate = Boolean(c.coords && onLocate)
-            return (
-              <tr
-                key={c.id}
-                className={cn(
-                  'border-b border-border last:border-b-0',
-                  canLocate && 'cursor-pointer hover:bg-muted/60',
-                  active && smallPublicSelectedRowClass
-                )}
-                title={canLocate ? '지도에서 위치 보기' : c.coords ? undefined : '좌표 없음'}
-                onClick={() => {
-                  if (canLocate) onLocate?.(c)
-                }}
-              >
-                <td className="truncate px-1.5 py-1 text-foreground/80" title={c.name}>
-                  {c.name}
-                </td>
-                <td className="px-1.5 py-1 text-foreground/80">{c.type}</td>
-                <td className="truncate px-1.5 py-1 text-foreground/80" title={`${c.emd} ${c.ri}`}>
-                  {c.emd} {c.ri}
-                </td>
-                <td className="px-1.5 py-1 text-center text-foreground/80">{relationLabel}</td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
-    </div>
-  )
-}
-
 export function SmallPublicCandidateDetailPanel({
   facility: f,
   inspections,
   candidateEvals,
   defineDetailFields,
-  annexLocateId = null,
-  onLocateAnnex,
+  historyLogKeys,
   overlayLeftPx,
   overlayWidthPx,
   onAddCandidateEval,
@@ -321,6 +244,7 @@ export function SmallPublicCandidateDetailPanel({
   const [selectedFileId, setSelectedFileId] = useState<string | null>(null)
   const [selectedInspId, setSelectedInspId] = useState<string | null>(null)
   const [viewInspId, setViewInspId] = useState<string | null>(null)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const planInputRef = useRef<HTMLInputElement>(null)
   const preview = useSmallPublicFilePreview()
   const latest = inspections[0] ?? null
@@ -332,9 +256,77 @@ export function SmallPublicCandidateDetailPanel({
   const inspFiles = smallPublicInspectionFiles(selectedInsp)
   const inspPreviewFile = selectedInsp?.file ?? inspFiles[0] ?? null
 
+  const typeTable = spfTypeTableByType(f.type)?.table ?? 'spf_creek'
+  const historyRow = useMemo(() => {
+    const cons = String(f.mngNo ?? '').trim()
+    const ogcMatch = String(f.id ?? '').match(/:(\d+)$/)
+    const ogcFid = ogcMatch ? Number(ogcMatch[1]) : null
+    return {
+      id: f.id,
+      tableName: typeTable,
+      fieldsTable: typeTable,
+      ogcFid: Number.isFinite(ogcFid) ? ogcFid : null,
+      record: {
+        cons_code: cons && !cons.startsWith('excl:') ? cons : '',
+        ogc_fid: Number.isFinite(ogcFid) ? ogcFid : '',
+        sisul_name: f.name,
+      },
+    }
+  }, [f.id, f.mngNo, f.name, typeTable])
+  const historyFields = useMemo(
+    () => [
+      {
+        define_field_name: 'cons_code',
+        define_field_kor_name: '관리번호',
+        define_field_is_key: true,
+      },
+      ...(defineDetailFields ?? []).map((d) => ({
+        define_field_name: d.define_field_name,
+        define_field_kor_name: d.define_field_kor_name,
+      })),
+    ],
+    [defineDetailFields]
+  )
+  const historyExtraKeys = useMemo(() => {
+    const keys = new Set<string>()
+    for (const k of historyLogKeys ?? []) {
+      const s = String(k ?? '').trim()
+      if (s) keys.add(s)
+    }
+    const name = String(f.name ?? '').trim()
+    for (const i of inspections) {
+      const y = String(i.date ?? '').trim().slice(0, 4)
+      if (name && /^\d{4}$/.test(y)) keys.add(`${name}|${y}`)
+      /** insp-layer-{table}-{ogc_fid} — SHP data_log 키 */
+      const m = String(i.id ?? '').match(/^insp-layer-.+-(\d+)$/)
+      if (m?.[1]) keys.add(m[1])
+    }
+    return [...keys]
+  }, [f.name, inspections, historyLogKeys])
+
+  const isExcluded = f.candidate === '제외'
+
+  /** 삭제 대신 제외 — 데이터는 남기고 구분만 «제외»로 바꾼다(변경이력에 직전 값 보관) */
   const remove = () => {
-    if (!window.confirm(`«${f.name}»을 삭제할까요? 점검·후보지 평가 이력도 함께 지워집니다.`)) return
+    if (
+      !window.confirm(
+        `«${f.name}»을 제외할까요? 데이터는 지우지 않고 구분만 «제외»로 바꾸며, 나중에 제외 해제로 이전 구분을 복원할 수 있습니다.`
+      )
+    )
+      return
     void smallPublicActions.deleteFacility(f.id).then((res) => {
+      if (!res.success) {
+        window.alert(res.error)
+        return
+      }
+      onDeleted()
+    })
+  }
+
+  /** 제외 해제 — 변경이력의 직전 구분 값으로 복원 (없으면 «일반») */
+  const restore = () => {
+    if (!window.confirm(`«${f.name}»의 제외를 해제할까요? 변경이력의 직전 구분으로 복원됩니다.`)) return
+    void smallPublicActions.restoreFacility(f.id).then((res) => {
       if (!res.success) {
         window.alert(res.error)
         return
@@ -346,7 +338,6 @@ export function SmallPublicCandidateDetailPanel({
   const tabs: { id: Tab; label: string }[] = [
     { id: 'candidate', label: '후보지 평가' },
     { id: 'safety', label: '안전점검' },
-    { id: 'annex', label: '부속시설물' },
     { id: 'files', label: '첨부파일' },
   ]
 
@@ -557,6 +548,11 @@ export function SmallPublicCandidateDetailPanel({
                   <SmallPublicInlineFilePreview
                     file={selectedFile}
                     emptyText="목록에서 첨부를 선택하면 아래에 미리보기가 나타납니다."
+                    onOpenFull={
+                      selectedFile
+                        ? (page) => preview.open(selectedFile, otherFiles, { page })
+                        : undefined
+                    }
                   />
                 </div>
                 <input
@@ -577,14 +573,38 @@ export function SmallPublicCandidateDetailPanel({
               </>
             )}
           </div>
-        ) : (
-          <MapSideDetailScroll className="min-h-0 flex-1 overflow-auto px-3 py-2 text-xs">
-            <AnnexTab facility={f} locateId={annexLocateId} onLocate={onLocateAnnex} />
-          </MapSideDetailScroll>
-        )}
+        ) : null}
       </div>
 
-      <SmallPublicCrudBar onEdit={onEdit} onDelete={remove} />
+      <SmallPublicCrudBar
+        onEdit={onEdit}
+        onDelete={isExcluded ? restore : remove}
+        deleteLabel={isExcluded ? '제외 해제' : '제외'}
+        leading={
+          <button type="button" className={smallPublicBtnGhost} onClick={() => setHistoryOpen(true)}>
+            <History className="h-3 w-3" />
+            변경이력
+          </button>
+        }
+      />
+      <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
+        <DialogContent className="flex max-h-[90vh] w-[min(800px,96vw)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(800px,96vw)]">
+          <DialogHeader className="shrink-0 border-b border-border px-4 py-3">
+            <DialogTitle className="text-sm font-semibold">변경이력 · {f.name}</DialogTitle>
+          </DialogHeader>
+          <div className="h-[min(380px,55vh)] min-h-0 shrink-0 overflow-hidden px-2 py-2">
+            {historyOpen ? (
+              <WtlFacilityDataHistoryTab
+                row={historyRow}
+                fields={historyFields}
+                serEng="smallPublic"
+                extraKeyValues={historyExtraKeys}
+                flatRows
+              />
+            ) : null}
+          </div>
+        </DialogContent>
+      </Dialog>
       {viewInsp ? (
         <SmallPublicInspectionPeekModal
           facility={f}

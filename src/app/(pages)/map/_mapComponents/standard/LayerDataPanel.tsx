@@ -69,6 +69,7 @@ import { MAP_AUTO_NAV_MAX_ZOOM } from '../config/mapDefaults';
 import { scheduleFitMapToExtent3857 } from '../config/mapAutoNavigation';
 import { isFmsFacilityLayerTable } from '@/lib/fmsLinkage/fmsBinding';
 import { getAllRoadLedgerFacilityLayerIds } from '../../_mapContents/road/roadLedger/roadLedgerDocLayerMap';
+import { RoadInfraExcelDownload } from '../../_mapContents/road/roadInfra/RoadInfraExcelDownload';
 import {
   formatRoadLedgerFacilityCellValue,
   getRoadLedgerFacilityColumnKeys,
@@ -172,10 +173,13 @@ function InfoSection({
   editing = false,
   editValues,
   onFieldChange,
+  emphasizeEditable = false,
 }: {
   title: string;
   fields: InfoField[];
   defaultOpen?: boolean;
+  /** 수정 모드에서 편집 가능한 칸을 배경색·진한 테두리로 강조 (나의지도) */
+  emphasizeEditable?: boolean;
   editing?: boolean;
   editValues?: Record<string, string>;
   onFieldChange?: (fieldKey: string, value: string) => void;
@@ -214,10 +218,23 @@ function InfoSection({
                 >
                   <span className="block min-w-0 truncate">{field.label}</span>
                 </dt>
-                <dd className="flex h-full min-w-0 items-center bg-background px-2 text-[11px] leading-none text-slate-900 dark:text-foreground">
+                <dd
+                  className={cn(
+                    'flex h-full min-w-0 items-center text-[11px] leading-none text-slate-900 dark:text-foreground',
+                    emphasizeEditable && editing && !field.readOnly
+                      ? // 칸 전체가 입력 영역: 평소 연한 배경, 포커스되면 칸 전체에 테두리·흰 배경
+                        'bg-background ring-2 ring-inset ring-primary/30 transition-shadow focus-within:ring-[3px] focus-within:ring-primary'
+                      : 'bg-background px-2'
+                  )}
+                >
                   {editing && !field.readOnly ? (
                     <input
-                      className="h-6 w-full min-w-0 rounded border border-border bg-background px-1.5 text-[11px] outline-none focus:border-primary focus:ring-1 focus:ring-primary/25"
+                      className={cn(
+                        'min-w-0 text-[11px] outline-none',
+                        emphasizeEditable
+                          ? 'h-full w-full cursor-text border-0 bg-transparent px-2 text-slate-950 dark:text-white'
+                          : 'h-6 w-full rounded border border-border bg-background px-1.5 focus:border-primary focus:ring-1 focus:ring-primary/25'
+                      )}
                       value={editValues?.[field.fieldKey] ?? ''}
                       onChange={(e) => onFieldChange?.(field.fieldKey, e.target.value)}
                     />
@@ -350,6 +367,10 @@ type LayerDataPanelProps = {
   initialDataKey?: string;
   /** true: 도로대장 시설 목록과 동일한 컬럼·표시(코드표 기반). 시설관리에서 연 경우에만 켬 */
   useRoadLedgerFacilityListColumns?: boolean;
+  /** 패널 맨 아래 추가 액션 영역 (예: 나의지도 SHP 받기) */
+  panelFooterExtra?: React.ReactNode;
+  /** 기본정보 수정 모드에서 편집 가능한 칸을 배경색으로 강조 (나의지도) */
+  emphasizeEditableFields?: boolean;
 };
 
 type IdentifyHistoryEntry =
@@ -449,6 +470,8 @@ export function LayerDataPanel({
   onDataTableChange,
   initialDataKey,
   useRoadLedgerFacilityListColumns = false,
+  panelFooterExtra,
+  emphasizeEditableFields = false,
 }: LayerDataPanelProps) {
   const mapContext = useMapContext();
   const canWriteDataQuery = useSerWriteAccess('dataQuery');
@@ -2363,6 +2386,22 @@ export function LayerDataPanel({
             <span className="text-[11px] text-muted-foreground">{activeLayer.tableName}</span>
           )}
         </div>
+        {useRoadLedgerFacilityListColumns && !isIdentifyMode && (
+          <RoadInfraExcelDownload
+            layerName={activeLayer.name}
+            tableName={activeLayer.tableName}
+            source={{
+              physicalTableName: activeLayer.physicalTableName,
+              schema: activeLayer.schema,
+              rowFilterSql: activeLayer.rowFilterSql,
+              spatialWkt: spatialFilterWkt,
+            }}
+            fields={detailFields}
+            codesByField={codesByField}
+            total={total}
+            disabled={loading || total === 0 || detailFields.length === 0}
+          />
+        )}
         {(hasDetail || isIdentifyMode) && (
           <button
             type="button"
@@ -2646,6 +2685,7 @@ export function LayerDataPanel({
                   title="기본정보"
                   fields={basicInfoFields}
                   defaultOpen={true}
+                  emphasizeEditable={emphasizeEditableFields}
                   editing={editingBasic}
                   editValues={basicDraft}
                   onFieldChange={(fieldKey, value) =>
@@ -2969,6 +3009,7 @@ export function LayerDataPanel({
                     </>
                   ) : (
                     <>
+                      {panelFooterExtra}
                       {!dataQueryReadOnly && (
                       <button
                         type="button"
@@ -3089,6 +3130,12 @@ export function LayerDataPanel({
               </div>
             )}
           </div>
+        </div>
+      )}
+      {/* 상세 하단(기본정보 행)이 열려 있으면 그 행 안에 표시하므로 별도 행은 상세가 없을 때만 */}
+      {panelFooterExtra != null && !(hasDetail && selectedRow) && (
+        <div className="shrink-0 border-t border-border bg-muted/30 px-3 py-2">
+          <div className="flex items-center justify-end gap-1.5">{panelFooterExtra}</div>
         </div>
       )}
     </div>
