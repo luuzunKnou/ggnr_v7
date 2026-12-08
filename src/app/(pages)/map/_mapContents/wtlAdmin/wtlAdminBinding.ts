@@ -14,6 +14,8 @@ export const WTL_ADMIN_EMPTY_SER_ENGS = [
   'swlConstructionLedger',
   'swlFacility',
   'swlDrainage',
+  'swlPlantOps',
+  'swlDrainageWork',
   'swlEquipment',
   'swlSpatialAnalysis',
   'swlConsPermit',
@@ -84,6 +86,14 @@ const BINDINGS: Record<WtlAdminEmptySerEng, WtlAdminEmptyBinding> = {
   swlDrainage: {
     serEng: 'swlDrainage',
     title: '배수설비',
+  },
+  swlPlantOps: {
+    serEng: 'swlPlantOps',
+    title: '처리시설 운영',
+  },
+  swlDrainageWork: {
+    serEng: 'swlDrainageWork',
+    title: '배수설비 업무',
   },
   swlEquipment: {
     serEng: 'swlEquipment',

@@ -1223,12 +1223,28 @@ const HANDBOOK: SwlSection = {
   ],
 }
 
+/** 처리장·펌프장 목록은 상수 시설관리 화면(처리시설 메뉴)이 맡고, 운영 화면만 남김 */
+const PLANT_OPS: SwlSection = {
+  serEng: 'swlPlantOps',
+  label: '처리시설 운영',
+  screens: FACILITY.screens.filter((s) => s.label !== '하수처리장' && s.label !== '펌프장'),
+}
+
+/** 배수설비 대장 목록은 상수 시설관리 화면(배수설비 메뉴)이 맡고, 신고·준공·폐쇄·점검 업무만 남김 */
+const DRAINAGE_WORK: SwlSection = {
+  serEng: 'swlDrainageWork',
+  label: '배수설비 업무',
+  screens: DRAINAGE.screens.filter((s) => s.label !== '배수설비 대장'),
+}
+
+/** 관망조회(NETWORK)는 상수 관망조회 화면을 하수 레이어로 쓴다 */
+void NETWORK
+
 export const SWL_SECTIONS: SwlSection[] = [
-  NETWORK,
-  FACILITY,
+  PLANT_OPS,
   EQUIPMENT,
   CONS_PERMIT,
-  DRAINAGE,
+  DRAINAGE_WORK,
   MAINTENANCE,
   SPATIAL,
   COMPLAINT,

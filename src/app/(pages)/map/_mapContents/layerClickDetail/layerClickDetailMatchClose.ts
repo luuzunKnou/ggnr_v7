@@ -50,6 +50,7 @@ export function clearLayerClickDetailMatchCloseDirectNames(
 
 export const LAYER_CLICK_DETAIL_CLOSE_ON_MATCH_OPENED = [
   'wtlNetworkMap',
+  'swlNetworkMap',
   'wtlFacility',
   'wtlEquipment',
 ] as const
@@ -80,8 +81,9 @@ function addName(out: Set<string>, raw: string | null | undefined) {
   if (n) out.add(n)
 }
 
-function collectNetworkOwnedNames(out: Set<string>) {
+function collectNetworkOwnedNames(out: Set<string>, domain: 'wtl' | 'swl' = 'wtl') {
   for (const key of WTL_NET_LAYER_KEYS) {
+    if (key.startsWith('swl_') !== (domain === 'swl')) continue
     addName(out, key)
     const def = getWtlNetLayerDef(key)
     if (def) {
@@ -125,6 +127,7 @@ export function collectLayerClickDetailMatchCloseOwnedNames(
   )
   const out = new Set<string>()
   if (opened.has('wtlNetworkMap')) collectNetworkOwnedNames(out)
+  if (opened.has('swlNetworkMap')) collectNetworkOwnedNames(out, 'swl')
   if (opened.has('wtlFacility')) addDirectSlotNames(out, 'wtlFacility')
   if (opened.has('wtlEquipment')) addDirectSlotNames(out, 'wtlEquipment')
   return out

@@ -135,7 +135,7 @@ const FACILITY_LAYER_SKIP = new Set<string>([
   ...WTL_NET_ZONE_LAYER_KEYS,
 ])
 const FACILITY_LAYER_KEYS = WTL_NET_LAYER_DEFS.filter(
-  (d) => d.table && !FACILITY_LAYER_SKIP.has(d.key)
+  (d) => d.table && !FACILITY_LAYER_SKIP.has(d.key) && !d.key.startsWith('swl_')
 ).map((d) => d.key)
 
 function facilityStyleCode(row: WtlNetworkRow): string | null {
