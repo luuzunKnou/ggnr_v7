@@ -167,7 +167,7 @@ export function OdorActionPointsLayer({
       }
       sync()
 
-      clickKey = map.on('singleclick', (evt: MapBrowserEvent<PointerEvent>) => {
+      clickKey = map.on('singleclick', ((evt: MapBrowserEvent<PointerEvent>) => {
         const hit = map.forEachFeatureAtPixel(evt.pixel, (f, lyr) =>
           lyr === layer ? f : undefined
         )
@@ -177,15 +177,15 @@ export function OdorActionPointsLayer({
         }
         const id = String(hit.get('complaintId') ?? '').trim()
         onSelectRef.current?.(id || null)
-      })
-      moveKey = map.on('pointermove', (evt: MapBrowserEvent<PointerEvent>) => {
+      }) as never)
+      moveKey = map.on('pointermove', ((evt: MapBrowserEvent<PointerEvent>) => {
         const target = map.getTargetElement()
         if (!target || evt.dragging) return
         const hit = map.forEachFeatureAtPixel(evt.pixel, (f, lyr) =>
           lyr === layer ? f : undefined
         )
         target.style.cursor = hit ? 'pointer' : ''
-      })
+      }) as never)
 
       /** items/focus 변경 시 재동기화용 */
       ;(layer as unknown as { __odorActionSync?: () => void }).__odorActionSync = sync
