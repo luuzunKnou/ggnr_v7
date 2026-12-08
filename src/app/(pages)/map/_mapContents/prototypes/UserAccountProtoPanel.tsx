@@ -53,8 +53,7 @@ const USER_ACCOUNT_PANEL_HEIGHT = 'h-[570px]'
 const PANEL_ROUND = 'rounded-sm'
 const BUBBLE_ROUND = 'rounded-[2px]'
 const TEXT_BODY = 'text-xs'
-const ACCENT = '#0f91b2'
-const DIVIDER = 'border-b border-[#e7e7e7] dark_v2:border-border'
+const DIVIDER = 'border-b border-border'
 
 /** 더보기 — 즐겨찾기·검색·시스템별 기능 */
 export const SHOW_USER_ACCOUNT_MORE_TAB = true
@@ -422,7 +421,7 @@ export function UserAccountProtoPanel({
       <div
         ref={panelRef}
         className={cn(
-          'fixed bottom-[7px] z-[90] flex w-[340px] flex-col overflow-hidden border border-[#e7e7e7] dark_v2:border-border bg-white dark_v2:bg-card shadow-2xl',
+          'fixed bottom-[7px] z-[90] flex w-[340px] flex-col overflow-hidden border border-border bg-card shadow-2xl',
           USER_ACCOUNT_PANEL_HEIGHT,
           PANEL_SHELL_ROUND,
           panelClassName ?? 'left-[72px]'
@@ -507,16 +506,16 @@ function InboxSummaryBar({
   onTogglePast: () => void
 }) {
   return (
-    <div className="flex h-10 shrink-0 items-center justify-end gap-[10px] border-b border-[#e7e7e7] dark_v2:border-border bg-white dark_v2:bg-card px-[10px]">
+    <div className="flex h-10 shrink-0 items-center justify-end gap-[10px] border-b border-border bg-card px-[10px]">
       <div className="flex min-w-0 flex-1 items-center justify-between">
-        <p className="text-[10px] leading-none text-[#8a8a8a] dark_v2:text-muted-foreground">
-          총 <span className="text-[#1a1a1a] dark_v2:text-foreground">{count}</span>건
+        <p className="text-[10px] leading-none text-muted-foreground">
+          총 <span className="text-foreground">{count}</span>건
         </p>
         <button
           type="button"
           onClick={onClearAll}
           disabled={count === 0}
-          className="px-1 text-[10px] leading-none text-[#8a8a8a] dark_v2:text-muted-foreground hover:text-[#1a1a1a] dark_v2:hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+          className="px-1 text-[10px] leading-none text-muted-foreground hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
         >
           모두 지우기
         </button>
@@ -536,8 +535,8 @@ function PastInboxToggle({ on, onToggle }: { on: boolean; onToggle: () => void }
       className={cn(
         'inline-flex h-7 shrink-0 cursor-pointer items-center justify-center rounded-[2px] border px-[6px] text-[10px] font-medium leading-none',
         on
-          ? 'border-[#0f91b2] bg-[rgba(199,233,242,0.62)] dark_v2:bg-primary/20 font-medium text-[#0f91b2] dark_v2:text-[#5CC8E0]'
-          : 'border-[#e3e3e3] dark_v2:border-border text-[#0f91b2] dark_v2:text-[#5CC8E0] hover:bg-muted/40'
+          ? 'border-primary bg-primary/15 font-medium text-primary'
+          : 'border-border text-primary hover:bg-muted/40'
       )}
     >
       지난 알림
@@ -563,19 +562,19 @@ function InboxGroupHeader({
   return (
     <button
       type="button"
-      className="flex w-full items-center justify-between border-b border-[#e3e3e3] dark_v2:border-border bg-white dark_v2:bg-card px-[10px] py-1 text-left hover:bg-[#fafafa] dark_v2:hover:bg-secondary"
+      className="flex w-full items-center justify-between border-b border-border bg-card px-[10px] py-1 text-left hover:bg-muted/50"
       onClick={onToggle}
       aria-expanded={expanded}
     >
-      <p className="min-w-0 flex-1 truncate text-[12px] text-[#696969] dark_v2:text-muted-foreground">
+      <p className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground">
         {prefix}
         <span className={cn('font-medium', accentClass)}>{accent}</span>
         이 <span className={cn('font-medium tabular-nums', accentClass)}>{count}</span>건 있습니다
       </p>
       {expanded ? (
-        <ChevronUp className="h-3.5 w-3.5 shrink-0 text-[#8a8a8a] dark_v2:text-muted-foreground" />
+        <ChevronUp className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
       ) : (
-        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#8a8a8a] dark_v2:text-muted-foreground" />
+        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
       )}
     </button>
   )
@@ -593,28 +592,28 @@ function InboxItemRow({
   onDelete?: () => void
 }) {
   return (
-    <div className="flex h-[30px] items-center justify-between border-b border-[#e7e7e7] dark_v2:border-border bg-[#fafafa] dark_v2:bg-secondary px-[10px] py-1.5">
+    <div className="flex h-[30px] items-center justify-between border-b border-border bg-muted px-[10px] py-1.5">
       <button
         type="button"
         className="flex min-w-0 flex-1 items-center gap-[5px] text-left"
         onClick={onOpen}
         title={`${title} | ${kind}`}
       >
-        <span className="truncate text-[10px] text-[#8a8a8a] dark_v2:text-muted-foreground">{title}</span>
-        <span className="h-[9px] w-px shrink-0 bg-[#e3e3e3] dark_v2:bg-border" aria-hidden />
-        <span className="shrink-0 text-[10px] text-[#8a8a8a] dark_v2:text-muted-foreground">{kind}</span>
+        <span className="truncate text-[10px] text-muted-foreground">{title}</span>
+        <span className="h-[9px] w-px shrink-0 bg-border" aria-hidden />
+        <span className="shrink-0 text-[10px] text-muted-foreground">{kind}</span>
       </button>
       {onDelete ? (
         <button
           type="button"
-          className="shrink-0 p-0.5 text-[#8a8a8a] dark_v2:text-muted-foreground hover:text-black dark_v2:hover:text-foreground"
+          className="shrink-0 p-0.5 text-muted-foreground hover:text-foreground"
           onClick={onDelete}
           aria-label="삭제"
         >
           <Trash2 className="h-3.5 w-3.5" />
         </button>
       ) : (
-        <span className="shrink-0 p-0.5 text-[#d0d0d0] dark_v2:text-muted-foreground/40" aria-hidden>
+        <span className="shrink-0 p-0.5 text-muted-foreground/40" aria-hidden>
           <Trash2 className="h-3.5 w-3.5" />
         </span>
       )}
@@ -724,7 +723,7 @@ function InlineInbox({
       prefix: '무인비행장치 촬영 신청서 ',
       accent: '승인요청',
       count: shootingList.length,
-      accentClass: 'text-[#0f91b2] dark_v2:text-[#5CC8E0]',
+      accentClass: 'text-primary',
       rows: shootingList.map((row) => ({
         id: row.id,
         title: row.purpose || '촬영 신청서',
@@ -742,7 +741,7 @@ function InlineInbox({
       prefix: '처리 대기 중인 ',
       accent: '승인요청',
       count: extraApproveRows.length,
-      accentClass: 'text-[#0f91b2] dark_v2:text-[#5CC8E0]',
+      accentClass: 'text-primary',
       rows: extraApproveRows.map((row) => ({
         id: row.id,
         title: row.title,
@@ -759,7 +758,7 @@ function InlineInbox({
       prefix: '위치가 없는 사진·동영상 ',
       accent: '알림',
       count: geomList.length,
-      accentClass: 'text-[#c70036] dark_v2:text-[#ff8a93]',
+      accentClass: 'text-destructive',
       rows: geomList.map((item) => {
         const lab = notifRowLabel(item)
         return {
@@ -788,7 +787,7 @@ function InlineInbox({
       prefix: g.prefix,
       accent: g.accent,
       count: g.list.length,
-      accentClass: 'text-[#0f91b2] dark_v2:text-[#5CC8E0]',
+      accentClass: 'text-primary',
       rows: g.list.map((item) => {
         const lab = notifRowLabel(item)
         return {
@@ -820,7 +819,7 @@ function InlineInbox({
         pastOn={showPast}
         onTogglePast={onTogglePast}
       />
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden border-b border-[#e3e3e3] dark_v2:border-border bg-[#fafafa] dark_v2:bg-secondary scrollbar-thin">
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden border-b border-border bg-muted scrollbar-thin">
         {groups.map((group) => {
           const expanded = (openKeys[group.key] ?? false) && group.rows.length > 0
           return (
@@ -854,8 +853,8 @@ function InlineInbox({
 
 function PanelHeader({ onClose }: { onClose: () => void }) {
   return (
-    <div className={cn('flex shrink-0 items-center justify-between gap-2 bg-white dark_v2:bg-card px-2.5 py-2', DIVIDER)}>
-      <span className="text-[12px] font-semibold text-[#1a1a1a] dark_v2:text-foreground">내 정보</span>
+    <div className={cn('flex shrink-0 items-center justify-between gap-2 bg-card px-2.5 py-2', DIVIDER)}>
+      <span className="text-[12px] font-semibold text-foreground">내 정보</span>
       <button
         type="button"
         className={cn(
@@ -887,30 +886,27 @@ function ProfileSection({
     <div className={cn('flex shrink-0 items-start justify-between px-2.5 py-2', DIVIDER)}>
       <div className="flex min-w-0 items-center gap-1.5">
         <div
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[4px] text-white"
-          style={{ backgroundColor: ACCENT }}
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[4px] bg-primary text-primary-foreground"
           aria-hidden
         >
           <User className="h-6 w-6" strokeWidth={1.8} />
         </div>
         <div className="flex min-w-0 flex-col gap-2">
           <div className="flex items-center gap-1.5">
-            <p className="truncate text-xs font-medium text-[#1a1a1a] dark_v2:text-foreground">
+            <p className="truncate text-xs font-medium text-foreground">
               {loading ? '불러오는 중…' : profile.name}
             </p>
             {profile.dept ? (
-              <span
-                className="inline-flex shrink-0 items-center justify-center rounded-[2px] bg-[rgba(199,233,242,0.62)] px-1.5 py-1 text-[10px] font-medium leading-none text-[#0f91b2] dark_v2:bg-primary/20 dark_v2:text-[#5CC8E0]"
-              >
+              <span className="inline-flex shrink-0 items-center justify-center rounded-[2px] bg-primary/15 px-1.5 py-1 text-[10px] font-medium leading-none text-primary">
                 {profile.dept}
               </span>
             ) : null}
           </div>
-          <p className="flex min-w-0 items-center gap-1 text-[8px] text-[#b3b3b3] dark_v2:text-muted-foreground/70">
-            <Phone className="h-2.5 w-2.5 shrink-0 text-[#8a8a8a] dark_v2:text-muted-foreground" />
+          <p className="flex min-w-0 items-center gap-1 text-[8px] text-muted-foreground">
+            <Phone className="h-2.5 w-2.5 shrink-0 text-muted-foreground" />
             <span className="tabular-nums">{loading ? '…' : phone}</span>
-            <span className="mx-0.5 h-1.5 w-px bg-[#e3e3e3] dark_v2:bg-border" aria-hidden />
-            <Mail className="h-2.5 w-2.5 shrink-0 text-[#8a8a8a] dark_v2:text-muted-foreground" />
+            <span className="mx-0.5 h-1.5 w-px bg-border" aria-hidden />
+            <Mail className="h-2.5 w-2.5 shrink-0 text-muted-foreground" />
             <span className="truncate">{loading ? '…' : email}</span>
           </p>
         </div>
@@ -918,7 +914,7 @@ function ProfileSection({
       <button
         type="button"
         onClick={onLogout}
-        className="inline-flex shrink-0 items-center gap-1 rounded-[2px] border border-[#e3e3e3] dark_v2:border-border px-1.5 py-1 text-[10px] text-[#b3b3b3] dark_v2:text-muted-foreground/70 hover:bg-muted/40"
+        className="inline-flex shrink-0 items-center gap-1 rounded-[2px] border border-border px-1.5 py-1 text-[10px] text-muted-foreground hover:bg-muted/40"
       >
         <LogOut className="h-2.5 w-2.5" />
         로그아웃
@@ -1007,14 +1003,14 @@ export function ImportantNotifSidebarBubble({
     >
       <div
         className={cn(
-          'pointer-events-auto relative inline-flex max-w-full items-center gap-1.5 border border-rose-200/80 bg-rose-100/95 px-3 py-2 text-rose-800 shadow-lg backdrop-blur-sm dark_v2:border-[#e63946]/40 dark_v2:bg-[#2a1a22]/95 dark_v2:text-rose-200',
+          'pointer-events-auto relative inline-flex max-w-full items-center gap-1.5 border border-destructive/30 bg-destructive/15 px-3 py-2 text-destructive shadow-lg backdrop-blur-sm',
           BUBBLE_ROUND,
           TEXT_BODY
         )}
       >
         <span
           className={cn(
-            'absolute -left-1.5 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rotate-45 border-b border-l border-rose-200/80 bg-rose-100/95 dark_v2:border-[#e63946]/40 dark_v2:bg-[#2a1a22]/95',
+            'absolute -left-1.5 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rotate-45 border-b border-l border-destructive/30 bg-destructive/15',
             BUBBLE_ROUND
           )}
           aria-hidden
@@ -1031,7 +1027,7 @@ export function ImportantNotifSidebarBubble({
         </button>
         <button
           type="button"
-          className={cn('shrink-0 p-0.5 text-rose-600/80 hover:bg-rose-200/70 hover:text-rose-800 dark_v2:text-rose-300/80 dark_v2:hover:bg-[#e63946]/20 dark_v2:hover:text-rose-100', BUBBLE_ROUND)}
+          className={cn('shrink-0 p-0.5 text-destructive/80 hover:bg-destructive/20 hover:text-destructive', BUBBLE_ROUND)}
           onClick={() => setDismissed(true)}
           aria-label="닫기"
         >
@@ -1062,13 +1058,13 @@ export function ImportantNotifBannerProto({
   if (!show || !unreadImportant) return null
 
   return (
-    <div className="fixed left-1/2 top-3 z-[100] flex min-w-[420px] max-w-[min(560px,calc(100vw-48px))] -translate-x-1/2 items-center gap-3 rounded-full border border-rose-200/80 bg-rose-100/95 px-6 py-2.5 text-sm text-rose-800 shadow-md backdrop-blur-sm">
+    <div className="fixed left-1/2 top-3 z-[100] flex min-w-[420px] max-w-[min(560px,calc(100vw-48px))] -translate-x-1/2 items-center gap-3 rounded-full border border-destructive/30 bg-destructive/15 px-6 py-2.5 text-sm text-destructive shadow-md backdrop-blur-sm">
       <button type="button" className="min-w-0 flex-1 text-left font-medium" onClick={onOpenNotif}>
         읽지 않은 알림이 있습니다
       </button>
       <button
         type="button"
-        className="shrink-0 rounded-full p-0.5 text-rose-600/80 hover:bg-rose-200/70 hover:text-rose-800"
+        className="shrink-0 rounded-full p-0.5 text-destructive/80 hover:bg-destructive/20 hover:text-destructive"
         onClick={() => setShow(false)}
         aria-label="닫기"
       >
