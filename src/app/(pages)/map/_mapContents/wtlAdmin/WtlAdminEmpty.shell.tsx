@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { X } from 'lucide-react'
 import { MapSideListPanel } from '../../_mapComponents/MapSideListPanel'
+import { WtlAiAgentShell } from './aiAgent/WtlAiAgentShell'
 import { WtlConstructionLedgerShell } from './constructionLedger/WtlConstructionLedgerShell'
 import { WtlEquipmentShell } from './equipment/WtlEquipmentShell'
 import { WtlHistoryShell } from './equipment/WtlHistoryShell'
@@ -27,6 +28,15 @@ type Props = {
 }
 
 export function WtlAdminEmptyShell(props: Props) {
+  if (props.serEng === 'wtlAiAgent') {
+    return (
+      <WtlAiAgentShell
+        leftOffsetPx={props.leftOffsetPx}
+        onTotalWidthChange={props.onTotalWidthChange}
+        onClose={props.onClose}
+      />
+    )
+  }
   if (props.serEng === 'wtlMeterLocation') {
     return (
       <WtlMeterLocationShell

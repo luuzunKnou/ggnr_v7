@@ -14,6 +14,11 @@ import {
   shouldHideServiceFileDataFileName,
 } from '@/lib/serviceFileData';
 import { GGNR_BASE_STRUCTURE, GGNR_DATA_PATHS } from '@/lib/ggnrDataPaths';
+import {
+  parseGgnrDataSource,
+  resolve3dTilesDataDir,
+  type GgnrDataSource,
+} from '@/lib/ggnrDataSource';
 import { resolveGgnrDataDir, resolveGgnrDataUncRoot, turbopackOpaquePath } from '@/lib/turbopackFsPath';
 
 // 사업명 폴더 없이 데이터 루트가 곧 베이스. 환경변수 GGNR_DATA_DIR로 덮을 수 있음.
@@ -770,18 +775,17 @@ export async function deleteFileDataPath(params: {
   }
 }
 
-/**
- * 3dtiles_pnts/<데이터셋>/tileset.json 이 있는 데이터셋 폴더명만 반환.
- */
-export async function list3DTilesetDirs(): Promise<{ directories: string[] }> {
-  await ensureBaseStructure();
-  const base = getBaseDir();
-  const dir = path.join(base, TILES_PNTS_ROOT_REL);
+async function listTilesetDirsUnder(
+  rootRel: string,
+  dataSource: GgnrDataSource
+): Promise<{ directories: string[]; dataSource: GgnrDataSource; baseDir: string }> {
+  const base = resolve3dTilesDataDir(dataSource);
+  const dir = path.join(base, rootRel);
   try {
     const stat = await fs.stat(dir);
-    if (!stat.isDirectory()) return { directories: [] };
+    if (!stat.isDirectory()) return { directories: [], dataSource, baseDir: base };
   } catch {
-    return { directories: [] };
+    return { directories: [], dataSource, baseDir: base };
   }
   const entries = await fs.readdir(dir, { withFileTypes: true });
   const directories: string[] = [];
@@ -792,40 +796,33 @@ export async function list3DTilesetDirs(): Promise<{ directories: string[] }> {
       const st = await fs.stat(tilesetPath);
       if (st.isFile()) directories.push(e.name);
     } catch {
-      // tileset.json 없음 → 목록에서 제외
+      /* tileset.json 없음 → 목록에서 제외 */
     }
   }
   directories.sort((a, b) => a.localeCompare(b));
-  return { directories };
+  return { directories, dataSource, baseDir: base };
+}
+
+/**
+ * 3dtiles_pnts/<데이터셋>/tileset.json 이 있는 데이터셋 폴더명만 반환.
+ * params.dataSource: local(항상 D:) | nas(항상 UNC)
+ */
+export async function list3DTilesetDirs(
+  params?: { dataSource?: unknown }
+): Promise<{ directories: string[]; dataSource: GgnrDataSource; baseDir: string }> {
+  const dataSource = parseGgnrDataSource(params?.dataSource);
+  return listTilesetDirsUnder(TILES_PNTS_ROOT_REL, dataSource);
 }
 
 /**
  * 3dtiles_b3dm/<데이터셋>/tileset.json 이 있는 데이터셋 폴더명만 반환.
+ * params.dataSource: local(항상 D:) | nas(항상 UNC)
  */
-export async function list3DB3dmTilesetDirs(): Promise<{ directories: string[] }> {
-  await ensureBaseStructure();
-  const base = getBaseDir();
-  const dir = path.join(base, TILES_B3DM_ROOT_REL);
-  try {
-    const stat = await fs.stat(dir);
-    if (!stat.isDirectory()) return { directories: [] };
-  } catch {
-    return { directories: [] };
-  }
-  const entries = await fs.readdir(dir, { withFileTypes: true });
-  const directories: string[] = [];
-  for (const e of entries) {
-    if (!e.isDirectory()) continue;
-    const tilesetPath = path.join(dir, e.name, 'tileset.json');
-    try {
-      const st = await fs.stat(tilesetPath);
-      if (st.isFile()) directories.push(e.name);
-    } catch {
-      /* tileset.json 없음 */
-    }
-  }
-  directories.sort((a, b) => a.localeCompare(b));
-  return { directories };
+export async function list3DB3dmTilesetDirs(
+  params?: { dataSource?: unknown }
+): Promise<{ directories: string[]; dataSource: GgnrDataSource; baseDir: string }> {
+  const dataSource = parseGgnrDataSource(params?.dataSource);
+  return listTilesetDirsUnder(TILES_B3DM_ROOT_REL, dataSource);
 }
 
 /** 업로드·변환 이력 한 건 */

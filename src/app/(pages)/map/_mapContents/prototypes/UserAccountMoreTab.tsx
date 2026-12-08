@@ -9,6 +9,7 @@ import { getBasePath, withBasePath, withBasePathNav } from '@/lib/basePath'
 import { getOpenedKeyForSerEng } from '@/lib/mapServiceOpened'
 import { scrubMapSearchParamsOnSystemSwitch } from '@/lib/mapSystemSwitch'
 import { openShapeEditorMapWindow } from '@/lib/shapeEditorWindow'
+import { openIntegratedEditorMapWindow } from '@/lib/integratedEditorWindow'
 
 type Props = {
   onClosePanel: () => void
@@ -428,6 +429,11 @@ export function UserAccountMoreTab({
     if (eng === 'shapeEditor') {
       onClosePanel()
       openShapeEditorMapWindow(sysKey || homeSysByEng.get(eng) || systemKey || null)
+      return
+    }
+    if (eng === 'integratedEditor') {
+      onClosePanel()
+      openIntegratedEditorMapWindow(sysKey || homeSysByEng.get(eng) || systemKey || null)
       return
     }
     const current = new URLSearchParams(Array.from(searchParams.entries()))

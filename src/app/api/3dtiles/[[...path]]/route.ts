@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { isGgnrDataSource, resolve3dTilesDataDir, type GgnrDataSource } from '@/lib/ggnrDataSource';
 import { GGNR_DATA_PATHS } from '@/lib/ggnrDataPaths';
-import { resolveGgnrDataDir } from '@/lib/turbopackFsPath';
 
-function getTilesRoot(): string {
-  return path.join(resolveGgnrDataDir(), GGNR_DATA_PATHS.dtilesPnts);
+function getTilesRoot(source: GgnrDataSource): string {
+  return path.join(resolve3dTilesDataDir(source), GGNR_DATA_PATHS.dtilesPnts);
 }
 
 function getContentType(filename: string): string {
@@ -102,18 +102,31 @@ export async function GET(
   context: { params: Promise<{ path?: string[] }> }
 ) {
   const { path: pathSegments } = await context.params;
-  
+
   if (!pathSegments || pathSegments.length < 2) {
-    return NextResponse.json({ error: 'Path required: /데이터셋/…파일' }, { status: 400 });
+    return NextResponse.json(
+      { error: 'Path required: /local|nas/데이터셋/…파일 (또는 /데이터셋/…)' },
+      { status: 400 }
+    );
   }
 
-  const dataset = pathSegments[0];
+  let source: GgnrDataSource = 'local';
+  let rest = pathSegments;
+  if (isGgnrDataSource(pathSegments[0])) {
+    source = pathSegments[0];
+    rest = pathSegments.slice(1);
+  }
+  if (rest.length < 2) {
+    return NextResponse.json({ error: 'Path required: /local|nas/데이터셋/…파일' }, { status: 400 });
+  }
+
+  const dataset = rest[0];
   if (!dataset || dataset.includes('..')) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
-  const pntsDir = path.join(getTilesRoot(), dataset);
-  const resolved = path.normalize(path.join(pntsDir, ...pathSegments.slice(1)));
+  const pntsDir = path.join(getTilesRoot(source), dataset);
+  const resolved = path.normalize(path.join(pntsDir, ...rest.slice(1)));
 
   if (!resolved.startsWith(pntsDir)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });

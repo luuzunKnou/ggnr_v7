@@ -66,6 +66,8 @@ import * as cadastralControlPointService from './cadastralControlPointService';
 import * as mapAnalyseService from './mapAnalyseService';
 import * as elevationService from './elevationService';
 import * as floodRiskService from './floodRiskService';
+import * as floodSimService from './floodSimService';
+import * as terrainDemService from './terrainDemService';
 import * as landLinkageService from './landLinkageService';
 import * as seumService from './seumService';
 /** API `service: 'seumPermitService'` 호환 — seumService와 동일 모듈 */
@@ -172,6 +174,8 @@ export {
   mapAnalyseService,
   elevationService,
   floodRiskService,
+  floodSimService,
+  terrainDemService,
   landLinkageService,
   seumService,
   seumPermitService,

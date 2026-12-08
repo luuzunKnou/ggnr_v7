@@ -27,6 +27,8 @@ export const GGNR_DATA_PATHS = {
   dtilesB3dm: '3dtiles_b3dm',
   /** OBJ 원본 */
   dtilesObj: '3dtiles_obj',
+  /** 드론 DEM 지형 (dem.tif → Cesium heightmap) */
+  terrain: 'terrain',
   /** 3D 지도용 GeoTIFF (2D 패널 GeoTIFF 레이어) */
   dtilesTiff: '3dtiles_tiff',
   /** PDF → JPG 변환 (작업명/PDF 입력, 작업명/파일명/JPG 출력) */
@@ -66,6 +68,7 @@ export const GGNR_BASE_STRUCTURE = [
   GGNR_DATA_PATHS.dtilesPnts,
   GGNR_DATA_PATHS.dtilesB3dm,
   GGNR_DATA_PATHS.dtilesObj,
+  GGNR_DATA_PATHS.terrain,
   GGNR_DATA_PATHS.dtilesTiff,
   GGNR_DATA_PATHS.pdfToJpg,
   GGNR_DATA_PATHS.shpToDxf,

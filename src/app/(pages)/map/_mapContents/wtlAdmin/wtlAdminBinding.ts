@@ -1,6 +1,7 @@
 /** 상수행정 업무 메뉴 — 빈 화면용 키·제목 */
 
 export const WTL_ADMIN_EMPTY_SER_ENGS = [
+  'wtlAiAgent',
   'wtlNetworkMap',
   'wtlConstructionLedger',
   'wtlFacility',
@@ -21,6 +22,10 @@ export type WtlAdminEmptyBinding = {
 }
 
 const BINDINGS: Record<WtlAdminEmptySerEng, WtlAdminEmptyBinding> = {
+  wtlAiAgent: {
+    serEng: 'wtlAiAgent',
+    title: 'AI Agent',
+  },
   wtlNetworkMap: {
     serEng: 'wtlNetworkMap',
     title: '관망조회',

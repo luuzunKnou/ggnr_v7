@@ -36,6 +36,123 @@ export type WorksRegisterSubcontract = {
   date: string
   amount: string
   rate: string
+  /** 지급보증서 확보일 */
+  guaranteeDate: string
+  /** 통보일 */
+  noticeDate: string
+}
+
+/** 연관 용역(감리·폐기물·설계 등) */
+export type WorksRegisterRelatedContract = {
+  seq: number
+  kind: string
+  name: string
+  amount: string
+  contractDate: string
+  company: string
+  remark: string
+}
+
+/** 보상 필지 */
+export type WorksRegisterCompensation = {
+  seq: number
+  parcel: string
+  owner: string
+  area: string
+  amount: string
+  status: string
+  payDate: string
+  remark: string
+}
+
+/** 심의·심사 */
+export type WorksRegisterReview = {
+  seq: number
+  kind: string
+  title: string
+  date: string
+  result: string
+  remark: string
+}
+
+/** 부서협의·인허가 */
+export type WorksRegisterConsultation = {
+  seq: number
+  dept: string
+  subject: string
+  requestDate: string
+  status: string
+  replyDate: string
+  remark: string
+}
+
+/** 감독일지 */
+export type WorksRegisterSuperviseLog = {
+  seq: number
+  date: string
+  weather: string
+  content: string
+  supervisor: string
+  remark: string
+}
+
+/** 현장사진 */
+export type WorksRegisterSitePhoto = {
+  seq: number
+  date: string
+  place: string
+  fileName: string
+  remark: string
+}
+
+/** 공사중지·연장 */
+export type WorksRegisterSuspension = {
+  seq: number
+  kind: string
+  startDate: string
+  endDate: string
+  days: string
+  reason: string
+}
+
+/** 퇴직공제 신고 */
+export type WorksRegisterRetireReport = {
+  seq: number
+  yearMonth: string
+  workDays: string
+  reportDate: string
+  remark: string
+}
+
+/** 발주자료(상세설계) */
+export type WorksRegisterOrderMaterial = {
+  seq: number
+  kind: string
+  title: string
+  qty: string
+  unit: string
+  remark: string
+}
+
+/** 준공서류 */
+export type WorksRegisterCompletionDoc = {
+  seq: number
+  kind: string
+  title: string
+  date: string
+  fileName: string
+  remark: string
+}
+
+/** 하자 보수요청·이행 */
+export type WorksRegisterRepairRequest = {
+  seq: number
+  requestDate: string
+  content: string
+  dueDate: string
+  doneDate: string
+  status: string
+  remark: string
 }
 
 export type WorksRegisterContractInfo = {
@@ -57,6 +174,14 @@ export type WorksRegisterContractInfo = {
   contractDept: string
   superviseDept: string
   supervisor: string
+  /** 이호조 연계번호 */
+  eHojoNo: string
+  /** 나라장터 공고·계약번호 */
+  naraNo: string
+  /** 실시여부 */
+  performanceCheck: string
+  /** 감리결과 */
+  supervisionResult: string
 }
 
 export type WorksRegisterProjectDesign = {
@@ -69,6 +194,14 @@ export type WorksRegisterProjectDesign = {
   representative: string
   summary: string
   remark: string
+  /** 타당성 검토 결과 */
+  feasibility: string
+  /** 개략 보상비 */
+  compensationEstimate: string
+  /** 개략 공사비 */
+  roughCost: string
+  /** 중복·인접 사업 분석 */
+  overlapAnalysis: string
 }
 
 /** 상세설계 도서(도면·내역 등) 한 행 */
@@ -144,6 +277,25 @@ export type WorksRegisterWarranty = {
   remark: string
 }
 
+/** 법정 업무 적용 판정·기한 기준일 */
+export type WorksRegisterLegalInfo = {
+  /** 종합 | 전문 | 기타 */
+  workKind: string
+  /** 1종 | 2종 | 3종 | 해당없음 */
+  facilityClass: string
+  /** 지하 굴착 깊이(m) */
+  excavationDepth: string
+  /** 건설폐기물 위탁처리량(톤) */
+  wasteTon: string
+  /** 예 | 아니오 */
+  privateLand: string
+  /** 기공승낙 예 | 아니오 */
+  workConsent: string
+  landApprovalDate: string
+  completionNoticeDate: string
+  claimDate: string
+}
+
 export type WorksRegisterRecord = {
   id: string
   office: string
@@ -151,6 +303,9 @@ export type WorksRegisterRecord = {
   contractAmount: number
   contractDate: string
   companyName: string
+  legal: WorksRegisterLegalInfo
+  /** 법정 업무 완료 체크 (업무 id → 완료) */
+  checklistDone: Record<string, boolean>
   projectDesign: WorksRegisterProjectDesign
   detailDesign: WorksRegisterDetailDesign
   scope: WorksRegisterScope | null
@@ -161,6 +316,17 @@ export type WorksRegisterRecord = {
   designChanges: WorksRegisterDesignChange[]
   jointContracts: WorksRegisterJoint[]
   subcontracts: WorksRegisterSubcontract[]
+  relatedContracts: WorksRegisterRelatedContract[]
+  compensations: WorksRegisterCompensation[]
+  reviews: WorksRegisterReview[]
+  consultations: WorksRegisterConsultation[]
+  superviseLogs: WorksRegisterSuperviseLog[]
+  sitePhotos: WorksRegisterSitePhoto[]
+  suspensions: WorksRegisterSuspension[]
+  retireReports: WorksRegisterRetireReport[]
+  orderMaterials: WorksRegisterOrderMaterial[]
+  completionDocs: WorksRegisterCompletionDoc[]
+  repairRequests: WorksRegisterRepairRequest[]
   warranty: WorksRegisterWarranty
 }
 
@@ -189,6 +355,10 @@ function emptyProjectDesign(projectName = ''): WorksRegisterProjectDesign {
     representative: '',
     summary: '',
     remark: '',
+    feasibility: '',
+    compensationEstimate: '',
+    roughCost: '',
+    overlapAnalysis: '',
   }
 }
 
@@ -206,6 +376,20 @@ function emptyDetailDesign(): WorksRegisterDetailDesign {
     summary: '',
     remark: '',
     documents: [],
+  }
+}
+
+export function emptyLegalInfo(): WorksRegisterLegalInfo {
+  return {
+    workKind: '',
+    facilityClass: '',
+    excavationDepth: '',
+    wasteTon: '',
+    privateLand: '',
+    workConsent: '',
+    landApprovalDate: '',
+    completionNoticeDate: '',
+    claimDate: '',
   }
 }
 
@@ -234,6 +418,8 @@ function listOnly(params: {
     contractAmount: params.contractAmount,
     contractDate: params.contractDate,
     companyName: params.companyName,
+    legal: { ...emptyLegalInfo(), workKind: '종합', facilityClass: '해당없음', privateLand: '아니오' },
+    checklistDone: {},
     projectDesign: emptyProjectDesign(params.contractName),
     detailDesign: emptyDetailDesign(),
     scope: null,
@@ -256,6 +442,10 @@ function listOnly(params: {
       contractDept: '',
       superviseDept: '',
       supervisor: '',
+      eHojoNo: '',
+      naraNo: '',
+      performanceCheck: '',
+      supervisionResult: '',
     },
     payments: [],
     paymentTotal: amount,
@@ -263,6 +453,17 @@ function listOnly(params: {
     designChanges: [],
     jointContracts: [],
     subcontracts: [],
+    relatedContracts: [],
+    compensations: [],
+    reviews: [],
+    consultations: [],
+    superviseLogs: [],
+    sitePhotos: [],
+    suspensions: [],
+    retireReports: [],
+    orderMaterials: [],
+    completionDocs: [],
+    repairRequests: [],
     warranty: emptyWarranty(),
   }
 }
@@ -384,6 +585,10 @@ function withDemoStageProgress(rows: WorksRegisterRecord[]): WorksRegisterRecord
       designAmount: formatAmountComma(String(Math.round(r.contractAmount * 1.05))),
       designer: '설계사무소',
       endDate: '2020-02-28',
+      feasibility: '사업 필요성·경제성 검토 적정',
+      compensationEstimate: formatAmountComma(String(Math.round(r.contractAmount * 0.12))),
+      roughCost: formatAmountComma(String(Math.round(r.contractAmount * 0.95))),
+      overlapAnalysis: '인접 동일 구간 시행 사업 없음 · 굴착허가 일정 조율 필요',
     }
     const detailDone: WorksRegisterDetailDesign = {
       ...emptyDetailDesign(),
@@ -433,9 +638,138 @@ function withDemoStageProgress(rows: WorksRegisterRecord[]): WorksRegisterRecord
         ...r,
         projectDesign: designDone,
         detailDesign: detailDone,
-        contract: { ...r.contract, startDate: '2020-04-10', endDate: '2020-11-30' },
+        contract: {
+          ...r.contract,
+          startDate: '2020-04-10',
+          endDate: '2020-11-30',
+          eHojoNo: 'EH-2020-0412',
+          naraNo: 'NARA-2020-C-1188',
+          performanceCheck: '실시',
+          supervisionResult: '지적사항 시정 완료 · 품질시험 적정',
+        },
         payments: [
           { seq: 1, kind: '기성', date: '2020-08-01', amount: formatAmountComma('100000000'), remark: '' },
+        ],
+        orderMaterials: [
+          {
+            seq: 1,
+            kind: '내역',
+            title: '아스콘 포장',
+            qty: '1,200',
+            unit: '㎡',
+            remark: '적산 반영',
+          },
+          {
+            seq: 2,
+            kind: '도면',
+            title: '횡단면도',
+            qty: '12',
+            unit: '매',
+            remark: '',
+          },
+        ],
+        completionDocs: [
+          {
+            seq: 1,
+            kind: '준공도서',
+            title: '준공도면 일식',
+            date: '2020-11-25',
+            fileName: '준공도면.pdf',
+            remark: '',
+          },
+          {
+            seq: 2,
+            kind: '준공검사',
+            title: '준공검사조서',
+            date: '2020-11-28',
+            fileName: '검사조서.pdf',
+            remark: '',
+          },
+        ],
+        repairRequests: [
+          {
+            seq: 1,
+            requestDate: '2021-06-10',
+            content: '시점부 포장 균열 보수',
+            dueDate: '2021-07-10',
+            doneDate: '2021-07-05',
+            status: '이행완료',
+            remark: '',
+          },
+        ],
+        relatedContracts: [
+          {
+            seq: 1,
+            kind: '감리',
+            name: '시공감리 용역',
+            amount: formatAmountComma('28000000'),
+            contractDate: '2020-03-20',
+            company: '○○감리',
+            remark: '',
+          },
+        ],
+        compensations: [
+          {
+            seq: 1,
+            parcel: '서부리 123-1',
+            owner: '홍길동',
+            area: '120',
+            amount: formatAmountComma('45000000'),
+            status: '지급완료',
+            payDate: '2020-03-15',
+            remark: '',
+          },
+        ],
+        reviews: [
+          {
+            seq: 1,
+            kind: '원가심사',
+            title: '계약원가심사',
+            date: '2020-03-10',
+            result: '적정',
+            remark: '',
+          },
+        ],
+        consultations: [
+          {
+            seq: 1,
+            dept: '환경위생과',
+            subject: '공사 환경영향 협의',
+            requestDate: '2020-02-20',
+            status: '회신',
+            replyDate: '2020-03-01',
+            remark: '',
+          },
+        ],
+        superviseLogs: [
+          {
+            seq: 1,
+            date: '2020-05-12',
+            weather: '맑음',
+            content: '기초 터파기 확인',
+            supervisor: '김감독',
+            remark: '',
+          },
+        ],
+        sitePhotos: [
+          { seq: 1, date: '2020-05-12', place: '시점부', fileName: '현장_0512.jpg', remark: '' },
+        ],
+        suspensions: [],
+        retireReports: [
+          { seq: 1, yearMonth: '2020-05', workDays: '22', reportDate: '2020-06-10', remark: '' },
+        ],
+        subcontracts: [
+          {
+            seq: 1,
+            industry: '토공',
+            company: '○○토건',
+            representative: '이대표',
+            date: '2020-04-20',
+            amount: formatAmountComma('80000000'),
+            rate: '23.7',
+            guaranteeDate: '2020-04-25',
+            noticeDate: '2020-05-01',
+          },
         ],
         warranty: {
           period: '2년',
@@ -489,26 +823,95 @@ function withDemoStageProgress(rows: WorksRegisterRecord[]): WorksRegisterRecord
         contractAmount: 0,
         contractDate: '',
         companyName: '',
+        legal: { ...r.legal, privateLand: '예', workKind: '종합', facilityClass: '' },
       }
     }
-    return { ...r, projectDesign: designDone, detailDesign: detailDone }
+    if (i === 5 || i === 6) {
+      const contractDate = i === 5 ? '2026-09-24' : '2026-10-08'
+      return {
+        ...r,
+        projectDesign: designDone,
+        detailDesign: detailDone,
+        contractDate,
+        contract: { ...r.contract, contractDate },
+      }
+    }
+    if (i === 7) {
+      return {
+        ...r,
+        projectDesign: designDone,
+        detailDesign: detailDone,
+        contractDate: '2026-02-20',
+        contract: { ...r.contract, contractDate: '2026-02-20', startDate: '2026-03-02' },
+        legal: { ...r.legal, completionNoticeDate: '2026-10-01' },
+        payments: [
+          { seq: 1, kind: '기성', date: '2026-07-10', amount: formatAmountComma('20000000'), remark: '' },
+        ],
+      }
+    }
+    return {
+      ...r,
+      projectDesign: designDone,
+      detailDesign: detailDone,
+      contract: { ...r.contract, startDate: r.contractDate, endDate: r.contractDate.replace(/^2020/, '2021') },
+    }
   })
 }
+
+/** 예시 자료 — 사업별 법정 업무 완료 처리 범위 */
+export const WORKS_REGISTER_DEMO_CHECKLIST_THROUGH: Record<string, WorksRegisterStageId | null> = {
+  'wr-jungsam': 'warranty',
+  'wr-togu': 'completion',
+  'wr-gagok-slope': 'preStart',
+  'wr-gagok': 'preStart',
+  'wr-gumae': null,
+  'wr-jeo': 'contract',
+  'wr-daecheon': 'order',
+  'wr-byeongok-pave': 'construction',
+}
+
+export const WORKS_REGISTER_DEMO_CHECKLIST_DEFAULT: WorksRegisterStageId = 'completion'
 
 export function getInitialWorksRegisterRows(): WorksRegisterRecord[] {
   return withDemoStageProgress(INITIAL_ROWS).map((r) => ({
     ...r,
-    projectDesign: { ...r.projectDesign },
+    legal: { ...emptyLegalInfo(), ...r.legal },
+    checklistDone: { ...r.checklistDone },
+    projectDesign: {
+      ...emptyProjectDesign(),
+      ...r.projectDesign,
+    },
     detailDesign: {
       ...(r.detailDesign ?? emptyDetailDesign()),
       documents: (r.detailDesign?.documents ?? []).map((d) => ({ ...d })),
     },
     scope: r.scope ? { ...r.scope } : null,
-    contract: { ...r.contract },
+    contract: {
+      ...r.contract,
+      eHojoNo: r.contract.eHojoNo ?? '',
+      naraNo: r.contract.naraNo ?? '',
+      performanceCheck: r.contract.performanceCheck ?? '',
+      supervisionResult: r.contract.supervisionResult ?? '',
+    },
     payments: r.payments.map((p) => ({ ...p })),
     designChanges: r.designChanges.map((c) => ({ ...c })),
     jointContracts: r.jointContracts.map((j) => ({ ...j })),
-    subcontracts: r.subcontracts.map((s) => ({ ...s })),
+    subcontracts: (r.subcontracts ?? []).map((s) => ({
+      ...s,
+      guaranteeDate: s.guaranteeDate ?? '',
+      noticeDate: s.noticeDate ?? '',
+    })),
+    relatedContracts: (r.relatedContracts ?? []).map((x) => ({ ...x })),
+    compensations: (r.compensations ?? []).map((x) => ({ ...x })),
+    reviews: (r.reviews ?? []).map((x) => ({ ...x })),
+    consultations: (r.consultations ?? []).map((x) => ({ ...x })),
+    superviseLogs: (r.superviseLogs ?? []).map((x) => ({ ...x })),
+    sitePhotos: (r.sitePhotos ?? []).map((x) => ({ ...x })),
+    suspensions: (r.suspensions ?? []).map((x) => ({ ...x })),
+    retireReports: (r.retireReports ?? []).map((x) => ({ ...x })),
+    orderMaterials: (r.orderMaterials ?? []).map((x) => ({ ...x })),
+    completionDocs: (r.completionDocs ?? []).map((x) => ({ ...x })),
+    repairRequests: (r.repairRequests ?? []).map((x) => ({ ...x })),
     warranty: { ...(r.warranty ?? emptyWarranty()) },
   }))
 }
@@ -521,6 +924,8 @@ export function createEmptyWorksRegisterRecord(): WorksRegisterRecord {
     contractAmount: 0,
     contractDate: '',
     companyName: '',
+    legal: emptyLegalInfo(),
+    checklistDone: {},
     projectDesign: emptyProjectDesign(),
     detailDesign: emptyDetailDesign(),
     scope: null,
@@ -543,6 +948,10 @@ export function createEmptyWorksRegisterRecord(): WorksRegisterRecord {
       contractDept: '',
       superviseDept: '',
       supervisor: '',
+      eHojoNo: '',
+      naraNo: '',
+      performanceCheck: '',
+      supervisionResult: '',
     },
     payments: [],
     paymentTotal: '',
@@ -550,7 +959,18 @@ export function createEmptyWorksRegisterRecord(): WorksRegisterRecord {
     designChanges: [],
     jointContracts: [],
     subcontracts: [],
+    relatedContracts: [],
+    compensations: [],
+    reviews: [],
+    consultations: [],
+    superviseLogs: [],
+    sitePhotos: [],
+    suspensions: [],
+    retireReports: [],
     warranty: emptyWarranty(),
+    orderMaterials: [],
+    completionDocs: [],
+    repairRequests: [],
   }
 }
 
@@ -623,7 +1043,9 @@ export function nextWorksRegisterId(): string {
 export type WorksRegisterStageId =
   | 'projectDesign'
   | 'detailDesign'
+  | 'order'
   | 'contract'
+  | 'preStart'
   | 'construction'
   | 'completion'
   | 'warranty'
@@ -633,7 +1055,9 @@ export type WorksRegisterStageStatus = 'done' | 'active' | 'pending'
 export const WORKS_REGISTER_STAGE_ORDER: WorksRegisterStageId[] = [
   'projectDesign',
   'detailDesign',
+  'order',
   'contract',
+  'preStart',
   'construction',
   'completion',
   'warranty',
@@ -642,8 +1066,10 @@ export const WORKS_REGISTER_STAGE_ORDER: WorksRegisterStageId[] = [
 export const WORKS_REGISTER_STAGE_LABEL: Record<WorksRegisterStageId, string> = {
   projectDesign: '사업설계',
   detailDesign: '상세설계',
-  contract: '발주·계약',
-  construction: '착공·시공',
+  order: '발주',
+  contract: '계약',
+  preStart: '착공준비',
+  construction: '시공',
   completion: '준공',
   warranty: '하자보수',
 }
@@ -656,6 +1082,11 @@ export const WORKS_REGISTER_STATUS_LABEL: Record<WorksRegisterStageStatus, strin
 
 function hasText(...values: Array<string | undefined | null>): boolean {
   return values.some((v) => String(v ?? '').trim() !== '')
+}
+
+function hasChecklist(record: WorksRegisterRecord, stage: WorksRegisterStageId): boolean {
+  const prefix = `${stage}.`
+  return Object.entries(record.checklistDone ?? {}).some(([k, v]) => v && k.startsWith(prefix))
 }
 
 export function resolveWorksRegisterStageStatus(
@@ -696,37 +1127,50 @@ export function resolveWorksRegisterStageStatus(
       }
       return 'pending'
     }
+    case 'order': {
+      if (resolveWorksRegisterStageStatus(record, 'contract') === 'done') return 'done'
+      if (hasText(c.plannedAmount) && hasText(c.competition)) return 'done'
+      if (hasText(c.plannedAmount, c.competition, c.reason, c.contractDept) || hasChecklist(record, 'order')) {
+        return 'active'
+      }
+      return 'pending'
+    }
     case 'contract': {
       if (hasText(c.contractDate) && hasText(c.contractAmount, c.contractor)) return 'done'
       if (
-        hasText(
-          c.type,
-          c.plannedAmount,
-          c.firstContractAmount,
-          c.bidRate,
-          c.competition,
-          c.summary,
-          c.contractor
-        ) ||
+        hasText(c.firstContractAmount, c.bidRate, c.contractor) ||
         record.jointContracts.length > 0 ||
+        hasChecklist(record, 'contract')
+      ) {
+        return 'active'
+      }
+      return 'pending'
+    }
+    case 'preStart': {
+      if (hasText(c.startDate)) return 'done'
+      if (hasChecklist(record, 'preStart')) return 'active'
+      return 'pending'
+    }
+    case 'construction': {
+      if (hasText(c.startDate) && hasText(c.endDate)) return 'done'
+      if (
+        hasText(c.startDate) ||
+        record.payments.length > 0 ||
+        record.designChanges.length > 0 ||
         record.subcontracts.length > 0
       ) {
         return 'active'
       }
       return 'pending'
     }
-    case 'construction': {
-      if (hasText(c.startDate) && (record.payments.length > 0 || record.designChanges.length > 0)) {
-        return 'done'
-      }
-      if (hasText(c.startDate) || record.payments.length > 0 || record.designChanges.length > 0) {
-        return 'active'
-      }
-      return 'pending'
-    }
     case 'completion': {
       if (hasText(c.endDate)) return 'done'
-      if (hasText(record.paymentTotal, record.balance) && hasText(c.contractAmount)) return 'active'
+      if (
+        hasText(record.legal?.completionNoticeDate, record.legal?.claimDate) ||
+        hasChecklist(record, 'completion')
+      ) {
+        return 'active'
+      }
       return 'pending'
     }
     case 'warranty': {
