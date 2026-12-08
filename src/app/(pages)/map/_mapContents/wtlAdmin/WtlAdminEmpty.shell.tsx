@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { X } from 'lucide-react'
 import { MapSideListPanel } from '../../_mapComponents/MapSideListPanel'
 import { WtlConstructionLedgerShell } from './constructionLedger/WtlConstructionLedgerShell'
@@ -92,13 +92,10 @@ function WtlAdminEmptyBody({
   const [width, setWidth] = useState(WTL_ADMIN_EMPTY_DEFAULT_WIDTH)
   const { title } = getWtlAdminEmptyBinding(serEng)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onTotalWidthChange(width)
-  }, [width, onTotalWidthChange])
-
-  useEffect(() => {
     return () => onTotalWidthChange(0)
-  }, [onTotalWidthChange])
+  }, [width, onTotalWidthChange])
 
   return (
     <div className="pointer-events-auto shrink-0">
