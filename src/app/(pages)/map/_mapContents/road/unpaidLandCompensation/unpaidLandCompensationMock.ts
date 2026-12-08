@@ -25,7 +25,10 @@ export type UnpaidLandExpenseSet = {
 export type UnpaidLandParcel = {
   id: string;
   year: number;
+  /** 화면에 보이는 연번. 중간에 끼워 넣어도 기존 행 숫자는 바꾸지 않는다. */
   seq: number;
+  /** 목록에서 줄이 놓이는 자리. 없으면 연번 순. */
+  listOrder?: number;
   address: string;
   jibun: string;
   landCat: string;
@@ -736,6 +739,11 @@ export const UNPAID_LAND_OWNER_EXTRA_NOTES: Record<
   o17: { 국도: "소송" },
 };
 
+/** 같은 연도 안에서 줄이 놓이는 자리. 연번과 별도. */
+export function unpaidLandParcelOrder(parcel: Pick<UnpaidLandParcel, "seq" | "listOrder">): number {
+  return parcel.listOrder ?? parcel.seq;
+}
+
 export function unpaidLandExpenseSetTotal(set: UnpaidLandExpenseSet | null | undefined): number {
   if (!set) return 0;
   return set.items.reduce((s, it) => s + (Number.isFinite(it.amount) ? it.amount : 0), 0);
@@ -771,7 +779,7 @@ export function buildUnpaidLandListRows(
     .sort((a, b) =>
       a.parcel.year !== b.parcel.year
         ? a.parcel.year - b.parcel.year
-        : a.parcel.seq - b.parcel.seq
+        : unpaidLandParcelOrder(a.parcel) - unpaidLandParcelOrder(b.parcel)
     );
 }
 

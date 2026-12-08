@@ -24,6 +24,8 @@ export type FeatureUsagePivotRow = {
   serEng: string;
   serKor: string;
   total: number;
+  /** 기간 전체 사용자 수 (기능별, 중복 제거) */
+  userCount: number;
   counts: Record<string, number>;
 };
 
@@ -132,6 +134,8 @@ export async function listFeatureUsageStats(p: Params = {}): Promise<{
   pivotRows: FeatureUsagePivotRow[];
   rows: FeatureUsageRow[];
   totalCount: number;
+  /** 기간 전체 사용자 수 (기능 간 중복 제거) */
+  userCount: number;
   truncated: boolean;
   tableMissing: boolean;
 }> {
@@ -151,6 +155,7 @@ export async function listFeatureUsageStats(p: Params = {}): Promise<{
     pivotRows: [] as FeatureUsagePivotRow[],
     rows: zeroRows(),
     totalCount: 0,
+    userCount: 0,
     truncated: false,
     tableMissing,
   });
@@ -169,7 +174,15 @@ export async function listFeatureUsageStats(p: Params = {}): Promise<{
 
   let agg: { serEng: string; useCount: number; userCount: number; lastUsed: string | null }[];
   let pivotAgg: { serEng: string; label: string; count: number }[];
+  let userCount = 0;
   try {
+    const [userTotal] = await db
+      .select({
+        userCount: sql<number>`count(distinct ${featureUsageLog.fuUser})::int`,
+      })
+      .from(featureUsageLog)
+      .where(where);
+    userCount = Number(userTotal?.userCount ?? 0);
     agg = await db
       .select({
         serEng: featureUsageLog.fuSerEng,
@@ -234,6 +247,7 @@ export async function listFeatureUsageStats(p: Params = {}): Promise<{
         serEng: r.serEng,
         serKor: korOf(r.serEng),
         total: 0,
+        userCount: Number(byEng.get(r.serEng)?.userCount ?? 0),
         counts: Object.fromEntries(dateList.map((l) => [l, 0])),
       };
       pivotMap.set(r.serEng, row);
@@ -253,6 +267,7 @@ export async function listFeatureUsageStats(p: Params = {}): Promise<{
     pivotRows,
     rows,
     totalCount: rows.reduce((sum, r) => sum + r.useCount, 0),
+    userCount,
     truncated,
     tableMissing: false,
   };

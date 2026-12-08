@@ -477,15 +477,34 @@ async function collectStatements(opts?: { quiet?: boolean }): Promise<CollectRes
     // tablesFilter = 관리 테이블 allowlist 만 사용.
     // postgis extensionsFilters(!spatial_ref_sys 등)를 붙이면 drizzle-kit 필터 로직상
     // 부정 매칭이 allowlist를 깨서 DB 전용 테이블이 다시 rename 후보로 섞인다.
-    const result = await withTimeout(
-      withAutoCreateConflictAnswers(
-        () => pushSchema(schemaMod, db as never, schemaFilters, managedTables),
-        log
-      ),
-      PUSH_SCHEMA_TIMEOUT_MS,
-      'pushSchema',
-      () => forceClosePool(pool)
-    );
+    // drizzle-kit 이 반환 Promise 밖에서 던지는 경우(기동 전체 종료) 방어
+    const swallowPushSideFault = (err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      log(`\n${LOG} fail(pushSchema/side) — ${msg} — additive 중단, 기동은 계속`);
+    };
+    const onUnhandledRejection = (reason: unknown) => {
+      swallowPushSideFault(reason);
+    };
+    const onUncaughtException = (err: Error) => {
+      swallowPushSideFault(err);
+    };
+    process.on('unhandledRejection', onUnhandledRejection);
+    process.on('uncaughtException', onUncaughtException);
+    let result: Awaited<ReturnType<typeof pushSchema>>;
+    try {
+      result = await withTimeout(
+        withAutoCreateConflictAnswers(
+          () => pushSchema(schemaMod, db as never, schemaFilters, managedTables),
+          log
+        ),
+        PUSH_SCHEMA_TIMEOUT_MS,
+        'pushSchema',
+        () => forceClosePool(pool)
+      );
+    } finally {
+      process.off('unhandledRejection', onUnhandledRejection);
+      process.off('uncaughtException', onUncaughtException);
+    }
     const rawStatements = result.statementsToExecute ?? [];
     const statements = filterStatementsToManagedScope(rawStatements, managedKeys);
     const omitted = rawStatements.length - statements.length;
@@ -602,7 +621,15 @@ export async function runAdditiveSchemaSync(): Promise<AdditiveSyncResult> {
 
   console.log(`${LOG} start — additive schema sync`);
 
-  const collected = await collectStatements({ quiet: false });
+  let collected: Awaited<ReturnType<typeof collectStatements>>;
+  try {
+    collected = await collectStatements({ quiet: false });
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error(`${LOG} fail(collect) — ${msg} — additive 중단, 기동은 계속`);
+    console.log(`${LOG} done — applied=0 skipped=0 failed=1`);
+    return { ...empty, failed: 1 };
+  }
   try {
     if (collected.errorKind === 'env') {
       console.log(`${LOG} skip(env) — DB env 없음, additive sync 생략`);
