@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { MAP_UI_Z } from "@/lib/mapUiZIndex";
 import {
   Dialog,
   DialogContent,
@@ -190,7 +191,7 @@ export function BikeRoadSegmentDrawModal({
       <DialogContent
         showCloseButton={false}
         className="flex h-[min(94vh,900px)] w-[min(98vw,1680px)] max-w-[98vw] flex-col gap-0 overflow-hidden rounded-md border-border p-0 shadow-2xl sm:max-w-[98vw]"
-        layerZIndex={80}
+        layerZIndex={MAP_UI_Z.nestedDialog}
       >
         <DialogHeader className="flex h-9 shrink-0 flex-row items-center gap-2 border-b border-border px-3 py-0">
           <DialogTitle className="text-xs font-semibold">구간 추가</DialogTitle>

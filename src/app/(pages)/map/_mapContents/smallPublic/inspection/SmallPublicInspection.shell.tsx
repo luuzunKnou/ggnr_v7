@@ -23,7 +23,6 @@ import {
   smallPublicFacilitiesFromListRows,
   useSmallPublicStore,
 } from '../smallPublicStore'
-import { planBizKey } from '../plan/smallPublicPlanDb'
 import { bumpSmallPublicPlanRefresh } from '../plan/smallPublicPlanRefresh'
 import { useSmallPublicFacilityLayer } from '../useSmallPublicFacilityLayer'
 import { SmallPublicFacilityInspectionModal } from './SmallPublicFacilityInspectionModal'
@@ -282,7 +281,6 @@ export function SmallPublicInspectionShell({ leftOffsetPx, onTotalWidthChange, o
    * 소교량은 개별이 아니라 리 묶음 한 줄(members = 묶음 행 id → 소교량 시설 id).
    */
   const { transferRows, bridgeMembers } = useMemo(() => {
-    const checkYear = report?.year ?? null
     const eligible = targets.filter(
       (t) => t.yearLatest && t.yearLatest.classResult === '위험' && t.row.prevClass !== '위험'
     )
@@ -294,10 +292,13 @@ export function SmallPublicInspectionShell({ leftOffsetPx, onTotalWidthChange, o
         const code = bridgeGroupCodeOfName(t.row.name)
         const rowId = bridgeGroupRowId(code)
         const date = t.yearLatest!.date
-        const inPlan = plannedCodes.has(planBizKey(code, checkYear))
+        /* 계획에는 소교량이 시설별로 들어가므로 시설명으로 확인 (통합 행은 하위 전부 계획 있을 때만 «포함됨») */
+        const inPlan = plannedCodes.has(t.row.name)
         const g = groups.get(rowId)
         if (g) {
           g.memberCount = (g.memberCount ?? 0) + 1
+          g.alreadyInPlan = Boolean(g.alreadyInPlan) && inPlan
+          g.groupInPlan = Boolean(g.groupInPlan) || inPlan
           if (date > g.date) g.date = date
         } else {
           groups.set(rowId, {
@@ -324,13 +325,13 @@ export function SmallPublicInspectionShell({ leftOffsetPx, onTotalWidthChange, o
         ri: t.row.ri,
         prevClass: t.row.prevClass,
         date: t.yearLatest!.date,
-        alreadyInPlan: plannedCodes.has(planBizKey(t.row.name, checkYear)),
+        alreadyInPlan: plannedCodes.has(t.row.name),
       })
     }
     rows.push(...groups.values())
     rows.sort((a, b) => a.name.localeCompare(b.name, 'ko'))
     return { transferRows: rows, bridgeMembers: members }
-  }, [targets, plannedCodes, report?.year])
+  }, [targets, plannedCodes])
 
   /** 정비계획 DB에 이미 있는 업무 키를 조회한 뒤 이관 창을 연다 */
   const openTransfer = () => {
@@ -338,10 +339,14 @@ export function SmallPublicInspectionShell({ leftOffsetPx, onTotalWidthChange, o
       window.alert('이번 보고서에서 위험으로 바뀐 시설이 없습니다.')
       return
     }
-    void call('', 'POST', { service: 'smallPublicPlanService', action: 'getPlannedCodes', params: {} })
+    void call('', 'POST', {
+      service: 'smallPublicPlanService',
+      action: 'getPlannedCodes',
+      params: { checkYear: report?.year ?? null },
+    })
       .then((res) => {
-        const data = (res?.data ?? res) as { success?: boolean; codes?: string[] } | undefined
-        setPlannedCodes(new Set(data?.success === false ? [] : (data?.codes ?? [])))
+        const data = (res?.data ?? res) as { success?: boolean; names?: string[] } | undefined
+        setPlannedCodes(new Set(data?.success === false ? [] : (data?.names ?? [])))
       })
       .catch(() => setPlannedCodes(new Set()))
       .finally(() => setTransferOpen(true))
@@ -354,7 +359,7 @@ export function SmallPublicInspectionShell({ leftOffsetPx, onTotalWidthChange, o
     }
   }
 
-  /** 이관 — 서버가 시설은 개별, 소교량은 리 묶음으로 정비계획(작성중)에 넣는다 */
+  /** 이관 — 서버가 시설명 기준으로 점검연도가 속한 5개년 구간에 시설당 1건씩 넣는다 */
   const confirmTransfer = (rowIds: string[]) => {
     setTransferOpen(false)
     if (rowIds.length === 0) return

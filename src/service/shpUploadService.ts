@@ -26,8 +26,15 @@ import {
 import { getGeoServerInternalBase } from '@/lib/geoserverUrl';
 import { resolveGgnrDataDir } from '@/lib/turbopackFsPath';
 import { SPF_TYPE_TABLES } from '@/lib/smallPublicTypeTables';
+import { spfNewerSurvSql, spfOlderSurvSql, spfSurvNumSql } from '@/lib/smallPublicSpfSync';
+import { recordSpfHistoryOnly } from './smallPublicSyncService';
 
-/** 소규모 공공시설 누적 업로드 — 물리 키 컬럼 없이 시설명|안전점검일(연도)로 비교 */
+/**
+ * 소규모 공공시설 6개 테이블 — 시설명(sisul_name)이 키, 시설당 현재 1건.
+ * 업로드 점검일이 더 늦을 때만 현재 값을 갱신하고, 더 이른 값은 «이력 전용» 로그로만 남긴다.
+ * SHP에 없는 시설은 삭제 후보로 올리지 않는다(삭제 없음, 구분 «제외»로만 처리).
+ * (예전 «누적 모드» 시설명|연도 키는 더 이상 쓰지 않는다.)
+ */
 const SPF_ACCUM_TABLE_SET = new Set<string>(SPF_TYPE_TABLES.map((t) => t.table));
 
 function isSpfAccumTable(tableName: string): boolean {
@@ -5457,7 +5464,8 @@ async function compareShpWithTableImpl(params: {
      * 소규모 공공시설 + 누적 모드: define 키(관리번호) 대신
      * 시설명|안전점검일(연도) 표현식으로 비교 (물리 키 컬럼 추가 없음).
      */
-    const useSpfAccumKey = accumulate && isSpfAccumTable(tableName);
+    /** 예전 시설명|연도 누적 키는 폐기 — 키는 시설명 */
+    const useSpfAccumKey = false;
     if (useSpfAccumKey) {
       const hasNameSync = syncColumns.some((c) => c.toLowerCase() === 'sisul_name');
       const hasSurvSync = syncColumns.some((c) => c.toLowerCase() === 'surv_date');
@@ -5504,6 +5512,41 @@ async function compareShpWithTableImpl(params: {
         ...empty,
         error: `key '${keyLabel}'에 빈 값이 있습니다 (${parts.join(', ')}). 키로 쓸 수 없는 행이 있어 정합성 검증을 중단합니다.`,
       };
+    }
+
+    /** 소규모 공공시설: 파일 안 같은 시설명은 점검일이 가장 늦은 1건만 남기고, 다른 유형 테이블과 겹치는 시설명은 막는다 */
+    if (isSpfAccumTable(tableName)) {
+      await db.execute(sql.raw(
+        `DELETE FROM ${dbSchema}."${syncTableName}" t
+         USING (
+           SELECT s.ctid AS cid,
+                  row_number() OVER (
+                    PARTITION BY btrim(s."${resolvedKeySync}"::text)
+                    ORDER BY ${spfSurvNumSql('s')} DESC NULLS LAST, s.ctid DESC
+                  ) AS rn
+           FROM ${dbSchema}."${syncTableName}" s
+         ) d
+         WHERE t.ctid = d.cid AND d.rn > 1`
+      ));
+      const otherDupNames: string[] = [];
+      for (const other of SPF_TYPE_TABLES) {
+        if (other.table === tableName) continue;
+        const dupRes = await db.execute(sql.raw(
+          `SELECT btrim(t."${resolvedKeySync}"::text) AS n
+           FROM ${dbSchema}."${syncTableName}" t
+           JOIN ${dbSchema}."${other.table}" o ON btrim(o.sisul_name::text) = btrim(t."${resolvedKeySync}"::text)
+           LIMIT 5`
+        )).catch(() => null);
+        for (const r of (dupRes?.rows ?? []) as Array<{ n: string }>) otherDupNames.push(`${r.n}(${other.kor})`);
+      }
+      if (otherDupNames.length > 0) {
+        timing.flush({ success: false, error: 'spf_name_duplicate_other_table' });
+        flushed = true;
+        return {
+          ...empty,
+          error: `시설명이 다른 시설 유형 테이블에도 있어 업로드할 수 없습니다: ${otherDupNames.slice(0, 5).join(', ')}`,
+        };
+      }
     }
 
     await db.execute(sql.raw(
@@ -5557,8 +5600,14 @@ async function compareShpWithTableImpl(params: {
 )`
       : 'FALSE';
 
-    const whereClause = `(${attrClause}) OR (${geomClause})`;
-    const unchangedWhere = `NOT ((${attrClause}) OR (${geomClause}))`;
+    /** 소규모 공공시설: 점검일이 더 늦은 업로드만 갱신 대상 (같거나 이르거나 비어 있으면 현재 값 유지) */
+    const spfFacilityTable = isSpfAccumTable(tableName);
+    const whereClause = spfFacilityTable
+      ? `((${attrClause}) OR (${geomClause})) AND ${spfNewerSurvSql('t', 'e')}`
+      : `(${attrClause}) OR (${geomClause})`;
+    const unchangedWhere = spfFacilityTable
+      ? `NOT (${whereClause})`
+      : `NOT ((${attrClause}) OR (${geomClause}))`;
 
     const fidDb = resolveSyncedColumn(dbColumns, 'ogc_fid');
     const fidSync = resolveSyncedColumn(syncColumns, 'ogc_fid');
@@ -5828,7 +5877,7 @@ async function compareShpWithTableImpl(params: {
     const appendCount = (appendRes.rows as Array<{ cnt: number }>)[0]?.cnt ?? 0;
     const conflictCount = (conflictRes.rows as Array<{ cnt: number }>)[0]?.cnt ?? 0;
     /** 누적 모드에서는 SHP에 없는 DB 행(과거 연도)을 삭제 후보로 취급하지 않는다. */
-    const removeCount = accumulate ? 0 : ((removeRes.rows as Array<{ cnt: number }>)[0]?.cnt ?? 0);
+    const removeCount = accumulate || spfFacilityTable ? 0 : ((removeRes.rows as Array<{ cnt: number }>)[0]?.cnt ?? 0);
     const unchangedCount = (unchangedRes.rows as Array<{ cnt: number }>)[0]?.cnt ?? 0;
 
     let conflicts: SyncConflictRow[] = [];
@@ -5994,6 +6043,49 @@ async function compareShpWithTableImpl(params: {
            AND sl_old_data IS NOT NULL AND sl_new_data IS NOT NULL`
       ));
     }
+
+    /** 점검일이 더 이른 업로드 — 현재 값은 두고 이력 전용 로그로만 남긴다(되돌리기 불가) */
+    if (spfFacilityTable && attrComparePairs.length > 0) {
+      try {
+        const histSelect = [
+          `e."${resolvedKeyDb}" AS "spf_key"`,
+          ...attrComparePairs.flatMap((p) => [`e."${p.db}" AS "db_${p.db}"`, `t."${p.sync}" AS "shp_${p.db}"`]),
+        ].join(', ');
+        const histRes = await db.execute(sql.raw(
+          `SELECT ${histSelect}
+           ${conflictFrom}
+           WHERE ((${attrClause}) OR (${geomClause})) AND ${spfOlderSurvSql('t', 'e')}
+           LIMIT 2000`
+        ));
+        for (const r of histRes.rows as Array<Record<string, unknown>>) {
+          const uploaded: Record<string, string | null> = {};
+          const current: Record<string, string | null> = {};
+          for (const p of attrComparePairs) {
+            const a = r[`db_${p.db}`];
+            const b = r[`shp_${p.db}`];
+            current[p.db] = a == null ? null : String(a);
+            if (JSON.stringify(a) !== JSON.stringify(b) || p.db.toLowerCase() === 'surv_date') {
+              uploaded[p.db] = b == null ? null : String(b);
+            }
+          }
+          const name = String(r['spf_key'] ?? '').trim();
+          const surv = String(uploaded['surv_date'] ?? '').trim();
+          if (!name || !surv) continue;
+          await recordSpfHistoryOnly({
+            table: tableName,
+            sisulName: name,
+            survDate: surv,
+            uploaded,
+            current,
+            source: 'SHP 업로드',
+            batchKey: scopeDhKey != null ? `shp:dh:${scopeDhKey}` : null,
+          });
+        }
+      } catch {
+        /* 이력 전용 기록 실패는 비교 결과에 영향 없음 */
+      }
+    }
+    timing.mark('spfHistoryOnly');
 
     if (removeCount > 0) {
       await db.execute(sql.raw(

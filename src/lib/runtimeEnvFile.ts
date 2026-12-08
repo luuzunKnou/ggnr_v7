@@ -43,6 +43,8 @@ export const SCHEDULER_CODES = {
   aerialDroneFolder: 'aerialDroneFolder',
   roadVideoTrack: 'roadVideoTrack',
   dataRequestCleanup: 'dataRequestCleanup',
+  securityLightSync: 'securityLightSync',
+  streetLightSync: 'streetLightSync',
 } as const;
 
 export type SchedulerCode = (typeof SCHEDULER_CODES)[keyof typeof SCHEDULER_CODES];

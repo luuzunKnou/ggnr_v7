@@ -422,7 +422,7 @@ const FAC_UNION_SQL = SPF_TYPE_TABLES.map(
     CASE WHEN geom IS NULL THEN NULL ELSE ST_Y(ST_PointOnSurface(geom)) END AS y,
     CASE WHEN geom IS NULL THEN NULL ELSE ST_AsGeoJSON(geom)::json END AS gj
   FROM layer.${t.table}
-  WHERE COALESCE(deleted, false) IS NOT TRUE`
+  WHERE COALESCE(NULLIF(btrim(candidate), ''), '') <> '제외'`
 ).join('\n  UNION ALL\n')
 
 const FAC_SELECT_SQL = `
@@ -1866,6 +1866,11 @@ export async function saveFacility(
           [localId]
         )
         const oldData = oldSnap.rows[0] ?? null
+        /** 시설명이 시설 고유키 — 수정 불가 (로그·정비계획이 시설명으로 연결됨) */
+        if (oldData && String(oldData.sisul_name ?? '').trim() !== name) {
+          await client.query('ROLLBACK')
+          return { success: false, error: '시설명은 수정할 수 없습니다.' }
+        }
         await client.query(
           `
           UPDATE layer.${meta.table} SET
@@ -1922,8 +1927,8 @@ export async function saveFacility(
           type: '수정',
           user: usrId,
           tableName: meta.table,
-          keyField: 'cons_code',
-          keyValue: consCode,
+          keyField: 'sisul_name',
+          keyValue: name,
           oldData: oldData as Record<string, unknown> | null,
           newData,
           contents: `후보지 시설 수정 | ${name}`,
@@ -1933,6 +1938,17 @@ export async function saveFacility(
         return { success: false, error: '관리번호 없는 제외 시설은 여기서 수정할 수 없습니다.' }
       }
     } else {
+      /** 시설명은 6개 시설 테이블 전체에서 유일 */
+      for (const t of SPF_TYPE_TABLES) {
+        const dup = await client.query(
+          `SELECT 1 FROM layer.${t.table} WHERE btrim(sisul_name) = $1 LIMIT 1`,
+          [name]
+        )
+        if (dup.rows.length > 0) {
+          await client.query('ROLLBACK')
+          return { success: false, error: `이미 등록된 시설명입니다. (${name})` }
+        }
+      }
       const alloc = await allocateNextConsCodeOn(client, type)
       if (!alloc.success) {
         await client.query('ROLLBACK')
@@ -1991,8 +2007,8 @@ export async function saveFacility(
         type: '추가',
         user: usrId,
         tableName: meta.table,
-        keyField: 'cons_code',
-        keyValue: consCode,
+        keyField: 'sisul_name',
+        keyValue: name,
         newData,
         contents: `후보지 시설 등록 | ${name}`,
       })
@@ -2013,45 +2029,7 @@ export async function saveFacility(
   }
 }
 
-/** 세천 ↔ 소교량·낙차공 부속 관계 (parent_cons_code) */
-async function fetchRelatedFacilities(facility: SmallPublicFacility): Promise<SmallPublicFacility[]> {
-  try {
-    if (facility.type === '세천') {
-      const cons = String(facility.mngNo ?? '').trim()
-      if (!cons) return []
-      const res = await pool.query<FacDbRow>(
-        `
-        SELECT * FROM (
-          ${FAC_UNION_SQL}
-        ) u
-        WHERE u.type IN ('소교량', '낙차공')
-          AND u.parent_cons_code = $1
-        ORDER BY u.type, u.sisul_name NULLS LAST, u.id
-      `,
-        [cons]
-      )
-      return res.rows.map(mapFacDbRow)
-    }
-    if (facility.type === '소교량' || facility.type === '낙차공') {
-      const parentCons = String(facility.parentFacId ?? '').trim()
-      if (!parentCons) return []
-      const res = await pool.query<FacDbRow>(
-        `
-        ${FAC_SELECT_SQL}
-        WHERE type = '세천' AND cons_code = $1
-        LIMIT 1
-      `,
-        [parentCons]
-      )
-      return res.rows.map(mapFacDbRow)
-    }
-    return []
-  } catch {
-    return []
-  }
-}
-
-/** 후보지 상세 — 한 시설 + 해당 점검·평가 이력(양식 본문 제외) + 부속·상위 시설 */
+/** 후보지 상세 — 한 시설 + 해당 점검·평가 이력(양식 본문 제외). 부속시설물은 더 이상 쓰지 않는다. */
 export async function getFacilityDetail(params: {
   facilityId?: string
 }): Promise<
@@ -2060,7 +2038,6 @@ export async function getFacilityDetail(params: {
       facility: SmallPublicFacility
       inspections: SmallPublicInspection[]
       candidateEvals: SmallPublicCandidateEval[]
-      relatedFacilities: SmallPublicFacility[]
       /** 변경이력 조회 키 — cons_code · ogc_fid · 시설명|연도 (SHP sync_log 미러 포함) */
       historyLogKeys: string[]
     }
@@ -2075,7 +2052,42 @@ export async function getFacilityDetail(params: {
     const cons = facility.mngNo && !facility.mngNo.startsWith('excl:') ? facility.mngNo : ''
 
     /** 점검·평가는 시설 레이어 누적 행 컬럼에서 구성 (spf_check/spf_eval 미사용) */
-    const history = await fetchFacilityHistoryRows(facility)
+    const currentRows = await fetchFacilityHistoryRows(facility)
+    /**
+     * 시설은 현재 1건만 두므로 과거 점검연도 값은 변경 로그에서 복원해 같은 목록에 합친다.
+     * (현재 행과 연도가 겹치는 복원값은 제외 — 누적 행이 남아 있는 이전 데이터와도 중복되지 않음)
+     */
+    const haveYears = new Set(currentRows.map((r) => survYearOf(r.surv_date)))
+    const pastRows: FacDbRow[] = []
+    try {
+      const { getFacilityPastVersions } = await import('./smallPublicSyncService')
+      const pv = await getFacilityPastVersions({ facilityId })
+      if (pv.success && currentRows[0]) {
+        for (const v of pv.versions) {
+          if (haveYears.has(v.year)) continue
+          const x = v.values
+          pastRows.push({
+            ...currentRows[0],
+            /** 음수 id — 실제 행 id와 겹치지 않고, 점검 저장·삭제 대상으로 해석되지 않는 읽기 전용 복원 행 */
+            id: -(pv.localId * 10000 + Number(v.year)),
+            surv_date: x.surv_date ?? null,
+            surv_name: x.surv_name ?? null,
+            risk_rank: x.risk_rank ?? null,
+            risk_score: x.risk_score ?? null,
+            candidate: x.candidate ?? currentRows[0].candidate,
+            eval_date: x.eval_date ?? null,
+            eval_name: x.eval_name ?? null,
+            eval_rslt: x.eval_rslt ?? null,
+            eval_note: x.eval_note ?? null,
+          })
+        }
+      }
+    } catch {
+      /* 로그 복원 실패해도 현재 값은 보여 준다 */
+    }
+    const history = [...currentRows, ...pastRows].sort((p, q) =>
+      String(q.surv_date ?? '').localeCompare(String(p.surv_date ?? ''))
+    )
     const inspections = history
       .map((r) => mapLayerRowToInspection(r, facility.id))
       .filter((x): x is SmallPublicInspection => Boolean(x))
@@ -2152,10 +2164,11 @@ export async function getFacilityDetail(params: {
       planFiles: rootAtt.planFiles,
     }
 
-    const relatedFacilities = await fetchRelatedFacilities(facility)
     /** SHP 업로드 data_log 키는 ogc_fid, 화면 저장은 cons_code, 누적은 시설명|연도 */
     const historyLogKeys = new Set<string>()
     if (cons) historyLogKeys.add(cons)
+    /** 시설 1건 구조 이후 로그 키 = 시설명 */
+    if (facility.name.trim()) historyLogKeys.add(facility.name.trim())
     for (const r of history) {
       if (r.id != null && Number.isFinite(Number(r.id))) historyLogKeys.add(String(r.id))
       const n = String(r.sisul_name ?? '').trim()
@@ -2167,7 +2180,6 @@ export async function getFacilityDetail(params: {
       facility: facilityWithFiles,
       inspections: inspectionsWithFiles,
       candidateEvals,
-      relatedFacilities,
       historyLogKeys: [...historyLogKeys],
     }
   } catch (e: unknown) {
@@ -2877,9 +2889,40 @@ export async function deleteInspection(params: { inspectionId?: string }): Promi
 }
 
 
+/** 평가 id `eval-layer-{테이블}-{번호}` → 시설 행 위치 (번호가 음수면 로그에서 복원한 과거 읽기 전용 행) */
+function parseLayerEvalId(id: string): { table: string; localId: number } | null {
+  const m = String(id ?? '').trim().match(/^eval-layer-(spf_[a-z]+)-(-?\d+)$/)
+  if (!m || !spfTypeTableByName(m[1]!)) return null
+  return { table: m[1]!, localId: Number(m[2]) }
+}
+
+/** 후보지 평가 변경 로그 — 시설명 키 (되돌리기·점검연도 복원이 같은 로그를 쓴다) */
+async function logFacilityEval(params: {
+  table: string
+  sisulName: string
+  oldData: Record<string, unknown>
+  newData: Record<string, unknown>
+  contents: string
+}): Promise<void> {
+  const { recordDataLog } = await import('./dataLogService')
+  const { getSessionUsrId } = await import('@/lib/auth/guard')
+  const usrId = await getSessionUsrId()
+  await recordDataLog({
+    source: '시스템',
+    type: '수정',
+    user: usrId,
+    tableName: params.table,
+    keyField: 'sisul_name',
+    keyValue: params.sisulName,
+    oldData: params.oldData,
+    newData: params.newData,
+    contents: params.contents,
+  }).catch(() => undefined)
+}
+
 /**
- * 후보지 평가 저장 — layer.spf_eval. 평가는 5년 주기 등으로 하므로 시설당 연도마다 한 건(평가일 연도).
- * 첨부는 {관리번호}/후보지_{평가연도}/ 에 두며, 기존 평가는 평가일 연도를 바꿀 수 없다.
+ * 후보지 평가 저장 — 시설 행의 평가 컬럼(평가일·평가자·결과·비고)에 바로 반영하고 변경 로그를 남긴다.
+ * 이전 평가는 로그에 남아 점검연도별 조회 때 복원된다. 첨부는 {관리번호}/후보지_{평가연도}/ 에 둔다.
  */
 export async function saveCandidateEval(params: {
   evalId?: string
@@ -2893,54 +2936,110 @@ export async function saveCandidateEval(params: {
   if (!parsed || parsed.kind !== 'cons') return { success: false, error: '관리번호가 없는 시설은 평가를 저장할 수 없습니다.' }
   const date = normalizeDate(String(params?.date ?? ''))
   if (!YMD_RE.test(date)) return { success: false, error: '평가일이 올바르지 않습니다.' }
-  const year = date.slice(0, 4)
   const result = String(params?.result ?? '').includes('제외') ? '선정제외' : '선정'
   const evaluator = String(params?.evaluator ?? '').trim() || null
   const remark = String(params?.remark ?? '').trim() || null
   const evalIdRaw = String(params?.evalId ?? '').trim()
-  const existingId = /^\d+$/.test(evalIdRaw) ? Number(evalIdRaw) : null
+  const onLayer = parseLayerEvalId(evalIdRaw)
+  if (onLayer && onLayer.localId < 0) {
+    return { success: false, error: '과거 점검연도의 평가는 수정할 수 없습니다.' }
+  }
 
   try {
-    const fac = await pool.query(`SELECT 1 FROM (${FAC_UNION_SQL}) u WHERE cons_code = $1 LIMIT 1`, [parsed.consCode])
-    if (fac.rows.length === 0) return { success: false, error: '시설을 찾을 수 없습니다.' }
-
-    if (existingId != null) {
-      const cur = await pool.query<{ eval_date: string | null; cons_code: string | null }>(
-        `SELECT eval_date, cons_code FROM layer.spf_eval WHERE id = $1`,
-        [existingId]
-      )
-      if (cur.rows[0]) {
-        if (String(cur.rows[0].eval_date ?? '').trim().slice(0, 4) !== year) {
-          return { success: false, error: '평가일의 연도는 바꿀 수 없습니다.' }
-        }
-        await pool.query(
-          `UPDATE layer.spf_eval SET eval_date = $2, evaluator = $3, result = $4, remark = $5 WHERE id = $1`,
-          [existingId, date, evaluator, result, remark]
-        )
-        return { success: true, evalId: String(existingId) }
-      }
-    }
-
-    const dup = await pool.query(
-      `SELECT 1 FROM layer.spf_eval WHERE cons_code = $1 AND left(btrim(eval_date), 4) = $2 LIMIT 1`,
-      [parsed.consCode, year]
+    const cur = await pool.query<{
+      id: number
+      src_table: string
+      sisul_name: string | null
+      eval_date: string | null
+      eval_name: string | null
+      eval_rslt: string | null
+      eval_note: string | null
+    }>(
+      `SELECT id, src_table, sisul_name, eval_date, eval_name, eval_rslt, eval_note
+       FROM (${FAC_UNION_SQL}) u WHERE cons_code = $1 LIMIT 1`,
+      [parsed.consCode]
     )
-    if (dup.rows.length > 0) return { success: false, error: `${year}년 후보지 평가가 이미 있습니다.` }
-    const ins = await pool.query<{ id: number }>(
-      `INSERT INTO layer.spf_eval (cons_code, eval_date, evaluator, result, remark) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-      [parsed.consCode, date, evaluator, result, remark]
+    const row = cur.rows[0]
+    if (!row) return { success: false, error: '시설을 찾을 수 없습니다.' }
+    const sisulName = String(row.sisul_name ?? '').trim()
+    if (!sisulName) return { success: false, error: '시설명이 없는 시설은 평가를 저장할 수 없습니다.' }
+    await pool.query(
+      `UPDATE layer.${row.src_table} SET eval_date = $2, eval_name = $3, eval_rslt = $4, eval_note = $5
+       WHERE ogc_fid = $1`,
+      [Number(row.id), date, evaluator, result, remark]
     )
-    return { success: true, evalId: String(ins.rows[0]!.id) }
+    await logFacilityEval({
+      table: row.src_table,
+      sisulName,
+      oldData: {
+        eval_date: row.eval_date,
+        eval_name: row.eval_name,
+        eval_rslt: row.eval_rslt,
+        eval_note: row.eval_note,
+      },
+      newData: { eval_date: date, eval_name: evaluator, eval_rslt: result, eval_note: remark },
+      contents: `후보지 평가 저장 | ${sisulName}`,
+    })
+    return { success: true, evalId: `eval-layer-${row.src_table}-${Number(row.id)}` }
   } catch (e: unknown) {
     return svcErr(e)
   }
 }
 
-/** 후보지 평가 삭제 — 평가 한 건과 그 연도의 후보지_{연도}/ 첨부 폴더를 함께 지운다(안전점검 폴더·시설 공통 파일은 그대로) */
+/** 후보지 평가 삭제 — 시설 행의 평가 컬럼을 비우고(로그 보존) 그 연도의 후보지_{연도}/ 첨부 폴더를 함께 지운다(안전점검 폴더·시설 공통 파일은 그대로) */
 export async function deleteCandidateEval(params: { evalId?: string }): Promise<{ success: true } | SvcFail> {
-  const idNum = Number(String(params?.evalId ?? '').trim())
-  if (!Number.isFinite(idNum)) return { success: false, error: 'evalId가 올바르지 않습니다.' }
+  const evalIdRaw = String(params?.evalId ?? '').trim()
+  const onLayer = parseLayerEvalId(evalIdRaw)
+  if (onLayer && onLayer.localId < 0) {
+    return { success: false, error: '과거 점검연도의 평가는 삭제할 수 없습니다.' }
+  }
   try {
+    if (onLayer) {
+      const cur = await pool.query<{
+        cons_code: string | null
+        sisul_name: string | null
+        eval_date: string | null
+        eval_name: string | null
+        eval_rslt: string | null
+        eval_note: string | null
+      }>(
+        `SELECT cons_code, sisul_name, eval_date, eval_name, eval_rslt, eval_note
+         FROM layer.${onLayer.table} WHERE ogc_fid = $1`,
+        [onLayer.localId]
+      )
+      const row = cur.rows[0]
+      if (!row) return { success: false, error: '평가를 찾을 수 없습니다.' }
+      await pool.query(
+        `UPDATE layer.${onLayer.table} SET eval_date = NULL, eval_name = NULL, eval_rslt = NULL, eval_note = NULL
+         WHERE ogc_fid = $1`,
+        [onLayer.localId]
+      )
+      const sisulName = String(row.sisul_name ?? '').trim()
+      if (sisulName) {
+        await logFacilityEval({
+          table: onLayer.table,
+          sisulName,
+          oldData: {
+            eval_date: row.eval_date,
+            eval_name: row.eval_name,
+            eval_rslt: row.eval_rslt,
+            eval_note: row.eval_note,
+          },
+          newData: { eval_date: null, eval_name: null, eval_rslt: null, eval_note: null },
+          contents: `후보지 평가 삭제 | ${sisulName}`,
+        })
+      }
+      const cons = String(row.cons_code ?? '').trim()
+      const year = String(row.eval_date ?? '').trim().slice(0, 4)
+      if (cons && /^\d{4}$/.test(year) && MNG_DIR_RE.test(cons)) {
+        await removeScopedAttachmentDir({ mngNo: cons, scope: 'candidate', year }).catch(() => undefined)
+      }
+      return { success: true }
+    }
+
+    /** 예전 평가 테이블(spf_eval) 숫자 id — 이전 데이터 호환 */
+    const idNum = Number(evalIdRaw)
+    if (!Number.isFinite(idNum)) return { success: false, error: 'evalId가 올바르지 않습니다.' }
     const del = await pool.query<{ cons_code: string | null; eval_date: string | null }>(
       `DELETE FROM layer.spf_eval WHERE id = $1 RETURNING cons_code, eval_date`,
       [idNum]
@@ -2958,95 +3057,12 @@ export async function deleteCandidateEval(params: { evalId?: string }): Promise<
 }
 
 /**
- * 후보지(시설) 삭제 표시 — 행은 남기고 deleted=true.
- * 같은 시설명(누적 연도 행 포함)을 유형 테이블에서 모두 표시한다. SHP 구분 «제외»와 별개.
- * 정비계획에 들어 있는 관리번호는 거절한다.
+ * 후보지(시설) 삭제 — 행은 지우지 않고 구분을 «제외»로 바꾼다(이전 값은 변경 로그에 남아 제외 해제 때 복원).
+ * 정비계획에 들어 있는 시설은 거절한다. 실제 처리는 smallPublicSyncService.excludeFacility.
  */
 export async function deleteFacility(params: { facilityId?: string }): Promise<{ success: true } | SvcFail> {
-  const parsed = parseSpfFacilityUiId(String(params?.facilityId ?? ''))
-  if (!parsed) return { success: false, error: '시설 id가 올바르지 않습니다.' }
-  try {
-    let table = ''
-    let localId = 0
-    let consCode = ''
-    let sisulName = ''
-    if (parsed.kind === 'cons') {
-      const cur = await pool.query<{ id: number; src_table: string; sisul_name: string | null }>(
-        `SELECT id, src_table, sisul_name FROM (${FAC_UNION_SQL}) u WHERE cons_code = $1 LIMIT 1`,
-        [parsed.consCode]
-      )
-      if (!cur.rows[0]) return { success: false, error: '시설을 찾을 수 없습니다.' }
-      table = cur.rows[0].src_table
-      localId = Number(cur.rows[0].id)
-      consCode = parsed.consCode
-      sisulName = String(cur.rows[0].sisul_name ?? '').trim()
-    } else {
-      const meta0 = spfTypeTableByName(parsed.table)
-      if (!meta0) return { success: false, error: '시설 유형을 알 수 없습니다.' }
-      const cur = await pool.query<{ sisul_name: string | null; cons_code: string | null }>(
-        `SELECT sisul_name, cons_code FROM layer.${meta0.table}
-         WHERE ogc_fid = $1 AND COALESCE(deleted, false) IS NOT TRUE LIMIT 1`,
-        [parsed.localId]
-      )
-      if (!cur.rows[0]) return { success: false, error: '시설을 찾을 수 없습니다.' }
-      table = meta0.table
-      localId = parsed.localId
-      consCode = String(cur.rows[0].cons_code ?? '').trim()
-      sisulName = String(cur.rows[0].sisul_name ?? '').trim()
-    }
-    const meta = spfTypeTableByName(table)
-    if (!meta) return { success: false, error: '시설 유형을 알 수 없습니다.' }
-
-    if (consCode || sisulName) {
-      const groupName =
-        meta.type === '소교량' && sisulName ? bridgeGroupCodeOfRi(bridgeRiOfName(sisulName)) : ''
-      const planned = await pool.query<{ n: number }>(
-        `
-        SELECT count(*)::int AS n FROM layer.spf_plan_fac
-        WHERE ($1 <> '' AND cons_code = $1)
-           OR ($2 <> '' AND (btrim(group_name) = $2 OR btrim(cons_code) = $2))
-        `,
-        [consCode, groupName]
-      )
-      if ((planned.rows[0]?.n ?? 0) > 0) {
-        return { success: false, error: '정비계획에 포함된 시설은 삭제할 수 없습니다.' }
-      }
-    }
-
-    const oldData = {
-      cons_code: consCode || null,
-      sisul_name: sisulName || null,
-      deleted: false,
-    }
-    /** 같은 시설명 누적 행 전부 삭제 표시. 시설명 없으면 해당 행만 */
-    if (sisulName) {
-      await pool.query(
-        `UPDATE layer.${meta.table} SET deleted = true WHERE btrim(COALESCE(sisul_name, '')) = $1`,
-        [sisulName]
-      )
-    } else {
-      await pool.query(`UPDATE layer.${meta.table} SET deleted = true WHERE ogc_fid = $1`, [localId])
-    }
-    const { recordDataLog } = await import('./dataLogService')
-    const { getSessionUsrId } = await import('@/lib/auth/guard')
-    const keyField = consCode ? 'cons_code' : 'ogc_fid'
-    const keyValue = consCode || String(localId)
-    const usrId = await getSessionUsrId()
-    void recordDataLog({
-      source: '시스템',
-      type: '삭제',
-      user: usrId,
-      tableName: meta.table,
-      keyField,
-      keyValue,
-      oldData,
-      newData: { ...oldData, deleted: true },
-      contents: `후보지 시설 삭제 표시 | ${sisulName || keyValue}`,
-    })
-    return { success: true }
-  } catch (e: unknown) {
-    return svcErr(e)
-  }
+  const { excludeFacility } = await import('./smallPublicSyncService')
+  return excludeFacility({ facilityId: params?.facilityId })
 }
 
 /**

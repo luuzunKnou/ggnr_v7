@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { call } from '@/lib/api';
 import { MapSideDetailScroll } from '../../../_mapComponents/MapSideDetailScroll';
-import type { StreetLightDetail } from './streetLightTypes';
+import type { PanelBoxDetail } from './panelBoxTypes';
 
 function AttrRow({ label, value }: { label: string; value: ReactNode }) {
   return (
@@ -15,9 +15,7 @@ function AttrRow({ label, value }: { label: string; value: ReactNode }) {
         </span>
       </div>
       <div className="standard-detail-attr-value min-w-0 flex-1 text-foreground">
-        <span className="block truncate leading-snug" title={typeof value === 'string' ? value : undefined}>
-          {value}
-        </span>
+        <span className="block whitespace-normal break-all leading-snug">{value}</span>
       </div>
     </div>
   );
@@ -30,11 +28,11 @@ type Props = {
 
 type DetailResult = {
   id: string;
-  item: StreetLightDetail | null;
+  item: PanelBoxDetail | null;
   error: string | null;
 };
 
-export function StreetLightDetailPanel({ id, onClose }: Props) {
+export function PanelBoxDetailPanel({ id, onClose }: Props) {
   /** 결과는 비동기 콜백에서만 기록. id가 바뀌면 이전 결과는 무시(로딩 상태로 간주) */
   const [result, setResult] = useState<DetailResult | null>(null);
   const current = result && result.id === id ? result : null;
@@ -45,7 +43,7 @@ export function StreetLightDetailPanel({ id, onClose }: Props) {
   useEffect(() => {
     let cancelled = false;
     void call('', 'POST', {
-      service: 'streetLightService',
+      service: 'panelBoxService',
       action: 'get',
       params: { id },
     })
@@ -54,7 +52,7 @@ export function StreetLightDetailPanel({ id, onClose }: Props) {
         const data = res?.data ?? res;
         setResult({
           id,
-          item: (data?.item as StreetLightDetail | null) ?? null,
+          item: (data?.item as PanelBoxDetail | null) ?? null,
           error: null,
         });
       })
@@ -75,16 +73,9 @@ export function StreetLightDetailPanel({ id, onClose }: Props) {
     <div className="flex h-full min-h-0 flex-col bg-background">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
         <div className="min-w-0">
-          <h2 className="truncate text-sm font-semibold text-foreground">가로등 상세</h2>
+          <h2 className="truncate text-sm font-semibold text-foreground">분전함 상세</h2>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded border border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            목록으로
-          </button>
           <button
             type="button"
             onClick={onClose}
@@ -117,20 +108,22 @@ export function StreetLightDetailPanel({ id, onClose }: Props) {
             <AttrRow label="노선" value={item.roadLine} />
             <AttrRow label="세부지역" value={item.detailArea} />
             <AttrRow label="주소" value={item.addr} />
-            <AttrRow label="분전함" value={item.panelBox} />
-            <AttrRow label="분기번호" value={item.branchNo} />
-            <AttrRow label="램프순번" value={item.lampSeq} />
-            <AttrRow label="등기구종류" value={item.fixtureType} />
-            <AttrRow label="등기구업체" value={item.fixtureVendor} />
-            <AttrRow label="램프종류" value={item.lampType} />
-            <AttrRow label="램프용량(W)" value={item.lampWatt} />
-            <AttrRow label="램프수량" value={item.lampQty} />
-            <AttrRow label="등기구설치" value={item.fixtureInstallYmd} />
-            <AttrRow label="보증일자" value={item.warrantyYmd} />
-            <AttrRow label="등주종류" value={item.poleType} />
-            <AttrRow label="등주형태" value={item.poleShape} />
-            <AttrRow label="등주높이(m)" value={item.poleHeightM} />
-            <AttrRow label="설치일자" value={item.installYmd} />
+            <AttrRow label="분전함형태" value={item.boxType} />
+            <AttrRow label="분전함업체" value={item.boxVendor} />
+            <AttrRow label="제어기종류" value={item.ctrlType} />
+            <AttrRow label="제어기업체" value={item.ctrlVendor} />
+            <AttrRow label="배선차단기(A)" value={item.wireBreakerA} />
+            <AttrRow label="누전차단기(A)" value={item.leakBreakerA} />
+            <AttrRow label="전자접촉기" value={item.magnetContactor} />
+            <AttrRow label="서지보호기" value={item.surgeProtector} />
+            <AttrRow label="보조제어기" value={item.auxCtrl} />
+            <AttrRow label="계량기번호" value={item.meterNo} />
+            <AttrRow label="계약전력(kW)" value={item.contractKw} />
+            <AttrRow label="고객번호" value={item.custNo} />
+            <AttrRow label="개통번호" value={item.openNo} />
+            <AttrRow label="모뎀S/N" value={item.modemSn} />
+            <AttrRow label="설치업체" value={item.installVendor} />
+            <AttrRow label="최초설치일자" value={item.firstInstallYmd} />
             <AttrRow label="철거일자" value={item.removeYmd} />
             <AttrRow label="메모" value={item.memo} />
           </div>

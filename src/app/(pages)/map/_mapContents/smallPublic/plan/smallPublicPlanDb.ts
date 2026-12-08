@@ -1,6 +1,6 @@
 /**
- * 정비계획 명세서 — layer.spf_plan_fac 단일 테이블.
- * 소교량은 DB에 시설별 행(동일 수치·통합시설명), 화면에서는 통합시설명으로 한 줄.
+ * 정비계획 명세서 — layer.spf_plan_fac (시설명 + 시작연도 + 종료연도 구간별 1건).
+ * 화면에서 소교량은 같은 읍면·리·구간끼리 «○○리_소교량_통합» 행으로 묶어 보여 준다(수치는 하위 합산, 우선순위만 입력).
  * DB에는 «정비된 부분» 칸이 없어 전체 = 정비된 + 중기 + 5개년 후로 저장하고,
  * 읽을 때 정비된 부분 = 전체 − 중기 − 5개년 후 로 되돌린다.
  */
@@ -10,21 +10,25 @@ export const PLAN_DB_YEARS = 5
 
 export type PlanQtyCost = { qty: number; costMil: number }
 
-/** 정비계획 목록 한 줄(화면 — 소교량 통합은 묶어서 1행) */
+/** 5개년 구간 */
+export type PlanPeriod = { startYear: number; endYear: number }
+
+/** 정비계획 목록 한 줄(화면 — 소교량 통합 행은 children 에 하위 시설 행을 가진다) */
 export type PlanDbRow = {
+  /** 화면 행 구분키 — 일반 `p:{id}`, 통합 `g:{읍면}|{리}|{시작}|{종료}` */
+  rowKey: string
+  /** 일반 행 DB id (통합 행은 첫 하위 id) */
   id: number
-  /** 소교량 통합 시 같은 묶음의 모든 행 id (저장 시 일괄 반영) */
+  /** 통합 행이면 하위 시설 행 id 전체, 일반 행이면 [id] */
   memberIds: number[]
-  consCode: string
-  groupName: string
   isBridgeGroup: boolean
+  /** 시설명 (통합 행은 «○○리_소교량_통합») */
   name: string
   type: string
   emd: string
   ri: string
-  checkYear: number | null
-  startYear: number | null
-  endYear: number | null
+  startYear: number
+  endYear: number
   finalRank: number | null
   workloadM: number
   costMil: number
@@ -33,32 +37,35 @@ export type PlanDbRow = {
   people: number
   farmHa: number
   buildings: number
+  /** 통합 행의 하위 소교량 행 (일반 행은 빈 배열) */
+  children: PlanDbRow[]
 }
 
-/**
- * 정비계획 업무 키 — 시설명|점검년도.
- * 소교량은 DB·화면 모두 통합시설명 1행(시설명 칸 비움).
- */
-export function planBizKey(
-  name: string | null | undefined,
-  checkYear: number | string | null | undefined,
-): string {
-  return `${String(name ?? '').trim()}|${checkYear == null || checkYear === '' ? '' : String(checkYear)}`
+export function planRowBizKey(row: Pick<PlanDbRow, 'rowKey'>): string {
+  return row.rowKey
 }
 
-/** 행 표시용 업무 키 */
-export function planRowBizKey(
-  row: Pick<PlanDbRow, 'name' | 'checkYear' | 'groupName' | 'isBridgeGroup'>,
-): string {
-  const name = row.isBridgeGroup && row.groupName ? row.groupName : row.name
-  return planBizKey(name, row.checkYear)
+/** 구간 표시 문자열 `2026~2030` */
+export function planPeriodLabel(p: PlanPeriod): string {
+  return `${p.startYear}~${p.endYear}`
+}
+
+/** `2026~2030` → 구간 (해석 불가면 null) */
+export function parsePlanPeriodLabel(label: string): PlanPeriod | null {
+  const m = String(label ?? '').match(/^(\d{4})~(\d{4})$/)
+  return m ? { startYear: Number(m[1]), endYear: Number(m[2]) } : null
+}
+
+/** 통합 행을 펼쳐 실제 시설 행만 (합계·엑셀은 이 목록으로 — 통합 행은 이중 집계 방지로 제외) */
+export function flattenPlanLeaves(rows: PlanDbRow[]): PlanDbRow[] {
+  return rows.flatMap((r) => (r.isBridgeGroup ? r.children : [r]))
 }
 
 export type PlanSheetPayload = {
-  /** 데이터에 있는 시작연도(연차 머리글). 없으면 1 */
-  startYear: number
-  endYear: number | null
+  /** 전체 행 (구간 구분 없이, 통합 행 포함) */
   rows: PlanDbRow[]
+  /** 데이터에 있는 5개년 구간 (오래된 순) */
+  periods: PlanPeriod[]
 }
 
 export type PlanSheetValues = {
@@ -69,13 +76,18 @@ export type PlanSheetValues = {
 }
 
 export type PlanSaveEntry = {
+  /** 시설 행 id (통합 행은 수치 입력 없음) */
   id: number
-  /** 소교량 통합이면 같은 수치를 넣을 멤버 행 id */
-  memberIds?: number[]
   midYears: PlanQtyCost[]
   done: PlanQtyCost
   after: PlanQtyCost
   effect: { people: number; farmHa: number; buildings: number }
+}
+
+/** 우선순위 변경 — 소교량이면 서버가 같은 읍면·리·구간 전체로 넓혀 적용 */
+export type PlanRankEntry = {
+  ids: number[]
+  finalRank: number | null
 }
 
 export type PlanSheetCells = {

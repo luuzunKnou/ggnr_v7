@@ -1306,8 +1306,8 @@ export async function getJijukParcelAtPoint(params: { x: number; y: number }) {
   const pointInTable = `ST_Transform(${point}, ${tableSrid})`;
   // jijuk.geom 좌표는 5181인데 SRID 메타가 0인 DB가 많음 — 엑셀·도로 연계와 동일하게 SetSRID 후 intersect
   const jijukGeom5181 = `ST_SetSRID("${geomCol}", COALESCE(NULLIF(ST_SRID("${geomCol}"), 0), ${tableSrid}))`;
-  // water_us 등 일부 DB는 PK가 gid가 아니라 fid — 공통으로 필요한 속성만 조회
-  const queryStr = `SELECT "pnu", "jibun", "bchk", ST_AsGeoJSON(ST_Transform(${jijukGeom5181}, 4326))::json AS "${geomCol}" FROM "${schema}"."${tableName}" WHERE ST_Intersects(${jijukGeom5181}, ${pointInTable}) LIMIT 50`;
+  // road_gs·river_yd 등은 bchk 컬럼이 없음 — 우클릭·필지식별에 쓰는 pnu·jibun·geom만 조회
+  const queryStr = `SELECT "pnu", "jibun", ST_AsGeoJSON(ST_Transform(${jijukGeom5181}, 4326))::json AS "${geomCol}" FROM "${schema}"."${tableName}" WHERE ST_Intersects(${jijukGeom5181}, ${pointInTable}) LIMIT 50`;
 
   try {
     const dataRes = await db.execute(sql.raw(queryStr));
@@ -1502,7 +1502,7 @@ export async function getJijukParcelsInBbox(params: {
     orderCol === 'pnu' ? `"pnu"` : `"${safeOrderCol}" AS "gid", "pnu"`;
   const simplified = `ST_SimplifyPreserveTopology(${geomWithSrid}, ${JIJUK_BBOX_SIMPLIFY_M})`;
   /** 상한을 넘으면 화면 가운데에서 가까운 필지부터 — 고유번호 순이면 한쪽 동만 채워진다 */
-  const queryStr = `SELECT ${idSelect}, "jibun", "bchk", ST_AsGeoJSON(ST_Transform(${simplified}, 4326), 6)::json AS "${safeGeomCol}" FROM "${schema}"."${tableName}" WHERE "${safeGeomCol}" && ${envelopeInTable} AND ST_Intersects("${safeGeomCol}", ${envelopeInTable}) ORDER BY "${safeGeomCol}" <-> ST_Centroid(${envelopeInTable}), "${safeOrderCol}" LIMIT ${limit}`;
+  const queryStr = `SELECT ${idSelect}, "jibun", ST_AsGeoJSON(ST_Transform(${simplified}, 4326), 6)::json AS "${safeGeomCol}" FROM "${schema}"."${tableName}" WHERE "${safeGeomCol}" && ${envelopeInTable} AND ST_Intersects("${safeGeomCol}", ${envelopeInTable}) ORDER BY "${safeGeomCol}" <-> ST_Centroid(${envelopeInTable}), "${safeOrderCol}" LIMIT ${limit}`;
 
   try {
     const dataRes = await db.execute(sql.raw(queryStr));

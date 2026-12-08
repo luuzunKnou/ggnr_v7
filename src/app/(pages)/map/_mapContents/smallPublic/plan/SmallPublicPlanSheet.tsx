@@ -1,12 +1,13 @@
 'use client'
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FileSpreadsheet, Search, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, FileSpreadsheet, Search, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { LayerRowPanelButton } from '../../../_mapComponents/layerRowEdit/LayerRowPanelButton'
 import { SmallPublicCrudBar } from '../smallPublicUi'
 import {
   PLAN_DB_YEARS,
+  flattenPlanLeaves,
   planCellsOfRow,
   planRowBizKey,
   planRowLocation,
@@ -16,12 +17,13 @@ import {
   sumPlanSheetCells,
   type PlanDbRow,
   type PlanQtyCost,
+  type PlanRankEntry,
   type PlanSaveEntry,
   type PlanSheetCells,
   type PlanSheetValues,
 } from './smallPublicPlanDb'
 
-export type SmallPublicPlanFilter = { keyword: string; emd: string }
+export type SmallPublicPlanFilter = { keyword: string; emd: string; period: string }
 
 /** 저장 전 임시 입력 — baseline과 다른 칸만 배경 표시 */
 type SheetDraft = {
@@ -33,14 +35,16 @@ type Props = {
   filter: SmallPublicPlanFilter
   onFilterChange: (patch: Partial<SmallPublicPlanFilter>) => void
   emdOptions: string[]
-  /** 연차 머리글 시작연도(데이터 행의 start_year) */
+  /** 데이터에 있는 5개년 구간(예: 2026~2030) */
+  periodOptions: string[]
+  /** 연차 머리글 시작연도(선택한 구간의 시작연도) */
   startYear: number
   rows: PlanDbRow[]
   all: PlanDbRow[]
   loading: boolean
   loadError: string
   /** 저장 — 성공 여부를 돌려준다 */
-  onSave: (entries: PlanSaveEntry[]) => Promise<boolean>
+  onSave: (entries: PlanSaveEntry[], ranks: PlanRankEntry[]) => Promise<boolean>
   onExport: () => void
   onClose: () => void
 }
@@ -159,6 +163,50 @@ function SheetNumInput({
   )
 }
 
+/** 우선순위 입력 칸 — 정수만, 비우면 해제. readOnly면 값만 표시(통합 행 하위 소교량) */
+function RankCell({
+  inputKey,
+  value,
+  readOnly,
+  marked,
+  onCommit,
+  title,
+}: {
+  inputKey: string
+  value: number | null
+  readOnly?: boolean
+  marked?: boolean
+  onCommit: (n: number | null) => void
+  title?: string
+}) {
+  if (readOnly) {
+    return (
+      <td className="text-center tabular-nums text-muted-foreground" title={title}>
+        {value ?? ''}
+      </td>
+    )
+  }
+  return (
+    <td className={cn(planSheetInputTdClass, marked && planSheetMarkBg)} title={title}>
+      <input
+        type="text"
+        inputMode="numeric"
+        className={cn(planSheetInputClass, 'text-center')}
+        defaultValue={value == null ? '' : String(value)}
+        key={inputKey}
+        onChange={(e) => {
+          e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4)
+        }}
+        onBlur={(e) => {
+          const n = Number(e.target.value.replace(/\D/g, ''))
+          onCommit(Number.isFinite(n) && n >= 1 ? n : null)
+        }}
+        aria-label="우선순위"
+      />
+    </td>
+  )
+}
+
 function YearInputs({
   rowId,
   years,
@@ -210,6 +258,7 @@ export function SmallPublicPlanSheet({
   filter,
   onFilterChange,
   emdOptions,
+  periodOptions,
   startYear,
   rows,
   all,
@@ -220,13 +269,21 @@ export function SmallPublicPlanSheet({
   onClose,
 }: Props) {
   const [drafts, setDrafts] = useState<Record<string, SheetDraft>>({})
+  /** 우선순위 임시 입력 — 행(통합 행 포함) 구분키 → 값 */
+  const [rankDrafts, setRankDrafts] = useState<Record<string, number | null>>({})
+  /** 펼친 통합 행 (기본은 모두 접힘) */
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const [formKey, setFormKey] = useState(0)
   const [saving, setSaving] = useState(false)
   const draftsRef = useRef(drafts)
   useEffect(() => {
     draftsRef.current = drafts
   }, [drafts])
-  const dirty = Object.keys(drafts).length > 0
+  const rankDraftsRef = useRef(rankDrafts)
+  useEffect(() => {
+    rankDraftsRef.current = rankDrafts
+  }, [rankDrafts])
+  const dirty = Object.keys(drafts).length > 0 || Object.keys(rankDrafts).length > 0
 
   const patchDraft = useCallback((r: PlanDbRow, patch: (cur: PlanSheetValues) => PlanSheetValues) => {
     setDrafts((prev) => {
@@ -236,44 +293,87 @@ export function SmallPublicPlanSheet({
     })
   }, [])
 
-  const cells = useMemo(
+  type RowView = {
+    r: PlanDbRow
+    key: string
+    c: PlanSheetCells
+    draft: SheetDraft | undefined
+    /** 화면에 보이는 우선순위(통합 행 입력값은 하위에도 같이 보임) */
+    rank: number | null
+    children: RowView[]
+  }
+  const rankOf = useCallback(
+    (key: string, base: number | null) => (key in rankDrafts ? rankDrafts[key]! : base),
+    [rankDrafts]
+  )
+  const view = useMemo<RowView[]>(
     () =>
       rows.map((r) => {
         const key = planRowBizKey(r)
-        return { r, key, c: cellsWithDraft(r, drafts[key]), draft: drafts[key] }
+        if (!r.isBridgeGroup) {
+          return { r, key, c: cellsWithDraft(r, drafts[key]), draft: drafts[key], rank: rankOf(key, r.finalRank), children: [] }
+        }
+        const groupRank = rankOf(key, r.finalRank)
+        const children: RowView[] = r.children.map((ch) => {
+          const ck = planRowBizKey(ch)
+          return {
+            r: ch,
+            key: ck,
+            c: cellsWithDraft(ch, drafts[ck]),
+            draft: drafts[ck],
+            rank: key in rankDrafts ? groupRank : ch.finalRank,
+            children: [],
+          }
+        })
+        /* 통합 행 수치 = 하위 합산(정비율은 합산 값 기준 가중평균) */
+        return { r, key, c: sumPlanSheetCells(children.map((x) => x.c)), draft: undefined, rank: groupRank, children }
       }),
-    [rows, drafts],
+    [rows, drafts, rankDrafts, rankOf]
   )
-  /** 상단·행 중기 계 — 임시 입력 포함해 즉시 합산 */
-  const total = useMemo(() => sumPlanSheetCells(cells.map((x) => x.c)), [cells])
+  /** 상단 합계 — 실제 시설 행만(통합 행은 이중 집계 방지로 제외) */
+  const total = useMemo(
+    () => sumPlanSheetCells(view.flatMap((v) => (v.r.isBridgeGroup ? v.children : [v])).map((x) => x.c)),
+    [view]
+  )
+  const leafCount = useMemo(() => flattenPlanLeaves(rows).length, [rows])
   const years = Array.from({ length: PLAN_DB_YEARS }, (_, i) => startYear + i)
   const kpi = useMemo(
-    () => ({ count: all.length, total: all.reduce((n, r) => n + r.costMil, 0) }),
+    () => {
+      const leaves = flattenPlanLeaves(all)
+      return { count: leaves.length, total: leaves.reduce((n, r) => n + r.costMil, 0) }
+    },
     [all]
   )
 
   const commitSave = useCallback(async () => {
     const latest = draftsRef.current
-    const byKey = new Map(rows.map((r) => [planRowBizKey(r), r]))
+    const latestRanks = rankDraftsRef.current
+    const leafByKey = new Map(flattenPlanLeaves(all).map((r) => [planRowBizKey(r), r]))
+    const rowByKey = new Map(all.map((r) => [planRowBizKey(r), r]))
     const entries: PlanSaveEntry[] = Object.entries(latest).flatMap(([key, d]) => {
-      const row = byKey.get(key)
+      const row = leafByKey.get(key)
       if (!row) return []
-      return [{ id: row.id, memberIds: row.memberIds, ...d.current }]
+      return [{ id: row.id, ...d.current }]
     })
-    if (entries.length === 0) {
+    const ranks: PlanRankEntry[] = Object.entries(latestRanks).flatMap(([key, finalRank]) => {
+      const row = rowByKey.get(key) ?? leafByKey.get(key)
+      return row ? [{ ids: row.memberIds, finalRank }] : []
+    })
+    if (entries.length === 0 && ranks.length === 0) {
       window.alert('저장할 변경이 없습니다.')
       return
     }
     setSaving(true)
-    const ok = await onSave(entries)
+    const ok = await onSave(entries, ranks)
     setSaving(false)
     if (!ok) {
       window.alert('저장하지 못했습니다. 다시 시도해 주세요.')
       return
     }
     setDrafts({})
+    setRankDrafts({})
     setFormKey((k) => k + 1)
-  }, [onSave, rows])
+  }, [onSave, all])
 
   const handleSave = () => {
     /* 포커스 중 입력도 계·저장에 포함 */
@@ -285,7 +385,162 @@ export function SmallPublicPlanSheet({
   const handleCancel = () => {
     if (dirty && !window.confirm('입력 중인 내용을 취소할까요?')) return
     setDrafts({})
+    setRankDrafts({})
     setFormKey((k) => k + 1)
+  }
+
+  const renderRow = ({ r, key, c, draft, rank }: RowView, child: boolean) => {
+    const mid = planSheetMid(c.years)
+    const base = draft?.baseline
+    const cur = draft?.current
+    return (
+            <tr key={key} className={child ? 'bg-muted/10' : undefined}>
+              <td className={cn('truncate', child && 'pl-5')} title={r.name}>
+                {r.name}
+              </td>
+              <td className="truncate text-muted-foreground">{planRowLocation(r)}</td>
+              <td className="num">{qtyText(c.totalQty)}</td>
+              <td className="num">{costText(c.totalCost)}</td>
+              <SheetNumInput
+                inputKey={`done-q-${formKey}-${key}`}
+                defaultValue={c.doneQty ? String(c.doneQty) : ''}
+                ariaLabel="정비된 사업량"
+                marked={Boolean(base && cur && isDirtyNum(cur.done.qty, base.done.qty))}
+                onCommit={(n) =>
+                  patchDraft(r, (d) => ({ ...d, done: { qty: n, costMil: d.done.costMil } }))
+                }
+              />
+              <SheetNumInput
+                inputKey={`done-c-${formKey}-${key}`}
+                defaultValue={c.doneCost ? String(c.doneCost) : ''}
+                ariaLabel="정비된 사업비(백만원)"
+                marked={Boolean(base && cur && isDirtyNum(cur.done.costMil, base.done.costMil))}
+                onCommit={(mil) =>
+                  patchDraft(r, (d) => ({ ...d, done: { qty: d.done.qty, costMil: mil } }))
+                }
+              />
+              <td className="num" title="정비된 사업량 ÷ 전체 사업량 × 100">
+                {rateText(c.doneRate)}
+              </td>
+              <td className="num">{qtyText(mid.qty)}</td>
+              <td className="num">{costText(mid.costMil)}</td>
+              <td className="num" title="중기 사업량 ÷ 전체 사업량 × 100">
+                {rateText(c.midRate)}
+              </td>
+              <YearInputs
+                rowId={key}
+                years={c.years}
+                formKey={formKey}
+                baselineYears={base?.midYears}
+                onYears={(next) => patchDraft(r, (d) => ({ ...d, midYears: next }))}
+              />
+              <SheetNumInput
+                inputKey={`eff-p-${formKey}-${key}`}
+                defaultValue={c.people ? String(c.people) : ''}
+                ariaLabel="수혜자(명)"
+                marked={Boolean(base && cur && isDirtyNum(cur.effect.people, base.effect.people))}
+                onCommit={(n) =>
+                  patchDraft(r, (d) => ({ ...d, effect: { ...d.effect, people: n } }))
+                }
+              />
+              <SheetNumInput
+                inputKey={`eff-f-${formKey}-${key}`}
+                defaultValue={c.farmHa ? String(c.farmHa) : ''}
+                ariaLabel="농경지(ha)"
+                marked={Boolean(base && cur && isDirtyNum(cur.effect.farmHa, base.effect.farmHa))}
+                onCommit={(n) =>
+                  patchDraft(r, (d) => ({ ...d, effect: { ...d.effect, farmHa: n } }))
+                }
+              />
+              <SheetNumInput
+                inputKey={`eff-b-${formKey}-${key}`}
+                defaultValue={c.buildings ? String(c.buildings) : ''}
+                ariaLabel="건물(동)"
+                marked={Boolean(
+                  base && cur && isDirtyNum(cur.effect.buildings, base.effect.buildings)
+                )}
+                onCommit={(n) =>
+                  patchDraft(r, (d) => ({ ...d, effect: { ...d.effect, buildings: n } }))
+                }
+              />
+              <SheetNumInput
+                inputKey={`after-q-${formKey}-${key}`}
+                defaultValue={c.afterQty ? String(c.afterQty) : ''}
+                ariaLabel="5개년 후 사업량"
+                marked={Boolean(base && cur && isDirtyNum(cur.after.qty, base.after.qty))}
+                onCommit={(n) =>
+                  patchDraft(r, (d) => ({ ...d, after: { qty: n, costMil: d.after.costMil } }))
+                }
+              />
+              <SheetNumInput
+                inputKey={`after-c-${formKey}-${key}`}
+                defaultValue={c.afterCost ? String(c.afterCost) : ''}
+                ariaLabel="5개년 후 사업비(백만원)"
+                marked={Boolean(base && cur && isDirtyNum(cur.after.costMil, base.after.costMil))}
+                onCommit={(mil) =>
+                  patchDraft(r, (d) => ({ ...d, after: { qty: d.after.qty, costMil: mil } }))
+                }
+              />
+              <RankCell
+                inputKey={`rank-${formKey}-${key}`}
+                value={rank}
+                readOnly={child}
+                title={child ? '통합 행의 우선순위가 하위 소교량 전체에 적용됩니다.' : undefined}
+                marked={!child && key in rankDrafts}
+                onCommit={(n) => {
+                  setRankDrafts((prev) => {
+                    const next = { ...prev }
+                    if (n === r.finalRank) delete next[key]
+                    else next[key] = n
+                    return next
+                  })
+                }}
+              />
+            </tr>
+    )
+  }
+
+  const renderGroupRow = (v: RowView) => {
+    const open = expanded.has(v.key)
+    return (
+      <tr key={v.key} className="bg-muted/40 font-medium">
+        <td className="truncate" title={`${v.r.name} — 하위 소교량 ${v.children.length}건 합산`}>
+          <button
+            type="button"
+            className="inline-flex max-w-full items-center gap-1 text-left"
+            onClick={() =>
+              setExpanded((prev) => {
+                const next = new Set(prev)
+                if (next.has(v.key)) next.delete(v.key)
+                else next.add(v.key)
+                return next
+              })
+            }
+            aria-expanded={open}
+          >
+            {open ? <ChevronDown className="h-3 w-3 shrink-0" /> : <ChevronRight className="h-3 w-3 shrink-0" />}
+            <span className="truncate">{v.r.name}</span>
+            <span className="shrink-0 text-[10px] font-normal text-muted-foreground">({v.children.length})</span>
+          </button>
+        </td>
+        <td className="truncate text-muted-foreground">{planRowLocation(v.r)}</td>
+        <CellsReadonly c={v.c} />
+        <RankCell
+          inputKey={`rank-${formKey}-${v.key}`}
+          value={v.rank}
+          marked={v.key in rankDrafts}
+          title="입력하면 하위 소교량 전체에 같은 우선순위가 적용됩니다."
+          onCommit={(n) => {
+            setRankDrafts((prev) => {
+              const next = { ...prev }
+              if (n === v.r.finalRank) delete next[v.key]
+              else next[v.key] = n
+              return next
+            })
+          }}
+        />
+      </tr>
+    )
   }
 
   return (
@@ -311,6 +566,19 @@ export function SmallPublicPlanSheet({
       </div>
 
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-3 py-2">
+        <select
+          className="standard-filter-select h-8 w-[7.5rem] max-w-none text-[11px]"
+          value={filter.period}
+          onChange={(e) => onFilterChange({ period: e.target.value, emd: '' })}
+          aria-label="계획 구간"
+        >
+          {periodOptions.length === 0 ? <option value="">구간 없음</option> : null}
+          {periodOptions.map((p) => (
+            <option key={p} value={p}>
+              {p}
+            </option>
+          ))}
+        </select>
         <select
           className="standard-filter-select h-8 w-[6.5rem] max-w-none text-[11px]"
           value={filter.emd}
@@ -416,7 +684,7 @@ export function SmallPublicPlanSheet({
                     </tr>
                     <tr className="font-semibold [&>td]:border-b-0 [&>td]:bg-slate-100 dark:[&>td]:bg-slate-800">
                       <td className="text-center">계</td>
-                      <td className="text-center font-normal text-muted-foreground">{rows.length}곳</td>
+                      <td className="text-center font-normal text-muted-foreground">{leafCount}곳</td>
                       <CellsReadonly c={total} />
                       <td />
                     </tr>
@@ -427,7 +695,7 @@ export function SmallPublicPlanSheet({
                 <table className={planSheetTableClass}>
                   {planSheetCols}
                   <tbody>
-                    {loading || loadError || cells.length === 0 ? (
+                    {loading || loadError || view.length === 0 ? (
                       <tr>
                         <td colSpan={26} className="border-b-0 border-r-0 py-10 text-center text-muted-foreground">
                           {loading
@@ -438,102 +706,16 @@ export function SmallPublicPlanSheet({
                         </td>
                       </tr>
                     ) : (
-                      cells.map(({ r, key, c, draft }) => {
-                        const mid = planSheetMid(c.years)
-                        const base = draft?.baseline
-                        const cur = draft?.current
-                        return (
-                          <tr key={key}>
-                            <td className="truncate" title={r.consCode}>
-                              {r.name}
-                            </td>
-                            <td className="truncate text-muted-foreground">{planRowLocation(r)}</td>
-                            <td className="num">{qtyText(c.totalQty)}</td>
-                            <td className="num">{costText(c.totalCost)}</td>
-                            <SheetNumInput
-                              inputKey={`done-q-${formKey}-${key}`}
-                              defaultValue={c.doneQty ? String(c.doneQty) : ''}
-                              ariaLabel="정비된 사업량"
-                              marked={Boolean(base && cur && isDirtyNum(cur.done.qty, base.done.qty))}
-                              onCommit={(n) =>
-                                patchDraft(r, (d) => ({ ...d, done: { qty: n, costMil: d.done.costMil } }))
-                              }
-                            />
-                            <SheetNumInput
-                              inputKey={`done-c-${formKey}-${key}`}
-                              defaultValue={c.doneCost ? String(c.doneCost) : ''}
-                              ariaLabel="정비된 사업비(백만원)"
-                              marked={Boolean(base && cur && isDirtyNum(cur.done.costMil, base.done.costMil))}
-                              onCommit={(mil) =>
-                                patchDraft(r, (d) => ({ ...d, done: { qty: d.done.qty, costMil: mil } }))
-                              }
-                            />
-                            <td className="num" title="정비된 사업량 ÷ 전체 사업량 × 100">
-                              {rateText(c.doneRate)}
-                            </td>
-                            <td className="num">{qtyText(mid.qty)}</td>
-                            <td className="num">{costText(mid.costMil)}</td>
-                            <td className="num" title="중기 사업량 ÷ 전체 사업량 × 100">
-                              {rateText(c.midRate)}
-                            </td>
-                            <YearInputs
-                              rowId={key}
-                              years={c.years}
-                              formKey={formKey}
-                              baselineYears={base?.midYears}
-                              onYears={(next) => patchDraft(r, (d) => ({ ...d, midYears: next }))}
-                            />
-                            <SheetNumInput
-                              inputKey={`eff-p-${formKey}-${key}`}
-                              defaultValue={c.people ? String(c.people) : ''}
-                              ariaLabel="수혜자(명)"
-                              marked={Boolean(base && cur && isDirtyNum(cur.effect.people, base.effect.people))}
-                              onCommit={(n) =>
-                                patchDraft(r, (d) => ({ ...d, effect: { ...d.effect, people: n } }))
-                              }
-                            />
-                            <SheetNumInput
-                              inputKey={`eff-f-${formKey}-${key}`}
-                              defaultValue={c.farmHa ? String(c.farmHa) : ''}
-                              ariaLabel="농경지(ha)"
-                              marked={Boolean(base && cur && isDirtyNum(cur.effect.farmHa, base.effect.farmHa))}
-                              onCommit={(n) =>
-                                patchDraft(r, (d) => ({ ...d, effect: { ...d.effect, farmHa: n } }))
-                              }
-                            />
-                            <SheetNumInput
-                              inputKey={`eff-b-${formKey}-${key}`}
-                              defaultValue={c.buildings ? String(c.buildings) : ''}
-                              ariaLabel="건물(동)"
-                              marked={Boolean(
-                                base && cur && isDirtyNum(cur.effect.buildings, base.effect.buildings)
-                              )}
-                              onCommit={(n) =>
-                                patchDraft(r, (d) => ({ ...d, effect: { ...d.effect, buildings: n } }))
-                              }
-                            />
-                            <SheetNumInput
-                              inputKey={`after-q-${formKey}-${key}`}
-                              defaultValue={c.afterQty ? String(c.afterQty) : ''}
-                              ariaLabel="5개년 후 사업량"
-                              marked={Boolean(base && cur && isDirtyNum(cur.after.qty, base.after.qty))}
-                              onCommit={(n) =>
-                                patchDraft(r, (d) => ({ ...d, after: { qty: n, costMil: d.after.costMil } }))
-                              }
-                            />
-                            <SheetNumInput
-                              inputKey={`after-c-${formKey}-${key}`}
-                              defaultValue={c.afterCost ? String(c.afterCost) : ''}
-                              ariaLabel="5개년 후 사업비(백만원)"
-                              marked={Boolean(base && cur && isDirtyNum(cur.after.costMil, base.after.costMil))}
-                              onCommit={(mil) =>
-                                patchDraft(r, (d) => ({ ...d, after: { qty: d.after.qty, costMil: mil } }))
-                              }
-                            />
-                            <td className="text-center tabular-nums">{r.finalRank ?? ''}</td>
-                          </tr>
+                      view.map((v) =>
+                        v.r.isBridgeGroup ? (
+                          <Fragment key={v.key}>
+                            {renderGroupRow(v)}
+                            {expanded.has(v.key) ? v.children.map((ch) => renderRow(ch, true)) : null}
+                          </Fragment>
+                        ) : (
+                          renderRow(v, false)
                         )
-                      })
+                      )
                     )}
                   </tbody>
                 </table>
@@ -546,7 +728,7 @@ export function SmallPublicPlanSheet({
       <SmallPublicCrudBar
         leading={
           <span className="text-[11px] text-muted-foreground">
-            총 {rows.length}건 · 입력 시 계·정비율이 바로 맞춰지고, 저장하면 DB에 반영됩니다.
+            총 {leafCount}건 · 입력 시 계·정비율이 바로 맞춰지고, 저장하면 DB에 반영됩니다.
           </span>
         }
         onSave={handleSave}

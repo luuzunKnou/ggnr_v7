@@ -547,21 +547,38 @@ export const smallPublicActions = {
     })
   },
 
-  /** 시설 삭제 표시(DB) — deleted=true. 같은 시설명 누적 행도 목록에서 제거. 정비계획 포함 시 서버 거절 */
+  /** 시설 제외(DB) — 행은 남기고 구분을 «제외»로. 정비계획 포함 시 서버 거절 */
   async deleteFacility(id: string): Promise<{ success: true } | SmallPublicActionFail> {
     const res = await callSmallPublic<{ success: true }>('deleteFacility', { facilityId: id })
     if (!res.success) return res
     const s = getState()
-    const target = s.facilities.find((f) => f.id === id)
-    const name = String(target?.name ?? '').trim()
     setState({
       ...s,
-      facilities: s.facilities.filter(
-        (f) => !(f.id === id || (name && f.name.trim() === name))
-      ),
+      facilities: s.facilities.map((f) => (f.id === id ? { ...f, candidate: '제외' as SmallPublicCandidate } : f)),
       reportsVersion: s.reportsVersion + 1,
     })
     return { success: true }
+  },
+
+  /** 제외 해제(DB) — 로그의 직전 구분 값으로 복원, 없으면 «일반» */
+  async restoreFacility(id: string): Promise<{ success: true; candidate: SmallPublicCandidate } | SmallPublicActionFail> {
+    const res = await call('', 'POST', {
+      service: 'smallPublicSyncService',
+      action: 'restoreFacility',
+      params: { facilityId: id },
+    })
+    const data = (res?.data ?? res) as { success?: boolean; error?: string; candidate?: string } | undefined
+    if (!data || data.success === false) {
+      return { success: false, error: data?.error ?? '제외 해제에 실패했습니다.' }
+    }
+    const candidate = (data.candidate || '일반') as SmallPublicCandidate
+    const s = getState()
+    setState({
+      ...s,
+      facilities: s.facilities.map((f) => (f.id === id ? { ...f, candidate } : f)),
+      reportsVersion: s.reportsVersion + 1,
+    })
+    return { success: true, candidate }
   },
 
   /** 점검 저장 — 시설 레이어 그해 행 upsert. 최근 점검이면 평가구분을 시설 구분에 반영 */

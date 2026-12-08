@@ -2484,7 +2484,7 @@
   },
   {
     "define_table_name": "rdl_network_ls",
-    "define_table_kor_name": "rdl_network_ls",
+    "define_table_kor_name": "도로망도(레이어)",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -2497,7 +2497,7 @@
   },
   {
     "define_table_name": "rdl_network_ps",
-    "define_table_kor_name": "rdl_network_ps",
+    "define_table_kor_name": "도로망도(포인트)",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -3556,6 +3556,30 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_shp_excel": "auto"
+  },
+  {
+    "define_table_name": "rdl_lamp_ps",
+    "define_table_kor_name": "가로등",
+    "define_table_shp_type": "POINT",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "도로시설물",
+    "define_table_idx": "0",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "rdl_panel_box_ps",
+    "define_table_kor_name": "분전함",
+    "define_table_shp_type": "POINT",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "도로시설물",
+    "define_table_idx": "0",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
   },
   {
     "define_table_name": "road_use_ledger",
@@ -6939,18 +6963,6 @@
     "define_table_source": "shp"
   },
   {
-    "define_table_name": "spf_plan",
-    "define_table_kor_name": "정비계획 연도",
-    "define_table_shp_type": "",
-    "define_table_read_share": "P",
-    "define_table_write_share": "P",
-    "define_table_group": "소규모공공시설",
-    "define_table_idx": "0",
-    "define_table_etc": "",
-    "define_table_schema": "layer",
-    "define_table_source": "excel"
-  },
-  {
     "define_table_name": "spf_plan_fac",
     "define_table_kor_name": "정비계획",
     "define_table_shp_type": "NONE",
@@ -6958,7 +6970,7 @@
     "define_table_write_share": "P",
     "define_table_group": "소규모공공시설",
     "define_table_idx": "0",
-    "define_table_etc": "엑셀 업로드 시 시설구분+시설명+점검년도 복합키 권장",
+    "define_table_etc": "시설명 매핑 · 시설명+시작연도+종료연도 구간별 1건",
     "define_table_schema": "layer",
     "define_table_source": "excel"
   },
@@ -12898,5 +12910,17 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_shp_excel": "auto"
+  },
+  {
+    "define_table_name": "security_light_supply",
+    "define_table_kor_name": "보안등",
+    "define_table_shp_type": "POINT",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "도로시설물",
+    "define_table_idx": "0",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
   }
 ]

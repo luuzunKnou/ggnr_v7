@@ -224,11 +224,31 @@ export function isNewBikeRoadRouteId(id: string | null | undefined): boolean {
   return Boolean(id && String(id).startsWith(BIKE_ROAD_NEW_ID_PREFIX));
 }
 
+/** 기존 노선 구간 일련번호에서 다음 노선 접두(1,2 → 3) */
+export function nextBikeRoadSerialPrefix(routes: BikeRoadRoute[]): string {
+  let max = 0;
+  for (const r of routes) {
+    if (isNewBikeRoadRouteId(r.id)) continue;
+    for (const s of r.segments) {
+      const m = /^(\d+)\s*-/.exec(String(s.serialNo ?? "").trim());
+      if (m) {
+        const n = Number.parseInt(m[1]!, 10);
+        if (Number.isFinite(n)) max = Math.max(max, n);
+      }
+    }
+  }
+  return String(max + 1);
+}
+
 /** 프로토타입 — 신규 노선. 구간 표에 빈 행 1개부터 표시 */
-export function createEmptyBikeRoadRoute(): BikeRoadRoute {
+export function createEmptyBikeRoadRoute(opts?: {
+  /** 일련번호 접두 — 없으면 1 */
+  routePrefix?: string;
+}): BikeRoadRoute {
+  const prefix = (opts?.routePrefix ?? "1").trim() || "1";
   return {
     id: `${BIKE_ROAD_NEW_ID_PREFIX}${Date.now()}`,
-    title: "새 노선",
+    title: "새 구간현황",
     kind: "겸용도로(양측)",
     totalLength: "",
     direction: "",
@@ -239,7 +259,7 @@ export function createEmptyBikeRoadRoute(): BikeRoadRoute {
     sidePath: "",
     remark: "",
     attachments: [],
-    segments: [createEmptyBikeRoadSegment({ routePrefix: "1", index1: 1 })],
+    segments: [createEmptyBikeRoadSegment({ routePrefix: prefix, index1: 1 })],
     history: [],
     lineCoords: [],
     startLabel: "",

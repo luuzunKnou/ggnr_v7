@@ -304,14 +304,29 @@ export function SmallPublicCandidateDetailPanel({
     return [...keys]
   }, [f.name, inspections, historyLogKeys])
 
+  const isExcluded = f.candidate === '제외'
+
+  /** 삭제 대신 제외 — 데이터는 남기고 구분만 «제외»로 바꾼다(변경이력에 직전 값 보관) */
   const remove = () => {
     if (
       !window.confirm(
-        `«${f.name}»을 삭제할까요? 행은 남기고 삭제 표시만 합니다. 같은 시설명의 연도 행도 함께 목록·지도에서 숨깁니다.`
+        `«${f.name}»을 제외할까요? 데이터는 지우지 않고 구분만 «제외»로 바꾸며, 나중에 제외 해제로 이전 구분을 복원할 수 있습니다.`
       )
     )
       return
     void smallPublicActions.deleteFacility(f.id).then((res) => {
+      if (!res.success) {
+        window.alert(res.error)
+        return
+      }
+      onDeleted()
+    })
+  }
+
+  /** 제외 해제 — 변경이력의 직전 구분 값으로 복원 (없으면 «일반») */
+  const restore = () => {
+    if (!window.confirm(`«${f.name}»의 제외를 해제할까요? 변경이력의 직전 구분으로 복원됩니다.`)) return
+    void smallPublicActions.restoreFacility(f.id).then((res) => {
       if (!res.success) {
         window.alert(res.error)
         return
@@ -563,8 +578,8 @@ export function SmallPublicCandidateDetailPanel({
 
       <SmallPublicCrudBar
         onEdit={onEdit}
-        onDelete={remove}
-        deleteLabel="삭제"
+        onDelete={isExcluded ? restore : remove}
+        deleteLabel={isExcluded ? '제외 해제' : '제외'}
         leading={
           <button type="button" className={smallPublicBtnGhost} onClick={() => setHistoryOpen(true)}>
             <History className="h-3 w-3" />

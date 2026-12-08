@@ -34,27 +34,22 @@ export const SPF_FAC_FIELD_TO_ATTR: Record<string, string> = {
   lne: 'length',
   width: 'width',
   hight: 'height',
-  parent_fac_name: 'parentFacName',
-  parent_cons_code: 'parentFacId',
 }
 
-/** 시설 속성에서 빼는 키 — 등급은 점검만, 부모는 부속시설물 탭 */
+/** 시설 속성에서 빼는 키 — 등급·점검·평가 항목은 점검/평가 화면에서만 */
 const FAC_ATTR_BLOCKLIST = new Set([
   'id',
   'ogc_fid',
   'geom',
-  'deleted',
   'risk_rank',
   'risk_score',
   'surv_date',
   'surv_name',
+  'surv_note',
   'eval_date',
   'eval_name',
   'eval_rslt',
   'eval_note',
-  'parent_fac_id',
-  'parent_cons_code',
-  'parent_fac_name',
   'src_table',
 ])
 

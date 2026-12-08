@@ -2249,7 +2249,7 @@ export async function ensureSpfReportExtras(result?: EnsureResult): Promise<Ensu
 }
 
 /**
- * 시설 6종 — 삭제 표시 컬럼 + 시설명별 최신 점검년도 뷰(GeoServer nativeName용).
+ * 시설 6종 — 시설명별 최신 점검년도 뷰(GeoServer nativeName용).
  * 베이스 테이블 생성은 SHP 업로드에 맡긴다.
  */
 export async function ensureSpfTables(result?: EnsureResult): Promise<EnsureResult> {
@@ -2259,18 +2259,7 @@ export async function ensureSpfTables(result?: EnsureResult): Promise<EnsureResu
     const table = spec.table;
     try {
       if ((await tableExists('layer', table)) !== 'BASE TABLE') continue;
-      if (!(await columnExists('layer', table, 'deleted'))) {
-        await db.execute(
-          sql.raw(
-            `ALTER TABLE layer.${table} ADD COLUMN IF NOT EXISTS deleted boolean NOT NULL DEFAULT false`
-          )
-        );
-        await db.execute(
-          sql.raw(`COMMENT ON COLUMN layer.${table}.deleted IS '화면 삭제 표시(행 보존, 목록·지도 숨김)'`)
-        );
-        out.created.push(`layer.${table}.deleted`);
-      }
-      /** 시설명(없으면 관리번호)당 최신 점검일 연도 1행 + 삭제·제외 숨김 */
+      /** 시설명(없으면 관리번호)당 최신 점검일 연도 1행 + 제외 숨김 */
       const viewName = `${table}_latest`;
       await db.execute(
         sql.raw(`
@@ -2279,8 +2268,7 @@ SELECT DISTINCT ON (
   COALESCE(NULLIF(btrim(sisul_name), ''), NULLIF(btrim(cons_code), ''), ogc_fid::text)
 ) *
 FROM layer.${table}
-WHERE COALESCE(deleted, false) IS NOT TRUE
-  AND COALESCE(NULLIF(btrim(candidate), ''), '') <> '제외'
+WHERE COALESCE(NULLIF(btrim(candidate), ''), '') <> '제외'
 ORDER BY
   COALESCE(NULLIF(btrim(sisul_name), ''), NULLIF(btrim(cons_code), ''), ogc_fid::text),
   NULLIF(btrim(COALESCE(surv_date::text, '')), '') DESC NULLS LAST,

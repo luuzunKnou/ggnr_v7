@@ -2,8 +2,6 @@
 
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import {
-  ChevronDown,
-  ChevronRight,
   FileText,
   Plus,
   Trash2,
@@ -93,6 +91,8 @@ type Props = {
   onClose: () => void;
   onSave: (next: BikeRoadRoute) => void;
   onDelete: (id: string) => void;
+  /** 수정·추가 중 여부 — 목록 클릭으로 닫기 여부 판단용 */
+  onEditingChange?: (editing: boolean) => void;
 };
 
 const actionBtn = "standard-detail-action-btn inline-flex h-7 items-center gap-1";
@@ -174,20 +174,29 @@ function AttachmentThumb({
   );
 }
 
-export function BikeRoadDetailPanel({ route, onClose, onSave, onDelete }: Props) {
+export function BikeRoadDetailPanel({
+  route,
+  onClose,
+  onSave,
+  onDelete,
+  onEditingChange,
+}: Props) {
   const isNew = isNewBikeRoadRouteId(route.id);
   const mapContext = useMapContext();
   const routeRef = useRef(route);
   routeRef.current = route;
   const draftSegmentsRef = useRef<BikeRoadSegment[]>([]);
 
-  const [attrsOpen, setAttrsOpen] = useState(true);
   const [attrEditing, setAttrEditing] = useState(isNew);
   const [draft, setDraft] = useState<BikeRoadAttrDraft>(() => routeToDraft(route));
   const [draftSegments, setDraftSegments] = useState<BikeRoadSegment[]>(() =>
     route.segments.map((s) => ({ ...s }))
   );
   const [drawModalOpen, setDrawModalOpen] = useState(false);
+
+  useEffect(() => {
+    onEditingChange?.(isNew || attrEditing);
+  }, [isNew, attrEditing, onEditingChange]);
 
   /** 상세 열리면 현재 지도 범위 도로망 미리 받아 두기 — 구간 추가 창이 바로 뜨게 */
   useEffect(() => {
@@ -387,7 +396,6 @@ export function BikeRoadDetailPanel({ route, onClose, onSave, onDelete }: Props)
   );
 
   useEffect(() => {
-    setAttrsOpen(true);
     setFilePreview(null);
     setDraft(routeToDraft(route));
     setDraftSegments(route.segments.map((s) => ({ ...s })));
@@ -443,7 +451,6 @@ export function BikeRoadDetailPanel({ route, onClose, onSave, onDelete }: Props)
     setDraft(routeToDraft(route));
     setDraftSegments(segs);
     setAttrEditing(true);
-    setAttrsOpen(true);
     setDrawModalOpen(false);
     refillSegmentAddresses(segs);
   };
@@ -465,7 +472,7 @@ export function BikeRoadDetailPanel({ route, onClose, onSave, onDelete }: Props)
       titleFromDirection(draft.direction) ||
       draft.title.trim() ||
       [draft.startPoint.trim(), draft.endPoint.trim()].filter(Boolean).join(" ~ ") ||
-      "새 노선";
+      "새 구간현황";
     const kind = normalizeBikeRoadKind(draft.kind || route.kind);
     const prefix = bikeRoadSerialPrefix(draftSegments);
     const segments = renumberBikeRoadSegments(draftSegments, prefix);
@@ -695,13 +702,18 @@ export function BikeRoadDetailPanel({ route, onClose, onSave, onDelete }: Props)
     onClose();
   };
 
-  const title = attrEditing
+  const routeLabel = attrEditing
     ? titleFromDirection(draft.direction) || draft.title || route.title
     : route.title;
+  const title = (() => {
+    const label = routeLabel.trim() || "새 구간현황";
+    if (label.startsWith("구간별 현황")) return label;
+    return `구간별 현황 . ${label}`;
+  })();
 
   return (
     <div className="standard-panel-root relative flex h-full min-h-0 flex-col bg-muted">
-      <div className="standard-panel-header shrink-0 bg-background">
+      <div className="standard-panel-header h-10 min-h-10 max-h-10 shrink-0 bg-background py-0">
         <span className="standard-panel-title min-w-0 truncate" title={title}>
           {title}
         </span>
@@ -741,8 +753,9 @@ export function BikeRoadDetailPanel({ route, onClose, onSave, onDelete }: Props)
           onClose={() => setDrawModalOpen(false)}
         />
 
-        <div className="relative flex min-h-0 flex-1 flex-col bg-background">
-          <div className="grid min-h-0 flex-1 grid-cols-2 divide-x divide-border">
+        {/* 위치도·현장사진 — 구간·속성정보 제외한 나머지 높이 */}
+        <div className="relative flex min-h-[280px] flex-1 flex-col bg-background">
+          <div className="grid h-full min-h-0 grid-cols-2 divide-x divide-border">
             <div className="flex min-h-0 min-w-0 flex-col">
               <div className="flex h-9 shrink-0 items-center border-b border-border px-3">
                 <span className="text-xs font-semibold text-foreground/90">위치도</span>
@@ -819,35 +832,22 @@ export function BikeRoadDetailPanel({ route, onClose, onSave, onDelete }: Props)
         </div>
 
         <section className="shrink-0 border-t border-border bg-background">
-          <div className="flex shrink-0 items-center gap-1 px-2 py-1.5">
-            <button
-              type="button"
-              onClick={() => setAttrsOpen((v) => !v)}
-              className="flex min-w-0 flex-1 items-center gap-1 text-left text-xs font-semibold text-foreground/90"
-            >
-              {attrsOpen ? (
-                <ChevronDown className="h-3.5 w-3.5 shrink-0" />
-              ) : (
-                <ChevronRight className="h-3.5 w-3.5 shrink-0" />
-              )}
-              속성정보
-            </button>
+          <div className="flex shrink-0 items-center px-3 py-1.5">
+            <span className="text-xs font-semibold text-foreground/90">속성정보</span>
           </div>
-          {attrsOpen ? (
-            <div className="max-h-[30vh] overflow-y-auto px-3 pb-2.5 scrollbar-hide">
-              <BikeRoadAttrTable
-                editing={attrEditing}
-                values={attrValues}
-                onChange={(key, value) =>
-                  setDraft((d) => ({ ...d, [key]: value }))
-                }
-              />
-            </div>
-          ) : null}
+          <div className="max-h-[28vh] overflow-y-auto px-3 pb-2.5 scrollbar-hide">
+            <BikeRoadAttrTable
+              editing={attrEditing}
+              values={attrValues}
+              onChange={(key, value) =>
+                setDraft((d) => ({ ...d, [key]: value }))
+              }
+            />
+          </div>
         </section>
       </div>
 
-      <div className="flex shrink-0 items-center justify-end gap-1 border-t border-border bg-background px-3 py-2">
+      <div className="flex h-10.25 min-h-10.25 max-h-10.25 shrink-0 items-center justify-end gap-1 border-t border-border bg-background px-3 py-0">
         {!attrEditing ? (
           <>
             <button type="button" className={actionBtn} onClick={beginEdit}>

@@ -1,6 +1,7 @@
 /**
  * 데이터 이력관리 — data_log / data_detail_log 통합 조회·속성 되돌리기
  */
+import { SPF_HISTORY_ONLY_COL } from '@/lib/smallPublicSpfSync';
 import { db } from '@/database/db';
 import { eq, sql } from 'drizzle-orm';
 import { usr } from '@/database/schema/usr';
@@ -224,8 +225,11 @@ function canDetailFor(workType: DataHistoryWorkType): boolean {
 
 const LAYER_SEARCH_SCHEMAS = ['layer', 'public_layer', 'public'] as const;
 
-/** 회차 스냅샷 요약 등 — 실제 테이블 컬럼이 아닌 상세는 속성 되돌리기 제외 */
-const NON_TABLE_REVERT_COLS = new Set(['batch_snapshot']);
+/**
+ * 회차 스냅샷 요약 등 — 실제 테이블 컬럼이 아닌 상세는 속성 되돌리기 제외.
+ * history_only = 소규모 공공시설 SHP 업로드에서 점검일이 더 이른 «이력 전용» 상세(현재 값에 반영되지 않은 기록).
+ */
+const NON_TABLE_REVERT_COLS = new Set(['batch_snapshot', SPF_HISTORY_ONLY_COL]);
 
 function quoteIdent(name: string): string {
   return `"${String(name).replace(/"/g, '""')}"`;

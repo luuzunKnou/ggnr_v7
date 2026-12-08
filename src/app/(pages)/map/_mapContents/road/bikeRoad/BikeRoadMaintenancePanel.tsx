@@ -1,8 +1,12 @@
 "use client";
 
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Download, Search, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Download, Plus, Search, X } from "lucide-react";
+import { unByKey } from "ol/Observable";
+import type { EventsKey } from "ol/events";
 import { cn } from "@/lib/utils";
+import { LayerRowPanelButton } from "../../../_mapComponents/layerRowEdit";
+import { useMapContext } from "../../../_mapComponents/MapContext";
 import {
   BIKE_ROAD_MAINTENANCE_COLUMNS,
   bikeRoadMaintenanceCellValue,
@@ -18,10 +22,12 @@ import {
   bikeFormThClass,
 } from "./bikeRoadFormUi";
 import type { BikeRoadMaintenanceKey, BikeRoadRoute } from "./bikeRoadMock";
-import { BikeRoadViewTabs } from "./BikeRoadViewTabs";
+import { warmBikeRoadNetByBbox } from "./loadBikeRoadNet";
 
 type Props = {
   routes: BikeRoadRoute[];
+  /** 오른쪽에 열린 상세 노선 — 표에서 선택 표시 */
+  selectedRouteId?: string | null;
   /** 저장 — 바뀐 칸마다 1회씩 호출 */
   onChangeCell: (
     routeId: string,
@@ -29,10 +35,10 @@ type Props = {
     key: BikeRoadMaintenanceKey,
     value: string
   ) => void;
-  /** 노선 목록 화면으로 */
-  onShowRoutes: () => void;
-  /** 노선 목록 패널 너비 — 탭 가로 크기를 노선 화면과 같게 */
-  listWidthPx: number;
+  /** 일련번호 → 해당 노선 상세 */
+  onOpenRoute: (routeId: string) => void;
+  /** 노선 추가(등록 상세) */
+  onAdd: () => void;
   /** 자전거도로 전체 닫기 */
   onClose: () => void;
 };
@@ -50,15 +56,41 @@ const cellKey = (rowKey: string, editKey: BikeRoadMaintenanceKey) => `${rowKey}:
 /** 정비내역 표 — 구간 1건 = 1줄, 정비 항목은 칸에 직접 입력 후 «저장» 으로 반영 */
 export function BikeRoadMaintenancePanel({
   routes,
+  selectedRouteId = null,
   onChangeCell,
-  onShowRoutes,
-  listWidthPx,
+  onOpenRoute,
+  onAdd,
   onClose,
 }: Props) {
+  const mapContext = useMapContext();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [keyword, setKeyword] = useState("");
   /** 저장 전 입력값 — 원래 값과 달라진 칸만 담음 */
   const [edits, setEdits] = useState<Record<string, string>>({});
+
+  /** 표만 열어도 현재 화면 통판 망 미리 받기 — 상세·구간 추가 즉시 표시 */
+  useEffect(() => {
+    const map = mapContext?.mapInstanceRef?.current;
+    if (!map || !mapContext?.mapReady) return;
+    const warm = () => {
+      const size = map.getSize();
+      if (!size) return;
+      const extent = map.getView().calculateExtent(size) as [
+        number,
+        number,
+        number,
+        number,
+      ];
+      void warmBikeRoadNetByBbox(extent, {
+        resolution: map.getView().getResolution() ?? undefined,
+      });
+    };
+    warm();
+    const key = map.on("moveend", warm) as EventsKey;
+    return () => {
+      unByKey(key);
+    };
+  }, [mapContext, mapContext?.mapReady]);
 
   const savedRows = useMemo(() => buildBikeRoadMaintenanceRows(routes), [routes]);
 
@@ -182,14 +214,6 @@ export function BikeRoadMaintenancePanel({
       </div>
 
       <div className="flex shrink-0 items-center gap-2 border-b border-border bg-background px-2.5 py-1.5">
-        <BikeRoadViewTabs
-          inline
-          widthPx={listWidthPx - 20}
-          view="maintenance"
-          onChangeView={(v) => {
-            if (v === "route" && confirmDiscard()) onShowRoutes();
-          }}
-        />
         <div className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -209,6 +233,16 @@ export function BikeRoadMaintenancePanel({
           <Download className="h-3 w-3" />
           엑셀 다운로드
         </button>
+        <LayerRowPanelButton
+          type="button"
+          onClick={() => {
+            if (confirmDiscard()) onAdd();
+          }}
+          title="구간현황 추가"
+        >
+          <Plus className="h-3 w-3 shrink-0" aria-hidden />
+          추가
+        </LayerRowPanelButton>
       </div>
 
       <div
@@ -220,7 +254,7 @@ export function BikeRoadMaintenancePanel({
           <p className="px-4 py-8 text-center text-xs text-muted-foreground">
             {keyword.trim()
               ? "검색 결과가 없습니다."
-              : "구간이 없습니다. 노선에서 구간을 추가하면 이곳에 나타납니다."}
+              : "구간이 없습니다. «추가»로 노선을 등록하면 이곳에 나타납니다."}
           </p>
         ) : (
           <table
@@ -250,12 +284,44 @@ export function BikeRoadMaintenancePanel({
               </tr>
             </thead>
             <tbody>
-              {rows.map((row, rowIdx) => (
-                <tr key={row.key}>
+              {rows.map((row, rowIdx) => {
+                const rowSelected = selectedRouteId === row.routeId;
+                return (
+                <tr
+                  key={row.key}
+                  className={cn(rowSelected && "bg-primary/[0.06]")}
+                >
                   {BIKE_ROAD_MAINTENANCE_COLUMNS.map((c) => {
                     const value = bikeRoadMaintenanceCellValue(row, c);
                     const centered = c.align === "center";
                     if (!c.editKey) {
+                      if (c.id === "serialNo") {
+                        return (
+                          <td
+                            key={c.id}
+                            className={cn(
+                              bikeFormTdClass,
+                              "p-0",
+                              rowSelected ? "bg-primary/10" : "bg-muted/40",
+                              centered && "text-center"
+                            )}
+                          >
+                            <button
+                              type="button"
+                              className={cn(
+                                "block w-full truncate px-1.5 py-1 text-center font-medium underline-offset-2 hover:underline",
+                                rowSelected ? "text-primary" : "text-primary"
+                              )}
+                              title={`${value} 상세 보기`}
+                              onClick={() => {
+                                if (confirmDiscard()) onOpenRoute(row.routeId);
+                              }}
+                            >
+                              {value || "—"}
+                            </button>
+                          </td>
+                        );
+                      }
                       return (
                         <td
                           key={c.id}
@@ -322,7 +388,8 @@ export function BikeRoadMaintenancePanel({
                     );
                   })}
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         )}
