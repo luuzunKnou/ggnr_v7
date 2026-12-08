@@ -319,7 +319,8 @@ import {
   writeLastMapSystemKey,
 } from "./_mapComponents/hooks/useMapStatePersist"
 import { call } from "@/lib/api"
-import { dataRequestNavHref, withBasePathNav } from "@/lib/basePath"
+import { dataRequestNavHref, withBasePath, withBasePathNav } from "@/lib/basePath"
+import { cn } from "@/lib/utils"
 import { useSystemAccessGate } from "@/hooks/useSystemAccessGate"
 import { ResourceAccessDeniedDialog } from "@/app/(pages)/_components/AccessRequest"
 import { MapSidebar } from "./_mapComponents/map-sidebar"
@@ -340,7 +341,6 @@ import {
 } from "./_mapContents/userDataUpload/userDataUploadConfig"
 import { MyMapListPanel } from "./_mapContents/myMap/MyMapListPanel"
 import { MyMapCreatePanel } from "./_mapContents/myMap/MyMapCreatePanel"
-import { MyMapDetailPanel } from "./_mapContents/myMap/MyMapDetailPanel"
 import {
   MY_MAP_DETAIL_DEFAULT_WIDTH,
   MY_MAP_DETAIL_MAX_WIDTH,
@@ -1064,6 +1064,8 @@ function MapLayoutContent({
   const [myMapCreateOpen, setMyMapCreateOpen] = useState(false)
   const [myMapSeedFiles, setMyMapSeedFiles] = useState<File[] | null>(null)
   const [myMapCreateKey, setMyMapCreateKey] = useState(0)
+  const [myMapMapFileDragOver, setMyMapMapFileDragOver] = useState(false)
+  const myMapMapFileDragDepthRef = useRef(0)
   const myMapDetailOpen = myMapOpen && Boolean(myMapSelectedTable)
   const drawingDisplayOpen = openedWindows.includes(DRAWING_DISPLAY_OPENED_KEY)
   const [drawingDisplayPanelWidth, setDrawingDisplayPanelWidth] = useState(DRAWING_DISPLAY_PANEL_DEFAULT_WIDTH)
@@ -2729,23 +2731,14 @@ function MapLayoutContent({
     return serviceList.includes("myMap")
   }, [systemListForOpened, systemKeyFromUrl])
 
-  const handleMyMapMapDrop = useCallback(
-    (event: React.DragEvent) => {
-      event.preventDefault()
-      event.stopPropagation()
-      const matched = matchMyMapDropFiles(event.dataTransfer.files)
-      if (!matched) {
-        const n = event.dataTransfer.files?.length ?? 0
-        if (n > 0) {
-          window.alert("shp·shx·dbf 파일 혹은 Excel 파일 업로드를 지원합니다.")
-        }
-        return
-      }
+  const openMyMapCreateWithFiles = useCallback(
+    (files: File[] | null) => {
       if (!currentSystemHasMyMap) {
         window.alert("이 시스템에서는 나의지도를 사용할 수 없습니다.")
         return
       }
-      setMyMapSeedFiles(matched)
+      setMyMapSelectedTable(null)
+      setMyMapSeedFiles(files)
       setMyMapCreateKey((k) => k + 1)
       setMyMapCreateOpen(true)
       if (!openedWindows.includes(MY_MAP_OPENED_KEY)) {
@@ -2755,10 +2748,67 @@ function MapLayoutContent({
     [currentSystemHasMyMap, openedWindows, setOpened]
   )
 
-  const handleMyMapMapDragOver = useCallback((event: React.DragEvent) => {
-    event.preventDefault()
-    event.stopPropagation()
+  const resetMyMapMapFileDrag = useCallback(() => {
+    myMapMapFileDragDepthRef.current = 0
+    setMyMapMapFileDragOver(false)
   }, [])
+
+  const handleMyMapMapDragEnter = useCallback(
+    (event: React.DragEvent) => {
+      if (!currentSystemHasMyMap) return
+      if (![...event.dataTransfer.types].includes("Files")) return
+      event.preventDefault()
+      event.stopPropagation()
+      myMapMapFileDragDepthRef.current += 1
+      setMyMapMapFileDragOver(true)
+    },
+    [currentSystemHasMyMap]
+  )
+
+  const handleMyMapMapDragLeave = useCallback(
+    (event: React.DragEvent) => {
+      if (!currentSystemHasMyMap) return
+      if (![...event.dataTransfer.types].includes("Files")) return
+      event.preventDefault()
+      event.stopPropagation()
+      myMapMapFileDragDepthRef.current = Math.max(0, myMapMapFileDragDepthRef.current - 1)
+      if (myMapMapFileDragDepthRef.current === 0) setMyMapMapFileDragOver(false)
+    },
+    [currentSystemHasMyMap]
+  )
+
+  const handleMyMapMapDragOver = useCallback(
+    (event: React.DragEvent) => {
+      if (!currentSystemHasMyMap) return
+      if (![...event.dataTransfer.types].includes("Files")) return
+      event.preventDefault()
+      event.stopPropagation()
+      event.dataTransfer.dropEffect = "copy"
+    },
+    [currentSystemHasMyMap]
+  )
+
+  const handleMyMapMapDrop = useCallback(
+    (event: React.DragEvent) => {
+      event.preventDefault()
+      event.stopPropagation()
+      resetMyMapMapFileDrag()
+      if (!currentSystemHasMyMap) {
+        window.alert("이 시스템에서는 나의지도를 사용할 수 없습니다.")
+        return
+      }
+      const matched = matchMyMapDropFiles(event.dataTransfer.files)
+      if (!matched) {
+        const n = event.dataTransfer.files?.length ?? 0
+        if (n > 0) {
+          window.alert("shp·shx·dbf 파일 혹은 Excel 파일 업로드를 지원합니다.")
+        }
+        return
+      }
+      openMyMapCreateWithFiles(matched)
+    },
+    [currentSystemHasMyMap, openMyMapCreateWithFiles, resetMyMapMapFileDrag]
+  )
 
   const handleCloseDrawingDisplay = () => {
     setOpened(openedWindows.filter((w) => w !== DRAWING_DISPLAY_OPENED_KEY))
@@ -3345,11 +3395,23 @@ function MapLayoutContent({
           />
         )}
         <div
-          className="absolute inset-0 z-0"
+          className={cn(
+            "absolute inset-0 z-0",
+            myMapMapFileDragOver && currentSystemHasMyMap && "ring-2 ring-inset ring-primary"
+          )}
+          onDragEnter={handleMyMapMapDragEnter}
+          onDragLeave={handleMyMapMapDragLeave}
           onDragOver={handleMyMapMapDragOver}
           onDrop={handleMyMapMapDrop}
         >
           {children}
+          {myMapMapFileDragOver && currentSystemHasMyMap && (
+            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-primary/10">
+              <p className="rounded-md border border-primary/40 bg-background px-3 py-2 text-[12px] font-medium text-primary shadow-sm">
+                Excel 또는 SHP 묶음을 놓으면 업로드
+              </p>
+            </div>
+          )}
         </div>
 
         <MapSidebar indexLogoSrc={indexLogoSrc} />
@@ -5126,15 +5188,11 @@ function MapLayoutContent({
               >
                 <MyMapListPanel
                   onClose={handleCloseMyMap}
-                  onAdd={() => {
-                    setMyMapSelectedTable(null)
-                    setMyMapSeedFiles(null)
-                    setMyMapCreateKey((k) => k + 1)
-                    setMyMapCreateOpen(true)
-                  }}
+                  onDropFiles={(files) => openMyMapCreateWithFiles(files)}
                   selectedTableName={myMapSelectedTable}
                   onSelectTableName={setMyMapSelectedTable}
                   refreshKey={myMapListRefreshKey}
+                  onOpenDataPanel={handleOpenDataPanel}
                 />
               </MapSideListPanel>
             </div>
@@ -5145,11 +5203,18 @@ function MapLayoutContent({
               open={myMapCreateOpen}
               initialFiles={myMapSeedFiles}
               onClose={handleCloseMyMapCreate}
-              onCreated={() => {
+              onCreated={(tableName) => {
                 handleCloseMyMapCreate()
                 setMyMapListRefreshKey((k) => k + 1)
                 if (!openedWindows.includes(MY_MAP_OPENED_KEY)) {
                   setOpened([...openedWindows, MY_MAP_OPENED_KEY])
+                }
+                const name = String(tableName ?? "").trim()
+                if (name && setVisibleLayerNames) {
+                  setVisibleLayerNames((prev) => {
+                    if (prev.has(name)) return prev
+                    return new Set(prev).add(name)
+                  })
                 }
               }}
             />
@@ -5162,12 +5227,70 @@ function MapLayoutContent({
                 maxWidth={MY_MAP_DETAIL_MAX_WIDTH}
                 leftOffsetPx={myMapDetailLeftPx}
                 onWidthChange={setMyMapDetailWidth}
-                serEng="myMap"
+                serEng="dataQuery"
               >
-                <MyMapDetailPanel
-                  tableName={myMapSelectedTable}
-                  onClose={() => setMyMapSelectedTable(null)}
-                  onChanged={() => setMyMapListRefreshKey((k) => k + 1)}
+                <LayerDataPanel
+                  dataTable={myMapSelectedTable}
+                  onClose={() => {
+                    setMyMapSelectedTable(null)
+                    handleDataKeyChange(null)
+                  }}
+                  onDataKeyChange={handleDataKeyChange}
+                  onDataTableChange={(tableName) => {
+                    const name = String(tableName ?? "").trim()
+                    setMyMapSelectedTable(name || null)
+                    handleDataKeyChange(null)
+                  }}
+                  initialDataKey={
+                    dataTableFromUrl === myMapSelectedTable
+                      ? dataKeyFromUrl || undefined
+                      : undefined
+                  }
+                  emphasizeEditableFields
+                  panelFooterExtra={
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const tableName = myMapSelectedTable
+                        // 화면 이동 없이 fetch → blob → 숨은 링크로 저장
+                        void (async () => {
+                          try {
+                            const res = await fetch(
+                              withBasePath(
+                                `/api/myMap/download?tableName=${encodeURIComponent(tableName)}`
+                              ),
+                              { credentials: "same-origin" }
+                            )
+                            if (!res.ok) {
+                              let msg = "SHP 내보내기에 실패했습니다."
+                              try {
+                                const j = (await res.json()) as { error?: string }
+                                if (j?.error) msg = j.error
+                              } catch {
+                                /* ignore */
+                              }
+                              window.alert(msg)
+                              return
+                            }
+                            const blob = await res.blob()
+                            const url = URL.createObjectURL(blob)
+                            const a = document.createElement("a")
+                            a.href = url
+                            a.download = `${tableName}.zip`
+                            document.body.appendChild(a)
+                            a.click()
+                            a.remove()
+                            window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+                          } catch (e) {
+                            window.alert(e instanceof Error ? e.message : String(e))
+                          }
+                        })()
+                      }}
+                      className="rounded border border-border bg-background px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-muted/50"
+                    >
+                      SHP 받기
+                    </button>
+                  }
                 />
               </MapSideListPanel>
             </div>
@@ -5474,6 +5597,7 @@ function MapLayoutContent({
             setOpened={setOpened}
             leftOffsetPx={odorAdminV2PanelLeftPx}
             onTotalWidthChange={setOdorAdminV2TotalWidth}
+            systemActive={systemKeyFromUrl === "odorAdminV2"}
           />
           <OdorAlertPopupHost enabled={systemKeyFromUrl === "odorAdmin"} />
           {odorReportViewOpen && (

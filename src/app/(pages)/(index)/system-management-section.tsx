@@ -196,6 +196,22 @@ export function SystemManagementSection({ systems }: SystemManagementSectionProp
             )
           }
 
+          /** sys_link 가 http(s) 외부 주소면 새 창으로 연다 (외부 시스템 자체 로그인·SSO) */
+          if (allowed && /^https?:\/\//i.test(href)) {
+            return (
+              <a
+                key={sys.sys_key}
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={`${sys.sys_kor} (새 창)`}
+                className="block w-full cursor-pointer text-left group"
+              >
+                {inner}
+              </a>
+            )
+          }
+
           if (allowed) {
             const appHref = href.startsWith("/") ? href : `/map?system=${sys.sys_key}`
             return (

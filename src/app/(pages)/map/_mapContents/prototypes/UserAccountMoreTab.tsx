@@ -126,20 +126,23 @@ function projectHintFromBasePath(): string {
 
 /** 추가 단추 테두리까지 포함한 칸 높이 — 비었을 때·로딩·있을 때 동일 */
 const FAVORITE_ROW_H = 'h-[78px]'
-/** 한 화면에 약 4.4칸 보이도록 (기존 25%=4칸 → 22.5%) */
-const STRIP_SLOT_W = 'w-[22.5%] min-w-[22.5%]'
+/** 메뉴 버튼 — 좌우 패딩 + 라벨·아이콘에 맞춰 너비 자동 */
 const FAVORITE_SLOT =
-  `box-border ${FAVORITE_ROW_H} flex flex-col items-center justify-start gap-0.5 rounded-sm border px-0 pt-1.5 pb-1`
-const FAVORITE_EMPTY_SLOT = FAVORITE_SLOT
+  `box-border ${FAVORITE_ROW_H} flex w-auto shrink-0 flex-col items-center justify-start gap-0.5 rounded-sm border px-2.5 pt-1.5 pb-1`
+/** 즐겨찾기 비어 있을 때 «추가» — 행 전체 너비 */
+const FAVORITE_EMPTY_SLOT =
+  `box-border ${FAVORITE_ROW_H} flex w-full flex-col items-center justify-start gap-0.5 rounded-sm border px-2.5 pt-1.5 pb-1`
+/** 로딩 스켈레톤 칸 너비 (내용 자동 너비와 비슷한 감각) */
+const FAVORITE_SKELETON_W = 'w-14'
 const ICON_LABEL =
-  'w-full whitespace-pre-line text-center text-[11px] font-normal leading-tight text-muted-foreground'
+  'whitespace-pre-line text-center text-[11px] font-normal leading-tight text-muted-foreground'
 /**
  * 메뉴 아이콘 stroke — 공통 인라인·즐겨찾기 serviceListIcon(stroke-width 1) 통일.
  * 마스크 url SVG는 파일 속성으로만 굵기 결정(CSS stroke 불가).
  */
 const MENU_ICON_STROKE = 1
 /** 즐겨찾기·공통 아이콘 색 — 파일 마스크(더 진한 검정) 기준 */
-const MENU_ICON_COLOR = 'text-black'
+const MENU_ICON_COLOR = 'text-black dark_v2:text-foreground'
 const MENU_ICON_BOX = 'h-5 w-5 shrink-0'
 /**
  * public/image/serviceListIcon/*.svg 가 있는 ser_eng.
@@ -357,7 +360,7 @@ function IconStrip({
                 if (dragRef.current.moved) return
                 onOpen(token)
               }}
-              className={`${FAVORITE_SLOT} ${STRIP_SLOT_W} shrink-0 select-none border-transparent text-foreground hover:bg-muted/50`}
+              className={`${FAVORITE_SLOT} select-none border-transparent text-foreground hover:bg-muted/50`}
               title={item.ser_kor}
             >
               <span className={`flex h-8 w-8 items-center justify-center ${MENU_ICON_COLOR}`}>
@@ -509,7 +512,7 @@ const COMMON_MENU_INLINE: Record<
 function MaskGlyph({ src }: { src: string }) {
   return (
     <span
-      className={`inline-block ${MENU_ICON_BOX} bg-black [mask-mode:alpha] [-webkit-mask-source-type:alpha]`}
+      className={`inline-block ${MENU_ICON_BOX} bg-black dark_v2:bg-foreground [mask-mode:alpha] [-webkit-mask-source-type:alpha]`}
       style={{
         WebkitMaskImage: `url(${src})`,
         maskImage: `url(${src})`,
@@ -915,9 +918,9 @@ export function UserAccountMoreTab({
           </button>
         </div>
       ) : null}
-      <div className="shrink-0 border-b border-[#e7e7e7] px-2.5 pb-1.5 pt-1.5">
+      <div className="shrink-0 border-b border-[#e7e7e7] dark_v2:border-border px-2.5 pb-1.5 pt-1.5">
         <div className="mb-1 flex items-center justify-between">
-          <p className="text-[11px] font-medium text-[#8a8a8a]">즐겨찾기</p>
+          <p className="text-[11px] font-medium text-[#8a8a8a] dark_v2:text-muted-foreground">즐겨찾기</p>
           <button
             type="button"
             onClick={openSettings}
@@ -936,7 +939,7 @@ export function UserAccountMoreTab({
             {Array.from({ length: 5 }).map((_, i) => (
               <div
                 key={i}
-                className={`${FAVORITE_SLOT} ${STRIP_SLOT_W} shrink-0 border-transparent`}
+                className={`${FAVORITE_SLOT} ${FAVORITE_SKELETON_W} border-transparent`}
                 aria-hidden
               >
                 <span className="h-8 w-8 animate-pulse rounded bg-muted" />
@@ -948,7 +951,7 @@ export function UserAccountMoreTab({
           <button
             type="button"
             onClick={openSettings}
-            className={`${FAVORITE_EMPTY_SLOT} w-full border-dashed border-border text-muted-foreground hover:bg-muted/40`}
+            className={`${FAVORITE_EMPTY_SLOT} border-dashed border-border text-muted-foreground hover:bg-muted/40`}
           >
             <span className="flex h-8 w-8 items-center justify-center">
               <Plus className="h-5 w-5" />
@@ -960,9 +963,9 @@ export function UserAccountMoreTab({
         )}
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-b border-[#e7e7e7]">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-b border-[#e7e7e7] dark_v2:border-border">
         <div className="shrink-0 px-2.5 pb-1.5 pt-1.5">
-          <p className="mb-1 text-[11px] font-medium text-[#8a8a8a]">공통</p>
+          <p className="mb-1 text-[11px] font-medium text-[#8a8a8a] dark_v2:text-muted-foreground">공통</p>
           {basicItems.length === 0 ? (
             <p className={`${FAVORITE_ROW_H} flex items-center justify-center text-center text-xs text-muted-foreground`}>
               표시할 기능이 없습니다.

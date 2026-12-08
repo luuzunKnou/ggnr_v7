@@ -35,6 +35,7 @@ import type { AdminConsoleMenuGroup } from "@/app/(pages)/_components/AdminConso
 import { DEV_CONSOLE_MENUS, type DevConsoleMenuId } from "@/lib/consoleMenuAccess/menus/dev"
 import { InstallManualClient } from "../install-manual/InstallManualClient"
 import { BaseDataManualClient } from "../base-data-manual/BaseDataManualClient"
+import { ServerRestartManualClient } from "../server-restart-manual/ServerRestartManualClient"
 
 export const DEV_SUBMENUS = DEV_CONSOLE_MENUS
 
@@ -108,7 +109,7 @@ export const DEV_MENU_GROUPS: readonly AdminConsoleMenuGroup[] = [
     id: "manualList",
     label: "매뉴얼 목록",
     icon: Book,
-    menuIds: ["installManual", "baseDataManual"],
+    menuIds: ["installManual", "baseDataManual", "serverRestartManual"],
   },
 ]
 
@@ -208,6 +209,8 @@ export function getDevMenuDescription(menuId: string): string {
       return "매뉴얼 수정시 InstallManualClient.tsx 파일을 수정하세요."
     case "baseDataManual":
       return "매뉴얼 수정시 BaseDataManualClient.tsx 파일을 수정하세요."
+    case "serverRestartManual":
+      return "v7 배포이후, 서버가 정지됐을 경우 확인해야할 목록을 정리한 매뉴얼입니다. 매뉴얼 수정시 ServerRestartManualClient.tsx 파일을 수정하세요."
     default:
       return `${devMenuLabel(menuId)} 설정 화면입니다. (구현 예정)`
   }
@@ -410,6 +413,12 @@ export function renderDevMenuContent(menuId: string): ReactNode {
       return (
         <div className="flex flex-col overflow-hidden min-h-0 h-[calc(100vh-14rem)]">
           <BaseDataManualClient />
+        </div>
+      )
+    case "serverRestartManual":
+      return (
+        <div className="flex flex-col overflow-hidden min-h-0 h-[calc(100vh-14rem)]">
+          <ServerRestartManualClient />
         </div>
       )
     default:

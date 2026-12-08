@@ -493,6 +493,108 @@ export default function OpenLayersMap({
     applyMapViewPaddingRef?.current?.();
   }, [applyMapViewPaddingRef, mapReady]);
 
+  /**
+   * 통합현황 등 — 좌측 스트립만 본지도 렌더.
+   * 진입 시 왼쪽 지리 경계를 유지하도록 중심 1회 보정.
+   */
+  const mapRenderStripWidthPx = mapContext?.mapRenderStripWidthPx ?? null;
+  const mapChromeSuppressed = mapContext?.mapChromeSuppressed ?? false;
+  const mapViewPaddingOverrideRef = mapContext?.mapViewPaddingOverrideRef;
+  const mapStripRestoreRef = useRef<{
+    center: [number, number];
+    paddingOverride: [number, number, number, number] | null;
+  } | null>(null);
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    const el = mapRef.current;
+    if (!mapReady || !map || !el) return;
+
+    const clearStripStyles = () => {
+      el.style.position = '';
+      el.style.left = '';
+      el.style.top = '';
+      el.style.width = '';
+      el.style.height = '';
+      el.style.zIndex = '';
+      el.style.pointerEvents = '';
+    };
+
+    const stripW = mapRenderStripWidthPx;
+    if (stripW == null || stripW <= 0) {
+      if (mapStripRestoreRef.current) {
+        const saved = mapStripRestoreRef.current;
+        mapStripRestoreRef.current = null;
+        clearStripStyles();
+        map.getView().setCenter(saved.center);
+        if (mapViewPaddingOverrideRef) {
+          mapViewPaddingOverrideRef.current = saved.paddingOverride;
+        }
+        map.updateSize();
+        applyMapViewPaddingRef?.current?.();
+      }
+      return;
+    }
+
+    const view = map.getView();
+    if (!mapStripRestoreRef.current) {
+      const size = map.getSize();
+      const center = view.getCenter();
+      const resolution = view.getResolution();
+      if (
+        size &&
+        center &&
+        resolution != null &&
+        Number.isFinite(resolution) &&
+        resolution > 0
+      ) {
+        mapStripRestoreRef.current = {
+          center: [center[0], center[1]],
+          paddingOverride: mapViewPaddingOverrideRef?.current ?? null,
+        };
+        const leftX = center[0] - (size[0] / 2) * resolution;
+        view.setCenter([leftX + (stripW / 2) * resolution, center[1]]);
+      } else if (center) {
+        mapStripRestoreRef.current = {
+          center: [center[0], center[1]],
+          paddingOverride: mapViewPaddingOverrideRef?.current ?? null,
+        };
+      }
+      if (mapViewPaddingOverrideRef) {
+        mapViewPaddingOverrideRef.current = [0, 0, 0, 0];
+      }
+    }
+
+    el.style.position = 'fixed';
+    el.style.left = '0';
+    el.style.top = '0';
+    el.style.width = `${stripW}px`;
+    el.style.height = '100vh';
+    el.style.zIndex = '1';
+    el.style.pointerEvents = 'none';
+    map.updateSize();
+    applyMapViewPaddingRef?.current?.();
+
+    return () => {
+      const saved = mapStripRestoreRef.current;
+      mapStripRestoreRef.current = null;
+      clearStripStyles();
+      if (saved) {
+        map.getView().setCenter(saved.center);
+        if (mapViewPaddingOverrideRef) {
+          mapViewPaddingOverrideRef.current = saved.paddingOverride;
+        }
+      }
+      map.updateSize();
+      applyMapViewPaddingRef?.current?.();
+    };
+  }, [
+    mapRenderStripWidthPx,
+    mapReady,
+    mapInstanceRef,
+    applyMapViewPaddingRef,
+    mapViewPaddingOverrideRef,
+  ]);
+
   // 배경지도 등 오버레이 위에서도 Draw/측정 고무줄이 pointermove를 받도록
   useForwardOverlayPointerMoveToMap(mapReady ? mapInstanceRef.current : null, mapReady);
 
@@ -687,6 +789,16 @@ export default function OpenLayersMap({
     Record<string, LayerDbGeometryKind>
   >({});
   const [dbLayerTableNames, setDbLayerTableNames] = useState<ReadonlySet<string> | null>(null);
+
+  /** 통합현황 등 — 측정·레이어 패널 종료 */
+  useEffect(() => {
+    if (!mapChromeSuppressed) return;
+    setActiveControls([]);
+    setOpenSubPanel(null);
+    setIsBackgroundPanelExiting(false);
+    setIsAerialViewPanelExiting(false);
+    setAerialPanelOpen(false);
+  }, [mapChromeSuppressed]);
 
   // 자체항공영상(배경지도) 패널 높이 측정 → 지목/소유구분 maxHeight 기준으로 사용
   const backgroundPanelVisible =
@@ -3887,12 +3999,15 @@ export default function OpenLayersMap({
         />
       ) : null}
       <div ref={mapRef} className="w-full h-full bg-black [&_.ol-viewport]:bg-black" />
-      <MapScaleIndicator
-        map={mapReady ? mapInstanceRef.current : null}
-        mapReady={mapReady}
-        editable
-        mapPaddingLeft={mapPaddingLeft}
-      />
+      {/* 풀오버레이 화면(실시간 통합현황·통신 상태)에서는 맵 크롬과 함께 축척도 숨김 */}
+      {!mapChromeSuppressed ? (
+        <MapScaleIndicator
+          map={mapReady ? mapInstanceRef.current : null}
+          mapReady={mapReady}
+          editable
+          mapPaddingLeft={mapPaddingLeft}
+        />
+      ) : null}
 
       <LayerRowGeomEditHandler centerPixel={centerPixel} />
 
@@ -3914,6 +4029,7 @@ export default function OpenLayersMap({
       </div>
       )}
 
+      {!mapChromeSuppressed ? (
       <CadastralZoomHint
         map={mapReady ? mapInstanceRef.current : null}
         mapReady={mapReady}
@@ -3921,10 +4037,11 @@ export default function OpenLayersMap({
         officialLandPriceEnabled={activeControls.includes('official-land-price')}
         officialLandPriceUnavailableMessage={officialLandPriceUnavailableMessage}
       />
+      ) : null}
 
       {/* 오른쪽 맵 컨트롤 — body 포털(목록·상세 z-10 위에 표시). 분할 시에도 화면 오른쪽 고정.
           래퍼 pointer-events-none: 확장 패널이 버튼열보다 짧을 때 flex 빈 영역이 지도 입력을 가로채지 않음 */}
-      {mapControlPortalReady &&
+      {mapControlPortalReady && !mapChromeSuppressed &&
         createPortal(
           <div
             ref={mapControlFixedRef}

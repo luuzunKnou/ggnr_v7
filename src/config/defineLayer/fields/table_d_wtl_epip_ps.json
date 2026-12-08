@@ -51,7 +51,7 @@
   },
   {
     "define_field_name": "ftr_cde",
-    "define_field_kor_name": "ftr_cde",
+    "define_field_kor_name": "지형지물부호",
     "define_field_type": "TEXT",
     "define_field_idx": 3,
     "define_field_is_required": false,
@@ -76,7 +76,7 @@
   },
   {
     "define_field_name": "ftr_idn",
-    "define_field_kor_name": "ftr_idn",
+    "define_field_kor_name": "관리번호",
     "define_field_type": "TEXT",
     "define_field_idx": 4,
     "define_field_is_required": false,
@@ -101,7 +101,7 @@
   },
   {
     "define_field_name": "hjd_cde",
-    "define_field_kor_name": "hjd_cde",
+    "define_field_kor_name": "행정읍면동",
     "define_field_type": "TEXT",
     "define_field_idx": 5,
     "define_field_is_required": false,
@@ -126,7 +126,7 @@
   },
   {
     "define_field_name": "sht_num",
-    "define_field_kor_name": "sht_num",
+    "define_field_kor_name": "도엽번호",
     "define_field_type": "TEXT",
     "define_field_idx": 6,
     "define_field_is_required": false,
@@ -151,7 +151,7 @@
   },
   {
     "define_field_name": "mng_cde",
-    "define_field_kor_name": "mng_cde",
+    "define_field_kor_name": "관리기관",
     "define_field_type": "TEXT",
     "define_field_idx": 7,
     "define_field_is_required": false,
@@ -176,7 +176,7 @@
   },
   {
     "define_field_name": "ist_ymd",
-    "define_field_kor_name": "ist_ymd",
+    "define_field_kor_name": "설치일자",
     "define_field_type": "TEXT",
     "define_field_idx": 8,
     "define_field_is_required": false,
@@ -201,7 +201,7 @@
   },
   {
     "define_field_name": "ang_dir",
-    "define_field_kor_name": "ang_dir",
+    "define_field_kor_name": "방향각",
     "define_field_type": "TEXT",
     "define_field_idx": 9,
     "define_field_is_required": false,
@@ -226,7 +226,7 @@
   },
   {
     "define_field_name": "remark",
-    "define_field_kor_name": "remark",
+    "define_field_kor_name": "비고",
     "define_field_type": "TEXT",
     "define_field_idx": 10,
     "define_field_is_required": false,

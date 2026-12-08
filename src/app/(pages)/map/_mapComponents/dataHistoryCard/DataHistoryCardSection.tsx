@@ -1,9 +1,14 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type RefObject } from 'react'
 import { ChevronDown, ChevronRight, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { call } from '@/lib/api'
+import {
+  computeRelatedChildModalBesideParent,
+  HISTORY_CARD_MODAL_WIDTH_PX,
+  type RelatedChildModalPlacement,
+} from '../../_mapContents/layerClickDetail/relatedChildModalPlacement'
 import { MapSideDetailScroll } from '../MapSideDetailScroll'
 import {
   LayerRowAddButton,
@@ -31,6 +36,8 @@ type Props = {
   variant?: 'section' | 'panel'
   /** section 헤더 라벨. 기본 «이력» */
   sectionTitle?: string
+  /** 지도 기본 모달 루트 — 이력 추가·상세를 우측(또는 위)에 배치 */
+  relatedModalAnchorHostRef?: RefObject<HTMLElement | null>
 }
 
 const TABLE_TH_CLASS =
@@ -60,15 +67,29 @@ export function DataHistoryCardSection({
   showAgency = false,
   variant = 'section',
   sectionTitle = '이력',
+  relatedModalAnchorHostRef,
 }: Props) {
   const [items, setItems] = useState<DataHistoryCardItem[]>([])
   const [searchText, setSearchText] = useState('')
   const [appliedQuery, setAppliedQuery] = useState('')
   const [modalMode, setModalMode] = useState<DataHistoryCardModalMode | null>(null)
   const [modalItem, setModalItem] = useState<DataHistoryCardItem | null>(null)
+  const [modalPlacement, setModalPlacement] =
+    useState<RelatedChildModalPlacement | null>(null)
   const [sectionOpen, setSectionOpen] = useState(true)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const resolveModalPlacement = useCallback((): RelatedChildModalPlacement | null => {
+    const host = relatedModalAnchorHostRef?.current
+    if (!host) return null
+    const rect = host.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return null
+    return computeRelatedChildModalBesideParent(
+      rect,
+      HISTORY_CARD_MODAL_WIDTH_PX
+    )
+  }, [relatedModalAnchorHostRef])
 
   const colCount = showAgency ? 5 : 4
   const isPanel = variant === 'panel'
@@ -148,12 +169,14 @@ export function DataHistoryCardSection({
   const showSearchClear = Boolean(searchText.trim() || appliedQuery)
 
   const handleAdd = () => {
+    setModalPlacement(resolveModalPlacement())
     setModalMode('add')
     setModalItem(null)
     setError(null)
   }
 
   const openEditModal = (it: DataHistoryCardItem) => {
+    setModalPlacement(resolveModalPlacement())
     setModalMode('edit')
     setModalItem(it)
     setError(null)
@@ -162,6 +185,7 @@ export function DataHistoryCardSection({
   const closeModal = () => {
     setModalMode(null)
     setModalItem(null)
+    setModalPlacement(null)
   }
 
   const handleSaved = () => {
@@ -354,6 +378,7 @@ export function DataHistoryCardSection({
       ftrIdn={ftrIdn}
       item={modalItem ?? undefined}
       showAgency={showAgency}
+      placement={modalPlacement}
       onClose={closeModal}
       onSaved={handleSaved}
     />

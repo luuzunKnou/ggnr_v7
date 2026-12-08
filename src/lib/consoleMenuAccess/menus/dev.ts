@@ -37,6 +37,7 @@ export const DEV_CONSOLE_MENUS = [
   { id: 'userPermHistory', label: '사용자 권한 관리 이력' },
   { id: 'installManual', label: 'V7 설치' },
   { id: 'baseDataManual', label: '기초 데이터' },
+  { id: 'serverRestartManual', label: '서버 재실행' },
 ] as const satisfies readonly ConsoleMenuDef[];
 
 export type DevConsoleMenuId = (typeof DEV_CONSOLE_MENUS)[number]['id'];

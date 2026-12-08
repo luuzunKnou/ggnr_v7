@@ -2044,10 +2044,16 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
         setListLoading(false)
         return
       }
-      if (availableLayerKeysRef.current == null) return
+      // 헤더가 availableLayerKeys==null 로 «조회 중»을 이미 표시하므로
+      // listLoading만 켠 채 return 하면 이후 고착된다. (onExtentChange 조기 호출 등)
+      if (availableLayerKeysRef.current == null) {
+        setListLoading(false)
+        return
+      }
       const inView = onlyInViewRef.current
       const bbox = bboxRef.current
-      // 화면 내: 지도 범위 확정 전엔 조회하지 않음 (extent 도착 시 다시 예약)
+      // 화면 내: 지도 범위 확정 전엔 조회하지 않음 (extent 도착 시 다시 예약).
+      // 빈목록 플래시 방지를 위해 로딩은 유지 — onExtentChange가 이어서 schedule.
       if (inView && !bbox) return
       // 시설목록·통계를 직렬로 두지 않음 — bbox 확정 즉시 통계도 함께 시작
       if (inView && bbox) setStatsBbox(bbox)
@@ -2057,7 +2063,18 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
       }
       void (async () => {
         const result = await fetchListRef.current(inView ? bbox : null)
-        if (result === 'skip') setListLoading(false)
+        if (result === 'skip') {
+          setListLoading(false)
+          return
+        }
+        // aborted: 후속 fetch/예약이 없으면 고착 방지. 새 fetch면 ref/timer가 있어 유지.
+        if (
+          result === 'aborted' &&
+          listAbortRef.current == null &&
+          moveFetchTimerRef.current == null
+        ) {
+          setListLoading(false)
+        }
       })()
     }, 450)
   }, [])

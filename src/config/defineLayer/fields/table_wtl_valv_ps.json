@@ -726,7 +726,7 @@
   },
   {
     "define_field_name": "tro_cnt",
-    "define_field_kor_name": "tro_cnt",
+    "define_field_kor_name": "제수변총회전수",
     "define_field_type": "TEXT",
     "define_field_idx": 9,
     "define_field_is_required": false,
@@ -751,7 +751,7 @@
   },
   {
     "define_field_name": "cro_cnt",
-    "define_field_kor_name": "cro_cnt",
+    "define_field_kor_name": "제수변회전전수",
     "define_field_type": "TEXT",
     "define_field_idx": 10,
     "define_field_is_required": false,
@@ -826,7 +826,7 @@
   },
   {
     "define_field_name": "prc_nam",
-    "define_field_kor_name": "prc_nam",
+    "define_field_kor_name": "제작회사명",
     "define_field_type": "TEXT",
     "define_field_idx": 13,
     "define_field_is_required": false,

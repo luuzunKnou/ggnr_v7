@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import { useRoadNetworkSourceMode } from "../road/roadNetwork/useRoadNetworkSourceMode";
 import {
   applySystemDefaultLayers,
@@ -9,7 +9,7 @@ import {
   type SystemDefaultLayersKind,
 } from "./systemDefaultLayersConfig";
 
-type SetVisible = (updater: (prev: Set<string>) => Set<string>) => void;
+type SetVisible = Dispatch<SetStateAction<Set<string>>>;
 
 /**
  * 시스템 진입·업무 메뉴 없음 → 대표 레이어 묶음을 기본으로 켠다.

@@ -701,7 +701,7 @@
   },
   {
     "define_field_name": "prc_nam",
-    "define_field_kor_name": "prc_nam",
+    "define_field_kor_name": "제작회사명",
     "define_field_type": "TEXT",
     "define_field_idx": 8,
     "define_field_is_required": false,

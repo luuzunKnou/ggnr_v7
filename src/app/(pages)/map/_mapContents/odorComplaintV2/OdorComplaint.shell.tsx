@@ -1,10 +1,14 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import {
+  deleteOdorComplaintShared,
+  saveOdorComplaintShared,
+  useOdorComplaintActionStore,
+} from '../odorActionV2/odorComplaintActionStore'
 import { MapSideListPanel } from '@/app/(pages)/map/_mapComponents/MapSideListPanel'
 import { useMapContext } from '@/app/(pages)/map/_mapComponents/MapContext'
 import {
-  MOCK_ODOR_COMPLAINT_LINKS,
   type OdorComplaintLinkMock,
 } from '@/app/(pages)/(index)/odorPhV2/odorPhDashboardMock'
 import type { OdorSensorListItem } from '@/service/odorSensorService'
@@ -18,13 +22,17 @@ import {
 } from './odorComplaintConfig'
 import { OdorComplaintFormModal, type OdorComplaintEditor } from './OdorComplaintFormModal'
 import { OdorComplaintListPanel } from './OdorComplaintListPanel'
-import { OdorComplaintPointsLayer } from './OdorComplaintPointsLayer'
+import { OdorComplaintPointsLayer, type OdorComplaintSensorLink } from './OdorComplaintPointsLayer'
 
 type Props = {
   leftOffsetPx: number
   onTotalWidthChange: (width: number) => void
   onClose: () => void
   onOpenActionHistory?: () => void
+  /** 통합 현황 «민원 현황»에서 넘어온 민원 id — 선택 + 상세 모달 열기 */
+  initialFocusId?: string | null
+  /** initialFocusId 처리 후 호출 (재실행 방지) */
+  onConsumeInitialFocus?: () => void
 }
 
 /**
@@ -36,13 +44,16 @@ export function OdorComplaintShell({
   onTotalWidthChange,
   onClose,
   onOpenActionHistory,
+  initialFocusId = null,
+  onConsumeInitialFocus,
 }: Props) {
   const mapContext = useMapContext()
   const [panelWidth, setPanelWidth] = useState(ODOR_COMPLAINT_PANEL_DEFAULT_WIDTH)
   const [sensors, setSensors] = useState<OdorSensorListItem[]>([])
-  const [items, setItems] = useState<OdorComplaintLinkMock[]>(() => [...MOCK_ODOR_COMPLAINT_LINKS])
+  const { complaints: items } = useOdorComplaintActionStore()
   const [focusId, setFocusId] = useState<string | null>(null)
   const [editor, setEditor] = useState<OdorComplaintEditor | null>(null)
+  const [sensorLink, setSensorLink] = useState<OdorComplaintSensorLink | null>(null)
 
   useEffect(() => {
     onTotalWidthChange(panelWidth)
@@ -98,6 +109,13 @@ export function OdorComplaintShell({
     [items, flyTo]
   )
 
+  /** 통합 현황에서 넘어온 민원 — 목록 선택 + 상세 모달 + 지도 이동 */
+  useEffect(() => {
+    if (!initialFocusId) return
+    if (items.some((c) => c.id === initialFocusId)) openEdit(initialFocusId)
+    onConsumeInitialFocus?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- initialFocusId 기준
+  }, [initialFocusId])
   const handleListSelect = useCallback(
     (id: string) => {
       openEdit(id)
@@ -117,22 +135,16 @@ export function OdorComplaintShell({
   )
 
   const handleSave = useCallback((row: OdorComplaintLinkMock) => {
-    setItems((prev) => {
-      const idx = prev.findIndex((c) => c.id === row.id)
-      if (idx >= 0) {
-        const next = [...prev]
-        next[idx] = row
-        return next
-      }
-      return [row, ...prev]
-    })
-    setFocusId(row.id)
-    setEditor({ mode: 'edit', id: row.id })
-    if (row.lon != null && row.lat != null) flyTo(row.lon, row.lat)
+    const normalized = saveOdorComplaintShared(row)
+    setFocusId(normalized.id)
+    setEditor({ mode: 'edit', id: normalized.id })
+    if (normalized.lon != null && normalized.lat != null) {
+      flyTo(normalized.lon, normalized.lat)
+    }
   }, [flyTo])
 
   const handleDelete = useCallback((id: string) => {
-    setItems((prev) => prev.filter((c) => c.id !== id))
+    deleteOdorComplaintShared(id)
     setFocusId(null)
     setEditor(null)
   }, [])
@@ -164,6 +176,7 @@ export function OdorComplaintShell({
 
       <OdorComplaintFormModal
         editor={editor}
+        onLinkChange={setSensorLink}
         items={items}
         sensors={sensors}
         onClose={() => setEditor(null)}
@@ -174,6 +187,8 @@ export function OdorComplaintShell({
 
       <OdorComplaintPointsLayer
         items={items}
+        sensors={sensors}
+        link={sensorLink}
         focusId={focusId}
         onSelect={handleMapSelect}
       />

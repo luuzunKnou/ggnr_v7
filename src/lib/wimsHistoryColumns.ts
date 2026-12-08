@@ -1,6 +1,6 @@
 /**
- * WIMS 검침이력 — 목록(show_list) / 상세(show_detail) 컬럼.
- * Oracle V_BLOCKINFO 현재 조회 필드만 (당월검침일·전화·지침·소블록 제외).
+ * WIMS 검침이력 — 목록(필지/관망) / 상세 컬럼.
+ * v6 WimsInfo wimsDataColumnList (테이블 정의서 반영) 기준.
  */
 import type { WimsHistoryRow } from '@/lib/wimsTypes'
 
@@ -14,35 +14,59 @@ export type WimsHistoryColumn = {
   widthPct?: number
   /** 상세에서 복사 버튼 */
   title?: boolean
+  /** totalQty 등 행 합산 */
+  computed?: boolean
 }
 
-/** show_list */
+/** 필지 탭 목록 (showList) */
 export const WIMS_HISTORY_LIST_COLUMNS: WimsHistoryColumn[] = [
-  { key: 'gojikind', label: '종류', kind: 'code', widthPct: 10 },
-  { key: 'meterDay', label: '검침일', kind: 'date', widthPct: 18 },
-  { key: 'nabgiDate', label: '납기마감일', kind: 'date', widthPct: 18 },
-  { key: 'useQty', label: '사용량', kind: 'number', widthPct: 16 },
-  { key: 'freeQty', label: '상수도 사용료', kind: 'number', widthPct: 20 },
-  { key: 'delYn', label: '상태', kind: 'text', widthPct: 18 },
+  { key: 'gojikind', label: '고지종류', kind: 'code', widthPct: 10 },
+  { key: 'nabgiDate', label: '납기마감일', kind: 'date', widthPct: 16 },
+  { key: 'meterDay', label: '검침일', kind: 'date', widthPct: 16 },
+  { key: 'meterNo', label: '계량기번호', kind: 'text', widthPct: 16 },
+  { key: 'induty', label: '업종', kind: 'text', widthPct: 12 },
+  { key: 'useQty', label: '사용량', kind: 'number', widthPct: 12 },
+  { key: 'totalQty', label: '총사용료', kind: 'number', widthPct: 16, computed: true },
 ]
 
-/** show_detail — 목록 제외 나머지 */
+/** 관망 조인 목록 (showWimsList) */
+export const WIMS_HISTORY_WIMS_LIST_COLUMNS: WimsHistoryColumn[] = [
+  { key: 'gojikind', label: '고지종류', kind: 'code', widthPct: 14 },
+  { key: 'nabgiDate', label: '납기마감일', kind: 'date', widthPct: 20 },
+  { key: 'meterDay', label: '검침일', kind: 'date', widthPct: 20 },
+  { key: 'useQty', label: '사용량', kind: 'number', widthPct: 14 },
+  { key: 'totalQty', label: '총사용료', kind: 'number', widthPct: 16, computed: true },
+]
+
+/** 상세 — showDetail !== false (코드성 숨김 필드 제외) */
 export const WIMS_HISTORY_DETAIL_COLUMNS: WimsHistoryColumn[] = [
   { key: 'ymCustNo', label: '수용가 검침일련번호', kind: 'text', title: true },
+  { key: 'gojikind', label: '고지종류', kind: 'code' },
+  { key: 'nabgiDate', label: '납기마감일', kind: 'date' },
   { key: 'meterYm', label: '검침년월', kind: 'text' },
-  { key: 'meterMonth', label: '검침월', kind: 'text' },
+  { key: 'meterDay', label: '검침일', kind: 'date' },
+  { key: 'nowgumDate', label: '당월검침일', kind: 'date' },
   { key: 'customerNo', label: '수용가번호', kind: 'text', title: true },
   { key: 'meterNo', label: '계량기번호', kind: 'text', title: true },
-  { key: 'dongcode', label: '동코드', kind: 'text' },
+  { key: 'blockName', label: '대블록', kind: 'text' },
+  { key: 'blockName2', label: '소블록', kind: 'text' },
   { key: 'admDong', label: '행정동', kind: 'text' },
   { key: 'suname', label: '수용가성명', kind: 'text' },
+  { key: 'suytelno', label: '전화번호', kind: 'text' },
   { key: 'lostnoAddr', label: '지번주소', kind: 'text' },
   { key: 'roadAddr', label: '도로명주소', kind: 'text' },
-  { key: 'supcode', label: '업종코드', kind: 'text' },
+  { key: 'befgumchim', label: '전월지침', kind: 'number' },
+  { key: 'nowgumchim', label: '당월지침', kind: 'number' },
   { key: 'induty', label: '업종', kind: 'text' },
-  { key: 'sgucode', label: '구경코드', kind: 'text' },
   { key: 'diam', label: '구경', kind: 'number' },
-  { key: 'areaCd', label: '구역(대블록)코드', kind: 'text' },
-  { key: 'blockName', label: '대블록명칭', kind: 'text' },
-  { key: 'jocode', label: '부과코드', kind: 'code' },
+  { key: 'delYn', label: '삭제여부', kind: 'text' },
+  { key: 'useQty', label: '사용량', kind: 'number' },
+  { key: 'jojQty', label: '조정량', kind: 'number' },
+  { key: 'freeQty', label: '상수도 사용료', kind: 'number' },
+  { key: 'hfreeQty', label: '하수도 사용료', kind: 'number' },
+  { key: 'wfreeQty', label: '물이용부담금 사용료', kind: 'number' },
+  { key: 'gafreeQty', label: '상수도 가산금', kind: 'number' },
+  { key: 'hgafreeQty', label: '하수도 가산금', kind: 'number' },
+  { key: 'wgafreeQty', label: '물이용부담금 가산금', kind: 'number' },
+  { key: 'totalQty', label: '총사용료', kind: 'number', computed: true },
 ]

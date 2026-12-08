@@ -6,11 +6,11 @@ export const ODOR_ALERT_V2_SER_ENG = 'odorAlertV2'
 export const ODOR_ALERT_OPENED_KEY = ODOR_ALERT_V2_OPENED_KEY
 export const ODOR_ALERT_SER_ENG = ODOR_ALERT_V2_SER_ENG
 
-export const ODOR_ALERT_PANEL_DEFAULT_WIDTH = 380
-export const ODOR_ALERT_PANEL_MIN_WIDTH = 320
-export const ODOR_ALERT_PANEL_MAX_WIDTH = 520
+export const ODOR_ALERT_PANEL_DEFAULT_WIDTH = 1040
+export const ODOR_ALERT_PANEL_MIN_WIDTH = 880
+export const ODOR_ALERT_PANEL_MAX_WIDTH = 1280
 
-/** P21-02: 미확인 / 미정상 / 전체 */
+/** P21-02: 미확인 / 미복귀 / 전체 */
 export type OdorAlertViewTab = 'unacked' | 'unrecovered' | 'all'
 /** P21-03: 등급 */
 export type OdorAlertGradeFilter = 'all' | 'caution' | 'serious'
@@ -23,7 +23,7 @@ export type OdorAlertAgencyFilter = 'all' | string
 
 export const ODOR_ALERT_KIND_LABEL: Record<OdorAlertKind, string> = {
   odor: '악취',
-  fault: '장애',
+  fault: '통신장애',
 }
 
 export const ODOR_ALERT_GRADE_LABEL: Record<OdorAlertGrade, string> = {

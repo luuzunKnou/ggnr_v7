@@ -17,6 +17,23 @@ import {
 import { formatOdorAlertTime, type OdorAlertRow } from './odorAlertMock'
 import { acknowledgeOdorAlerts, useOdorAlertStore } from './odorAlertStore'
 import { OdorAlertAckDialog } from './OdorAlertAckDialog'
+import { OdorFilterChipGroup } from '@/app/(pages)/map/_mapContents/OdorFilterChipGroup'
+
+const TAB_OPTIONS: Array<{ key: OdorAlertViewTab; label: string }> = [
+  { key: 'all', label: '전체' },
+  { key: 'unacked', label: '미확인' },
+  { key: 'unrecovered', label: '진행중' },
+]
+const GRADE_OPTIONS: Array<{ key: OdorAlertGradeFilter; label: string }> = [
+  { key: 'all', label: '전체' },
+  { key: 'caution', label: '주의(3)' },
+  { key: 'serious', label: '심각(4·5)' },
+]
+const KIND_OPTIONS: Array<{ key: OdorAlertKindFilter; label: string }> = [
+  { key: 'all', label: '전체' },
+  { key: 'odor', label: '악취' },
+  { key: 'fault', label: '장애' },
+]
 
 type Props = {
   onClose: () => void
@@ -27,9 +44,9 @@ type Props = {
 }
 
 function gradeBadgeClass(grade: number | null): string {
-  if (grade == null) return 'bg-slate-500/15 text-slate-700 dark:text-slate-300'
-  if (grade === 3) return 'bg-amber-500/20 text-amber-800 dark:text-amber-300'
-  return 'bg-red-500/15 text-red-700 dark:text-red-300'
+  if (grade == null) return 'text-slate-600 dark:text-slate-300'
+  if (grade === 3) return 'text-amber-700 dark:text-amber-300'
+  return 'text-red-700 dark:text-red-300'
 }
 
 function filterAlerts(
@@ -118,9 +135,9 @@ export function OdorAlertListPanel({
     <div className="flex h-full min-h-0 flex-col bg-card">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
         <div>
-          <h2 className="text-sm font-semibold text-foreground">경보 보기</h2>
-          <p className="text-[10px] text-muted-foreground">언제·어디서 경보가 났는지 목록</p>
-        </div>
+            <h2 className="text-sm font-semibold text-foreground">경보 목록</h2>
+            <p className="text-[10px] text-muted-foreground">언제·어디서 경보가 났는지 목록</p>
+          </div>
         <div className="flex items-center gap-1">
           <button
             type="button"
@@ -138,108 +155,35 @@ export function OdorAlertListPanel({
         </div>
       </div>
 
-      <div className="flex shrink-0 flex-wrap gap-1 border-b border-border px-2 py-1.5">
-        {(
-          [
-            ['all', '전체'],
-            ['unacked', '미확인'],
-            ['unrecovered', '미정상'],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            title={label}
-            className={`cursor-pointer rounded px-2 py-1 text-[11px] font-medium ${
-              tab === key
-                ? 'bg-primary text-white'
-                : 'bg-muted/40 text-muted-foreground hover:bg-muted'
-            }`}
-            onClick={() => setTab(key)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-2 py-1.5 text-[11px]">
-        <span className="text-muted-foreground">등급</span>
-        {(
-          [
-            ['all', '전체'],
-            ['caution', '주의(3)'],
-            ['serious', '심각(4·5)'],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            title={label}
-            className={`cursor-pointer rounded px-1.5 py-0.5 ${
-              gradeFilter === key
-                ? 'bg-amber-500/20 font-semibold text-amber-800 dark:text-amber-300'
-                : 'text-muted-foreground hover:bg-muted/50'
-            }`}
-            onClick={() => setGradeFilter(key)}
-          >
-            {label}
-          </button>
-        ))}
-        <span className="mx-1 text-border">|</span>
-        <span className="text-muted-foreground">유형</span>
-        {(
-          [
-            ['all', '전체'],
-            ['odor', '악취'],
-            ['fault', '장애'],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            title={label}
-            className={`cursor-pointer rounded px-1.5 py-0.5 ${
-              kindFilter === key
-                ? 'bg-sky-500/20 font-semibold text-sky-800 dark:text-sky-300'
-                : 'text-muted-foreground hover:bg-muted/50'
-            }`}
-            onClick={() => setKindFilter(key)}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="flex shrink-0 flex-col gap-1.5 border-b border-border px-2 py-1.5">
+        <OdorFilterChipGroup
+          label="상태"
+          options={TAB_OPTIONS}
+          value={tab}
+          onChange={setTab}
+        />
+        <OdorFilterChipGroup
+          label="등급"
+          options={GRADE_OPTIONS}
+          value={gradeFilter}
+          onChange={setGradeFilter}
+        />
+        <OdorFilterChipGroup
+          label="유형"
+          options={KIND_OPTIONS}
+          value={kindFilter}
+          onChange={setKindFilter}
+        />
         {showAgencyFilter ? (
-          <>
-            <span className="mx-1 text-border">|</span>
-            <span className="text-muted-foreground">업체</span>
-            <button
-              type="button"
-              title="전체"
-              className={`cursor-pointer rounded px-1.5 py-0.5 ${
-                agencyFilter === 'all'
-                  ? 'bg-violet-500/20 font-semibold text-violet-800 dark:text-violet-300'
-                  : 'text-muted-foreground hover:bg-muted/50'
-              }`}
-              onClick={() => setAgencyFilter('all')}
-            >
-              전체
-            </button>
-            {agencyOptions.map((agency) => (
-              <button
-                key={agency}
-                type="button"
-                title={agency}
-                className={`cursor-pointer rounded px-1.5 py-0.5 ${
-                  agencyFilter === agency
-                    ? 'bg-violet-500/20 font-semibold text-violet-800 dark:text-violet-300'
-                    : 'text-muted-foreground hover:bg-muted/50'
-                }`}
-                onClick={() => setAgencyFilter(agency)}
-              >
-                {agency}
-              </button>
-            ))}
-          </>
+          <OdorFilterChipGroup
+            label="업체"
+            options={[
+              { key: 'all', label: '전체' },
+              ...agencyOptions.map((agency) => ({ key: agency, label: agency })),
+            ]}
+            value={agencyFilter}
+            onChange={setAgencyFilter}
+          />
         ) : null}
       </div>
 
@@ -308,7 +252,7 @@ export function OdorAlertListPanel({
                     </span>
                     {row.grade != null && (
                       <span
-                        className={`rounded px-1 py-0.5 text-[10px] font-semibold ${gradeBadgeClass(row.grade)}`}
+                        className={`text-[10px] font-semibold ${gradeBadgeClass(row.grade)}`}
                       >
                         {ODOR_ALERT_GRADE_LABEL[row.grade]}
                       </span>
@@ -329,7 +273,7 @@ export function OdorAlertListPanel({
                           : 'bg-orange-500/15 text-orange-700 dark:text-orange-300'
                       }`}
                     >
-                      {row.recovered ? '정상' : '미정상'}
+                      {row.recovered ? '종료' : '진행중'}
                     </span>
                   </div>
                   <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
@@ -372,15 +316,16 @@ export function OdorAlertListPanel({
         title={ackTarget?.mode === 'bulk' ? '일괄 확인(해제)' : '단건 확인(해제)'}
         description={
           ackTarget?.mode === 'bulk'
-            ? `선택한 미확인 경보 ${ackTarget.ids.length}건을 사유와 함께 해제합니다.`
-            : '이 경보를 사유와 함께 확인(해제)합니다.'
+            ? `선택한 미확인 경보 ${ackTarget.ids.length}건을 확인 처리합니다.`
+            : '이 경보를 확인 처리합니다.'
         }
         onClose={() => setAckTarget(null)}
-        onConfirm={(reason) => {
+        onConfirm={({ reason, actor }) => {
           if (!ackTarget) return
           acknowledgeOdorAlerts({
             alertIds: ackTarget.ids,
             reason,
+            actor,
             mode: ackTarget.mode,
           })
           setSelected((prev) => {

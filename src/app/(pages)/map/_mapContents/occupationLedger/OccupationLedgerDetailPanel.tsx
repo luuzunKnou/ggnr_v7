@@ -702,7 +702,7 @@ export function OccupationLedgerDetailPanel({
                 sortOrder: Number(it.sortOrder) || idx + 1,
               })
             )
-            .filter((it) => !isRiverPermitReservedExtraKey(it.fieldName));
+            .filter((it: { fieldName: string }) => !isRiverPermitReservedExtraKey(it.fieldName));
           setExtraItems(
             isRiverPermitExtraSerEng(serEng) ? mergeRiverPermitExtraPresets(base) : base
           );

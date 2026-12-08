@@ -210,6 +210,18 @@ export type MapContextValue = {
   /** 측정 초기화 패널 등 — 지도 Draw·측정 입력 일시 중단 (메뉴 선택 상태는 유지) */
   mapDrawInputSuspended: boolean;
   setMapDrawInputSuspended: Dispatch<SetStateAction<boolean>>;
+  /**
+   * null이면 본지도 전체. 숫자(px)면 좌측 스트립만 렌더(타일 절약).
+   * 예: 실시간 통합 현황 — 사이드바 뒤 비침만 유지
+   */
+  mapRenderStripWidthPx: number | null;
+  setMapRenderStripWidthPx: Dispatch<SetStateAction<number | null>>;
+  /**
+   * true면 주소검색·우측 맵컨트롤(지적·시설·측정 등) UI 숨김.
+   * 예: 실시간 통합 현황 풀오버레이
+   */
+  mapChromeSuppressed: boolean;
+  setMapChromeSuppressed: Dispatch<SetStateAction<boolean>>;
   /** 뷰 왼쪽 패딩(px). 레이아웃에서 설정. 크로스헤어 위치 재계산용 */
   mapPaddingLeft: number;
   setMapPaddingLeft: Dispatch<SetStateAction<number>>;
@@ -805,6 +817,8 @@ export function MapContextProvider({ children }: { children: React.ReactNode }) 
     'distance' | 'area' | 'altitude' | 'slope' | null
   >(null);
   const [mapDrawInputSuspended, setMapDrawInputSuspended] = useState(false);
+  const [mapRenderStripWidthPx, setMapRenderStripWidthPx] = useState<number | null>(null);
+  const [mapChromeSuppressed, setMapChromeSuppressed] = useState(false);
   const [mapPaddingLeft, setMapPaddingLeft] = useState(0);
   const [mapPaddingRight, setMapPaddingRight] = useState(
     MAP_SPLIT_CONTROL_RIGHT_MENU_RESERVE_PX
@@ -1129,6 +1143,10 @@ export function MapContextProvider({ children }: { children: React.ReactNode }) 
         setMapMeasureTool,
         mapDrawInputSuspended,
         setMapDrawInputSuspended,
+        mapRenderStripWidthPx,
+        setMapRenderStripWidthPx,
+        mapChromeSuppressed,
+        setMapChromeSuppressed,
         mapPaddingLeft,
         setMapPaddingLeft,
         mapPaddingRight,

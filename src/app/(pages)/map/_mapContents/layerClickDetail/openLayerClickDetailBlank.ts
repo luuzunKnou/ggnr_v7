@@ -1,5 +1,6 @@
 import GeoJSON from 'ol/format/GeoJSON'
 import { withBasePathNav } from '@/lib/basePath'
+import { FALLBACK_BACKGROUND_MAP_ID } from '../../_mapComponents/mapControlPanel/backgroundMapSelector'
 import {
   extractDefineRowKeyValue,
   findDefineKeyFieldName,
@@ -25,6 +26,8 @@ export type LayerClickDetailBlankPayload = {
   keyValue: string | null
   /** 지도 fit용 (geom 전체 저장 대신 작은 bbox) */
   extent3857: [number, number, number, number] | null
+  /** 새 창 연 시점 메인 배경지도 id */
+  backgroundMapId: string
   createdAt: number
 }
 
@@ -155,7 +158,10 @@ function parsePayload(raw: string | null): LayerClickDetailBlankPayload | null {
     if (!parsed?.hit || typeof parsed.hit !== 'object') return null
     const at = Number(parsed.createdAt ?? 0)
     if (Number.isFinite(at) && Date.now() - at > PAYLOAD_TTL_MS) return null
-    return parsed
+    return {
+      ...parsed,
+      backgroundMapId: normalizeBackgroundMapId(parsed.backgroundMapId),
+    }
   } catch {
     return null
   }
@@ -244,10 +250,16 @@ function resolveBlankKeys(
   return guessKeyFromHit(hit)
 }
 
+function normalizeBackgroundMapId(raw?: string | null): string {
+  const id = String(raw ?? '').trim()
+  return id || FALLBACK_BACKGROUND_MAP_ID
+}
+
 function buildPayload(
   hit: LayerClickHit,
   keyField: string | null,
-  keyValue: string | null
+  keyValue: string | null,
+  backgroundMapId?: string | null
 ): LayerClickDetailBlankPayload {
   const extent3857 = extent3857FromGeom(pickRawGeom(hit.data))
   return {
@@ -258,6 +270,7 @@ function buildPayload(
     keyField,
     keyValue,
     extent3857,
+    backgroundMapId: normalizeBackgroundMapId(backgroundMapId),
     createdAt: Date.now(),
   }
 }
@@ -265,14 +278,15 @@ function buildPayload(
 /** define 필드가 있으면 키를 채우고, 없으면 hit 추정 키로 연다. */
 export function openLayerClickDetailBlank(
   hit: LayerClickHit,
-  fields?: ReadonlyArray<DefineFieldLike> | null
+  fields?: ReadonlyArray<DefineFieldLike> | null,
+  backgroundMapId?: string | null
 ): Window | null {
   if (typeof window === 'undefined') return null
   const { keyField, keyValue } = resolveBlankKeys(hit, fields)
 
   purgeExpiredBlankPayloads()
   const sid = newSid()
-  const payload = buildPayload(hit, keyField, keyValue)
+  const payload = buildPayload(hit, keyField, keyValue, backgroundMapId)
   if (!persistPayload(sid, payload)) {
     console.warn('[layerClickDetailBlank] localStorage 저장 실패')
     return null

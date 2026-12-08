@@ -487,15 +487,144 @@ export function buildExcelTable(matrix: string[][], headerRow: number): TablePre
 
 export type ExcelColumnPick = { x: number; y: number; address: number; wkt: number };
 
-export function autoPickExcelColumns(columns: string[]): ExcelColumnPick {
+const SAMPLE_ROW_LIMIT = 40;
+
+function colSampleNums(rows: string[][], colIdx: number): number[] {
+  const out: number[] = [];
+  const limit = Math.min(rows.length, SAMPLE_ROW_LIMIT);
+  for (let i = 0; i < limit; i++) {
+    const n = parseCoordNumber(rows[i]?.[colIdx]);
+    if (n != null) out.push(n);
+  }
+  return out;
+}
+
+function median(nums: number[]): number | null {
+  if (nums.length === 0) return null;
+  const s = [...nums].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 === 0 ? (s[mid - 1]! + s[mid]!) / 2 : s[mid]!;
+}
+
+/** 샘플 값으로 X(경도·TM easting) 후보 점수 */
+function scoreCoordX(nums: number[]): number {
+  if (nums.length < 3) return 0;
+  const m = median(nums);
+  if (m == null) return 0;
+  let score = nums.length * 0.1;
+  if (m >= 124 && m <= 132) score += 40; // 경도
+  else if (m >= 100_000 && m <= 400_000) score += 30; // TM X 대략
+  else if (m >= -180 && m <= 180) score += 10;
+  else return 0;
+  return score;
+}
+
+/** 샘플 값으로 Y(위도·TM northing) 후보 점수 */
+function scoreCoordY(nums: number[]): number {
+  if (nums.length < 3) return 0;
+  const m = median(nums);
+  if (m == null) return 0;
+  let score = nums.length * 0.1;
+  if (m >= 33 && m <= 43) score += 40; // 위도
+  else if (m >= 200_000 && m <= 700_000) score += 30; // TM Y 대략
+  else if (m >= -90 && m <= 90) score += 10;
+  else return 0;
+  return score;
+}
+
+function scoreAddressColumn(rows: string[][], colIdx: number): number {
+  const limit = Math.min(rows.length, SAMPLE_ROW_LIMIT);
+  let hits = 0;
+  let nonEmpty = 0;
+  for (let i = 0; i < limit; i++) {
+    const v = String(rows[i]?.[colIdx] ?? '').trim();
+    if (!v) continue;
+    nonEmpty += 1;
+    if (
+      /[시군구읍면동리가로길]/.test(v) ||
+      /\d+-\d+/.test(v) ||
+      /번지|아파트|빌딩|호/.test(v)
+    ) {
+      hits += 1;
+    }
+  }
+  if (nonEmpty < 2) return 0;
+  return (hits / nonEmpty) * 50 + hits;
+}
+
+function pickBestIndex(scores: number[], exclude: Set<number>): number {
+  let best = -1;
+  let bestScore = 0;
+  for (let i = 0; i < scores.length; i++) {
+    if (exclude.has(i)) continue;
+    const s = scores[i] ?? 0;
+    if (s > bestScore) {
+      bestScore = s;
+      best = i;
+    }
+  }
+  return bestScore > 0 ? best : -1;
+}
+
+/**
+ * 컬럼명 + (선택) 샘플 값으로 X/Y/주소/WKT 컬럼을 추천한다.
+ * rows를 주면 실제 숫자·주소 패턴으로 빈 자리를 채운다.
+ */
+export function autoPickExcelColumns(columns: string[], rows?: string[][]): ExcelColumnPick {
   const norm = columns.map((c) => c.replace(/\s+/g, '').toLowerCase());
   const find = (test: (c: string) => boolean) => norm.findIndex(test);
-  return {
-    x: find((c) => /^(x|lon|lng|long|longitude|xcoord|x_coord|x좌표|좌표x)$/.test(c) || c.includes('경도')),
-    y: find((c) => /^(y|lat|latitude|ycoord|y_coord|y좌표|좌표y)$/.test(c) || c.includes('위도')),
-    address: find((c) => c.includes('주소') || c.includes('소재지') || c.includes('지번')),
+  const byName: ExcelColumnPick = {
+    x: find(
+      (c) =>
+        /^(x|lon|lng|long|longitude|xcoord|x_coord|x좌표|좌표x|가로)$/.test(c) ||
+        c.includes('경도') ||
+        c.includes('x좌표') ||
+        c.includes('좌표x')
+    ),
+    y: find(
+      (c) =>
+        /^(y|lat|latitude|ycoord|y_coord|y좌표|좌표y|세로)$/.test(c) ||
+        c.includes('위도') ||
+        c.includes('y좌표') ||
+        c.includes('좌표y')
+    ),
+    address: find(
+      (c) =>
+        c.includes('주소') ||
+        c.includes('소재지') ||
+        c.includes('지번') ||
+        c.includes('도로명') ||
+        c.includes('위치')
+    ),
     wkt: find((c) => /wkt|geom/.test(c) || c.includes('도형')),
   };
+
+  if (!rows?.length) return byName;
+
+  const xScores = columns.map((_, i) => scoreCoordX(colSampleNums(rows, i)));
+  const yScores = columns.map((_, i) => scoreCoordY(colSampleNums(rows, i)));
+  const addrScores = columns.map((_, i) => scoreAddressColumn(rows, i));
+
+  const used = new Set<number>();
+  let x = byName.x;
+  let y = byName.y;
+  let address = byName.address;
+
+  if (x < 0) x = pickBestIndex(xScores, used);
+  if (x >= 0) used.add(x);
+  if (y < 0) y = pickBestIndex(yScores, used);
+  if (y >= 0) used.add(y);
+  // 이름 추천이 데이터와 안 맞으면(서로 같거나 점수 0) 데이터로 보정
+  if (x >= 0 && y >= 0 && x === y) {
+    used.delete(x);
+    x = pickBestIndex(xScores, used);
+    if (x >= 0) used.add(x);
+    y = pickBestIndex(yScores, used);
+    if (y >= 0) used.add(y);
+  }
+  if (address < 0) address = pickBestIndex(addrScores, used);
+
+  return { x, y, address, wkt: byName.wkt };
 }
 
 export function parseCoordNumber(v: string | undefined): number | null {

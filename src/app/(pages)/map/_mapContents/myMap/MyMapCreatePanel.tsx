@@ -9,6 +9,14 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/app/shadcnComponents/ui/button';
 import { Input } from '@/app/shadcnComponents/ui/input';
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/app/shadcnComponents/ui/dialog';
+import {
   PREVIEW_MAP_FEATURE_LIMIT,
   UPLOAD_CRS_OPTIONS,
   type UploadCrsCode,
@@ -32,23 +40,65 @@ import {
   useUserDataUploadPreviewLayer,
   type UploadPreviewLayerStatus,
 } from '../userDataUpload/useUserDataUploadPreviewLayer';
+import { useParcelAnalysisSigunguBoundary } from '../../_mapComponents/analysisArea';
 
 type Step = 'file' | 'attr' | 'column';
 type CoorStand = 'XY' | 'ADDR' | 'geometry';
+type ConflictMode = 'drop' | 'append';
+
+function isLayerExistsError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') {
+    return typeof err === 'string' && /이미 존재/.test(err);
+  }
+  const o = err as { message?: string; error?: string; httpStatus?: number; code?: string; status?: number };
+  const msg = String(o.message ?? o.error ?? '');
+  return (
+    o.httpStatus === 409 ||
+    o.status === 409 ||
+    o.code === 'LAYER_EXISTS' ||
+    /이미 존재/.test(msg)
+  );
+}
+
+function errorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (err && typeof err === 'object') {
+    const o = err as { message?: string; error?: string };
+    return String(o.message ?? o.error ?? '오류가 발생했습니다.');
+  }
+  return String(err ?? '오류가 발생했습니다.');
+}
 
 type Props = {
   open: boolean;
   onClose: () => void;
-  onCreated: () => void;
+  /** 생성 완료 — tableName을 넘기면 지도에 해당 레이어를 켠다 */
+  onCreated: (tableName?: string) => void;
   /** 지도 드롭·외부에서 넘긴 파일 — 마운트 시 바로 해석 */
   initialFiles?: File[] | null;
 };
 
+function pickCreatedTableName(payload: unknown): string | undefined {
+  const root = (payload as { data?: unknown })?.data ?? payload;
+  const layer = (root as { layer?: { tableName?: unknown } })?.layer;
+  const name = String(layer?.tableName ?? (root as { tableName?: unknown })?.tableName ?? '').trim();
+  return name || undefined;
+}
+
 const ACCEPT = '.zip,.shp,.shx,.dbf,.prj,.cpg,.xlsx,.xls';
 /** 나의지도 생성 미리보기 벡터 레이어 id */
 const PREVIEW_LAYER_ID = 'my-map-create-preview';
-const DEFAULT_POS = { top: 72, left: 88 };
+const DEFAULT_LEFT = 88;
 const PANEL_WIDTH = 440;
+const FALLBACK_PANEL_HEIGHT = 480;
+
+function centeredDefaultPos(panelHeight = FALLBACK_PANEL_HEIGHT) {
+  if (typeof window === 'undefined') return { top: 56, left: DEFAULT_LEFT };
+  const h = Math.max(1, panelHeight);
+  // 세로 중앙보다 위(대략 상단 1/3 근처)
+  const top = Math.max(8, Math.round((window.innerHeight - h) / 3));
+  return { top, left: DEFAULT_LEFT };
+}
 
 function safeKey(raw: string): string {
   return raw
@@ -75,9 +125,13 @@ function MapPreviewStatus({ status, hasCrs }: { status: UploadPreviewLayerStatus
 }
 
 export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null }: Props) {
+  useParcelAnalysisSigunguBoundary(open);
+
   const [step, setStep] = useState<Step>('file');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [conflictOpen, setConflictOpen] = useState(false);
+  const [conflictMessage, setConflictMessage] = useState('');
 
   const [kind, setKind] = useState<'shp' | 'excel' | null>(null);
   const [shpDataset, setShpDataset] = useState<ShpDataset | null>(null);
@@ -104,7 +158,7 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
   const [korNames, setKorNames] = useState<Record<string, string>>({});
   const initialConsumedRef = useRef(false);
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const [position, setPosition] = useState(DEFAULT_POS);
+  const [position, setPosition] = useState(() => centeredDefaultPos());
   const dragRef = useRef({
     isDragging: false,
     startX: 0,
@@ -114,16 +168,29 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
   });
 
   const columns = useMemo(() => table?.columns ?? [], [table]);
-
-  useEffect(() => {
-    if (!open) return;
-    setPosition(DEFAULT_POS);
-  }, [open]);
+  /** 엑셀 컬럼명·샘플 값 기준 X/Y/주소 추천 */
+  const excelRecommend = useMemo(() => {
+    if (!table?.columns?.length) {
+      return { x: '', y: '', address: '' };
+    }
+    const pick = autoPickExcelColumns(table.columns, table.rows);
+    return {
+      x: pick.x >= 0 ? table.columns[pick.x]! : '',
+      y: pick.y >= 0 ? table.columns[pick.y]! : '',
+      address: pick.address >= 0 ? table.columns[pick.address]! : '',
+    };
+  }, [table]);
+  /** SHP: DB PK(ogc_fid)를 컬럼 목록 맨 앞에 두고 기본 key로 선택 가능하게 */
+  const columnStepColumns = useMemo(() => {
+    if (kind !== 'shp') return columns;
+    if (columns.some((c) => c.toLowerCase() === 'ogc_fid')) return columns;
+    return ['ogc_fid', ...columns];
+  }, [kind, columns]);
 
   const clampPosition = useCallback((top: number, left: number) => {
     const el = panelRef.current;
     const w = el?.offsetWidth ?? PANEL_WIDTH;
-    const h = el?.offsetHeight ?? 480;
+    const h = el?.offsetHeight ?? FALLBACK_PANEL_HEIGHT;
     const maxLeft = Math.max(8, window.innerWidth - w - 8);
     const maxTop = Math.max(8, window.innerHeight - h - 8);
     return {
@@ -131,6 +198,16 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
       left: Math.min(Math.max(8, left), maxLeft),
     };
   }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    setPosition(centeredDefaultPos(panelRef.current?.offsetHeight ?? FALLBACK_PANEL_HEIGHT));
+    const id = requestAnimationFrame(() => {
+      const h = panelRef.current?.offsetHeight ?? FALLBACK_PANEL_HEIGHT;
+      setPosition(clampPosition(centeredDefaultPos(h).top, DEFAULT_LEFT));
+    });
+    return () => cancelAnimationFrame(id);
+  }, [open, clampPosition]);
 
   const handleDragPointerDown = useCallback(
     (e: React.PointerEvent) => {
@@ -226,9 +303,10 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
         const preview = await readDbfPreview(ds.parts.dbf, 'euc-kr', 50);
         setTable(preview);
         const cols = preview.columns;
-        setKeyField(cols[0] ?? '');
+        // SHP 테이블 PK(ogc_fid)를 기본 key로 — 속성 고유값은 이후 단계·필드설정에서 변경 가능
+        setKeyField('ogc_fid');
         setListFields(cols.slice(0, Math.min(3, cols.length)));
-        const kors: Record<string, string> = {};
+        const kors: Record<string, string> = { ogc_fid: '고유번호' };
         cols.forEach((c) => {
           kors[c] = c;
         });
@@ -257,8 +335,9 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
       const matrix = readSheetMatrix(wb, sheet);
       const preview = buildExcelTable(matrix, 0);
       setTable(preview);
-      const pick = autoPickExcelColumns(preview.columns);
-      setCoorStand(pick.address >= 0 ? 'ADDR' : 'XY');
+      const pick = autoPickExcelColumns(preview.columns, preview.rows);
+      const preferXy = pick.x >= 0 && pick.y >= 0;
+      setCoorStand(preferXy ? 'XY' : pick.address >= 0 ? 'ADDR' : 'XY');
       setCoorX(pick.x >= 0 ? preview.columns[pick.x]! : '');
       setCoorY(pick.y >= 0 ? preview.columns[pick.y]! : '');
       setCoorAddr(pick.address >= 0 ? preview.columns[pick.address]! : '');
@@ -314,7 +393,7 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
     setListFields((prev) => (prev.includes(col) ? prev.filter((c) => c !== col) : [...prev, col]));
   };
 
-  const handleSave = async () => {
+  const handleSave = async (conflictMode?: ConflictMode) => {
     setError(null);
     if (!keyField) {
       setError('고유값 필드를 선택하세요.');
@@ -325,8 +404,10 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
       return;
     }
     setBusy(true);
+    setConflictOpen(false);
     try {
-      const style = { stroke, fill, strokeWidth: 1.5, fillOpacity: 0.35 };
+      const style = { stroke, fill, strokeWidth: 1.5, fillOpacity: 0.7 };
+      let createdTableName: string | undefined;
       if (kind === 'excel' && table) {
         const colDefs = columns.map((c) => ({
           define_field_name: c,
@@ -355,7 +436,7 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
             return obj;
           });
         }
-        await call('', 'POST', {
+        const res = await call('', 'POST', {
           service: 'myMapService',
           action: 'createFromExcel',
           params: {
@@ -372,27 +453,30 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
             sourceEpsg: Number(sourceEpsg),
             geomType: 'POINT',
             style,
+            ...(conflictMode ? { conflictMode } : {}),
           },
         });
+        createdTableName = pickCreatedTableName(res);
       } else if (kind === 'shp' && shpDataset) {
         const form = new FormData();
         form.set('layerKey', layerKey);
         form.set('layerName', layerName);
         form.set('layerGroup', layerGroup);
         form.set('sourceSrsOverride', `EPSG:${sourceEpsg}`);
-        form.set('keyField', keyField);
+        form.set('keyField', keyField || 'ogc_fid');
         form.set(
           'columnsJson',
           JSON.stringify(
-            columns.map((c) => ({
+            columnStepColumns.map((c) => ({
               name: c,
-              korName: korNames[c] || c,
-              isKey: c === keyField,
+              korName: korNames[c] || (c === 'ogc_fid' ? '고유번호' : c),
+              isKey: c === (keyField || 'ogc_fid'),
               showList: listFields.includes(c),
             }))
           )
         );
         form.set('styleJson', JSON.stringify(style));
+        if (conflictMode) form.set('conflictMode', conflictMode);
         for (const ext of ['shp', 'shx', 'dbf', 'prj', 'cpg'] as const) {
           const part = shpDataset.parts[ext];
           if (!part) continue;
@@ -405,13 +489,26 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
           credentials: 'include',
         });
         const json = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(json?.error || `업로드 실패 (${res.status})`);
+        if (!res.ok) {
+          const err = {
+            ...(typeof json === 'object' && json ? json : {}),
+            httpStatus: res.status,
+            message: (json as { error?: string })?.error || `업로드 실패 (${res.status})`,
+          };
+          throw err;
+        }
+        createdTableName = pickCreatedTableName(json);
       } else {
         throw new Error('파일이 없습니다.');
       }
-      onCreated();
+      onCreated(createdTableName);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (!conflictMode && isLayerExistsError(e)) {
+        setConflictMessage(errorMessage(e));
+        setConflictOpen(true);
+        return;
+      }
+      setError(errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -420,6 +517,7 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
   if (!open || typeof document === 'undefined') return null;
 
   return createPortal(
+    <>
     <div className="pointer-events-none fixed inset-0 z-[60]">
       <div
         ref={panelRef}
@@ -530,45 +628,64 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
                           )}
                           onClick={() => setCoorStand(m)}
                         >
-                          {m === 'XY' ? '가로·세로' : '주소'}
+                          {m === 'XY' ? 'X·Y 좌표' : '주소'}
                         </button>
                       ))}
                     </div>
                   </Field>
                   {coorStand === 'XY' ? (
-                    <div className="grid grid-cols-2 gap-2">
-                      <Field label="X 컬럼">
-                        <select className={selectClass} value={coorX} onChange={(e) => setCoorX(e.target.value)}>
-                          <option value="">선택</option>
-                          {columns.map((c) => (
-                            <option key={c} value={c}>
-                              {c}
-                            </option>
-                          ))}
-                        </select>
-                      </Field>
-                      <Field label="Y 컬럼">
-                        <select className={selectClass} value={coorY} onChange={(e) => setCoorY(e.target.value)}>
-                          <option value="">선택</option>
-                          {columns.map((c) => (
-                            <option key={c} value={c}>
-                              {c}
-                            </option>
-                          ))}
-                        </select>
-                      </Field>
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-2 gap-2">
+                        <Field label="X 좌표(경도)">
+                          <select className={selectClass} value={coorX} onChange={(e) => setCoorX(e.target.value)}>
+                            <option value="">선택</option>
+                            {columns.map((c) => (
+                              <option key={c} value={c}>
+                                {c}
+                                {excelRecommend.x === c ? ' (추천)' : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </Field>
+                        <Field label="Y 좌표(위도)">
+                          <select className={selectClass} value={coorY} onChange={(e) => setCoorY(e.target.value)}>
+                            <option value="">선택</option>
+                            {columns.map((c) => (
+                              <option key={c} value={c}>
+                                {c}
+                                {excelRecommend.y === c ? ' (추천)' : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </Field>
+                      </div>
+                      {(excelRecommend.x || excelRecommend.y) && (
+                        <p className="text-[11px] text-muted-foreground">
+                          추천
+                          {excelRecommend.x ? ` · X ${excelRecommend.x}` : ''}
+                          {excelRecommend.y ? ` · Y ${excelRecommend.y}` : ''}
+                        </p>
+                      )}
                     </div>
                   ) : (
-                    <Field label="주소 컬럼">
-                      <select className={selectClass} value={coorAddr} onChange={(e) => setCoorAddr(e.target.value)}>
-                        <option value="">선택</option>
-                        {columns.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
+                    <div className="space-y-2">
+                      <Field label="주소 컬럼">
+                        <select className={selectClass} value={coorAddr} onChange={(e) => setCoorAddr(e.target.value)}>
+                          <option value="">선택</option>
+                          {columns.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                              {excelRecommend.address === c ? ' (추천)' : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                      {excelRecommend.address ? (
+                        <p className="text-[11px] text-muted-foreground">
+                          추천 · 주소 {excelRecommend.address}
+                        </p>
+                      ) : null}
+                    </div>
                   )}
                 </>
               )}
@@ -609,7 +726,11 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
                 status={mapPreview}
                 hasCrs={coorStand !== 'ADDR' && !!sourceEpsg}
               />
-              <p className="text-[11px] text-muted-foreground">고유값 1개 · 목록보기 1개 이상 · 한글명</p>
+              <p className="text-[11px] text-muted-foreground">
+                {kind === 'shp'
+                  ? '고유(key) 기본값 ogc_fid · 다른 필드로 변경 가능 · 목록보기 1개 이상 · 한글명'
+                  : '고유값(key) 1개 · 목록보기 1개 이상 · 한글명'}
+              </p>
               <div className="overflow-hidden rounded border border-border">
                 <table className="w-full text-[11px]">
                   <thead className="bg-muted/50">
@@ -621,7 +742,7 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
                     </tr>
                   </thead>
                   <tbody>
-                    {columns.map((c) => (
+                    {columnStepColumns.map((c) => (
                       <tr key={c} className="border-t border-border/60">
                         <td className="px-2 py-1 font-mono">{c}</td>
                         <td className="px-2 py-1 text-center">
@@ -669,7 +790,49 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
           )}
         </div>
       </div>
-    </div>,
+    </div>
+    <Dialog open={conflictOpen} onOpenChange={setConflictOpen}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>이미 존재하는 레이어명</DialogTitle>
+          <DialogDescription className="text-[12px] text-muted-foreground">
+            {conflictMessage || `영문명 «${layerKey}» 레이어가 이미 있습니다.`}
+          </DialogDescription>
+        </DialogHeader>
+        <p className="text-[12px] text-foreground">
+          기존 데이터를 삭제하고 새로 올리거나, 기존 레이어에 이어서 추가할 수 있습니다.
+        </p>
+        <DialogFooter className="flex-col gap-2 sm:flex-col sm:space-x-0">
+          <Button
+            type="button"
+            className="w-full"
+            disabled={busy}
+            onClick={() => void handleSave('drop')}
+          >
+            기존 삭제 후 새로 올리기
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            className="w-full"
+            disabled={busy}
+            onClick={() => void handleSave('append')}
+          >
+            기존에 추가
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full"
+            disabled={busy}
+            onClick={() => setConflictOpen(false)}
+          >
+            취소
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    </>,
     document.body
   );
 }
