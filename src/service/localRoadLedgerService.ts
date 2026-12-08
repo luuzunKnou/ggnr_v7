@@ -415,7 +415,8 @@ export async function getLocalRoadLedgerList(params?: {
 }): Promise<{ rows: LocalRoadLedgerListRow[]; error?: string }> {
   const keyword = String(params?.keyword ?? '').trim();
   try {
-    await ensureLocalRoadLedgerWmsLayersOnce();
+    /** 목록 SQL은 WMS 발행과 무관 — 발행은 백그라운드로 두고 조회가 막히지 않게 함 */
+    void ensureLocalRoadLedgerWmsLayersOnce();
     const tableName = await resolveLayerTableName(LOCAL_ROAD_LEDGER_SUMMARY_LAYER_ID);
     const safeTbl = tableName.replace(/"/g, '""');
     const kwClause = keyword ? buildLocalRoadLedgerKeywordClause(keyword) : '';

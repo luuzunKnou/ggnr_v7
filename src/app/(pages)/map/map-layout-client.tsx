@@ -37,11 +37,13 @@ import { LOCAL_ROAD_LEDGER_OPENED_KEY } from "./_mapContents/road/localRoadLedge
 import { RoadNetworkListPanel } from "./_mapContents/road/roadNetwork/RoadNetworkListPanel"
 import { RoadNetworkDetailPanel } from "./_mapContents/road/roadNetwork/RoadNetworkDetailPanel"
 import { clearRoadNetworkWmsLayers } from "./_mapContents/road/roadNetwork/roadNetworkMapSync"
+import { useRoadNetworkSourceMode } from "./_mapContents/road/roadNetwork/useRoadNetworkSourceMode"
 import { useSystemDefaultLayers } from "./_mapContents/systemDefaultLayers/useSystemDefaultLayers"
 import {
   applySystemDefaultLayers,
   resolveSystemDefaultLayersKind,
 } from "./_mapContents/systemDefaultLayers/systemDefaultLayersConfig"
+import { fetchRoadSystemDefaultLayerPrefs } from "./_mapContents/systemDefaultLayers/roadSystemDefaultLayerPrefs"
 import { useRoadDefaultNetworkPick } from "./_mapContents/road/roadDefaultView/useRoadDefaultNetworkPick"
 import { BikeRoadDetailOverlay } from "./_mapContents/road/bikeRoad/BikeRoadDetailOverlay"
 import { BikeRoadMaintenancePanel } from "./_mapContents/road/bikeRoad/BikeRoadMaintenancePanel"
@@ -937,6 +939,7 @@ function MapLayoutContent({
     systemDefaultLayersOn &&
     systemKeyFromUrl.trim() === "river"
   useRoadDefaultNetworkPick(roadDefaultViewActive)
+  const roadNetworkSourceMode = useRoadNetworkSourceMode()
 
   /** 검색바에서 기본 묶음 끄면 도로 상세·강조도 닫음 */
   useEffect(() => {
@@ -1283,6 +1286,14 @@ function MapLayoutContent({
         nextServiceMenuKey: serviceMenuKey,
         skipRoadLedgerSummary,
       })
+      /** clear 직후 다시 켠 메뉴의 총괄은 keep 경로와 별도로 한 번 더 보장 */
+      if (!skipRoadLedgerSummary) {
+        if (serviceMenuKey === ROAD_LEDGER_OPENED_KEY) {
+          ensureRoadLedgerSummaryLayer(layerCtx)
+        } else if (serviceMenuKey === LOCAL_ROAD_LEDGER_OPENED_KEY) {
+          ensureLocalRoadLedgerSummaryLayer(layerCtx)
+        }
+      }
     } else if (!skipRoadLedgerSummary) {
       if (serviceMenuKey === ROAD_LEDGER_OPENED_KEY) {
         ensureRoadLedgerSummaryLayer(layerCtx)
@@ -2038,7 +2049,7 @@ function MapLayoutContent({
     setRoadNetworkPanelOpen?.(roadNetworkOpen)
     const wasOpen = prevRoadNetworkOpenRef.current
     prevRoadNetworkOpenRef.current = roadNetworkOpen
-    /** 목록을 닫을 때만 정리. 기본 합쳐보기 중 false 유지 시 선택·레이어를 지우지 않음 */
+    /** 목록을 닫을 때만 정리. 기본 합쳐보기면 선택만 비우고 망도 레이어는 유지·복구 */
     if (!roadNetworkOpen && wasOpen) {
       setRoadNetworkSelectedId?.(null)
       setRoadNetworkOverlayRows?.([])
@@ -2052,13 +2063,27 @@ function MapLayoutContent({
       if (mapContext?.roadNetworkPointPickRef) {
         mapContext.roadNetworkPointPickRef.current = null
       }
-      if (mapContext?.applyRoadNetworkMapPickRef) {
-        mapContext.applyRoadNetworkMapPickRef.current = null
+      /**
+       * applyRoadNetworkMapPickRef 는 여기서 비우지 않는다.
+       * 목록 닫힘 → 기본보기 pick 훅이 다시 등록하는데, 이 effect가 뒤에서 null 하면
+       * 목록 없는 클릭이 영구히 죽는다. ListPanel·기본보기 훅 cleanup/등록에 맡긴다.
+       */
+      if (roadDefaultViewActive) {
+        /** ListPanel unmount·필터 잔여를 기본 묶음으로 복구 */
+        void fetchRoadSystemDefaultLayerPrefs().then((roadPrefs) => {
+          applySystemDefaultLayers("road", setVisibleLayerNames, {
+            roadNetworkSourceMode: roadNetworkSourceMode ?? "legacy",
+            roadPrefs,
+          })
+        })
+      } else {
+        clearRoadNetworkWmsLayers(setVisibleLayerNames)
       }
-      clearRoadNetworkWmsLayers(setVisibleLayerNames)
     }
   }, [
     roadNetworkOpen,
+    roadDefaultViewActive,
+    roadNetworkSourceMode,
     setRoadNetworkPanelOpen,
     setRoadNetworkSelectedId,
     setRoadNetworkOverlayRows,
@@ -2070,7 +2095,6 @@ function MapLayoutContent({
     setRoadNetworkEndpointMarkers,
     setRoadNetworkFocusedSitePointKey,
     mapContext?.roadNetworkPointPickRef,
-    mapContext?.applyRoadNetworkMapPickRef,
     setVisibleLayerNames,
   ])
 
@@ -2153,15 +2177,33 @@ function MapLayoutContent({
     setRoadNetworkOverlayRows,
   ])
 
+  const prevLocalRoadLedgerOpenRef = useRef(localRoadLedgerOpen)
   useEffect(() => {
-    if (!localRoadLedgerOpen) {
+    const wasOpen = prevLocalRoadLedgerOpenRef.current
+    prevLocalRoadLedgerOpenRef.current = localRoadLedgerOpen
+    /**
+     * 영덕 로컬 도로대장: 목록 on/off 와 상단 «도로대장 켜기»·총괄 가시성을 같이 맞춤.
+     * 열면 버튼·레이어 on, 닫으면 버튼·레이어 off(메뉴 clear).
+     */
+    if (localRoadLedgerOpen && !wasOpen) {
+      if (!systemDefaultLayersOn) {
+        setSystemDefaultLayersOn?.(true)
+      }
+      return
+    }
+    if (!localRoadLedgerOpen && wasOpen) {
       setLocalRoadLedgerIdentifyRow?.(null)
       setLocalRoadLedgerFacilityModal?.(null)
+      if (systemDefaultLayersOn) {
+        setSystemDefaultLayersOn?.(false)
+      }
     }
   }, [
     localRoadLedgerOpen,
+    systemDefaultLayersOn,
     setLocalRoadLedgerIdentifyRow,
     setLocalRoadLedgerFacilityModal,
+    setSystemDefaultLayersOn,
   ])
 
   useEffect(() => {
@@ -2404,15 +2446,19 @@ function MapLayoutContent({
       const menuOpen = String(serviceMenuKey ?? "").trim() !== ""
       if (defaultKind && !menuOpen && setVisibleLayerNames) {
         setSystemDefaultLayersOn?.(true)
-        applySystemDefaultLayers(defaultKind, setVisibleLayerNames, {
-          roadNetworkSourceMode: "legacy",
-        })
-        window.setTimeout(() => {
-          if (!setVisibleLayerNames) return
+        void fetchRoadSystemDefaultLayerPrefs().then((roadPrefs) => {
           applySystemDefaultLayers(defaultKind, setVisibleLayerNames, {
             roadNetworkSourceMode: "legacy",
+            roadPrefs,
           })
-        }, 0)
+          window.setTimeout(() => {
+            if (!setVisibleLayerNames) return
+            applySystemDefaultLayers(defaultKind, setVisibleLayerNames, {
+              roadNetworkSourceMode: "legacy",
+              roadPrefs,
+            })
+          }, 0)
+        })
       }
     }
     if (!isOdorSystemKey) odorDefaultOpenedHandledRef.current = false

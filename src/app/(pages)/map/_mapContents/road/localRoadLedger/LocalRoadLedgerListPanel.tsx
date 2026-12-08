@@ -23,6 +23,7 @@ import {
   formatLocalRoadLedgerLengthM,
   pickLocalRoadLedgerGid,
 } from "./localRoadLedgerFormat";
+import { ensureLocalRoadLedgerSummaryLayer } from "@/lib/mapServiceMenuLayers";
 
 function getDefaultMapCenter3857(): [number, number] {
   return fromLonLat([DEFAULT_CENTER_LON, DEFAULT_CENTER_LAT]) as [number, number];
@@ -69,6 +70,13 @@ export function LocalRoadLedgerListPanel({ onClose }: Props) {
   const [loadingGid, setLoadingGid] = useState<number | null>(null);
 
   const selectedGid = pickLocalRoadLedgerGid(mapContext?.localRoadLedgerIdentifyRow ?? null);
+
+  /** 목록을 닫았다 다시 열 때 메뉴 전환 clear 로 꺼진 총괄을 패널 쪽에서 다시 켬 */
+  useEffect(() => {
+    ensureLocalRoadLedgerSummaryLayer({
+      setVisibleLayerNames: mapContextRef.current?.setVisibleLayerNames,
+    });
+  }, []);
 
   const handleRowClick = useCallback(
     async (gid: number) => {

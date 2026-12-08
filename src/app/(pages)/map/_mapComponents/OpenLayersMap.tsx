@@ -1903,6 +1903,8 @@ export default function OpenLayersMap({
     offRef.current = () => {
       setActiveControls((prev) => prev.filter((id) => !LAYER_IDS_OFF_ON_ALL_OFF.includes(id)));
       mapContextRef.current?.setVisibleLayerNames?.(new Set());
+      /** 검색바 기본 레이어 토글과 지도 상태를 맞춤 (눈가림만 하고 버튼은 켜짐으로 남는 것 방지) */
+      mapContextRef.current?.setSystemDefaultLayersOn?.(false);
       // 우측 컨트롤 패널 체크박스 상태 (null=전체표시, 빈 Set=전체숨김)
       setVisibleJimokLayerNames(new Set());
       setVisibleLandownLayerNames(new Set());
