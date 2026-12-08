@@ -322,7 +322,7 @@ export function OdorStationListPanel({
 
       <div
         className={cn(
-          'flex min-h-0 flex-1 flex-col overflow-hidden p-2 text-[12px]',
+          'flex min-h-0 flex-1 flex-col overflow-hidden bg-zinc-100 p-2 text-[12px] dark:bg-transparent',
           '[&_.standard-filter-chip]:!text-[12px]',
           '[&_.standard-list-table]:!text-[12px]',
           '[&_th]:!text-[12px] [&_td]:!text-[12px]',
@@ -332,6 +332,8 @@ export function OdorStationListPanel({
           '[&_label]:!text-[12px] [&_button]:!text-[12px]'
         )}
       >
+        {/* 라이트: 필터 영역을 흰 카드로 — 다크는 contents 로 기존 배치 유지 */}
+        <div className="mb-2 shrink-0 rounded border border-zinc-300 bg-white p-2 shadow-sm dark:contents">
         <div className="mb-1.5 flex shrink-0 items-center justify-between gap-2">
           <OdorFilterChipGroup
             label="악취등급"
@@ -348,7 +350,7 @@ export function OdorStationListPanel({
           </div>
         </div>
 
-        <div className="mb-1.5 flex shrink-0 items-center gap-1.5">
+        <div className="mb-0 flex shrink-0 items-center gap-1.5 dark:mb-1.5">
           <CheckboxSelectDropdown
             className="w-[7.5rem] shrink-0"
             label="행정동"
@@ -376,10 +378,9 @@ export function OdorStationListPanel({
             ))}
           </select>
         </div>
+        </div>
 
-
-
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-border">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-zinc-300 bg-white shadow-sm dark:border-border dark:bg-transparent dark:shadow-none">
           <div className="standard-list-scroll min-h-0 flex-1 [scrollbar-width:thin] [&::-webkit-scrollbar]:!h-[3px] [&::-webkit-scrollbar]:!w-[3px]">
             <table className="standard-list-table">
               <thead className="standard-table-thead">

@@ -25,10 +25,10 @@ import {
   type CommGraph,
   formatCommDateTime,
   type CommFilter,
-  type CommStatus,
 } from './odorCommStatusData'
 import { OdorCommTopology } from './OdorCommTopology'
 import { OdorCommDetailBody } from './OdorCommDetailBody'
+import { COMM_BADGE } from './odorCommStatusTone'
 
 type Props = {
   leftOffsetPx: number
@@ -49,11 +49,6 @@ const FILTER_OPTIONS: Array<{ key: CommFilter; label: string }> = [
   { key: 'abnormal', label: '이상' },
 ]
 
-const STATUS_BADGE: Record<CommStatus, string> = {
-  ok: 'bg-emerald-500/15 text-emerald-500',
-  delayed: 'bg-amber-500/15 text-amber-500',
-  disconnect: 'bg-red-500/15 text-red-500',
-}
 
 /**
  * 실시간 통합현황과 같은 라이트 크롬 규칙.
@@ -106,10 +101,17 @@ function SummaryCard({
         style={{ backgroundColor: stripe }}
       />
       <p className="text-[12px] text-muted-foreground">{title}</p>
-      <p className="mt-0.5 text-[22px] font-bold leading-tight text-foreground tabular-nums">
-        {value}
-      </p>
-      <p className="min-h-[16px] text-[11px] text-muted-foreground">{sub ?? ''}</p>
+      {/* 숫자 왼쪽 · 보조 문구 오른쪽(숫자 기준선에 맞춤) — 오른쪽 빈 공간 활용 */}
+      <div className="mt-0.5 flex min-w-0 items-baseline justify-between gap-2">
+        <p className="shrink-0 text-[22px] font-bold leading-tight text-foreground tabular-nums">
+          {value}
+        </p>
+        {sub ? (
+          <p className="min-w-0 truncate text-[12px] text-muted-foreground" title={sub}>
+            {sub}
+          </p>
+        ) : null}
+      </div>
     </div>
   )
 }
@@ -442,7 +444,7 @@ export function OdorCommStatusShell({
                 <span
                   className={cn(
                     'rounded px-1.5 py-0.5 text-[11px] font-normal',
-                    STATUS_BADGE[selected.status]
+                    COMM_BADGE[selected.status]
                   )}
                 >
                   {COMM_STATUS_LABEL[selected.status]}

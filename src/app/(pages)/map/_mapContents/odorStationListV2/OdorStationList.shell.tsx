@@ -378,7 +378,8 @@ export function OdorStationListShell({
       {mounted
         ? createPortal(
             <div
-              className="pointer-events-none fixed inset-0 z-30"
+              /* 축척(.ggnr-scale-bar-fixed, z-30)보다 위 · 우측 메뉴(z-40)보다 아래 */
+              className="pointer-events-none fixed inset-0 z-[31]"
               data-ser-eng={ODOR_STATION_LIST_V2_SER_ENG}
             >
               <div

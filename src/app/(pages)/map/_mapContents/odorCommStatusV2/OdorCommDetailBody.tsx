@@ -5,7 +5,6 @@ import { ChevronRight, MapPin } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
   OdorCommStatusIcon,
-  odorCommStatusHex,
 } from '@/app/(pages)/(index)/odorPhV2/OdorControlStatusOverview'
 import type { OdorCommStatus as DashboardCommStatus } from '@/app/(pages)/(index)/odorPhV2/odorPhDashboardMock'
 import {
@@ -18,6 +17,7 @@ import {
   type CommNodeView,
   type CommStatus,
 } from './odorCommStatusData'
+import { COMM_BADGE, COMM_BOX, COMM_TEXT } from './odorCommStatusTone'
 
 const DASHBOARD_COMM: Record<CommStatus, DashboardCommStatus> = {
   ok: '정상',
@@ -25,7 +25,6 @@ const DASHBOARD_COMM: Record<CommStatus, DashboardCommStatus> = {
   disconnect: '두절',
 }
 
-const hexOf = (s: CommStatus) => odorCommStatusHex(DASHBOARD_COMM[s])
 
 const shortName = (n: CommNodeView) =>
   n.kind === 'center' ? 'TM/TC Master' : n.kind === 'utm' ? '방화벽' : n.label
@@ -64,7 +63,7 @@ function Section({
 
 function StatusIcon({ status, className = 'h-3.5 w-3.5' }: { status: CommStatus; className?: string }) {
   return (
-    <span className="inline-flex shrink-0" style={{ color: hexOf(status) }}>
+    <span className={cn('inline-flex shrink-0', COMM_TEXT[status])}>
       <OdorCommStatusIcon comm={DASHBOARD_COMM[status]} className={className} />
     </span>
   )
@@ -165,15 +164,11 @@ export function OdorCommDetailBody({
       {/* 1) 상태 요약 + 판정 */}
       <Section title="상태 판정" noTopBorder>
         <div
-          className="mb-2 rounded-md border px-2.5 py-2"
-          style={{
-            borderColor: `color-mix(in srgb, ${hexOf(node.status)} 55%, transparent)`,
-            backgroundColor: `color-mix(in srgb, ${hexOf(node.status)} 10%, transparent)`,
-          }}
+          className={cn('mb-2 rounded-md border px-2.5 py-2', COMM_BOX[node.status])}
         >
           <div className="flex items-center gap-2">
             <StatusIcon status={node.status} className="h-4 w-4" />
-            <span className="text-[13px] font-normal" style={{ color: hexOf(node.status) }}>
+            <span className={cn('text-[13px] font-normal', COMM_TEXT[node.status])}>
               {COMM_STATUS_LABEL[node.status]}
             </span>
             <span className="ml-auto shrink-0 font-normal tabular-nums text-foreground">
@@ -230,14 +225,17 @@ export function OdorCommDetailBody({
                   </span>
                   {cause ? (
                     <span
-                      className="shrink-0 rounded border px-1 text-[11px] font-normal"
-                      style={{ color: hexOf(n.status), borderColor: hexOf(n.status) }}
+                      className={cn(
+                        'shrink-0 rounded px-1 text-[12px] font-normal',
+                        COMM_BADGE[n.status]
+                      )}
+
                       title="경로에서 처음 이상이 나타난 구간"
                     >
                       원인
                     </span>
                   ) : null}
-                  <span className="shrink-0 tabular-nums" style={{ color: hexOf(n.status) }}>
+                  <span className={cn('shrink-0 tabular-nums', COMM_TEXT[n.status])}>
                     {COMM_STATUS_LABEL[n.status]} · {n.minutesSinceRecv}분
                   </span>
                 </button>
@@ -278,7 +276,7 @@ export function OdorCommDetailBody({
                     <span className="min-w-0 flex-1 truncate text-foreground" title={displayName(d)}>
                       {displayName(d)}
                     </span>
-                    <span className="shrink-0 tabular-nums" style={{ color: hexOf(d.status) }}>
+                    <span className={cn('shrink-0 tabular-nums', COMM_TEXT[d.status])}>
                       {COMM_STATUS_LABEL[d.status]} · {d.minutesSinceRecv}분
                     </span>
                     <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden />

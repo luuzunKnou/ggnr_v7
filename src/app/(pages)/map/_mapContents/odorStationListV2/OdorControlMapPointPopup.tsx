@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { AlertTriangle, Fan, X } from 'lucide-react'
+import { AlertTriangle, Fan, PanelBottomOpen, X } from 'lucide-react'
 import type { Map as OLMap } from 'ol'
 import { fromLonLat } from 'ol/proj'
 import { cn } from '@/lib/utils'
@@ -254,8 +254,10 @@ export function OdorControlMapPointPopup({
             type="button"
             title="자세히 보기"
             onClick={onOpenDetail}
-            className="mt-0.5 flex h-7 w-full cursor-pointer items-center justify-center rounded-md border border-border bg-muted/40 text-[12px] font-normal text-foreground hover:bg-muted"
+            /* 경보 목록 지도 팝업 «확인» 버튼과 같은 primary 테두리 스타일 */
+            className="mt-1 flex h-8 w-full cursor-pointer items-center justify-center gap-1 rounded-md border border-primary bg-transparent text-[12px] font-normal text-primary transition-colors hover:bg-primary/10"
           >
+            <PanelBottomOpen className="h-3.5 w-3.5" aria-hidden />
             자세히 보기
           </button>
         ) : null}
