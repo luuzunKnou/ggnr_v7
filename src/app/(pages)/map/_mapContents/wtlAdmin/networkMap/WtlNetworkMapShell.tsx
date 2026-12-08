@@ -96,6 +96,7 @@ import {
 } from './wtlNetworkMapSources'
 import { facilityTabLabel } from '../facility/wtlFacilityCatalog'
 import adminTabsJson from '@/config/wtlAdmin/adminTabs.json'
+import { setSwlMockNetworkVisibleKeys } from '@/lib/swlMock/networkMock'
 import tablesJson from '@/config/defineLayer/tables.json'
 import type {
   WtlNetworkFilterMeta,
@@ -1014,6 +1015,16 @@ export function WtlNetworkMapShell({
   const total = listWidth + (resultOpen ? resultWidth : 0)
   const enabledKeys = useMemo(() => [...extraOn], [extraOn])
   const enabledKeySet = useMemo(() => new Set(enabledKeys), [enabledKeys])
+
+  /** 하수행정 — 켜진 레이어를 목업 관망 벡터 레이어(지도)에 반영 */
+  useEffect(() => {
+    if (domain !== 'swl') return
+    setSwlMockNetworkVisibleKeys(enabledKeys)
+  }, [domain, enabledKeys])
+  useEffect(() => {
+    if (domain !== 'swl') return
+    return () => setSwlMockNetworkVisibleKeys(null)
+  }, [domain])
   const section = useWtlNetworkSection(enabledKeys)
   /** 단면도 최소화 — 상세 도킹 뒤에 이어서 배치 */
   const [sectionMinimized, setSectionMinimized] = useState(false)

@@ -42,6 +42,7 @@ import { useRoadDefaultNetworkPick } from "./_mapContents/road/roadDefaultView/u
 import { BikeRoadListPanel } from "./_mapContents/road/bikeRoad/BikeRoadListPanel"
 import { BikeRoadDetailPanel } from "./_mapContents/road/bikeRoad/BikeRoadDetailPanel"
 import { BikeRoadMapOverlay } from "./_mapContents/road/bikeRoad/BikeRoadMapOverlay"
+import { SwlMockNetworkOverlay } from "./_mapContents/swlAdmin/SwlMockNetworkOverlay"
 import {
   BIKE_ROAD_MOCK_ROUTES,
   createEmptyBikeRoadRoute,
@@ -3640,6 +3641,8 @@ function MapLayoutContent({
               </MapSideListPanel>
             </div>
           )}
+          {/* 하수행정 시안 — GeoServer 대신 목업 관망 벡터 레이어 (system=swlAdmin 일 때만) */}
+          <SwlMockNetworkOverlay />
           <BikeRoadMapOverlay
             open={bikeRoadOpen}
             selectedId={bikeRoadSelectedId}

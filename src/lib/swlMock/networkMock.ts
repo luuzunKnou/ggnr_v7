@@ -1892,3 +1892,93 @@ export const swlNetworkMockHandlers: Record<string, SwlMockHandler> = {
   'digitalMapService.listExportFolders': () => ({ success: true, folders: [] }),
   'orthophotoService.listOrthophotoTileOutputs': () => ({ success: true, groups: [], legacyTileSetIds: [] }),
 };
+
+/* ───────────────────────── 지도 벡터 레이어용 (GeoServer 대신) ───────────────────────── */
+
+/** 지도에 그릴 목업 피처 — 목록·getWtlNetworkAtPoint 와 같은 데이터 (id 형식도 같음) */
+export type SwlMockNetworkFeature = {
+  id: string;
+  layerKey: string;
+  ogcFid: number;
+  name: string;
+  geomKind: WtlNetGeomKind;
+  /** sba·smu·sbd 등 분류 코드 (색 구분용) */
+  code: string | null;
+  dia: number | null;
+  /** EPSG:3857 — point 는 [x,y] 1개, line 은 꼭짓점, area 는 닫힌 링 */
+  coords3857: SwlXY[];
+};
+
+const coords3857Cache = new Map<number, SwlXY[]>();
+function coords3857Of(f: Feat): SwlXY[] {
+  const hit = coords3857Cache.get(f.fid);
+  if (hit) return hit;
+  const pts = f.coords ?? [[f.x, f.y] as SwlXY];
+  const out = pts.map(([x, y]) => swl5181To3857(x, y));
+  coords3857Cache.set(f.fid, out);
+  return out;
+}
+
+/** 하수 레이어 키 전부 */
+export const SWL_MOCK_NETWORK_LAYER_KEYS: readonly string[] = SWL_KEYS;
+
+/** 관망조회 패널이 닫혀 있을 때 지도에 기본으로 그리는 레이어 */
+export const SWL_MOCK_NETWORK_DEFAULT_KEYS: readonly string[] = [
+  ...PIPE_KEYS,
+  'swl_manh_ps_smu002', 'swl_manh_ps_smu001', 'swl_manh_ps_etc',
+  'swl_spot_ps_sbd002', 'swl_spot_ps_sbd001', 'swl_spot_ps_etc',
+  'swl_dran_ps', 'swl_pump_ps', 'swl_bssb_ps',
+];
+
+/**
+ * 레이어별 목업 피처. extent3857 을 주면 그 범위와 겹치는 것만.
+ * minDiameter: 관로(선) 레이어에서 이보다 가는 관 제외 (먼 축척에서 가볍게).
+ */
+export function swlMockNetworkFeatures(
+  layerKeys?: readonly string[] | null,
+  extent3857?: readonly number[] | null,
+  opts: { minDiameter?: number; limit?: number } = {}
+): SwlMockNetworkFeature[] {
+  const keys = (layerKeys ?? SWL_KEYS).filter((k) => SPEC_INDEX.has(k));
+  const rect = extent3857 && extent3857.length >= 4 ? swlExtent3857To5181([...extent3857]) : null;
+  const limit = opts.limit ?? Infinity;
+  const out: SwlMockNetworkFeature[] = [];
+  for (const key of keys) {
+    for (const f of featsOf(key)) {
+      if (rect && !bboxHit(f, rect)) continue;
+      if (opts.minDiameter != null && f.geomKind === 'line' && (f.dia ?? 0) < opts.minDiameter) continue;
+      out.push({
+        id: `${SOURCE_ID}:${f.key}:${f.fid}`,
+        layerKey: f.key,
+        ogcFid: f.fid,
+        name: f.name,
+        geomKind: f.geomKind,
+        code: f.code,
+        dia: f.dia,
+        coords3857: coords3857Of(f),
+      });
+      if (out.length >= limit) return out;
+    }
+  }
+  return out;
+}
+
+/* 관망조회 패널 레이어 켜고 끄기 ↔ 지도 벡터 레이어 (null = 패널 닫힘, 기본 레이어) */
+let visibleKeysState: readonly string[] | null = null;
+const visibleKeysListeners = new Set<() => void>();
+
+export function setSwlMockNetworkVisibleKeys(keys: readonly string[] | null): void {
+  visibleKeysState = keys ? [...keys] : null;
+  for (const fn of visibleKeysListeners) fn();
+}
+
+export function getSwlMockNetworkVisibleKeys(): readonly string[] {
+  return visibleKeysState ?? SWL_MOCK_NETWORK_DEFAULT_KEYS;
+}
+
+export function subscribeSwlMockNetworkVisibleKeys(fn: () => void): () => void {
+  visibleKeysListeners.add(fn);
+  return () => {
+    visibleKeysListeners.delete(fn);
+  };
+}

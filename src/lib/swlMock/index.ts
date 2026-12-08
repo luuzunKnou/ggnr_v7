@@ -1,6 +1,6 @@
 /**
  * 하수행정(swlAdmin) 프론트 시안 — 서버·DB를 부르지 않고 목업 응답을 돌려준다.
- * 주소가 /map?system=swlAdmin 일 때만 동작하고, 아래 서비스 호출을 가로챈다.
+ * 주소가 /map?system=swlAdmin 일 때만 동작하고, 서비스 호출을 전부 가로챈다(GeoServer는 middleware에서 막음).
  * 핸들러 키는 'service.action'. 등록되지 않은 action은 빈 응답(swlEmpty)으로 답한다.
  */
 import { swlNetworkMockHandlers } from './networkMock';
@@ -18,32 +18,11 @@ const HANDLERS: Record<string, SwlMockHandler> = {
   ...swlSpatialMockHandlers,
 };
 
-/** 하수행정 시안에서 가로채는 서비스 (지도 배경·스타일·로그인 등 공통 서비스는 제외) */
-const MOCKED_SERVICES = new Set([
-  'wtlNetworkService',
-  'wtlFacilityService',
-  'consDataAsService',
-  'consAlertService',
-  'swlSpatialService',
-  'elevationService',
-  'dataHistoryService',
-  'safedataHistoryService',
-  'layerRowService',
-  'privateLandAnalysisService',
-  'riverBasicPlanService',
-  'wtlOutageService',
-  'digitalMapService',
-]);
-
-/** devTestService 중 DB를 읽는 action만 가로챔 (GeoServer 스타일 등은 그대로) */
-const MOCKED_ACTIONS = new Set([
-  'devTestService.getEmdRiOptions',
-  'devTestService.getRiOptionsByEmd',
-  'devTestService.getEmdGeometry',
-  'devTestService.getRiGeometry',
-  'devTestService.unionWkts5181',
-  'orthophotoService.listOrthophotoTileOutputs',
-]);
+/**
+ * 하수행정 시안에서는 DB를 읽는 서비스 호출을 전부 가로챈다.
+ * 통과: configService(설정 파일 읽기), permissionService(로그인 권한 — 메뉴 표시용)
+ */
+const PASS_SERVICES = new Set(['configService', 'permissionService']);
 
 /** 빈 응답 — 목록·건수 계열 화면이 깨지지 않을 기본 모양 */
 export function swlEmpty(): Record<string, unknown> {
@@ -67,7 +46,7 @@ export function swlMockCall(request: unknown): Promise<unknown> | undefined {
   const service = String(r.service ?? '');
   const action = String(r.action ?? '');
   const key = `${service}.${action}`;
-  if (!MOCKED_SERVICES.has(service) && !MOCKED_ACTIONS.has(key)) return undefined;
+  if (!service || PASS_SERVICES.has(service)) return undefined;
   const handler = HANDLERS[key];
   const params = (r.params && typeof r.params === 'object' ? r.params : {}) as Record<string, unknown>;
   return new Promise((resolve, reject) => {
