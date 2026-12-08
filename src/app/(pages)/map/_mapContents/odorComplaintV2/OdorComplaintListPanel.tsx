@@ -11,6 +11,7 @@ import { Input } from '@/app/shadcnComponents/ui/input'
 import { Button } from '@/app/shadcnComponents/ui/button'
 import { getStateStyle as getStateStyleBase } from '@/app/(pages)/map/_mapComponents/complaint/state-options'
 import { cn } from '@/lib/utils'
+import { ListPaginationBar } from '@/app/(pages)/map/_mapComponents/ListPaginationBar'
 import {
   Calendar,
   CheckCircle2,
@@ -27,6 +28,8 @@ import {
   X,
 } from 'lucide-react'
 
+/** 한 페이지에 보여줄 건수 */
+const PAGE_SIZE = 8
 type StatusFilter = 'all' | OdorComplaintStatus
 
 const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
@@ -38,7 +41,8 @@ const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
 ]
 
 const STATUS_HEX: Record<StatusFilter, string> = {
-  all: '#64748b',
+  /** 전체 — 글자색(테마별 자동). 상태 필터의 «전체» 활성 버튼(bg-foreground)과 같은 색 */
+  all: 'var(--foreground)',
   접수: '#1D6AE3',
   처리중: '#ea580c',
   지연: '#dc2626',
@@ -126,10 +130,30 @@ export function OdorComplaintListPanel({
       return new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime()
     })
   }, [items, filter, searchQuery])
+  /**
+   * 페이지 — 필터·검색이 바뀌면 1쪽으로, 선택(목록·지도)이 바뀌면 그 항목이 있는 쪽으로 이동.
+   * (effect 없이 파생값으로 계산)
+   */
+  const filterKey = `${filter}|${searchQuery}`
+  const [pageState, setPageState] = useState<{ key: string; sel: string | null; page: number }>({
+    key: '',
+    sel: null,
+    page: 1,
+  })
+  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
+  let page = pageState.key === filterKey ? pageState.page : 1
+  if (selectedId && selectedId !== pageState.sel) {
+    const idx = rows.findIndex((r) => r.id === selectedId)
+    if (idx >= 0) page = Math.floor(idx / PAGE_SIZE) + 1
+  }
+  page = Math.min(Math.max(1, page), pageCount)
+  const pagedRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const changePage = (next: number) =>
+    setPageState({ key: filterKey, sel: selectedId, page: next })
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex-shrink-0 border-b border-border">
+    <div className="flex h-full min-h-0 flex-col bg-zinc-100 dark:bg-background">
+      <div className="flex-shrink-0 border-b border-zinc-300 bg-white dark:border-border dark:bg-transparent">
         {/* 타이틀 행: V2 메뉴 공통 높이 40px(h-10) */}
         <div className="flex h-10 items-center justify-between px-3">
           <div className="flex items-center">
@@ -171,7 +195,7 @@ export function OdorComplaintListPanel({
               placeholder="제목, 민원인, 주소 검색..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="h-8 rounded-lg border-transparent bg-muted/50 pl-8 text-xs focus:border-border focus:bg-background"
+              className="h-8 rounded-lg border-border bg-background pl-8 text-xs shadow-xs focus:border-primary"
             />
           </div>
         </div>
@@ -204,7 +228,7 @@ export function OdorComplaintListPanel({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
+      <div className="!mr-0 min-h-0 flex-1 overflow-y-auto scrollbar-thin ![scrollbar-width:auto] ![scrollbar-color:auto] [&::-webkit-scrollbar]:!w-[3px]">
         <div className="flex flex-col gap-2 py-3 pl-3 pr-3">
           {rows.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 text-muted-foreground/80">
@@ -213,7 +237,7 @@ export function OdorComplaintListPanel({
               <p className="mt-1 text-xs">다른 검색어를 입력해보세요</p>
             </div>
           ) : (
-            rows.map((c) => {
+            pagedRows.map((c) => {
               const selected = selectedId === c.id
               const stateStyle = getStateStyle(c.status)
               const dateLabel = formatAlertTime(c.receivedAt).slice(0, 10)
@@ -229,7 +253,7 @@ export function OdorComplaintListPanel({
                     /* 관제 지점·경보 목록과 동일 — 선택 시 좌측 3px 띠(inset, 레이아웃 이동 없음) + 배경 */
                     selected
                       ? 'border-primary/30 bg-primary/11 shadow-[inset_3px_0_0_var(--primary)] hover:bg-primary/14 dark:border-primary/50 dark:bg-primary/20 dark:hover:bg-primary/25'
-                      : 'border-border/80 bg-card hover:border-border hover:bg-muted/20'
+                      : 'border-zinc-300 bg-white shadow-sm hover:border-zinc-400 hover:bg-zinc-50 dark:border-border/80 dark:bg-card dark:shadow-none dark:hover:border-border dark:hover:bg-muted/20'
                   )}
                 >
                   <div className="flex items-center gap-2">
@@ -297,6 +321,14 @@ export function OdorComplaintListPanel({
           )}
         </div>
       </div>
+      {rows.length > 0 ? (
+        <ListPaginationBar
+          page={page}
+          pageCount={pageCount}
+          onPageChange={changePage}
+          className="justify-center gap-3"
+        />
+      ) : null}
     </div>
   )
 }

@@ -35,7 +35,7 @@ export function OdorFilterChipGroup<T extends string>({
             title={opt.label}
             onClick={() => onChange(opt.key)}
             className={cn(
-              'standard-filter-chip max-w-[7.5rem] cursor-pointer truncate !text-[12px]',
+              'standard-filter-chip max-w-[7.5rem] cursor-pointer truncate !text-[12px] !font-normal',
               value === opt.key && 'standard-filter-chip-active'
             )}
           >
