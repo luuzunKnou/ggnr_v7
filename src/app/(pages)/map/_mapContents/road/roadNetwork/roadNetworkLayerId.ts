@@ -65,6 +65,14 @@ export function isRoadNetworkWmsLayerId(tableName: string): boolean {
   );
 }
 
+/** 통합 노선번호 표지 점 — 클릭 시 짝 선 상세(왼쪽 패널)로 연다 */
+export function isRoadNetworkSignPointLayerId(tableName: string): boolean {
+  return (
+    String(tableName ?? "").trim().toLowerCase() ===
+    ROAD_NETWORK_UNIFIED_PS.toLowerCase()
+  );
+}
+
 /**
  * 통합 모드에서 선과 함께 켜는 노선번호 표지 점.
  * 점 테이블의 geometry 타입이 GEOMETRY라 짝 레이어 자동 추가가 동작하지 않아 패널이 직접 켠다.
