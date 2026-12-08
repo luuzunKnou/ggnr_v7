@@ -204,13 +204,13 @@ export function OdorAlertMapPopup({
                   <span className="-translate-x-[0.5px]">{grade}</span>
                 </span>
                 <span
-                  className="text-[12px] font-semibold"
+                  className="text-[12px] font-normal"
                   style={odorLiveSeverityColorStyle(severity)}
                 >
                   {sevLabel}
                 </span>
                 <span
-                  className="tabular-nums font-semibold"
+                  className="tabular-nums font-normal"
                   title="H2S 농도"
                   style={{ color: ODOR_LIVE_GRADE_HEX[grade] ?? undefined }}
                 >
@@ -232,7 +232,7 @@ export function OdorAlertMapPopup({
             <span className="ml-auto flex items-center gap-1">
               <span
                 className={cn(
-                  'rounded px-1.5 py-0.5 text-[11px] font-medium',
+                  'rounded px-1.5 py-0.5 text-[11px] font-normal',
                   alert.kind === 'odor'
                     ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
                     : 'bg-slate-500/15 text-slate-700 dark:text-slate-300'
@@ -242,7 +242,7 @@ export function OdorAlertMapPopup({
               </span>
               <span
                 className={cn(
-                  'rounded px-1.5 py-0.5 text-[11px] font-medium',
+                  'rounded px-1.5 py-0.5 text-[11px] font-normal',
                   alert.acked
                     ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                     : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
@@ -294,9 +294,9 @@ export function OdorAlertMapPopup({
               title="경보 확인"
               onClick={() => setAckOpen(true)}
               /* 목록 행 확인 버튼과 같은 primary 테두리 — 다크모드에서 채움보다 덜 튀고 눈에 띔 */
-              className="mt-1 flex h-8 w-full cursor-pointer items-center justify-center gap-1 rounded-md border border-primary bg-transparent text-[12px] font-semibold text-primary transition-colors hover:bg-primary/10"
+              className="mt-1 flex h-8 w-full cursor-pointer items-center justify-center gap-1 rounded-md border border-primary bg-transparent text-[12px] font-normal text-primary transition-colors hover:bg-primary/10"
             >
-              <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden />
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
               확인
             </button>
           ) : (

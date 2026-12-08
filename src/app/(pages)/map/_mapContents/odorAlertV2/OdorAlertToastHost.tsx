@@ -24,7 +24,7 @@ import { getAddressFromCoord } from '@/app/(pages)/map/_mapComponents/addressSea
 import { pushMockNewOdorAlert, useOdorAlertStore } from './odorAlertStore'
 import {
   addLocalBizNotif,
-  markLocalBizNotifReadByKey,
+  archiveLocalBizNotifByKey,
 } from '../bizNotif/bizNotifClient'
 import {
   ODOR_ALERT_V2_NOTIF_OPEN_EVENT,
@@ -151,10 +151,10 @@ export function OdorAlertToastHost({
     setToasts((prev) => [...added.reverse(), ...prev].slice(0, MAX_TOASTS))
   }, [alerts, enabled])
 
-  /* 확인 처리된 경보는 내 정보 알림도 읽음 처리 */
+  /* 확인 처리된 경보는 내 정보 «처리 대기» 알림에서 빼고 지난 알림으로 이관 */
   useEffect(() => {
     if (!enabled) return
-    alerts.filter((a) => a.acked).forEach((a) => markLocalBizNotifReadByKey(odorAlertV2NotifKey(a.id)))
+    alerts.filter((a) => a.acked).forEach((a) => archiveLocalBizNotifByKey(odorAlertV2NotifKey(a.id)))
   }, [alerts, enabled])
 
   /* 내 정보 알림에서 경보를 누르면 경보 메뉴 열기 */

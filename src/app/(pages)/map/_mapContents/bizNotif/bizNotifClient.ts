@@ -85,6 +85,15 @@ export function addLocalBizNotif(item: BizNotifCachedItem) {
   publishFiltered();
 }
 
+/** 처리 완료(예: 경보 확인)된 로컬 알림을 현재 목록에서 빼고 지난 알림으로 이관 */
+export function archiveLocalBizNotifByKey(notifKey: string) {
+  const item = localCached.find((n) => n.notifKey === notifKey);
+  if (!item) return;
+  archiveProtoNotifs([toProto(item)]);
+  localCached = localCached.filter((n) => n.notifKey !== notifKey);
+  publishFiltered();
+}
+
 /** notifKey 로 로컬 알림을 읽음 처리 */
 export function markLocalBizNotifReadByKey(notifKey: string) {
   if (!localCached.some((n) => n.notifKey === notifKey && !n.read)) return;

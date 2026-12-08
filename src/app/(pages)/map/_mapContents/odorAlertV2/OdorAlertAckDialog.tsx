@@ -10,7 +10,14 @@ import { odorAlertBtnGhost, odorAlertBtnPrimary, odorAlertFieldClass } from './o
 /** 확인 모달 최소 글자 12px — 공용 11px 클래스 덮어쓰기 */
 const field12 = odorAlertFieldClass.replace('text-[11px]', 'text-[12px]')
 const btnGhost12 = odorAlertBtnGhost.replace('text-[11px]', 'text-[12px]')
-const btnPrimary12 = odorAlertBtnPrimary.replace('text-[11px]', 'text-[12px]')
+/**
+ * dark_v2(관제 다크): 진한 primary 채움 대신 은은한 primary 틴트 + 밝은 하늘색 글자.
+ * 필터 칩 활성(dark:bg-primary/25)·팝업 테두리 버튼과 같은 계열이라 남색 바탕에 덜 튀고 어울림.
+ */
+const btnPrimary12 = cn(
+  odorAlertBtnPrimary.replace('text-[11px]', 'text-[12px]'),
+  'dark_v2:border-primary/70 dark_v2:bg-primary/20 dark_v2:text-sky-200 dark_v2:hover:bg-primary/30 dark_v2:hover:text-white'
+)
 
 /** 확인 처리 결과 — 확인내용(선택)·확인자·확인시각(ISO) */
 export type OdorAlertAckPayload = {

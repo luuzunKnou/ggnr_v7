@@ -374,11 +374,29 @@ export function OdorAlertWorkPanel({
 
   const clearChecked = () => setChecked(new Set())
 
+  /** 헤더·바디 표가 같은 열 폭을 쓰도록 공유 (순서는 SORT_COLUMNS와 동일) */
+  const colGroup = (
+      <colgroup>
+        {selectMode ? <col style={{ width: 36 }} /> : null}
+        {/* 순서는 SORT_COLUMNS와 동일. 정렬 아이콘 포함 헤더가 잘리지 않도록 좁은 열은 px 고정 */}
+        <col style={{ width: 112 }} />
+        <col style={{ width: 78 }} />
+        <col style={{ width: '18%' }} />
+        <col style={{ width: 76 }} />
+        <col style={{ width: 96 }} />
+        <col style={{ width: 82 }} />
+        <col style={{ width: 92 }} />
+        <col style={{ width: 72 }} />
+        <col />
+        <col style={{ width: 92 }} />
+      </colgroup>
+  )
+
   return (
     /* dark_v2: 실시간 통합현황·통신 상태와 같은 톤 — 바탕 background, 블록 card + 테두리 */
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-zinc-100 dark:bg-background">
       {/* 타이틀 행: V2 메뉴 공통 높이 40px(h-10) */}
-      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
+      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-zinc-300 bg-white px-3 dark:border-border dark:bg-transparent">
         <div className="flex items-center">
           <div className="flex h-8 w-7 shrink-0 items-center justify-start pl-1">
   <Bell className="h-4 w-4 text-primary/80" aria-hidden />
@@ -410,7 +428,7 @@ export function OdorAlertWorkPanel({
         ).map((c) => (
           <div
             key={c.l}
-            className="relative overflow-hidden rounded-lg border border-border bg-card px-2.5 pb-1.5 pt-2.5"
+            className="relative overflow-hidden rounded-lg border border-zinc-300 bg-white px-2.5 pb-1.5 pt-2.5 shadow-sm dark:border-border dark:bg-card dark:shadow-none"
           >
             <span
               aria-hidden
@@ -449,7 +467,7 @@ export function OdorAlertWorkPanel({
               title="선택 모드"
               onClick={enterSelectMode}
               disabled={unackedVisible.length === 0}
-              className="ml-auto h-6 cursor-pointer rounded border border-border bg-muted/40 px-2 text-[12px] font-semibold disabled:opacity-40"
+              className="ml-auto h-6 cursor-pointer rounded border border-border bg-card px-2 text-[12px] font-normal text-foreground hover:bg-muted disabled:opacity-40"
             >
               선택
             </button>
@@ -469,7 +487,7 @@ export function OdorAlertWorkPanel({
                 title="선택 경보 일괄 확인"
                 disabled={checkedIds.length === 0}
                 onClick={() => setAckMode('bulk')}
-                className="h-6 cursor-pointer rounded border border-primary bg-primary px-2 text-[12px] font-semibold text-white disabled:opacity-40"
+                className="h-6 cursor-pointer rounded border border-primary bg-primary px-2 text-[12px] font-normal text-white disabled:opacity-40"
               >
                 일괄 확인
               </button>
@@ -477,7 +495,7 @@ export function OdorAlertWorkPanel({
                 type="button"
                 title="선택 모드 종료"
                 onClick={exitSelectMode}
-                className="h-6 cursor-pointer rounded border border-border bg-muted/40 px-2 text-[12px] font-semibold"
+                className="h-6 cursor-pointer rounded border border-border bg-card px-2 text-[12px] font-normal text-foreground hover:bg-muted"
               >
                 완료
               </button>
@@ -486,26 +504,15 @@ export function OdorAlertWorkPanel({
         </div>
       </div>
 
-      <div className="mx-3 mb-2.5 flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card">
-      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]">
-        {filtered.length === 0 ? (
-          <div className="px-3 py-6 text-center text-xs text-muted-foreground">해당 경보 없음</div>
-        ) : (
-          <table className="standard-list-table !text-[12px]">
-            <colgroup>
-              {selectMode ? <col style={{ width: 36 }} /> : null}
-              {/* 순서는 SORT_COLUMNS와 동일. 정렬 아이콘 포함 헤더가 잘리지 않도록 좁은 열은 px 고정 */}
-              <col style={{ width: 112 }} />
-              <col style={{ width: 78 }} />
-              <col style={{ width: '18%' }} />
-              <col style={{ width: 112 }} />
-              <col style={{ width: 96 }} />
-              <col style={{ width: 82 }} />
-              <col style={{ width: 92 }} />
-              <col style={{ width: 72 }} />
-              <col />
-              <col style={{ width: 92 }} />
-            </colgroup>
+      <div className="mx-3 mb-2.5 flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-zinc-300 bg-white shadow-sm dark:border-border dark:bg-card dark:shadow-none">
+      {filtered.length === 0 ? (
+        <div className="min-h-0 flex-1 px-3 py-6 text-center text-xs text-muted-foreground">해당 경보 없음</div>
+      ) : (
+        <>
+          {/* 헤더: 스크롤 밖에 고정 — 바디와 같은 스크롤바 자리(gutter)를 비워 열 정렬 유지 */}
+          <div className="shrink-0 overflow-hidden bg-muted [scrollbar-gutter:stable] [scrollbar-width:thin] [&::-webkit-scrollbar]:!h-[3px] [&::-webkit-scrollbar]:!w-[3px]">
+            <table className="standard-list-table !text-[12px]">
+              {colGroup}
             <thead className="standard-table-thead">
               <tr>
                 {selectMode ? (
@@ -557,6 +564,12 @@ export function OdorAlertWorkPanel({
                 })}
               </tr>
             </thead>
+            </table>
+          </div>
+          {/* 바디만 스크롤 — 관제 지점 목록과 같은 얇은 스크롤바 + 자리 확보(펼침 시 흔들림 방지) */}
+          <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] [scrollbar-width:thin] [&::-webkit-scrollbar]:!h-[3px] [&::-webkit-scrollbar]:!w-[3px]">
+            <table className="standard-list-table !text-[12px]">
+              {colGroup}
             <tbody>
               {pageRows.map((a) => {
                 const isFocus = !selectMode && selectedId === a.id
@@ -663,9 +676,9 @@ export function OdorAlertWorkPanel({
                             e.stopPropagation()
                             setSingleAckId(a.id)
                           }}
-                          className="inline-flex h-[22px] cursor-pointer items-center gap-1 rounded border border-primary bg-transparent px-2 text-[12px] font-semibold text-primary transition-colors hover:bg-primary/10"
+                          className="inline-flex h-[22px] cursor-pointer items-center gap-1 rounded border border-primary/50 bg-transparent px-2 text-[12px] font-normal text-primary transition-colors hover:bg-primary/10"
                         >
-                          <CheckCircle2 className="h-3 w-3" strokeWidth={2.5} aria-hidden />
+                          <CheckCircle2 className="h-3 w-3" aria-hidden />
                           확인
                         </button>
                       </td>
@@ -777,9 +790,10 @@ export function OdorAlertWorkPanel({
                 )
               })}
             </tbody>
-          </table>
-        )}
-      </div>
+            </table>
+          </div>
+        </>
+      )}
 
       {filtered.length > 0 ? (
         <ListPaginationBar
