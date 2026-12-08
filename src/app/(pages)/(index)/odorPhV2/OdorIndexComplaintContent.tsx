@@ -1,18 +1,24 @@
 'use client'
 
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { OdorSensorListItem } from '@/service/odorSensorService'
 import {
-  MOCK_ODOR_COMPLAINT_LINKS,
+  ensureOdorComplaintHistoriesForStatus,
   type OdorComplaintLinkMock,
 } from '@/app/(pages)/(index)/odorPhV2/odorPhDashboardMock'
+import { buildOdorComplaintSeedItems } from '@/app/(pages)/(index)/odorPhV2/odorComplaintSeed'
 import { getOdorIndexMenuDescription } from '@/app/(pages)/(index)/odorPhV2/odorIndexMenus'
 import { OdorComplaintFormModal, type OdorComplaintEditor } from '@/app/(pages)/map/_mapContents/odorComplaintV2/OdorComplaintFormModal'
 import { OdorComplaintListPanel } from '@/app/(pages)/map/_mapContents/odorComplaintV2/OdorComplaintListPanel'
+import { odorComplaintNumericKey } from '@/app/(pages)/map/_mapContents/odorComplaintV2/odorComplaintConfig'
 
 type Props = {
   sensors?: OdorSensorListItem[]
   onGoActionHistory?: () => void
+  /** 통합 현황 «민원 현황»에서 넘어온 민원 — 해당 민원 선택 + 상세 모달 열기 */
+  openComplaintSignal?: { id: string; nonce: number } | null
+  /** 신호를 처리한 뒤 호출 (재마운트 시 재실행 방지) */
+  onOpenComplaintHandled?: () => void
 }
 
 /**
@@ -21,23 +27,41 @@ type Props = {
 export function OdorIndexComplaintContent({
   sensors = [],
   onGoActionHistory,
+  openComplaintSignal = null,
+  onOpenComplaintHandled,
 }: Props) {
-  const [items, setItems] = useState<OdorComplaintLinkMock[]>(() => [...MOCK_ODOR_COMPLAINT_LINKS])
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [editor, setEditor] = useState<OdorComplaintEditor | null>(null)
+  const [items, setItems] = useState<OdorComplaintLinkMock[]>(() => buildOdorComplaintSeedItems())
+  const [selectedId, setSelectedId] = useState<string | null>(openComplaintSignal?.id ?? null)
+  const [editor, setEditor] = useState<OdorComplaintEditor | null>(
+    openComplaintSignal ? { mode: 'edit', id: openComplaintSignal.id } : null
+  )
+  useEffect(() => {
+    if (!openComplaintSignal) return
+    setSelectedId(openComplaintSignal.id)
+    setEditor({ mode: 'edit', id: openComplaintSignal.id })
+    onOpenComplaintHandled?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openComplaintSignal?.nonce])
 
   const handleSave = useCallback((row: OdorComplaintLinkMock) => {
+    const normalized: OdorComplaintLinkMock = {
+      ...row,
+      histories: ensureOdorComplaintHistoriesForStatus(row.status, row.histories, {
+        receivedAt: row.receivedAt,
+        seedKey: odorComplaintNumericKey(row.id),
+      }),
+    }
     setItems((prev) => {
-      const idx = prev.findIndex((c) => c.id === row.id)
+      const idx = prev.findIndex((c) => c.id === normalized.id)
       if (idx >= 0) {
         const next = [...prev]
-        next[idx] = row
+        next[idx] = normalized
         return next
       }
-      return [row, ...prev]
+      return [normalized, ...prev]
     })
-    setSelectedId(row.id)
-    setEditor({ mode: 'edit', id: row.id })
+    setSelectedId(normalized.id)
+    setEditor({ mode: 'edit', id: normalized.id })
   }, [])
 
   const handleDelete = useCallback((id: string) => {

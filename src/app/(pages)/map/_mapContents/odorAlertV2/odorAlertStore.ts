@@ -6,9 +6,11 @@
 
 import { useSyncExternalStore } from 'react'
 import type { OdorAckMode, OdorAlertGrade } from './odorAlertConfig'
+import { getOdorV2Stations } from '@/app/(pages)/(index)/odorPhV2/odorPhDashboardMock'
 import {
   createOdorAckHistoryMock,
   createOdorAlertMockRows,
+  stationFields,
   type OdorAckHistoryRow,
   type OdorAlertRow,
 } from './odorAlertMock'
@@ -59,7 +61,7 @@ export function acknowledgeOdorAlerts(params: {
   actor?: string
 }): void {
   const reason = params.reason.trim()
-  if (!reason || params.alertIds.length === 0) return
+  if (params.alertIds.length === 0) return
   const actor = params.actor?.trim() || '목업사용자'
   const at = new Date().toISOString()
   const cur = getState()
@@ -94,19 +96,25 @@ export function pushMockNewOdorAlert(): string {
   const cur = getState()
   alertSeq += 1
   const id = `oa-new-${alertSeq}`
+  /* 3건 중 1건은 통신장애, 나머지는 악취(주의·심각 번갈아) */
+  const isFault = alertSeq % 3 === 0
   const grade = (alertSeq % 2 === 0 ? 4 : 3) as OdorAlertGrade
+  /* 공통 측정지점 19곳을 차례로 돌며 신규 경보 지점으로 사용 */
+  const stations = getOdorV2Stations()
+  const station = stations[alertSeq % stations.length]
   const row: OdorAlertRow = {
     id,
-    kind: 'odor',
-    grade,
-    sensorLabel: `신규-${alertSeq}`,
-    agency: '포항맑은물',
-    emdNm: '장량동',
+    kind: isFault ? 'fault' : 'odor',
+    grade: isFault ? null : grade,
+    ...stationFields(station?.sensorKey ?? 0),
     occurredAt: new Date().toISOString(),
     acked: false,
     recovered: false,
-    scrubberAutoOn: true,
-    lastRecvAt: null,
+    sensorKey: station?.sensorKey ?? 0,
+    ppm: grade === 3 ? 3.2 : 8.4,
+    scrubberAutoOn: isFault ? null : grade === 3,
+    /* 통신 두절 기준(30분 미수신) 직전의 마지막 수신 시각 */
+    lastRecvAt: isFault ? new Date(Date.now() - 30 * 60 * 1000).toISOString() : null,
   }
   setState({
     ...cur,

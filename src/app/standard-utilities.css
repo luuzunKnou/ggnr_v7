@@ -38,7 +38,7 @@
 
 /** 지도 플로팅·우측 메뉴 모달 헤더 (배경지도 그룹 헤더와 동일 톤) */
 @utility standard-map-float-header {
-  @apply flex w-full cursor-pointer items-center justify-between bg-slate-100 px-3 py-2 text-[13px] font-medium text-primary transition-colors hover:bg-slate-200 dark:bg-white/10 dark:text-white/90 dark:hover:bg-white/15 dark:hover:text-white;
+  @apply flex w-full cursor-pointer items-center justify-between bg-slate-100 px-3 py-2 text-[13px] font-medium text-primary transition-colors hover:bg-slate-200 dark:bg-white/10 dark:text-white/90 dark:hover:bg-white/15 dark:hover:text-white dark_v2:hover:bg-primary/10 dark_v2:hover:text-white;
 }
 
 @utility standard-map-float-header-title {
@@ -50,7 +50,7 @@
 }
 
 @utility standard-map-float-row-hover {
-  @apply transition-colors hover:bg-slate-50 dark:hover:bg-white/10;
+  @apply transition-colors hover:bg-slate-50 dark:hover:bg-white/10 dark_v2:hover:bg-primary/8;
 }
 
 @utility standard-panel-header {
@@ -492,7 +492,7 @@ td.standard-detail-attr-value.standard-detail-attr-value-title,
 }
 
 @utility standard-detail-attr-required {
-  @apply ml-0.5 text-destructive;
+  @apply ml-1 text-destructive;
 }
 
 @utility standard-detail-input {

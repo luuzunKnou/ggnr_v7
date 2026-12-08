@@ -203,7 +203,7 @@ function ThematicMapGroupSection({
   const groupTableNames = group.layers.map((l) => l.tableName);
 
   return (
-    <div className="border-b border-slate-100 last:border-b-0 dark:border-white/10">
+    <div className="border-b border-slate-100 last:border-b-0 dark:border-white/10 dark_v2:border-border">
       <div
         className={cn(
           'standard-map-float-header gap-2 py-2 pl-3 pr-4',
@@ -220,7 +220,9 @@ function ThematicMapGroupSection({
             <ChevronDown
               className={cn(
                 'h-3.5 w-3.5 shrink-0',
-                allSelected || someSelected ? 'text-primary' : 'text-slate-400 dark:text-white/50'
+                allSelected || someSelected
+                  ? 'text-primary dark_v2:text-[#8fdcf0]'
+                  : 'text-slate-400 dark:text-white/50'
               )}
             />
           ) : (
@@ -251,7 +253,7 @@ function ThematicMapGroupSection({
                 key={option.tableName}
                 className={cn(
                   'standard-map-float-row-hover flex cursor-pointer items-center justify-between gap-2 py-0.5 pl-2 pr-4',
-                  checked && 'bg-blue-50 dark:bg-white/20'
+                  checked && 'bg-blue-50 dark:bg-white/20 dark_v2:bg-primary/10'
                 )}
               >
                 <span className="flex min-w-0 flex-1 items-center gap-2">
@@ -263,7 +265,7 @@ function ThematicMapGroupSection({
                     className={cn(
                       'truncate text-xs',
                       checked
-                        ? 'font-medium text-primary'
+                        ? 'font-medium text-primary dark_v2:text-[#8fdcf0]'
                         : 'text-slate-700 dark:text-white/90'
                     )}
                     title={layerHoverTitle(
@@ -385,7 +387,7 @@ export function ThematicMapLayerSelector({
         ) : null}
       </div>
 
-      <div className="shrink-0 border-b border-slate-100 px-2 py-1.5 dark:border-white/10">
+      <div className="shrink-0 border-b border-slate-100 px-2 py-1.5 dark:border-white/10 dark_v2:border-border">
         <input
           type="search"
           value={searchQuery}
@@ -393,12 +395,12 @@ export function ThematicMapLayerSelector({
           placeholder="레이어 검색"
           title="레이어 검색"
           aria-label="레이어 검색"
-          className="h-7 w-full rounded border border-slate-200 bg-white px-2 text-[11px] text-slate-800 outline-none placeholder:text-slate-400 focus:border-primary dark:border-white/20 dark:bg-black/40 dark:text-white/90 dark:placeholder:text-white/40"
+          className="h-7 w-full rounded border border-slate-200 bg-white px-2 text-[11px] text-slate-800 outline-none placeholder:text-slate-400 focus:border-primary dark:border-white/20 dark:bg-black/40 dark:text-white/90 dark:placeholder:text-white/40 dark_v2:border-border dark_v2:bg-background dark_v2:focus:border-primary"
         />
       </div>
 
       {showBulkActions ? (
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-100 px-3 py-1.5 dark:border-white/10">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-100 px-3 py-1.5 dark:border-white/10 dark_v2:border-border">
           <p className="text-[10px] text-slate-500 dark:text-white/60">
             {selectedCount}/{totalCount} 선택
           </p>

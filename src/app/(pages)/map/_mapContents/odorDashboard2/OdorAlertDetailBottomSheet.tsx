@@ -1,4 +1,4 @@
-﻿'use client'
+'use client'
 
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -30,6 +30,8 @@ type Props = {
   matchHeightPx?: number | null
   stations?: OdorStationRow[]
   onClose: () => void
+  /** 통신 계통도 화면 이동 — 통신 상태 메뉴 연동 후 연결 */
+  onOpenCommDiagram?: () => void
 }
 
 const EXIT_MS = 280
@@ -50,6 +52,7 @@ export function OdorAlertDetailBottomSheet({
   matchHeightPx = null,
   stations = [],
   onClose,
+  onOpenCommDiagram,
 }: Props) {
   const [mountedAlert, setMountedAlert] = useState<OdorAlertItem | null>(null)
   const [entered, setEntered] = useState(false)
@@ -80,7 +83,10 @@ export function OdorAlertDetailBottomSheet({
 
   if (typeof document === 'undefined' || !mountedAlert) return null
 
-  const title = `${mountedAlert.sensorKorNm}(${mountedAlert.sensorNm})`
+  /** 괄호: 설비 ID 우선(목록과 동일), 없으면 영문명 */
+  const codeInParens =
+    (mountedAlert.facilityId ?? '').trim() || mountedAlert.sensorNm
+  const title = `${mountedAlert.sensorKorNm}(${codeInParens})`
   const rightPx =
     rightPxProp ??
     ODOR_DASHBOARD2_FLOAT_RIGHT_INSET + ODOR_DASHBOARD2_FLOAT_ALERT_WIDTH + RIGHT_GAP
@@ -99,7 +105,7 @@ export function OdorAlertDetailBottomSheet({
         ODOR_MAP_FLOAT_SURFACE_OPACITY_RESET_CLASS,
         /* 우측 메뉴(z-40)보다 아래 */
         'z-30',
-        'transition-transform duration-300 ease-out',
+        'transition-[transform,opacity] duration-300 ease-out',
         entered ? 'translate-y-0' : 'translate-y-full',
         bodyOpen
           ? matchHeightPx != null && matchHeightPx > 0
@@ -110,48 +116,80 @@ export function OdorAlertDetailBottomSheet({
       style={{
         left: leftPx,
         bottom: bottomPx,
-        right: rightPx,
-        ...openHeightStyle,
+        ...(bodyOpen
+          ? { right: rightPx, ...openHeightStyle }
+          : { width: 'max-content', maxWidth: 'min(90vw, 22rem)' }),
       }}
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
       <div
-        className="standard-map-float-header shrink-0 border-b border-slate-200 dark:border-white/10"
-        style={odorMapFloatHeaderOpacityStyle()}
-        title={`${title} — 더블클릭으로 접기/펼치기`}
-        onDoubleClick={(e) => {
-          if ((e.target as HTMLElement).closest('button, select, input, a')) return
+        role="button"
+        tabIndex={0}
+        className="standard-map-float-header h-9 shrink-0 cursor-pointer gap-1 !py-0 border-b border-slate-200 dark:border-white/10"
+        style={bodyOpen ? odorMapFloatHeaderOpacityStyle() : undefined}
+        title={bodyOpen ? '더블클릭으로 접기' : '클릭으로 펼치기'}
+        aria-label={
+          bodyOpen ? `${title} 접기 (더블클릭)` : `${title} 펼치기`
+        }
+        aria-expanded={bodyOpen}
+        onClick={(e) => {
+          if (bodyOpen) return
+          if ((e.target as HTMLElement).closest('[data-no-panel-toggle]')) return
           toggleBody()
+        }}
+        onDoubleClick={(e) => {
+          if (!bodyOpen) return
+          if ((e.target as HTMLElement).closest('[data-no-panel-toggle]')) return
+          toggleBody()
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            toggleBody()
+          }
         }}
       >
         <div className="flex min-w-0 flex-1 items-center gap-1">
-          <button
-            type="button"
-            className="inline-flex shrink-0 cursor-pointer items-center"
-            title={bodyOpen ? '접기' : '펼치기'}
-            onClick={toggleBody}
+          <span
+            /* 클릭 범위 확장 — 음수 margin으로 배치는 그대로, 위·아래·왼쪽 8px · 오른쪽 4px(제목 간격) */
+            className="-my-2 -ml-2 -mr-1 box-content inline-flex h-3.5 w-3.5 shrink-0 cursor-pointer items-center justify-center py-2 pl-2 pr-1"
+            aria-hidden
+            onClick={(e) => {
+              /* 펼친 상태에서는 화살표 원클릭으로 접기 (접힌 상태는 헤더 클릭이 처리) */
+              if (!bodyOpen) return
+              e.stopPropagation()
+              toggleBody()
+            }}
           >
             <ChevronDown
               className={cn(
                 'h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform dark:text-white/70',
                 !bodyOpen && 'rotate-180'
               )}
-              aria-hidden
             />
-          </button>
-          <span className="standard-map-float-header-title" title={title}>
+          </span>
+          <span
+            className={cn(
+              'standard-map-float-header-title leading-none',
+              !bodyOpen && 'max-w-[14rem] truncate'
+            )}
+            title={title}
+          >
             {title}
           </span>
         </div>
         <button
           type="button"
+          data-no-panel-toggle
           className="standard-map-float-header-close inline-flex h-7 w-7 items-center justify-center"
           title="닫기"
           aria-label="닫기"
-          onClick={onClose}
-          onDoubleClick={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation()
+            onClose()
+          }}
         >
           <X className="h-4 w-4" />
         </button>
@@ -166,12 +204,13 @@ export function OdorAlertDetailBottomSheet({
         )}
         style={bodyOpen ? odorMapFloatBodyOpacityStyle() : undefined}
       >
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-[4px]">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-[4px] text-[12px]">
           <OdorAlertDetailPanel
             key={mountedAlert.id}
             alert={mountedAlert}
             layout="flex"
             stations={stations}
+            onOpenCommDiagram={onOpenCommDiagram}
           />
         </div>
       </div>

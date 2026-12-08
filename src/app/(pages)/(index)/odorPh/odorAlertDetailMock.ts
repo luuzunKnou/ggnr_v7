@@ -50,10 +50,23 @@ export type OdorAlertDetailMock = {
     power: '정상' | '이상'
     /** 고장 여부 */
     fault: boolean
+    /** 상태 측정 시각 (ISO) */
+    measuredAt: string
+    /** 현재 수집주기 (분) */
+    collectCycleMin: number
+    /** 기기 분류 (시안 P13) */
+    deviceClass: string
+    /** 최근 점검일 YYYY-MM-DD */
+    lastInspectionDate: string
   }
   comm: {
+    /** 장치 통신상태 — 정상 / 지연 / 두절 */
+    status: '정상' | '지연' | '두절'
+    /** @deprecated status 사용 — 두절이 아니면 true */
     online: boolean
     rate: number
+    /** 현장~서버 통신 경로 */
+    path: string
     /** 통신 안내(목업) */
     statusNote: string
   }
@@ -68,6 +81,15 @@ export const GRADE_MAX_PPM: Record<OdorGrade, number> = {
   3: 5.0,
   4: 8.0,
   5: 12.0,
+}
+
+/** ppm → 악취등급 (구간 상한 기준) */
+export function ppmToOdorGrade(ppm: number): OdorGrade {
+  if (ppm <= GRADE_MAX_PPM[1]) return 1
+  if (ppm <= GRADE_MAX_PPM[2]) return 2
+  if (ppm <= GRADE_MAX_PPM[3]) return 3
+  if (ppm <= GRADE_MAX_PPM[4]) return 4
+  return 5
 }
 
 export const DEFAULT_PPM_ZONES: PpmZoneBounds = {
@@ -119,8 +141,19 @@ function buildSeries(
 export function buildOdorAlertDetailMock(alert: OdorAlertItem): OdorAlertDetailMock {
   const rand = mulberry32(hashSeed(alert.id))
   const thresholdPpm = Math.round((2.5 + rand() * 2.5) * 10) / 10
-  const rate = Math.round((78 + rand() * 20) * 10) / 10
-  const online = rate >= 85
+  const seededRate = Math.round((78 + rand() * 20) * 10) / 10
+  const commStatus: OdorAlertDetailMock['comm']['status'] =
+    alert.commStatus ??
+    (seededRate >= 90 ? '정상' : seededRate >= 80 ? '지연' : '두절')
+  /** 지정된 상태와 모순되지 않도록 통신율 구간 보정 */
+  const rate = alert.commStatus
+    ? commStatus === '정상'
+      ? Math.max(90, seededRate)
+      : commStatus === '지연'
+        ? Math.min(89.9, Math.max(80, seededRate))
+        : Math.min(79.9, seededRate)
+    : seededRate
+  const online = commStatus !== '두절'
   const zones = DEFAULT_PPM_ZONES
 
   const pad = (n: number) => String(n).padStart(2, '0')
@@ -157,6 +190,11 @@ export function buildOdorAlertDetailMock(alert: OdorAlertItem): OdorAlertDetailM
     inspector: inspectors[i % inspectors.length],
     content: row.content,
   }))
+  const deviceClasses = [
+    'A · 맨홀 내부 설치형',
+    'B · 맨홀 외부 설치형',
+    'C · 지상 설치형',
+  ] as const
 
   return {
     alert,
@@ -174,10 +212,16 @@ export function buildOdorAlertDetailMock(alert: OdorAlertItem): OdorAlertDetailM
       kind: alert.agency === '디오솔류션' ? '복합악취센서' : '황화수소센서',
       power: rand() > 0.12 ? '정상' : '이상',
       fault: rand() > 0.9,
+      measuredAt: alert.occurredAt || new Date().toISOString(),
+      collectCycleMin: ([5, 10, 15] as const)[Math.floor(rand() * 3)],
+      deviceClass: deviceClasses[Math.floor(rand() * deviceClasses.length)],
+      lastInspectionDate: maintenance[0]?.date ?? '—',
     },
     comm: {
+      status: commStatus,
       online,
       rate,
+      path: 'LoRa → Gateway → LTE-M → TM/TC',
       statusNote: '서버~통신 경보 상태 보기',
     },
     trends: {

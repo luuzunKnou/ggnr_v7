@@ -24,6 +24,8 @@ export type OdorAlertItem = {
   sensorKorNm: string;
   /** 센서 영문명 */
   sensorNm: string;
+  /** 설비 ID (예: GRM-001) */
+  facilityId?: string;
   agency: string;
   grade: OdorGrade;
   occurredAt: string;
@@ -34,6 +36,8 @@ export type OdorAlertItem = {
   /** 저감설비 가동 여부 */
   abatementRunning: boolean;
   emdNm: string;
+  /** 지정 시 상세 통신 상태를 이 값으로 고정 (지도·목록과 동일 값 표시용) */
+  commStatus?: '정상' | '지연' | '두절';
 };
 
 export type EmdGradeStatusMock = {
@@ -58,7 +62,7 @@ export type OdorGradePointMock = {
 export const MOCK_FALLBACK_AGENCIES: AgencyCommRateMock[] = [
   { agency: '가람환경기술', rate: 88, deviceCount: 15 },
   { agency: '디오솔류션', rate: 72, deviceCount: 2 },
-  { agency: '삼도환경', rate: 81, deviceCount: 4 },
+  { agency: '삼도환경', rate: 81, deviceCount: 2 },
 ];
 
 /** 업체 아코디언용 기기 1대 */
@@ -120,16 +124,10 @@ export const MOCK_AGENCY_COMM_RATES: Record<string, number> = {
   가람환경기술: 88,
   디오솔류션: 72,
   삼도환경: 81,
-  포항맑은물: 92,
-  동해환경: 71,
-  영일만측정: 48,
-  구룡포관측: 22,
-  남구사업소: 85,
-  북구사업소: 55,
-  장기면측정: 30,
 };
 
-export const MOCK_CAUTION_ALERTS: OdorAlertItem[] = [
+/** 원본 — emdNm 은 파일 끝에서 getOdorV2Stations() 기준으로 덮어써 MOCK_CAUTION_ALERTS 로 내보낸다 */
+const CAUTION_ALERTS_RAW: OdorAlertItem[] = [
   {
     id: 'c-1',
     sensorKorNm: '제동꽃집',
@@ -192,7 +190,8 @@ export const MOCK_CAUTION_ALERTS: OdorAlertItem[] = [
   },
 ];
 
-export const MOCK_RECENT_ALERTS: OdorAlertItem[] = [
+/** 원본 — emdNm 은 파일 끝에서 getOdorV2Stations() 기준으로 덮어써 MOCK_RECENT_ALERTS 로 내보낸다 */
+const RECENT_ALERTS_RAW: OdorAlertItem[] = [
   {
     id: 'r-1',
     sensorKorNm: '동남대게수산',
@@ -331,7 +330,18 @@ export function mockAbatementRunningCount(deviceTotal: number): number {
 }
 
 /** 대시보드·P52 민원 관리 목업. 화면 표시는 완료→처리완료 */
-export type OdorComplaintStatus = '접수' | '처리중' | '완료'
+export type OdorComplaintStatus = '접수' | '처리중' | '지연' | '완료'
+
+/** 조치 현황(이력) — 기존 민원 처리내역과 동일 형태 */
+export type OdorComplaintHistoryMock = {
+  compdKey: number
+  compdDate: string | null
+  compdCu: string | null
+  compdCt: string | null
+  compdCg: string | null
+  compdState: string | null
+  compdContent?: string | null
+}
 
 export type OdorComplaintLinkMock = {
   id: string
@@ -356,17 +366,83 @@ export type OdorComplaintLinkMock = {
   lon?: number | null
   /** WGS84 위도 */
   lat?: number | null
+  /** 조치 현황(이력) */
+  histories?: OdorComplaintHistoryMock[]
+  /** 조치내역(민원 조치) 전용 — 연결된 민원 id */
+  relatedComplaintId?: string
 }
 
 export function odorComplaintStatusLabel(status: OdorComplaintStatus): string {
   return status === '완료' ? '처리완료' : status
 }
 
-/** 미완료 + 기한 지남 */
+/** 상태별 필수 이력 — 접수⊂처리중⊂지연⊂완료 */
+function requiredHistoryStates(status: OdorComplaintStatus): OdorComplaintStatus[] {
+  if (status === '완료') return ['접수', '처리중', '완료']
+  if (status === '지연') return ['접수', '처리중', '지연']
+  if (status === '처리중') return ['접수', '처리중']
+  return ['접수']
+}
+
+function historyHasState(
+  list: OdorComplaintHistoryMock[],
+  state: OdorComplaintStatus
+): boolean {
+  return list.some((h) => {
+    if (state === '처리중') return h.compdState === '처리중' || h.compdState === '점검'
+    return h.compdState === state
+  })
+}
+
+const DEFAULT_HISTORY_CONTENT: Record<OdorComplaintStatus, string> = {
+  접수: '민원 접수.',
+  처리중: '처리 진행 중.',
+  지연: '처리 기한 지연.',
+  완료: '처리 완료.',
+}
+
+/**
+ * 민원 상태에 맞는 이력이 없으면 보완.
+ * 접수 → 접수 / 처리중 → 접수·처리중 / 지연 → 접수·처리중·지연 / 완료 → 접수·처리중·완료
+ */
+export function ensureOdorComplaintHistoriesForStatus(
+  status: OdorComplaintStatus,
+  histories: OdorComplaintHistoryMock[] | undefined,
+  opts?: { receivedAt?: string; seedKey?: number }
+): OdorComplaintHistoryMock[] {
+  const next = [...(histories ?? [])]
+  const day =
+    opts?.receivedAt && opts.receivedAt.length >= 10
+      ? opts.receivedAt.slice(0, 10)
+      : new Intl.DateTimeFormat('sv-SE', {
+          timeZone: 'Asia/Seoul',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+        }).format(new Date())
+  const base = opts?.seedKey ?? Date.now()
+  let i = 0
+  for (const state of requiredHistoryStates(status)) {
+    if (historyHasState(next, state)) continue
+    next.push({
+      compdKey: base * 10 + ++i,
+      compdDate: day,
+      compdCu: '담당자',
+      compdCt: '악취팀',
+      compdCg: '환경과',
+      compdState: state,
+      compdContent: DEFAULT_HISTORY_CONTENT[state],
+    })
+  }
+  return next
+}
+
+/** 지연 상태이거나(또는 미완료+기한 지남) */
 export function isOdorComplaintOverdue(
   c: Pick<OdorComplaintLinkMock, 'status' | 'dueAt'>,
   now = new Date()
 ): boolean {
+  if (c.status === '지연') return true
   if (c.status === '완료' || !c.dueAt) return false
   const due = new Date(c.dueAt)
   if (Number.isNaN(due.getTime())) return false
@@ -381,7 +457,7 @@ export const MOCK_ODOR_COMPLAINT_LINKS: OdorComplaintLinkMock[] = [
     status: '접수',
     receivedAt: '2026-11-25T08:20:00+09:00',
     dueAt: '2026-11-26T18:00:00+09:00',
-    sensorLabel: '공용주차장',
+    sensorLabel: '공영주차장',
     type: '악취',
     complainant: '김○○',
     phone: '010-1234-5678',
@@ -389,12 +465,23 @@ export const MOCK_ODOR_COMPLAINT_LINKS: OdorComplaintLinkMock[] = [
     locationNote: '장량동 공영주차장 인근',
     lon: 129.3699,
     lat: 36.0342,
+    histories: [
+      {
+        compdKey: 101,
+        compdDate: '2026-11-25',
+        compdCu: '홍길동',
+        compdCt: '악취팀',
+        compdCg: '환경과',
+        compdState: '접수',
+        compdContent: '민원 접수. 현장 확인 예정.',
+      },
+    ],
   },
   {
     id: 'cp-2',
     title: '야간 악취 민원',
     emdNm: '양덕동',
-    status: '처리중',
+    status: '지연',
     receivedAt: '2026-11-25T07:05:00+09:00',
     dueAt: '2026-11-27T18:00:00+09:00',
     sensorLabel: '순자수산',
@@ -405,6 +492,35 @@ export const MOCK_ODOR_COMPLAINT_LINKS: OdorComplaintLinkMock[] = [
     locationNote: '양덕동 시장 일대',
     lon: 129.3683,
     lat: 36.0366,
+    histories: [
+      {
+        compdKey: 201,
+        compdDate: '2026-11-25',
+        compdCu: '김담당',
+        compdCt: '악취팀',
+        compdCg: '환경과',
+        compdState: '접수',
+        compdContent: '야간 악취 민원 접수.',
+      },
+      {
+        compdKey: 202,
+        compdDate: '2026-11-25',
+        compdCu: '김담당',
+        compdCt: '악취팀',
+        compdCg: '환경과',
+        compdState: '처리중',
+        compdContent: '저감설비 가동·현장 점검 진행.',
+      },
+      {
+        compdKey: 203,
+        compdDate: '2026-11-28',
+        compdCu: '김담당',
+        compdCt: '악취팀',
+        compdCg: '환경과',
+        compdState: '지연',
+        compdContent: '처리 기한 초과. 추가 조치 필요.',
+      },
+    ],
   },
   {
     id: 'cp-3',
@@ -413,12 +529,24 @@ export const MOCK_ODOR_COMPLAINT_LINKS: OdorComplaintLinkMock[] = [
     status: '접수',
     receivedAt: '2026-11-24T19:40:00+09:00',
     dueAt: '2026-11-25T12:00:00+09:00',
+    sensorLabel: '경안상회',
     type: '악취',
     complainant: '박○○',
     content: '상가 뒷골목 악취 신고',
     locationNote: '죽도시장 인근',
     lon: 129.3658,
     lat: 36.0294,
+    histories: [
+      {
+        compdKey: 301,
+        compdDate: '2026-11-24',
+        compdCu: '박담당',
+        compdCt: '악취팀',
+        compdCg: '환경과',
+        compdState: '접수',
+        compdContent: '상가 주변 악취 민원 접수.',
+      },
+    ],
   },
   {
     id: 'cp-4',
@@ -434,14 +562,44 @@ export const MOCK_ODOR_COMPLAINT_LINKS: OdorComplaintLinkMock[] = [
     locationNote: '흥해읍 중앙로',
     lon: 129.3682,
     lat: 36.0362,
+    histories: [
+      {
+        compdKey: 401,
+        compdDate: '2026-11-24',
+        compdCu: '이담당',
+        compdCt: '시설팀',
+        compdCg: '환경과',
+        compdState: '접수',
+        compdContent: '맨홀뚜껑 개방 의심 접수.',
+      },
+      {
+        compdKey: 402,
+        compdDate: '2026-11-24',
+        compdCu: '이담당',
+        compdCt: '시설팀',
+        compdCg: '환경과',
+        compdState: '처리중',
+        compdContent: '현장 확인 후 뚜껑 복구.',
+      },
+      {
+        compdKey: 403,
+        compdDate: '2026-11-25',
+        compdCu: '이담당',
+        compdCt: '시설팀',
+        compdCg: '환경과',
+        compdState: '완료',
+        compdContent: '조치 완료. 민원인 안내.',
+      },
+    ],
   },
   {
     id: 'cp-5',
     title: '주거지 악취 신고',
     emdNm: '우창동',
-    status: '처리중',
+    status: '지연',
     receivedAt: '2026-11-24T11:30:00+09:00',
     dueAt: '2026-11-25T09:00:00+09:00',
+    sensorLabel: '해도항 #1',
     type: '악취',
     complainant: '정○○',
     phone: '010-5555-6666',
@@ -449,6 +607,35 @@ export const MOCK_ODOR_COMPLAINT_LINKS: OdorComplaintLinkMock[] = [
     locationNote: '우창동 주거단지',
     lon: 129.3721,
     lat: 36.0519,
+    histories: [
+      {
+        compdKey: 501,
+        compdDate: '2026-11-24',
+        compdCu: '정담당',
+        compdCt: '악취팀',
+        compdCg: '환경과',
+        compdState: '접수',
+        compdContent: '주거지 악취 민원 접수.',
+      },
+      {
+        compdKey: 502,
+        compdDate: '2026-11-24',
+        compdCu: '정담당',
+        compdCt: '악취팀',
+        compdCg: '환경과',
+        compdState: '처리중',
+        compdContent: '현장 확인·저감설비 가동 중.',
+      },
+      {
+        compdKey: 503,
+        compdDate: '2026-11-25',
+        compdCu: '정담당',
+        compdCt: '악취팀',
+        compdCg: '환경과',
+        compdState: '지연',
+        compdContent: '처리 기한 초과.',
+      },
+    ],
   },
   {
     id: 'cp-6',
@@ -457,12 +644,24 @@ export const MOCK_ODOR_COMPLAINT_LINKS: OdorComplaintLinkMock[] = [
     status: '접수',
     receivedAt: '2026-11-26T09:10:00+09:00',
     dueAt: '2026-11-28T18:00:00+09:00',
+    sensorLabel: '영일대 #1',
     type: '악취',
     complainant: '한○○',
     content: '산책로 맨홀에서 냄새가 납니다.',
     locationNote: '영일대 해안 산책로',
     lon: 129.3799,
     lat: 36.0606,
+    histories: [
+      {
+        compdKey: 601,
+        compdDate: '2026-11-26',
+        compdCu: '한담당',
+        compdCt: '악취팀',
+        compdCg: '환경과',
+        compdState: '접수',
+        compdContent: '해안 산책로 악취 민원 접수.',
+      },
+    ],
   },
 ]
 
@@ -479,18 +678,37 @@ export function mockPointAbatementRunning(
   return h % 4 === 0;
 }
 
-/** 테스트용: 시드 기준 약 1/5를 통신오류로 고정 (지점 배지·통신율 공통) */
+/** 지점 통신 3상태 — 카드·관제 지도 공통 */
+export type OdorCommStatus = '정상' | '지연' | '두절';
+
+/** 테스트용: 시드 기준 약 1/5를 두절로 고정 (지점 배지·통신율 공통) */
 function mockForceCommOffline(seed: number): boolean {
   return seed % 5 === 0;
 }
 
-/** 지점별 통신 정상 목업 — 업체 통신율 시드와 동일 규칙 */
-export function mockPointCommOnline(sensorKey: string, agency?: string | null): boolean {
+function mockPointCommSeed(sensorKey: string): number {
   const n = Number.parseInt(sensorKey, 10);
-  const seed = Number.isFinite(n) ? n : [...(sensorKey || 'x')].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 0);
-  if (mockForceCommOffline(seed)) return false;
+  return Number.isFinite(n)
+    ? n
+    : [...(sensorKey || 'x')].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 0);
+}
+
+/** 지점별 통신 상태 목업 — 두절은 기존 오프라인 규칙, 그 외 일부 지연 */
+export function mockPointCommStatus(
+  sensorKey: string,
+  agency?: string | null
+): OdorCommStatus {
+  const seed = mockPointCommSeed(sensorKey);
+  if (mockForceCommOffline(seed)) return '두절';
   const rate = resolveAgencyCommRate(agency ?? '');
-  return seed % 100 < rate;
+  if (!(seed % 100 < rate)) return '두절';
+  if (seed % 11 === 0) return '지연';
+  return '정상';
+}
+
+/** 지점별 통신 가능 여부 — 두절만 false (지연은 제어 가능) */
+export function mockPointCommOnline(sensorKey: string, agency?: string | null): boolean {
+  return mockPointCommStatus(sensorKey, agency) !== '두절';
 }
 
 /** 기기 대수 N에 맞춰 1~5등급 합 = N */
@@ -855,3 +1073,63 @@ export function mockOverallCommRate(
   if (total === 0) return 0;
   return Math.round((online / total) * 100);
 }
+
+/* ------------------------------------------------------------------ */
+/* odorAdminV2 공통 측정지점 — 모든 V2 메뉴는 이 19곳만 쓴다            */
+/* ------------------------------------------------------------------ */
+
+/** V2 공통 측정지점 1곳 */
+export type OdorV2Station = {
+  sensorKey: number;
+  sensorNm: string;
+  sensorKorNm: string;
+  agency: string;
+  /** 관제 지점 V2 와 같은 규칙: 센서 emdNm 우선, 없으면 등급 포인트 emdNm */
+  emdNm: string;
+  lon: number;
+  lat: number;
+};
+
+let odorV2StationsCache: OdorV2Station[] | null = null;
+
+/**
+ * odorAdminV2 공통 측정지점 (센서 목업 기준, ODOR_DASHBOARD_UI_DEVICE_TOTAL 곳).
+ * 관제 지점·경보·대시보드 목록·보고서가 같은 지점명·업체·행정동을 쓰도록 한 곳에서 만든다.
+ */
+export function getOdorV2Stations(): OdorV2Station[] {
+  if (odorV2StationsCache) return odorV2StationsCache;
+  const { points } = buildDashboardGradeMock(toSensorLikeFromMock());
+  const emdByPointId = new Map(points.map((p) => [p.id, p.emdNm]));
+  odorV2StationsCache = MOCK_ODOR_SENSORS_FROM_DB.slice(0, ODOR_DASHBOARD_UI_DEVICE_TOTAL).map(
+    (s) => ({
+      sensorKey: s.sensorKey,
+      sensorNm: s.sensorNm,
+      sensorKorNm: s.sensorKorNm,
+      agency: s.agency,
+      emdNm: (s.emdNm ?? '').trim() || emdByPointId.get(`pt-${s.sensorKey}`) || '—',
+      lon: s.lon,
+      lat: s.lat,
+    })
+  );
+  return odorV2StationsCache;
+}
+
+/** sensorKey 로 공통 측정지점 찾기 — 없으면 null */
+export function getOdorV2Station(sensorKey: number): OdorV2Station | null {
+  return getOdorV2Stations().find((s) => s.sensorKey === sensorKey) ?? null;
+}
+
+/** 업체+센서명으로 공통 측정지점의 행정동을 덮어쓴다 (경보 목록 목업용) */
+function withStationEmd(items: OdorAlertItem[]): OdorAlertItem[] {
+  const stations = getOdorV2Stations();
+  return items.map((a) => {
+    const st = stations.find((s) => s.agency === a.agency && s.sensorNm === a.sensorNm);
+    return st ? { ...a, emdNm: st.emdNm } : a;
+  });
+}
+
+/** 주의 경보 목록 — 지점·행정동은 공통 측정지점 기준 */
+export const MOCK_CAUTION_ALERTS: OdorAlertItem[] = withStationEmd(CAUTION_ALERTS_RAW);
+
+/** 최근 경보 목록 — 지점·행정동은 공통 측정지점 기준 */
+export const MOCK_RECENT_ALERTS: OdorAlertItem[] = withStationEmd(RECENT_ALERTS_RAW);

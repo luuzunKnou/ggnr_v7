@@ -24,6 +24,8 @@ export type OdorAlertItem = {
   sensorKorNm: string;
   /** 센서 영문명 */
   sensorNm: string;
+  /** 설비 ID (예: GRM-001) — 있으면 상세 헤더 괄호에 사용 */
+  facilityId?: string;
   agency: string;
   grade: OdorGrade;
   occurredAt: string;
@@ -34,6 +36,8 @@ export type OdorAlertItem = {
   /** 저감설비 가동 여부 */
   abatementRunning: boolean;
   emdNm: string;
+  /** 지정 시 상세 통신 상태를 이 값으로 고정 (지도·목록과 동일 값 표시용) */
+  commStatus?: '정상' | '지연' | '두절';
 };
 
 export type EmdGradeStatusMock = {

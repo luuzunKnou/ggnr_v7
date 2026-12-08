@@ -7,11 +7,13 @@ import {
   DialogTitle,
 } from '@/app/shadcnComponents/ui/dialog';
 import { Button } from '@/app/shadcnComponents/ui/button';
-import { Input } from '@/app/shadcnComponents/ui/input';
 import { User, Building2, FileText, X, Calendar, ClipboardList, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { COMPLAINT_STATE_OPTIONS, getStateStyle } from './state-options';
 import { COMPLAINT_HISTORY_DIALOG_Z_INDEX } from './complaintPanelLayout';
+
+const fieldClass =
+  'standard-detail-input h-8 min-w-0 flex-1 px-2 text-[12px] placeholder:text-muted-foreground';
 
 export type HistoryAddFormData = {
   compdDate: string;
@@ -33,6 +35,10 @@ interface HistoryAddDialogProps {
   /** 수정 시 기존 데이터 (있으면 수정 모드) */
   initialData?: HistoryAddFormData | null;
   editCompdKey?: number | null;
+  /** 미지정 시 공통 민원 상태(접수·점검·처리중·완료) */
+  stateOptions?: readonly string[];
+  /** 추가 시 처음 선택해 둘 상태(stateOptions 안에 있을 때만 적용) */
+  defaultStateOverride?: string;
 }
 
 function todayStr() {
@@ -42,8 +48,28 @@ function todayStr() {
 
 const DEFAULT_STATE = '처리중';
 
-export function HistoryAddDialog({ open, onOpenChange, compKey, onConfirm, onDelete, initialData, editCompdKey }: HistoryAddDialogProps) {
-  const [state, setState] = useState(DEFAULT_STATE);
+export function HistoryAddDialog({
+  open,
+  onOpenChange,
+  compKey,
+  onConfirm,
+  onDelete,
+  initialData,
+  editCompdKey,
+  stateOptions,
+  defaultStateOverride,
+}: HistoryAddDialogProps) {
+  const filterStates = stateOptions?.length
+    ? stateOptions
+    : COMPLAINT_STATE_OPTIONS;
+  const defaultState =
+    defaultStateOverride && filterStates.includes(defaultStateOverride)
+      ? defaultStateOverride
+      : filterStates.includes(DEFAULT_STATE)
+        ? DEFAULT_STATE
+        : (filterStates[0] ?? DEFAULT_STATE);
+
+  const [state, setState] = useState(defaultState);
   const [compdDate, setCompdDate] = useState(todayStr);
   const [content, setContent] = useState('');
   const [handler, setHandler] = useState('');
@@ -53,19 +79,19 @@ export function HistoryAddDialog({ open, onOpenChange, compKey, onConfirm, onDel
   const [deleting, setDeleting] = useState(false);
 
   const isEdit = editCompdKey != null && editCompdKey > 0;
-  const filterStates = COMPLAINT_STATE_OPTIONS;
 
   useEffect(() => {
     if (open) {
       if (initialData) {
-        setState(initialData.compdState || DEFAULT_STATE);
+        const nextState = initialData.compdState || defaultState;
+        setState(filterStates.includes(nextState) ? nextState : defaultState);
         setCompdDate(initialData.compdDate || todayStr());
         setContent(initialData.compdContent || '');
         setHandler(initialData.compdCu || '');
         setDept(initialData.compdCg || '');
         setTeam(initialData.compdCt || '');
       } else {
-        setState(DEFAULT_STATE);
+        setState(defaultState);
         setCompdDate(todayStr());
         setContent('');
         setHandler('');
@@ -73,7 +99,7 @@ export function HistoryAddDialog({ open, onOpenChange, compKey, onConfirm, onDel
         setTeam('');
       }
     }
-  }, [open, initialData]);
+  }, [open, initialData, defaultState, filterStates]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -91,7 +117,7 @@ export function HistoryAddDialog({ open, onOpenChange, compKey, onConfirm, onDel
         },
         isEdit ? editCompdKey ?? undefined : undefined
       );
-      setState(DEFAULT_STATE);
+      setState(defaultState);
       setCompdDate(todayStr());
       setContent('');
       setHandler('');
@@ -159,12 +185,11 @@ export function HistoryAddDialog({ open, onOpenChange, compKey, onConfirm, onDel
                 <Building2 className="h-3.5 w-3.5" />
               </span>
               <span className="w-14 shrink-0 text-[12px] text-muted-foreground/90">담당부서</span>
-              <Input
+              <input
                 value={dept}
                 onChange={(e) => setDept(e.target.value)}
                 placeholder="-"
-                style={{ fontSize: '12px' }}
-                className="h-8 flex-1 min-w-0 border-border/80 bg-muted/30 placeholder:text-[12px]"
+                className={fieldClass}
               />
             </div>
             <div className="flex items-center gap-2">
@@ -172,12 +197,11 @@ export function HistoryAddDialog({ open, onOpenChange, compKey, onConfirm, onDel
                 <Building2 className="h-3.5 w-3.5" />
               </span>
               <span className="w-14 shrink-0 text-[12px] text-muted-foreground/90">담당팀</span>
-              <Input
+              <input
                 value={team}
                 onChange={(e) => setTeam(e.target.value)}
                 placeholder="-"
-                style={{ fontSize: '12px' }}
-                className="h-8 flex-1 min-w-0 border-border/80 bg-muted/30 placeholder:text-[12px]"
+                className={fieldClass}
               />
             </div>
           </div>
@@ -189,12 +213,11 @@ export function HistoryAddDialog({ open, onOpenChange, compKey, onConfirm, onDel
                 <User className="h-3.5 w-3.5" />
               </span>
               <span className="w-14 shrink-0 text-[12px] text-muted-foreground/90">담당자</span>
-              <Input
+              <input
                 value={handler}
                 onChange={(e) => setHandler(e.target.value)}
                 placeholder="-"
-                style={{ fontSize: '12px' }}
-                className="h-8 flex-1 min-w-0 border-border/80 bg-muted/30 placeholder:text-[12px]"
+                className={fieldClass}
               />
             </div>
             <div className="flex items-center gap-2">
@@ -202,12 +225,11 @@ export function HistoryAddDialog({ open, onOpenChange, compKey, onConfirm, onDel
                 <Calendar className="h-3.5 w-3.5" />
               </span>
               <span className="w-14 shrink-0 text-[12px] text-muted-foreground/90">처리일</span>
-              <Input
+              <input
                 type="date"
                 value={compdDate}
                 onChange={(e) => setCompdDate(e.target.value)}
-                style={{ fontSize: '12px' }}
-                className="h-8 flex-1 min-w-0 border-border/80 bg-muted/30 accent-primary input-date-primary"
+                className={cn(fieldClass, 'input-date-primary accent-primary')}
               />
             </div>
           </div>
@@ -223,8 +245,7 @@ export function HistoryAddDialog({ open, onOpenChange, compKey, onConfirm, onDel
               onChange={(e) => setContent(e.target.value)}
               placeholder="-"
               rows={4}
-              style={{ fontSize: '12px' }}
-              className="min-h-[4.5rem] flex-1 min-w-0 resize-none rounded-md border border-border/80 bg-muted/30 px-3 py-2 text-foreground/90 placeholder:text-muted-foreground focus:outline-none focus:ring-0 focus:border-primary"
+              className="standard-detail-input min-h-[4.5rem] min-w-0 flex-1 resize-none px-3 py-2 text-[12px] placeholder:text-muted-foreground"
             />
           </div>
 
