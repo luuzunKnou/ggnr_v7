@@ -70,7 +70,7 @@ export function MapViewLink() {
         }
         window.location.assign(withBasePathNav("/map"))
       }}
-      className="group relative flex h-full min-h-[280px] w-full cursor-pointer flex-col items-center justify-center overflow-hidden rounded-[5px] p-8 text-center text-white transition-opacity hover:opacity-95"
+      className="group relative flex h-full min-h-[280px] w-full cursor-pointer flex-col items-center justify-center overflow-hidden rounded-[5px] p-8 text-center text-white dark_v2:border dark_v2:border-border transition-opacity hover:opacity-95"
     >
       <video
         ref={videoRef}

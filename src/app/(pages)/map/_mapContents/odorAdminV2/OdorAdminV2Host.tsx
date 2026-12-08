@@ -35,7 +35,7 @@ type Props = {
 }
 
 /** 이 브라우저에서 odorAdminV2 기본 다크를 이미 적용했는지 표시 — 이후엔 사용자 테마 선택 유지 */
-const ODOR_ADMIN_V2_THEME_DEFAULTED_KEY = 'odorAdminV2.themeDefaulted'
+const ODOR_ADMIN_V2_THEME_DEFAULTED_KEY = 'odorAdminV2.themeDefaulted.darkV2'
 
 /**
  * 하수악취 통합관리시스템 V2 — 패널 호스트.
@@ -48,9 +48,16 @@ export function OdorAdminV2Host({
   onTotalWidthChange,
   systemActive = false,
 }: Props) {
-  const { setTheme } = useTheme()
+  const { setTheme, setDarkClassOverride } = useTheme()
 
-  /** 시스템 기본값은 다크 — 최초 1회만 적용하고, 이후 메뉴 진입 때는 강제하지 않는다 */
+  /** odorAdminV2 의 다크는 프로젝트와 무관하게 dark_v2 — 시스템을 벗어나면 프로젝트 기본으로 복귀 */
+  useEffect(() => {
+    if (!systemActive) return
+    setDarkClassOverride('dark_v2')
+    return () => setDarkClassOverride(null)
+  }, [systemActive, setDarkClassOverride])
+
+  /** 시스템 기본값은 다크(dark_v2) — 최초 1회만 적용하고, 이후 메뉴 진입 때는 강제하지 않는다 */
   useEffect(() => {
     if (!systemActive) return
     try {
