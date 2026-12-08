@@ -1,4 +1,4 @@
-/** 상수행정 업무 메뉴 — 빈 화면용 키·제목 */
+/** 상수·하수행정 업무 메뉴 — 패널 키·제목 */
 
 export const WTL_ADMIN_EMPTY_SER_ENGS = [
   'wtlAiAgent',
@@ -9,6 +9,11 @@ export const WTL_ADMIN_EMPTY_SER_ENGS = [
   'wtlSpatialAnalysis',
   'wtlWaterSupply',
   'wtlMeterLocation',
+  'swlAiAgent',
+  'swlNetworkMap',
+  'swlConstructionLedger',
+  'swlFacility',
+  'swlDrainage',
 ] as const
 
 export type WtlAdminEmptySerEng = (typeof WTL_ADMIN_EMPTY_SER_ENGS)[number]
@@ -52,6 +57,26 @@ const BINDINGS: Record<WtlAdminEmptySerEng, WtlAdminEmptyBinding> = {
   wtlMeterLocation: {
     serEng: 'wtlMeterLocation',
     title: '계량기위치',
+  },
+  swlAiAgent: {
+    serEng: 'swlAiAgent',
+    title: 'AI Agent',
+  },
+  swlNetworkMap: {
+    serEng: 'swlNetworkMap',
+    title: '관망조회',
+  },
+  swlConstructionLedger: {
+    serEng: 'swlConstructionLedger',
+    title: '공사대장',
+  },
+  swlFacility: {
+    serEng: 'swlFacility',
+    title: '처리시설',
+  },
+  swlDrainage: {
+    serEng: 'swlDrainage',
+    title: '배수설비',
   },
 }
 

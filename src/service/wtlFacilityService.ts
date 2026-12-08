@@ -60,7 +60,11 @@ const ADMIN_TABS_JSON_PATH = path.join(
 type AdminTabsJson = {
   wtlFacility?: unknown;
   wtlEquipment?: unknown;
+  [key: string]: unknown;
 };
+
+/** 하수행정 목록 화면 탭 키 (adminTabs.json) */
+const SWL_ADMIN_TAB_KEYS = new Set(['swlNetwork', 'swlFacility', 'swlDrainage']);
 
 /** 탭 라벨 배열 정규화 */
 function normalizeTabLabels(raw: unknown): string[] {
@@ -123,6 +127,18 @@ export async function listFacilityTabs(): Promise<{
   enabledTabs: string[];
 }> {
   const tabs = normalizeTabLabels(readAdminTabsJson().wtlFacility);
+  const enabledTabs = await resolveEnabledTabs(tabs, 'facility');
+  return { tabs, enabledTabs };
+}
+
+/** 하수행정 관망조회·처리시설·배수설비 탭 (adminTabs.json 키) + DB·레이어 활성 목록 */
+export async function listAdminTabs(params: { key?: string } = {}): Promise<{
+  tabs: string[];
+  enabledTabs: string[];
+}> {
+  const key = String(params.key ?? '').trim();
+  if (!SWL_ADMIN_TAB_KEYS.has(key)) return { tabs: [], enabledTabs: [] };
+  const tabs = normalizeTabLabels(readAdminTabsJson()[key]);
   const enabledTabs = await resolveEnabledTabs(tabs, 'facility');
   return { tabs, enabledTabs };
 }
