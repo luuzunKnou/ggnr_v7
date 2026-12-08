@@ -278,7 +278,9 @@ function MapSearchBarIconButton({
         onClick={onClick}
         className={cn(mapSearchBarIconBtnInner, active && mapSearchBarIconBtnActive)}
       >
-        <span className="flex shrink-0 items-center justify-center leading-none">{children}</span>
+        <span className="flex shrink-0 items-center justify-center leading-none">
+          {children}
+        </span>
       </button>
     </div>
   );

@@ -243,16 +243,9 @@ export function BikeRoadDetailPanel({
       );
       if (!changed) return;
       setDraftSegments(filled);
-      const ends = routeEndsFromSegments(filled);
       const sum = sumBikeRoadLengthKm(filled);
       setDraft((d) => ({
         ...d,
-        startPoint: ends.startPoint,
-        endPoint: ends.endPoint,
-        direction: ends.direction || d.direction,
-        title: ends.direction
-          ? titleFromDirection(ends.direction) || d.title
-          : d.title,
         totalLength: sum || d.totalLength,
       }));
     })();
@@ -346,41 +339,22 @@ export function BikeRoadDetailPanel({
     setDrawModalOpen(false);
   };
 
-  /** 구간 추가·삭제·기점/종점 수정 시 → 속성 시점·종점·총연장 실시간 반영 */
+  /**
+   * 수정 중 총연장만 구간 합으로 맞춘다.
+   * 시점·종점·진행방향은 샘플(노선) 값을 유지하고,
+   * 구간 추가·삭제·기점/종점 직접 수정·그리기 확정 시에만 그때 갱신한다.
+   */
   useEffect(() => {
     if (!attrEditing) return;
-    const ends = routeEndsFromSegments(draftSegments);
     const sum = sumBikeRoadLengthKm(draftSegments);
     setDraft((d) => {
       const nextTotal = sum || d.totalLength;
-      const nextDirection = ends.direction || d.direction;
-      const nextTitle = ends.direction
-        ? titleFromDirection(ends.direction) || d.title
-        : d.title;
-      if (
-        d.startPoint === ends.startPoint &&
-        d.endPoint === ends.endPoint &&
-        d.direction === nextDirection &&
-        d.title === nextTitle &&
-        d.totalLength === nextTotal
-      ) {
-        return d;
-      }
-      return {
-        ...d,
-        startPoint: ends.startPoint,
-        endPoint: ends.endPoint,
-        direction: nextDirection,
-        title: nextTitle,
-        totalLength: nextTotal,
-      };
+      if (d.totalLength === nextTotal) return d;
+      return { ...d, totalLength: nextTotal };
     });
   }, [
     attrEditing,
-    draftSegments.length,
-    draftSegments[0]?.startName,
-    draftSegments[draftSegments.length - 1]?.endName,
-    draftSegments.map((s) => `${s.id}:${s.totalLength}:${s.side}`).join('|'),
+    draftSegments.map((s) => `${s.id}:${s.totalLength}`).join("|"),
   ]);
 
   const imagePreviewItems = useMemo<ServiceFilePreviewItem[]>(
@@ -434,13 +408,11 @@ export function BikeRoadDetailPanel({
           s.startName !== snapshot[i]!.startName ||
           s.endName !== snapshot[i]!.endName
       );
-      const ends = routeEndsFromSegments(shortened);
       const sum = sumBikeRoadLengthKm(shortened);
       if (changed) setDraftSegments(shortened);
+      /** 속성 시점·종점·진행방향은 노선 샘플 유지 — 구간명만 보강 */
       setDraft((d) => ({
         ...d,
-        startPoint: bikeRoadShortAddress(ends.startPoint || d.startPoint),
-        endPoint: bikeRoadShortAddress(ends.endPoint || d.endPoint),
         totalLength: sum || d.totalLength,
       }));
     })();
@@ -589,6 +561,21 @@ export function BikeRoadDetailPanel({
       const next = list.map((s) =>
         s.id === segmentId ? { ...s, [key]: value } : s
       );
+      const isFirst = list[0]?.id === segmentId;
+      const isLast = list[list.length - 1]?.id === segmentId;
+      /** 첫·끝 구간 기점·종점을 고치면 속성 시점·종점·진행방향도 맞춤 */
+      if ((key === "startName" && isFirst) || (key === "endName" && isLast)) {
+        const ends = routeEndsFromSegments(next);
+        setDraft((d) => ({
+          ...d,
+          startPoint: ends.startPoint || d.startPoint,
+          endPoint: ends.endPoint || d.endPoint,
+          direction: ends.direction || d.direction,
+          title: ends.direction
+            ? titleFromDirection(ends.direction) || d.title
+            : d.title,
+        }));
+      }
       // 종류 변경 → 지도 레이어·위치도 색 즉시 반영
       if (key === "pathType") {
         const merged = mergeRouteLineCoords(next);
