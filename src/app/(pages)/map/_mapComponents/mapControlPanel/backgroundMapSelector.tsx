@@ -5,6 +5,7 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Switch } from '@/app/shadcnComponents/ui/switch';
 import { MAP_LAYER_PANEL_SURFACE_CLASS } from './mapLayerPanelLayout';
+import { buildLabelFromOrthoFolder } from '@/lib/orthoFolderLabel';
 
 // 배경지도 옵션 타입
 export interface BackgroundMapOption {
@@ -34,16 +35,7 @@ export type OrthophotoTileOutputsPayload = {
   legacyTileSetIds?: string[];
 };
 
-/** tiles_jpg 폴더명 → UI 표시 라벨 (satellite_YYYY[_CRS[_이름]] 규칙) */
-export function buildLabelFromOrthoFolder(id: string): string | null {
-  const m = /^satellite_(\d{4})(?:_([^_]+)(?:_(.+))?)?$/i.exec(id);
-  if (!m) return null;
-  const year = m[1];
-  const seg3 = (m[2] ?? '').trim();
-  const seg4 = (m[3] ?? '').trim();
-  if (/^\d+$/.test(seg3)) return seg4 || `항공영상(${year})`;
-  return seg3 || `항공영상(${year})`;
-}
+export { buildLabelFromOrthoFolder };
 
 /** orthophotoService.listOrthophotoTileOutputs → 자체항공영상 옵션 (최신순) */
 export function buildCustomAerialBackgroundOptions(

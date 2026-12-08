@@ -38,6 +38,19 @@ import {
   OccupationLedgerParcelList,
   type OccupationLedgerChildColumn,
 } from './OccupationLedgerParcelList';
+import { OccupationLedgerRepeatSection } from './OccupationLedgerRepeatSection';
+import {
+  changeRowsFromItems,
+  conditionRowsFromItems,
+  createEmptyChangeRow,
+  createEmptyConditionRow,
+  isRiverPermitExtraSerEng,
+  isRiverPermitReservedExtraKey,
+  mergeRiverPermitExtraPresets,
+  stripRiverPermitReservedExtra,
+  type RiverPermitChangeRow,
+  type RiverPermitConditionRow,
+} from './riverPermitFormProto';
 import {
   LayerExtraFieldsEditor,
   type LayerExtraEditorItem,
@@ -64,6 +77,17 @@ import { currentPermitYear } from '@/lib/occupationPermitNo';
 import { useAutoOccupationPermitNo } from '../../_mapComponents/layerRowEdit/useAutoOccupationPermitNo';
 import { useLayerRowPlaceFromGeom } from '../../_mapComponents/layerRowEdit/useLayerRowPlaceFromGeom';
 import { computeAreaSqmFromWkt5181 } from '../../_mapComponents/analysisArea';
+
+const RIVER_CHANGE_COLUMNS = [
+  { key: 'date', label: '일자', flex: 0.9, inputType: 'date' as const },
+  { key: 'category', label: '구분', flex: 0.8 },
+  { key: 'content', label: '변동내용', flex: 1.6 },
+];
+
+const RIVER_CONDITION_COLUMNS = [
+  { key: 'condition', label: '허가조건', flex: 1.2 },
+  { key: 'status', label: '이행상황', flex: 1.2 },
+];
 
 function draftFieldValue(draft: Record<string, string>, fieldLower: string): string {
   if (fieldLower in draft) return draft[fieldLower] ?? '';
@@ -157,6 +181,8 @@ export function OccupationLedgerDetailPanel({
     mainTable: string;
     jijukTable: string;
     mgjTable: string;
+    changeTable: string;
+    conditionTable: string;
     keyField: string;
     childParentField: string;
     childAddressField: string;
@@ -169,18 +195,26 @@ export function OccupationLedgerDetailPanel({
   const mgjTable = runtimeTables?.mgjTable || binding?.mgjTable || '';
   const keyField =
     runtimeTables?.keyField || binding?.fields.keyField || preset.keyField || 'id';
+  /** 프로젝트 runtime 설정 — 서버 bindingInfo 가 오면 그 값, 없으면 끔(옵트인) */
+  const effectiveChangeTable = runtimeTables
+    ? String(runtimeTables.changeTable ?? '').trim()
+    : '';
+  const effectiveConditionTable = runtimeTables
+    ? String(runtimeTables.conditionTable ?? '').trim()
+    : '';
   /** 저장·도형편집은 정적 프리셋(ftr_idn)이 아니라 서버가 맞춘 키를 써야 한다 */
   const editPreset = useMemo(() => {
     if (!runtimeTables?.keyField) return preset;
     const key = runtimeTables.keyField;
+    const mgj = String(runtimeTables.mgjTable ?? '').trim();
+    const change = String(runtimeTables.changeTable ?? '').trim();
+    const condition = String(runtimeTables.conditionTable ?? '').trim();
     return {
       ...preset,
       tableName: runtimeTables.mainTable || preset.tableName,
       keyField: key,
       childTableName: runtimeTables.jijukTable || preset.childTableName,
-      additionalChildTableNames: runtimeTables.mgjTable
-        ? [runtimeTables.mgjTable]
-        : preset.additionalChildTableNames,
+      additionalChildTableNames: [mgj, change, condition].filter(Boolean),
       childParentField: runtimeTables.childParentField || preset.childParentField,
       childAddressField: runtimeTables.childAddressField || preset.childAddressField,
       permitField: runtimeTables.permitField || preset.permitField,
@@ -245,6 +279,15 @@ export function OccupationLedgerDetailPanel({
   const [extraDefs, setExtraDefs] = useState<LayerExtraDefOption[]>([]);
   const [formAttributes, setFormAttributes] = useState<LayerRowDetailAttr[]>([]);
   const [formFieldsLoading, setFormFieldsLoading] = useState(false);
+  /** 하천 양식 전용 추가속성 틀 */
+  const showRiverExtraPresets = isRiverPermitExtraSerEng(serEng);
+  /** 변동·조건 — 프로젝트 runtime 설정(옵트인) + 서버 bindingInfo */
+  const showChangeSection = Boolean(effectiveChangeTable);
+  const showConditionSection = Boolean(effectiveConditionTable);
+  const [repeatChangeRows, setRepeatChangeRows] = useState<RiverPermitChangeRow[]>([]);
+  const [repeatConditionRows, setRepeatConditionRows] = useState<RiverPermitConditionRow[]>([]);
+  const repeatChangeRowsRef = useRef<RiverPermitChangeRow[]>([]);
+  const repeatConditionRowsRef = useRef<RiverPermitConditionRow[]>([]);
 
   /** DB에 맞춰 키·필지 표 이름 확정 — 필지 선택 시 점용∩필지 교집합에 필요 */
   useEffect(() => {
@@ -262,6 +305,8 @@ export function OccupationLedgerDetailPanel({
           mainTable: String(data.mainTable ?? '').trim(),
           jijukTable: String(data.jijukTable ?? '').trim(),
           mgjTable: String(data.mgjTable ?? '').trim(),
+          changeTable: String(data.changeTable ?? '').trim(),
+          conditionTable: String(data.conditionTable ?? '').trim(),
           keyField: String(data.keyField ?? '').trim(),
           childParentField: String(data.childParentField ?? '').trim(),
           childAddressField: String(data.childAddressField ?? '').trim(),
@@ -280,6 +325,14 @@ export function OccupationLedgerDetailPanel({
   useEffect(() => {
     extraItemsRef.current = extraItems;
   }, [extraItems]);
+
+  useEffect(() => {
+    repeatChangeRowsRef.current = repeatChangeRows;
+  }, [repeatChangeRows]);
+
+  useEffect(() => {
+    repeatConditionRowsRef.current = repeatConditionRows;
+  }, [repeatConditionRows]);
 
   useEffect(() => {
     if (extraDefs.length === 0) return;
@@ -354,11 +407,14 @@ export function OccupationLedgerDetailPanel({
 
   const loadDetail = useCallback(async () => {
     const key = String(detailId ?? '').trim();
+    const riverExtras = isRiverPermitExtraSerEng(serEng);
     if (!key || key === LAYER_ROW_NEW_ID) {
       setAttributes([]);
       setParcels([]);
       setMgjItems([]);
-      setExtraItems([]);
+      setExtraItems(riverExtras ? mergeRiverPermitExtraPresets([]) : []);
+      setRepeatChangeRows([]);
+      setRepeatConditionRows([]);
       setLoading(false);
       return;
     }
@@ -376,6 +432,8 @@ export function OccupationLedgerDetailPanel({
         setParcels([]);
         setMgjItems([]);
         setExtraItems([]);
+        setRepeatChangeRows([]);
+        setRepeatConditionRows([]);
         setError(String(data.error));
         return;
       }
@@ -385,6 +443,13 @@ export function OccupationLedgerDetailPanel({
       setMgjItems(toParcelItems(data?.mgjItems));
       setParcelColumns(toChildColumns(data?.parcelColumns));
       setMgjColumns(toChildColumns(data?.mgjColumns));
+
+      let changes = changeRowsFromItems(
+        Array.isArray(data?.changeItems) ? data.changeItems : []
+      );
+      let conditions = conditionRowsFromItems(
+        Array.isArray(data?.conditionItems) ? data.conditionItems : []
+      );
 
       const extraRes = await call('', 'POST', {
         service: 'layerExtraService',
@@ -398,24 +463,39 @@ export function OccupationLedgerDetailPanel({
       });
       const extraData = extraRes?.data ?? extraRes;
       const fields = Array.isArray(extraData?.fields) ? extraData.fields : [];
+      const mapped: LayerExtraEditorItem[] = fields.map(
+        (
+          f: { fieldName?: string; dataType?: string; value?: string; sortOrder?: number },
+          idx: number
+        ) => ({
+          fieldName: String(f.fieldName ?? '').trim(),
+          dataType: String(f.dataType ?? 'text').trim() || 'text',
+          value: f.value == null ? '' : String(f.value),
+          sortOrder: Number(f.sortOrder) || idx + 1,
+        })
+      );
+      const stripped = stripRiverPermitReservedExtra(mapped);
+      // 자식 표가 비어 있고 옛 JSON 프로토타입만 있으면 화면으로 이관
+      if (changes.length === 0 && stripped.legacyChanges.length > 0) {
+        changes = stripped.legacyChanges;
+      }
+      if (conditions.length === 0 && stripped.legacyConditions.length > 0) {
+        conditions = stripped.legacyConditions;
+      }
+      setRepeatChangeRows(changes);
+      setRepeatConditionRows(conditions);
       setExtraItems(
-        fields.map(
-          (
-            f: { fieldName?: string; dataType?: string; value?: string; sortOrder?: number },
-            idx: number
-          ) => ({
-            fieldName: String(f.fieldName ?? '').trim(),
-            dataType: String(f.dataType ?? 'text').trim() || 'text',
-            value: f.value == null ? '' : String(f.value),
-            sortOrder: Number(f.sortOrder) || idx + 1,
-          })
-        )
+        riverExtras
+          ? mergeRiverPermitExtraPresets(stripped.visibleExtras)
+          : stripped.visibleExtras
       );
     } catch {
       setAttributes([]);
       setParcels([]);
       setMgjItems([]);
       setExtraItems([]);
+      setRepeatChangeRows([]);
+      setRepeatConditionRows([]);
       setError('상세 정보를 불러오지 못했습니다.');
     } finally {
       setLoading(false);
@@ -606,11 +686,12 @@ export function OccupationLedgerDetailPanel({
             fieldName: String(it.fieldName ?? '').trim(),
             dataType: String(it.dataType ?? 'text').trim() || 'text',
           }))
-          .filter((it: LayerExtraDefOption) => it.fieldName);
+          .filter((it: LayerExtraDefOption) => it.fieldName)
+          .filter((it: LayerExtraDefOption) => !isRiverPermitReservedExtraKey(it.fieldName));
         setExtraDefs(defs);
         if (isCreateMode) {
-          setExtraItems(
-            items.map(
+          const base = items
+            .map(
               (
                 it: { fieldName?: string; dataType?: string; sortOrder?: number },
                 idx: number
@@ -621,18 +702,29 @@ export function OccupationLedgerDetailPanel({
                 sortOrder: Number(it.sortOrder) || idx + 1,
               })
             )
+            .filter((it) => !isRiverPermitReservedExtraKey(it.fieldName));
+          setExtraItems(
+            isRiverPermitExtraSerEng(serEng) ? mergeRiverPermitExtraPresets(base) : base
           );
+          setRepeatChangeRows([]);
+          setRepeatConditionRows([]);
         }
       })
       .catch(() => {
         if (cancelled) return;
         setExtraDefs([]);
-        if (isCreateMode) setExtraItems([]);
+        if (isCreateMode) {
+          setExtraItems(
+            isRiverPermitExtraSerEng(serEng) ? mergeRiverPermitExtraPresets([]) : []
+          );
+          setRepeatChangeRows([]);
+          setRepeatConditionRows([]);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [isCreateMode, mainTable, binding?.schema, detailId]);
+  }, [isCreateMode, mainTable, binding?.schema, detailId, serEng]);
 
   const parcelDetailFieldKeys = useMemo(
     () => parcelFieldDefs.map((f) => f.field),
@@ -675,14 +767,15 @@ export function OccupationLedgerDetailPanel({
           value: it.value == null ? '' : String(it.value),
           sortOrder: Number(it.sortOrder) || idx + 1,
         }))
-        .filter((it) => it.fieldName);
+        .filter((it) => it.fieldName && !isRiverPermitReservedExtraKey(it.fieldName));
+      const tableSchema = binding?.schema ?? 'layer';
       try {
         const res = await call('', 'POST', {
           service: 'layerExtraService',
           action: 'saveLayerRowExtra',
           params: {
             tableName: mainTable,
-            tableSchema: binding?.schema ?? 'layer',
+            tableSchema,
             keyField,
             keyValue: ctx.keyValue,
             fields,
@@ -693,6 +786,34 @@ export function OccupationLedgerDetailPanel({
         if (data?.success === false || data?.error) {
           return { ok: false as const, error: String(data?.error ?? '추가속성 저장 실패') };
         }
+
+        if (showChangeSection || showConditionSection) {
+          const syncRes = await call('', 'POST', {
+            service: 'occupationLedgerService',
+            action: 'syncOccupationLedgerRepeatByKey',
+            params: {
+              key: ctx.keyValue,
+              serEng,
+              changeItems: repeatChangeRowsRef.current.map((r) => ({
+                date: r.date,
+                category: r.category,
+                content: r.content,
+              })),
+              conditionItems: repeatConditionRowsRef.current.map((r) => ({
+                condition: r.condition,
+                status: r.status,
+              })),
+            },
+          });
+          const syncData = syncRes?.data ?? syncRes;
+          if (syncData?.success === false || syncData?.error) {
+            return {
+              ok: false as const,
+              error: String(syncData?.error ?? '변동·조건 저장 실패'),
+            };
+          }
+        }
+
         return { ok: true as const };
       } catch (e: unknown) {
         return {
@@ -701,7 +822,14 @@ export function OccupationLedgerDetailPanel({
         };
       }
     },
-    [mainTable, binding?.schema, keyField]
+    [
+      mainTable,
+      binding?.schema,
+      keyField,
+      serEng,
+      showChangeSection,
+      showConditionSection,
+    ]
   );
 
   const formAttributesForEdit = useMemo(() => {
@@ -1262,7 +1390,9 @@ export function OccupationLedgerDetailPanel({
                 headerActions={
                   isEditing ? (
                     <span className="whitespace-nowrap text-[10px] leading-none text-muted-foreground">
-                      * 드래그 시 순서가 변경됩니다.
+                      {showRiverExtraPresets
+                        ? '* 하천 양식 1건 항목 · 드래그 시 순서 변경'
+                        : '* 드래그 시 순서가 변경됩니다.'}
                     </span>
                   ) : undefined
                 }
@@ -1290,6 +1420,58 @@ export function OccupationLedgerDetailPanel({
                   />
                 )}
               </OccupationLedgerDetailSection>
+            )}
+
+            {showChangeSection && (isEditing || !isCreateMode) && (
+              <OccupationLedgerRepeatSection
+                key={`occ-chg:${detailId}`}
+                title="변동사항"
+                isEditing={isEditing}
+                rows={repeatChangeRows}
+                columns={RIVER_CHANGE_COLUMNS}
+                getCell={(row, key) =>
+                  String((row as RiverPermitChangeRow)[key as keyof RiverPermitChangeRow] ?? '')
+                }
+                onChangeCell={(rowId, key, value) => {
+                  setRepeatChangeRows((prev) =>
+                    prev.map((r) => (r.id === rowId ? { ...r, [key]: value } : r))
+                  );
+                }}
+                onAdd={() => setRepeatChangeRows((prev) => [...prev, createEmptyChangeRow()])}
+                onRemove={(rowId) =>
+                  setRepeatChangeRows((prev) => prev.filter((r) => r.id !== rowId))
+                }
+                emptyHintEdit="「추가」로 변동 이력을 등록합니다."
+                emptyHintView="등록된 변동사항이 없습니다."
+              />
+            )}
+
+            {showConditionSection && (isEditing || !isCreateMode) && (
+              <OccupationLedgerRepeatSection
+                key={`occ-cnd:${detailId}`}
+                title="허가조건 및 이행상황"
+                isEditing={isEditing}
+                rows={repeatConditionRows}
+                columns={RIVER_CONDITION_COLUMNS}
+                getCell={(row, key) =>
+                  String(
+                    (row as RiverPermitConditionRow)[key as keyof RiverPermitConditionRow] ?? ''
+                  )
+                }
+                onChangeCell={(rowId, key, value) => {
+                  setRepeatConditionRows((prev) =>
+                    prev.map((r) => (r.id === rowId ? { ...r, [key]: value } : r))
+                  );
+                }}
+                onAdd={() =>
+                  setRepeatConditionRows((prev) => [...prev, createEmptyConditionRow()])
+                }
+                onRemove={(rowId) =>
+                  setRepeatConditionRows((prev) => prev.filter((r) => r.id !== rowId))
+                }
+                emptyHintEdit="「추가」로 허가조건·이행상황을 등록합니다."
+                emptyHintView="등록된 허가조건이 없습니다."
+              />
             )}
 
             {(isEditing || !isCreateMode) && (

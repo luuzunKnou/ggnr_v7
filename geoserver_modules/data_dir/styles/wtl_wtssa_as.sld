@@ -12,6 +12,7 @@
           <sld:Title>wtl_wtssa_as</sld:Title>
           <sld:Abstract>Abstract</sld:Abstract>
           <sld:PolygonSymbolizer>
+            <!-- 면 채우기 비활성 (요청: 배경색 삭제)
             <sld:Fill>
               <sld:CssParameter name="fill">
                 <ogc:Function name="strConcat">
@@ -29,20 +30,21 @@
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Fill>
+            -->
             <sld:Stroke>
               <sld:CssParameter name="stroke">
                 <ogc:Function name="strConcat">
                   <ogc:Literal>#</ogc:Literal>
                   <ogc:Function name="env">
                     <ogc:Literal>wtl_wtssa_as_stroke</ogc:Literal>
-                    <ogc:Literal>fcc400</ogc:Literal>
+                    <ogc:Literal>fc9200</ogc:Literal>
                   </ogc:Function>
                 </ogc:Function>
               </sld:CssParameter>
               <sld:CssParameter name="stroke-width">
                 <ogc:Function name="env">
                   <ogc:Literal>wtl_wtssa_as_stroke_width</ogc:Literal>
-                  <ogc:Literal>0.5</ogc:Literal>
+                  <ogc:Literal>3</ogc:Literal>
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Stroke>
@@ -77,7 +79,7 @@
               <sld:CssParameter name="font-size">
                 <ogc:Function name="env">
                   <ogc:Literal>wtl_wtssa_as_label_size</ogc:Literal>
-                  <ogc:Literal>18</ogc:Literal>
+                  <ogc:Literal>16</ogc:Literal>
                 </ogc:Function>
               </sld:CssParameter>
               <sld:CssParameter name="font-style">normal</sld:CssParameter>
@@ -109,7 +111,7 @@
                     <ogc:Literal>#</ogc:Literal>
                     <ogc:Function name="env">
                       <ogc:Literal>wtl_wtssa_as_label_halo_color</ogc:Literal>
-                      <ogc:Literal>fcc400</ogc:Literal>
+                      <ogc:Literal>fc9200</ogc:Literal>
                     </ogc:Function>
                   </ogc:Function>
                 </sld:CssParameter>

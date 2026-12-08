@@ -420,6 +420,9 @@ export async function getRiverBasicPlanYearList(params?: {
     planName: string;
     planLen: string;
     rivpName: string;
+    rivpCode: string;
+    /** 지도 하위 레이어 필터용 — 자기 코드만 */
+    rivpCodes: string[];
     rivpSuffix: string;
   }[];
 }> {
@@ -440,6 +443,7 @@ export async function getRiverBasicPlanYearList(params?: {
            COALESCE(plan_name, '') AS "planName",
            COALESCE(plan_len::text, '') AS "planLen",
            COALESCE(rivp_name, '') AS "rivpName",
+           COALESCE(rivp_code, '') AS "rivpCode",
            (${suffixExpr}) AS "rivpSuffix"
          FROM layer."${tableName.replace(/"/g, '""')}"
          WHERE river_name = '${esc(riverName)}'${riverCodeWhere}
@@ -447,7 +451,8 @@ export async function getRiverBasicPlanYearList(params?: {
            COALESCE(plan_year, ''),
            COALESCE(plan_name, ''),
            COALESCE(plan_len::text, ''),
-           COALESCE(rivp_name, '')
+           COALESCE(rivp_name, ''),
+           COALESCE(rivp_code, '')
          ORDER BY
            CASE
              WHEN COALESCE(plan_year, '') ~ '^[0-9]+$' THEN COALESCE(plan_year, '')::int
@@ -466,15 +471,21 @@ export async function getRiverBasicPlanYearList(params?: {
           planName?: string;
           planLen?: string | number | null;
           rivpName?: string | null;
+          rivpCode?: string | null;
           rivpSuffix?: string | null;
         };
         const rawLen = row.planLen == null ? '' : String(row.planLen).trim();
+        const rivpCode = String(row.rivpCode ?? '').trim();
+        // 합본 판정 없이 자기 코드만 — 합본 계획도 자기 행 데이터만 표시
+        const rivpCodes = rivpCode ? [rivpCode] : [];
         return {
           planYear: String(row.planYear ?? '').trim(),
           planName: String(row.planName ?? '').trim(),
           // GROUP BY 원문 유지 — 상세/색인도 조회 시 연장 매칭용 (표시 포맷은 UI에서)
           planLen: rawLen,
           rivpName: String(row.rivpName ?? '').trim(),
+          rivpCode,
+          rivpCodes,
           rivpSuffix: String(row.rivpSuffix ?? '').trim(),
         };
       }),

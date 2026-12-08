@@ -1,18 +1,13 @@
 'use client'
 
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import type Map from 'ol/Map'
 import Feature from 'ol/Feature'
 import Polygon from 'ol/geom/Polygon'
-import ImageLayer from 'ol/layer/Image'
 import VectorLayer from 'ol/layer/Vector'
 import { fromLonLat } from 'ol/proj'
-import ImageWMS from 'ol/source/ImageWMS'
 import VectorSource from 'ol/source/Vector'
 import { Fill, Stroke, Style } from 'ol/style'
-import { geoserverWmsImageLoadFunction } from '@/lib/geoserverWmsImageLoad'
-import { getGeoServerBase } from '@/lib/geoserverUrl'
-import { WORKSPACE } from '../../../_mapComponents/layerFactory/serviceLayerFactory'
 import {
   prepareMapForPanelAwareNavigation,
   scheduleFitMapToExtent3857,
@@ -27,9 +22,11 @@ const ZONE_TARGET_SCALE_M = 35
 const ZONE_MIN_SCALE_M = 30
 const ZONE_MAX_SCALE_M = 40
 
+/** 구역 테두리 — 하천기본계획 색인도(river_*_index) stroke #5aa8cf */
+const ZONE_STROKE = '#5aa8cf'
 const zonePolygonStyle = new Style({
-  stroke: new Stroke({ color: 'rgba(37, 99, 235, 0.95)', width: 2 }),
-  fill: new Fill({ color: 'rgba(37, 99, 235, 0)' }),
+  stroke: new Stroke({ color: ZONE_STROKE, width: 3 }),
+  fill: new Fill({ color: 'rgba(90, 168, 207, 0)' }),
 })
 
 function normalizeZoneExtent(extent: number[]): [number, number, number, number] | null {
@@ -90,52 +87,21 @@ function fitZoneExtentWithScaleBand(
   })
 }
 
-function buildJijukPnuCql(pnus: string[]): string | undefined {
-  const unique = [...new Set(pnus.map((p) => p.replace(/\D/g, '').slice(0, 19)).filter(Boolean))]
-  if (unique.length === 0) return undefined
-  // GeoServer CQL — 기존 jijuk 스타일 유지, PNU만 필터
-  const list = unique.map((p) => `'${p.replace(/'/g, "''")}'`).join(',')
-  return `pnu IN (${list})`
-}
-
-/** 계량기 모드에서 지적과 함께 켤 건물·건물군 WMS */
-const METER_BUILDING_LAYERS = [
-  { tableName: 'tl_sgco_rnadr_mst', layerName: '건물군', zIndex: 858 },
-  { tableName: 'tl_sgco_rnadr_dong', layerName: '건물', zIndex: 859 },
-] as const
-
 /**
- * 구역 박스(벡터) + 필지(jijuk) + 건물·건물군 — 목록만, 구역 선택 시 구역 외 필지 숨김.
- * 계량기 번호 마커는 useWtlMeterIndexLayer.
+ * 구역 박스(벡터) + 포커스·구역 이동.
+ * 건물군은 건물·도로 패널과 동기화(MapContext meterLocationForceBuildingGroup).
+ * 계량기 심볼·수용가주소 라벨은 useWtlMeterIndexLayer(wtl_meta_ps WMS).
  */
 export function useMeterParcelLayer(
   rows: MeterLocateResult[],
   focusId: string | null,
   zoneFocusKey: string | null,
   zoneExtent3857: [number, number, number, number] | null,
-  selectedZoneId: string | null,
+  _selectedZoneId: string | null,
   zones: MeterZone[]
 ) {
   const mapContext = useMapContext()
   const zoneSourceRef = useRef<VectorSource | null>(null)
-  const jijukLayerRef = useRef<ImageLayer<ImageWMS> | null>(null)
-  const buildingLayersRef = useRef<ImageLayer<ImageWMS>[]>([])
-
-  const zoneRowIds = useMemo(() => {
-    if (!selectedZoneId) return null
-    const zone = zones.find((z) => z.zoneId === selectedZoneId)
-    return new Set(zone?.rowIds ?? [])
-  }, [selectedZoneId, zones])
-
-  const pnuList = useMemo(() => {
-    const set = new Set<string>()
-    for (const row of rows) {
-      if (zoneRowIds && !zoneRowIds.has(row.id)) continue
-      const pnu = String(row.pnu ?? '').replace(/\D/g, '').slice(0, 19)
-      if (pnu) set.add(pnu)
-    }
-    return [...set]
-  }, [rows, zoneRowIds])
 
   useEffect(() => {
     const map = mapContext?.mapInstanceRef?.current
@@ -151,62 +117,9 @@ export function useMeterParcelLayer(
     zoneLayer.set('wtlMeterZones', true)
     map.addLayer(zoneLayer)
 
-    const geoServerBase = getGeoServerBase()
-    const jijukLayer = new ImageLayer({
-      minZoom: 16,
-      source: new ImageWMS({
-        url: `${geoServerBase}/${WORKSPACE}/wms`,
-        params: {
-          LAYERS: `${WORKSPACE}:jijuk`,
-          STYLES: 'jijuk',
-          TRANSPARENT: true,
-          FORMAT: 'image/png',
-        },
-        serverType: 'geoserver',
-        ratio: 1.5,
-        imageLoadFunction: geoserverWmsImageLoadFunction,
-      }),
-      zIndex: 860,
-      visible: false,
-    })
-    jijukLayer.set('wtlMeterJijuk', true)
-    jijukLayer.set('layerTableName', 'jijuk')
-    jijukLayerRef.current = jijukLayer
-    map.addLayer(jijukLayer)
-
-    const buildingLayers = METER_BUILDING_LAYERS.map(({ tableName, layerName, zIndex }) => {
-      const layer = new ImageLayer({
-        minZoom: 8,
-        source: new ImageWMS({
-          url: `${geoServerBase}/${WORKSPACE}/wms`,
-          params: {
-            LAYERS: `${WORKSPACE}:${tableName}`,
-            STYLES: tableName,
-            TRANSPARENT: true,
-            FORMAT: 'image/png',
-          },
-          serverType: 'geoserver',
-          ratio: 1.5,
-          imageLoadFunction: geoserverWmsImageLoadFunction,
-        }),
-        zIndex,
-        visible: true,
-      })
-      layer.set('wtlMeterBuilding', true)
-      layer.set('name', layerName)
-      layer.set('layerTableName', tableName)
-      map.addLayer(layer)
-      return layer
-    })
-    buildingLayersRef.current = buildingLayers
-
     return () => {
       zoneSourceRef.current = null
-      jijukLayerRef.current = null
-      buildingLayersRef.current = []
       map.removeLayer(zoneLayer)
-      map.removeLayer(jijukLayer)
-      for (const layer of buildingLayers) map.removeLayer(layer)
     }
   }, [mapContext?.mapInstanceRef, mapContext?.mapReady])
 
@@ -233,26 +146,6 @@ export function useMeterParcelLayer(
       source.addFeature(feature)
     }
   }, [zones, mapContext?.mapReady])
-
-  useEffect(() => {
-    const layer = jijukLayerRef.current
-    const source = layer?.getSource()
-    if (!layer || !source) return
-    const cql = buildJijukPnuCql(pnuList)
-    if (!cql) {
-      layer.setVisible(false)
-      source.updateParams({ CQL_FILTER: 'INCLUDE' })
-      return
-    }
-    layer.setVisible(true)
-    source.setImageLoadFunction(geoserverWmsImageLoadFunction)
-    source.updateParams({
-      LAYERS: `${WORKSPACE}:jijuk`,
-      STYLES: 'jijuk',
-      CQL_FILTER: cql,
-      _ts: Date.now(),
-    })
-  }, [pnuList])
 
   useEffect(() => {
     const map = mapContext?.mapInstanceRef?.current

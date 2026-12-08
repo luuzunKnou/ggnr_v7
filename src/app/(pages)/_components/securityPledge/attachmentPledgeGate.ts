@@ -36,13 +36,33 @@ export type AttachmentPledgeMulti = {
   tableName?: string
 }
 
-/** 파일관리자·도로대장/CAD·정사영상·CAD잡 등 경로/잡 기반 */
+/** 파일관리자·도로대장/CAD·영상(aerial)·CAD잡 등 경로/잡 기반 */
 export type AttachmentPledgeManaged = {
   mode: 'managed'
   source: 'fileManager' | 'roadDoc' | 'roadCad' | 'aerial' | 'cadJob'
   paths: string[]
   zipName?: string
   tableKorName: string
+  /** file_layer — aerial 예: file_unit */
+  tableName?: string
+  /** file_layer_key(관리번호) — aerial 예: fu_key */
+  layerKey?: string
+  /** 레이어 권한 조회 없이 서약 none으로 즉시 접수 */
+  attachmentAuth?: 'none'
+}
+
+/** 클라이언트 생성 바이너리(PDF 등) — FormData로 서버 접수 */
+export type AttachmentPledgeClientFile = {
+  mode: 'clientFile'
+  fileName: string
+  tableKorName: string
+  /** data_request_file.file_layer — 예: work_unit */
+  tableName?: string
+  /** file_layer_key(관리번호) — 예: fl_key. 없으면 비우고 나중에 채움 */
+  layerKey?: string
+  bytes: Uint8Array
+  /** 접수 성공 시(모달 Host) — fileGroupKey 통지 */
+  onSubmitted?: (info: { fileGroupKey: number }) => void
 }
 
 export type AttachmentPledgeRequest =
@@ -50,6 +70,7 @@ export type AttachmentPledgeRequest =
   | AttachmentPledgeFolderZip
   | AttachmentPledgeMulti
   | AttachmentPledgeManaged
+  | AttachmentPledgeClientFile
 
 type Opener = (req: AttachmentPledgeRequest) => void
 
@@ -122,89 +143,152 @@ function layerNameFromAttachmentReq(req: AttachmentPledgeRequest): {
       schema: req.schema,
     }
   }
+  if (req.mode === 'managed') {
+    return { tableName: req.tableName }
+  }
+  if (req.mode === 'clientFile') {
+    return { tableName: req.tableName }
+  }
   return {}
+}
+
+async function submitAttachmentPledgeNonePath(
+  req: AttachmentPledgeRequest,
+  tableName: string | undefined,
+  schema: 'layer' | 'public_layer' | undefined
+): Promise<void> {
+  const { afterDataRequestSubmit } = await import(
+    '@/app/(pages)/_components/securityPledge/downloadDataRequestZip'
+  )
+  const { postDataRequestJson } = await import(
+    '@/app/(pages)/_components/securityPledge/SecurityPledgeModal'
+  )
+  let body: Record<string, unknown>
+  let url = '/api/data-request/submit-attachment'
+  if (req.mode === 'folderZip') {
+    body = {
+      mode: 'folderZip',
+      serEng: req.serEng,
+      layer: req.layer,
+      key: req.key,
+      label: req.label,
+      tableKorName: req.tableKorName,
+      tableName,
+      schema,
+    }
+  } else if (req.mode === 'multi') {
+    body = {
+      mode: 'multi',
+      serEng: req.serEng,
+      files: req.files,
+      zipName: req.zipName,
+      tableKorName: req.tableKorName,
+      tableName,
+      schema,
+    }
+  } else if (req.mode === 'managed') {
+    if (req.source === 'cadJob') {
+      url = '/api/data-request/submit-cad-job'
+      body = {
+        jobId: req.paths[0] ?? '',
+        tableKorName: req.tableKorName,
+      }
+    } else {
+      url = '/api/data-request/submit-managed-path'
+      body = {
+        source: req.source,
+        paths: req.paths,
+        zipName: req.zipName,
+        tableKorName: req.tableKorName,
+        tableName: req.tableName,
+        layerKey: req.layerKey,
+      }
+    }
+  } else if (req.mode === 'clientFile') {
+    const { withBasePath } = await import('@/lib/basePath')
+    const form = new FormData()
+    form.set('tableKorName', req.tableKorName)
+    form.set('fileName', req.fileName)
+    if (tableName) form.set('tableName', tableName)
+    if (req.layerKey) form.set('layerKey', req.layerKey)
+    const copy = new Uint8Array(req.bytes.byteLength)
+    copy.set(req.bytes)
+    form.set(
+      'file',
+      new Blob([copy], { type: 'application/pdf' }),
+      req.fileName
+    )
+    const res = await fetch(withBasePath('/api/data-request/submit-client-attachment'), {
+      method: 'POST',
+      body: form,
+      credentials: 'include',
+    })
+    const data = (await res.json().catch(() => ({}))) as {
+      success?: boolean
+      error?: string
+      fileGroupKey?: number
+      immediateDownload?: boolean
+    }
+    if (!res.ok || !data.success) {
+      throw new Error(
+        typeof data.error === 'string' ? data.error : '첨부 접수 실패'
+      )
+    }
+    const gk = Number(data.fileGroupKey)
+    if (Number.isFinite(gk) && gk > 0) {
+      req.onSubmitted?.({ fileGroupKey: gk })
+    }
+    await afterDataRequestSubmit({
+      success: true,
+      fileGroupKey: data.fileGroupKey,
+      immediateDownload: data.immediateDownload ?? true,
+    })
+    return
+  } else {
+    body = {
+      mode: 'single',
+      serEng: req.serEng,
+      pathB64: req.pathB64,
+      path: req.path,
+      tableKorName: req.tableKorName,
+      tableName,
+      schema,
+    }
+  }
+  const submitted = await postDataRequestJson(url, body)
+  await afterDataRequestSubmit({
+    ...submitted,
+    immediateDownload: submitted.immediateDownload ?? true,
+  })
 }
 
 /**
  * true면 Host가 서약 모달을 열었거나 none 즉시 접수를 시작함 — 직접 다운로드 하지 말 것.
- * 레이어 attachment 권한이 none이면 서약 없이 접수·즉시 다운로드.
+ * 레이어 SHP/엑셀(첨부 공통) 권한이 none이거나 managed.attachmentAuth=none 이면 서약 없이 접수·즉시 다운로드.
  */
 export function requestAttachmentPledge(req: AttachmentPledgeRequest): boolean {
   const { tableName, schema } = layerNameFromAttachmentReq(req)
-  if (tableName) {
+  const forceNone =
+    req.mode === 'managed' && req.attachmentAuth === 'none'
+
+  if (forceNone || tableName) {
     void (async () => {
       try {
+        if (forceNone) {
+          await submitAttachmentPledgeNonePath(req, tableName, schema)
+          return
+        }
         const { call } = await import('@/lib/api')
-        const { afterDataRequestSubmit } = await import(
-          '@/app/(pages)/_components/securityPledge/downloadDataRequestZip'
-        )
-        const { postDataRequestJson } = await import(
-          '@/app/(pages)/_components/securityPledge/SecurityPledgeModal'
-        )
         const authRes = await call('', 'POST', {
           service: 'layerDownloadAuthService',
           action: 'getLayerDownloadAuth',
           params: { tableName, schema },
         })
         const d = authRes?.data ?? authRes
-        const attachment =
-          d?.attachment ?? d?.data?.attachment ?? null
-        if (d?.success && attachment === 'none') {
-          let body: Record<string, unknown>
-          let url = '/api/data-request/submit-attachment'
-          if (req.mode === 'folderZip') {
-            body = {
-              mode: 'folderZip',
-              serEng: req.serEng,
-              layer: req.layer,
-              key: req.key,
-              label: req.label,
-              tableKorName: req.tableKorName,
-              tableName,
-              schema,
-            }
-          } else if (req.mode === 'multi') {
-            body = {
-              mode: 'multi',
-              serEng: req.serEng,
-              files: req.files,
-              zipName: req.zipName,
-              tableKorName: req.tableKorName,
-              tableName,
-              schema,
-            }
-          } else if (req.mode === 'managed') {
-            if (req.source === 'cadJob') {
-              url = '/api/data-request/submit-cad-job'
-              body = {
-                jobId: req.paths[0] ?? '',
-                tableKorName: req.tableKorName,
-              }
-            } else {
-              url = '/api/data-request/submit-managed-path'
-              body = {
-                source: req.source,
-                paths: req.paths,
-                zipName: req.zipName,
-                tableKorName: req.tableKorName,
-              }
-            }
-          } else {
-            body = {
-              mode: 'single',
-              serEng: req.serEng,
-              pathB64: req.pathB64,
-              path: req.path,
-              tableKorName: req.tableKorName,
-              tableName,
-              schema,
-            }
-          }
-          const submitted = await postDataRequestJson(url, body)
-          await afterDataRequestSubmit({
-            ...submitted,
-            immediateDownload: submitted.immediateDownload ?? true,
-          })
+        const authType =
+          d?.authType ?? d?.data?.authType ?? d?.shpExcel ?? d?.data?.shpExcel ?? null
+        if (d?.success && authType === 'none') {
+          await submitAttachmentPledgeNonePath(req, tableName, schema)
           return
         }
       } catch (e) {
@@ -285,11 +369,13 @@ export function parseServiceFileDownloadToPledge(
     }
     if (!fileName) fileName = '첨부파일'
     const tableName = layerFromFileDataRelative(relForLayer)
+    /** 레이어 한글명 — 파일명을 넣지 않음(서버에서 테이블명으로 보강) */
+    const tableKorName = tableName || '첨부파일'
     return {
       mode: 'single',
       serEng,
       ...decoded,
-      tableKorName: fileName,
+      tableKorName,
       fileName,
       ...(tableName ? { tableName } : {}),
     }
@@ -335,7 +421,8 @@ export function parseServiceFileUrlsToMultiPledge(
     serEng,
     files,
     zipName: name,
-    tableKorName: (tableKorName ?? '').trim() || name.replace(/\.zip$/i, '') || '첨부파일',
+    /** 파일·ZIP명을 레이어명으로 쓰지 않음 */
+    tableKorName: (tableKorName ?? '').trim() || tableName || '첨부파일',
     ...(tableName ? { tableName } : {}),
   }
 }

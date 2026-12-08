@@ -12,6 +12,7 @@ import { useMyAccessSnapshot } from '@/hooks/useMyAccessSnapshot';
 import { ResourceAccessDeniedDialog } from '@/app/(pages)/_components/AccessRequest';
 import { CONS_LEDGER_VARIANTS } from '@/lib/consLedgerVariant';
 import { getOpenedKeyForSerEng } from '@/lib/mapServiceOpened';
+import { recordFeatureUse } from '@/lib/featureUsageClient';
 import { openShapeEditorMapWindow } from '@/lib/shapeEditorWindow';
 import { requestCloseMapFloatingDetail } from './mapFloatingDetailEvent';
 import { useMapContext } from './MapContext';
@@ -49,7 +50,15 @@ interface SidebarButtonProps {
   className?: string;
 }
 
-function SidebarButton({ icon, label, onClick, isActive, disabled, iconOnly, className }: SidebarButtonProps) {
+function SidebarButton({
+  icon,
+  label,
+  onClick,
+  isActive,
+  disabled,
+  iconOnly,
+  className,
+}: SidebarButtonProps) {
   const labelPlain = label.replace(/\n/g, ' ');
   return (
     <button
@@ -265,6 +274,41 @@ export function MapSidebar({ indexLogoSrc }: { indexLogoSrc: string }) {
     openShapeEditorMapWindow(systemKeyFromUrl || null);
   }, [systemKeyFromUrl]);
 
+  /** 기능 열기 — 새로 열 때만 사용 기록 (이미 열린 기능을 눌러 닫는 경우는 제외) */
+  const launchService = (serEng: string) => {
+    if (serEng === 'shapeEditor') {
+      recordFeatureUse(serEng, systemKeyFromUrl);
+      handleShapeEditorClick();
+      return;
+    }
+    const openedKey = getOpenedKeyForSerEng(serEng);
+    const isCurrentlyActive = openedWindows.length === 1 && openedWindows[0] === openedKey;
+    if (!isCurrentlyActive) recordFeatureUse(serEng, systemKeyFromUrl);
+    toggleWindow(openedKey);
+  };
+
+  /** 서비스 버튼 클릭 — 비공개 차단 시 권한 재확인 후 열기 */
+  const activateService = (serEng: string) => {
+    const item = serviceMap.get(serEng);
+    const isPriv = item?.ser_is_private === true;
+    const policy = isPriv ? sidebarServicePolicy(snapshot, serEng, true) : 'open';
+    if (policy === 'block') {
+      void (async () => {
+        const snap = await reload({ silent: true });
+        const next = sidebarServicePolicy(snap, serEng, true);
+        if (next === 'block') {
+          setDeniedSerEng(serEng);
+          setDeniedSerOpen(true);
+          return;
+        }
+        if (next === 'hidden') return;
+        launchService(serEng);
+      })();
+      return;
+    }
+    launchService(serEng);
+  };
+
   const renderServiceIcon = (item: ServiceItem) => {
     const svgRaw = item.ser_svg?.trim() ?? '';
     const serEng = item.ser_eng ?? '';
@@ -353,36 +397,12 @@ export function MapSidebar({ indexLogoSrc }: { indexLogoSrc: string }) {
               const label = item.ser_kor ?? serEng;
               const isPriv = item.ser_is_private === true;
               const policy = isPriv ? sidebarServicePolicy(snapshot, serEng, true) : 'open';
-              const onSvcClick =
-                policy === 'block'
-                  ? () => {
-                      void (async () => {
-                        const snap = await reload({ silent: true });
-                        const next = sidebarServicePolicy(snap, serEng, true);
-                        if (next === 'block') {
-                          setDeniedSerEng(serEng);
-                          setDeniedSerOpen(true);
-                          return;
-                        }
-                        if (next === 'hidden') return;
-                        if (serEng === 'shapeEditor') {
-                          handleShapeEditorClick();
-                          return;
-                        }
-                        toggleWindow(getOpenedKeyForSerEng(serEng));
-                      })();
-                    }
-                  : serEng === 'shapeEditor'
-                    ? handleShapeEditorClick
-                    : serEng === 'parcelAnalysis'
-                      ? () => toggleWindow(getOpenedKeyForSerEng(serEng))
-                      : () => toggleWindow(openedKey);
               return (
                 <SidebarButton
                   key={serEng}
                   icon={renderServiceIcon(item)}
                   label={label}
-                  onClick={onSvcClick}
+                  onClick={() => activateService(serEng)}
                   isActive={
                     policy !== 'block' &&
                     serEng !== 'shapeEditor' &&

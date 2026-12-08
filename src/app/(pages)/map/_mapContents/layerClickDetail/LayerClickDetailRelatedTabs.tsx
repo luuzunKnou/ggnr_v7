@@ -18,14 +18,14 @@ type Props = {
   mapTabContent?: ReactNode
   /** 현황 목록 행 클릭 시 상세를 창 안 모달로 (지도 기본·새 창 공통) */
   relatedChildAsModal?: boolean
-  /** 지도 기본 모달 루트 — 자식 상세 좌측·위 배치 기준 */
+  /** 지도 기본 모달 루트 — 자식 상세 우측·위 배치 기준 */
   relatedModalAnchorHostRef?: RefObject<HTMLElement | null>
   /** 데이터 이력관리 조회 서비스명 */
   serviceName?: string | null
 }
 
 /**
- * 지도 기본 모달 상세 — 첨부·연관·데이터이력 탭.
+ * 지도 기본 모달 상세 — 첨부·연관·이력 카드·데이터이력 탭.
  * 관망 상세 탭 UI를 재사용한다.
  */
 export function LayerClickDetailRelatedTabs({

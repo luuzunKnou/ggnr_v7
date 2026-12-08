@@ -12,6 +12,8 @@ export type ExcelPledgeRequest = {
   /** 다중 레이어 — 가장 엄격한 SHP/엑셀 권한 적용 */
   tableNames?: string[]
   schema?: 'layer' | 'public_layer'
+  /** 제공 매체 다건 문구(공간정보 EXCEL…) — 권한용 tableNames 길이와 별개 */
+  isMulti?: boolean
 }
 
 type Opener = (req: ExcelPledgeRequest) => void
@@ -57,6 +59,8 @@ export function downloadExcelWithPledge(args: {
   tableName?: string
   tableNames?: string[]
   schema?: 'layer' | 'public_layer'
+  /** 제공 매체 다건 — tableNames(권한 별칭)와 별개 */
+  isMulti?: boolean
 }): void {
   const fileName = String(args.fileName ?? '').trim() || 'download.xlsx'
   const tableKorName =
@@ -68,6 +72,7 @@ export function downloadExcelWithPledge(args: {
     ? args.tableNames.map((n) => String(n ?? '').trim()).filter(Boolean)
     : []
   const schema = args.schema
+  const isMulti = Boolean(args.isMulti)
   const authTables =
     tableNames.length > 0 ? tableNames : tableName ? [tableName] : []
 
@@ -142,6 +147,7 @@ export function downloadExcelWithPledge(args: {
           tableName,
           tableNames: authTables.length > 0 ? authTables : undefined,
           schema,
+          isMulti: isMulti || undefined,
         })
       )
         return
@@ -173,7 +179,12 @@ export function writeExcelWorkbookWithPledge(
   wb: any,
   fileName: string,
   tableKorName?: string,
-  opts?: { tableName?: string; tableNames?: string[]; schema?: 'layer' | 'public_layer' }
+  opts?: {
+    tableName?: string
+    tableNames?: string[]
+    schema?: 'layer' | 'public_layer'
+    isMulti?: boolean
+  }
 ): void {
   const raw = XLSX.write(wb, { type: 'array', bookType: 'xlsx' })
   const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw)
@@ -184,5 +195,6 @@ export function writeExcelWorkbookWithPledge(
     tableName: opts?.tableName,
     tableNames: opts?.tableNames,
     schema: opts?.schema,
+    isMulti: opts?.isMulti,
   })
 }

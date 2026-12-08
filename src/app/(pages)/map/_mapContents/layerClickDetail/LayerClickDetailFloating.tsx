@@ -12,6 +12,7 @@ import {
 import {
   ChevronLeft,
   Crosshair,
+  GripVertical,
   Pin,
   Search,
   SquareArrowOutUpRight,
@@ -74,9 +75,12 @@ import { recordDataViewLog } from '@/lib/recordDataViewLog'
 
 const DETAIL_WIDTH = 'min(520px, calc(100vw - 2rem))'
 const DETAIL_WIDTH_FALLBACK_PX = 520
-/** 다중 레이어 선택 목록 — 우측 보기 버튼 공간 포함 */
-const PICK_LIST_WIDTH = 'min(256px, calc(100vw - 2rem))'
-const PICK_LIST_WIDTH_FALLBACK_PX = 256
+/** 다중 레이어 선택 목록 — 기본·최소·최대 너비(px). 우측 드래그로 조절 */
+const PICK_LIST_DEFAULT_WIDTH_PX = 256
+const PICK_LIST_MIN_WIDTH_PX = 200
+const PICK_LIST_MAX_WIDTH_PX = 480
+/** 다중 레이어 선택 목록 너비 — localStorage (브라우저 유지) */
+const PICK_LIST_WIDTH_STORAGE_KEY = 'ggnr.mapLayerClickDetail.pickListWidth'
 /** 상세보기/간소화 보기 선택 — 브라우저 유지 */
 const DETAIL_EXPANDED_STORAGE_KEY = 'ggnr.mapLayerClickDetail.expanded'
 /** 최초 닫기 여부 — localStorage (브라우저 유지) */
@@ -144,6 +148,37 @@ function writeDetailExpandedPref(expanded: boolean) {
   }
 }
 
+function clampPickListWidthPx(raw: number): number {
+  if (!Number.isFinite(raw)) return PICK_LIST_DEFAULT_WIDTH_PX
+  return Math.min(
+    PICK_LIST_MAX_WIDTH_PX,
+    Math.max(PICK_LIST_MIN_WIDTH_PX, Math.round(raw))
+  )
+}
+
+function readPickListWidthPref(): number {
+  if (typeof window === 'undefined') return PICK_LIST_DEFAULT_WIDTH_PX
+  try {
+    const raw = window.localStorage.getItem(PICK_LIST_WIDTH_STORAGE_KEY)
+    if (raw == null || raw === '') return PICK_LIST_DEFAULT_WIDTH_PX
+    return clampPickListWidthPx(Number(raw))
+  } catch {
+    return PICK_LIST_DEFAULT_WIDTH_PX
+  }
+}
+
+function writePickListWidthPref(widthPx: number): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(
+      PICK_LIST_WIDTH_STORAGE_KEY,
+      String(clampPickListWidthPx(widthPx))
+    )
+  } catch {
+    /* ignore */
+  }
+}
+
 const PANEL_EDGE_PAD = 8
 /** 기본정보 본문은 내용 높이 — 아래 값은 배치 추정·상한용 */
 const SIMPLE_MAIN_ESTIMATE_PX = 160
@@ -181,6 +216,30 @@ function computeQuadrantPanelTopLeft(
   const maxTop = Math.max(PANEL_EDGE_PAD, viewportH - panelH - PANEL_EDGE_PAD)
   return {
     left: Math.min(maxLeft, Math.max(PANEL_EDGE_PAD, left)),
+    top: Math.min(maxTop, Math.max(PANEL_EDGE_PAD, top)),
+  }
+}
+
+/**
+ * 목록 중앙(좌상단=앵커) 배치.
+ * 상세보기는 간략보다 패널이 커서 같은 top이면 아래로 쏠리므로,
+ * 초과 높이의 절반만큼 올린 뒤 화면 안으로 클램프한다.
+ */
+function computeListCenterTopLeft(
+  anchorLeft: number,
+  anchorTop: number,
+  viewportH: number,
+  panelH: number,
+  detailExpanded: boolean
+): { top: number; left: number } {
+  let top = anchorTop
+  if (detailExpanded) {
+    const lift = Math.round(Math.max(0, panelH - PANEL_H_ESTIMATE_PX) / 2)
+    top = anchorTop - lift
+  }
+  const maxTop = Math.max(PANEL_EDGE_PAD, viewportH - panelH - PANEL_EDGE_PAD)
+  return {
+    left: anchorLeft,
     top: Math.min(maxTop, Math.max(PANEL_EDGE_PAD, top)),
   }
 }
@@ -327,6 +386,12 @@ export function LayerClickDetailFloating({
   )
   /** 다중 목록 하이라이트만 — 상세 전환과 분리 */
   const [listHighlightKey, setListHighlightKey] = useState<string | null>(null)
+  /** 다중 레이어 선택 목록 너비 — 우측 드래그 · localStorage 유지 */
+  const [pickListWidthPx, setPickListWidthPx] = useState(readPickListWidthPref)
+  const pickListResizeRafRef = useRef<number | null>(null)
+  const pickListLeftPxRef = useRef(0)
+  const pickListWidthPxRef = useRef(pickListWidthPx)
+  pickListWidthPxRef.current = pickListWidthPx
   /**
    * 상세 펼침·모달 오픈 직후 레이아웃 이동으로 Search가 오클릭되는 것 방지.
    * Date.now() 이전까지 시설 상세보기 클릭 무시.
@@ -347,7 +412,7 @@ export function LayerClickDetailFloating({
   const viewModeKey = !forceListOnly && detailExpanded ? 'd' : 's'
   const pickListModeEarly = hits.length > 1 && !selected
   const panelWEstimatePx = pickListModeEarly
-    ? PICK_LIST_WIDTH_FALLBACK_PX
+    ? pickListWidthPx
     : DETAIL_WIDTH_FALLBACK_PX
   const panelHEstimatePx =
     viewModeKey === 'd' && !pickListModeEarly
@@ -669,7 +734,13 @@ export function LayerClickDetailFloating({
 
   const provisionalTopLeft = useMemo(() => {
     if (placementAsTopLeft) {
-      return { top: anchorTopPx ?? 72, left: anchorLeftPx }
+      return computeListCenterTopLeft(
+        anchorLeftPx,
+        anchorTopPx ?? 72,
+        viewportH,
+        panelSize.h,
+        viewModeKey === 'd'
+      )
     }
     return computeQuadrantPanelTopLeft(
       anchorLeftPx,
@@ -687,6 +758,7 @@ export function LayerClickDetailFloating({
     viewportH,
     panelSize.w,
     panelSize.h,
+    viewModeKey,
   ])
   const panelTopLeft = settledTopLeft ?? provisionalTopLeft
 
@@ -992,9 +1064,32 @@ export function LayerClickDetailFloating({
       setPanelSize((prev) =>
         prev.w === w && prev.h === h ? prev : { w, h }
       )
-      if (placementAsTopLeft) return
       // 기본정보 높이=내용 → 필드 로드 후 실측 정착
       if (fieldsLoading) return
+      if (placementAsTopLeft) {
+        // 목록 중앙: 간략은 앵커 고정, 상세만 실측 높이로 위로 재정착
+        if (viewModeKey !== 'd') return
+        setSettledTopLeft((prev) => {
+          if (!prev) {
+            return computeListCenterTopLeft(
+              anchorLeftPx,
+              anchorTopPx ?? 72,
+              viewportH,
+              h,
+              true
+            )
+          }
+          const maxLeft = Math.max(PANEL_EDGE_PAD, viewportW - w - PANEL_EDGE_PAD)
+          const maxTop = Math.max(PANEL_EDGE_PAD, viewportH - h - PANEL_EDGE_PAD)
+          const next = {
+            left: Math.min(maxLeft, Math.max(PANEL_EDGE_PAD, prev.left)),
+            top: Math.min(maxTop, Math.max(PANEL_EDGE_PAD, prev.top)),
+          }
+          if (next.left === prev.left && next.top === prev.top) return prev
+          return next
+        })
+        return
+      }
       setSettledTopLeft((prev) => {
         if (!prev) {
           return computeQuadrantPanelTopLeft(
@@ -1033,6 +1128,7 @@ export function LayerClickDetailFloating({
     hits.length,
     placementAsTopLeft,
     placementKey,
+    viewModeKey,
     anchorLeftPx,
     anchorTopPx,
     viewportW,
@@ -1099,6 +1195,57 @@ export function LayerClickDetailFloating({
     }
   }, [open, kept, minimized, pickListMode])
 
+  const handlePickListResize = useCallback((e: MouseEvent) => {
+    const viewportCap = Math.max(
+      PICK_LIST_MIN_WIDTH_PX,
+      window.innerWidth - pickListLeftPxRef.current - PANEL_EDGE_PAD
+    )
+    const maxW = Math.min(PICK_LIST_MAX_WIDTH_PX, viewportCap)
+    const next = clampPickListWidthPx(
+      Math.min(maxW, e.clientX - pickListLeftPxRef.current)
+    )
+    if (pickListResizeRafRef.current != null) {
+      cancelAnimationFrame(pickListResizeRafRef.current)
+    }
+    pickListResizeRafRef.current = requestAnimationFrame(() => {
+      pickListResizeRafRef.current = null
+      pickListWidthPxRef.current = next
+      setPickListWidthPx(next)
+    })
+  }, [])
+
+  const handlePickListResizeEnd = useCallback(() => {
+    window.removeEventListener('mousemove', handlePickListResize)
+    document.body.style.cursor = ''
+    document.body.style.userSelect = ''
+    writePickListWidthPref(pickListWidthPxRef.current)
+  }, [handlePickListResize])
+
+  const handlePickListResizeStart = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const rect = panelRef.current?.getBoundingClientRect()
+      if (!rect) return
+      pickListLeftPxRef.current = rect.left
+      document.body.style.cursor = 'col-resize'
+      document.body.style.userSelect = 'none'
+      window.addEventListener('mousemove', handlePickListResize)
+      window.addEventListener('mouseup', handlePickListResizeEnd, { once: true })
+    },
+    [handlePickListResize, handlePickListResizeEnd]
+  )
+
+  useEffect(() => {
+    return () => {
+      if (pickListResizeRafRef.current != null) {
+        cancelAnimationFrame(pickListResizeRafRef.current)
+      }
+      window.removeEventListener('mousemove', handlePickListResize)
+      window.removeEventListener('mouseup', handlePickListResizeEnd)
+    }
+  }, [handlePickListResize, handlePickListResizeEnd])
+
   if (!open || hits.length === 0) return null
 
   const multi = hits.length > 1
@@ -1113,6 +1260,11 @@ export function LayerClickDetailFloating({
     !pickListMode && Boolean(layerLine && layerLine !== titleLine)
 
   const placementReady = placementAsTopLeft || settledTopLeft != null || minimized
+
+  const pickListWidthCss = `${Math.min(
+    pickListWidthPx,
+    Math.max(PICK_LIST_MIN_WIDTH_PX, viewportW - 32)
+  )}px`
 
   const uiTipOverlay =
     uiTipVisible && !minimized && !pickListMode ? (
@@ -1141,6 +1293,29 @@ export function LayerClickDetailFloating({
       </div>
     ) : null
 
+  const pickListResizeHandle =
+    pickListMode && !minimized ? (
+      <div
+        role="separator"
+        aria-label="패널 너비 조절"
+        title="너비 조절"
+        onMouseDown={handlePickListResizeStart}
+        className="pointer-events-auto absolute right-0 top-0 bottom-0 z-20 flex w-2.5 cursor-col-resize items-center justify-center group hover:bg-muted/50"
+      >
+        <span className="pointer-events-none text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">
+          <GripVertical className="h-4 w-4" />
+        </span>
+      </div>
+    ) : null
+
+  const panelOverlay =
+    uiTipOverlay || pickListResizeHandle ? (
+      <>
+        {uiTipOverlay}
+        {pickListResizeHandle}
+      </>
+    ) : null
+
   return (
     <>
     <MapDetailFloatingPanel
@@ -1160,8 +1335,8 @@ export function LayerClickDetailFloating({
       focusToken={focusToken}
       onActivate={handleActivate}
       panelRef={panelRef}
-      overlay={uiTipOverlay}
-      width={pickListMode ? PICK_LIST_WIDTH : DETAIL_WIDTH}
+      overlay={panelOverlay}
+      width={pickListMode ? pickListWidthCss : DETAIL_WIDTH}
       minimizedWidth={MAP_DETAIL_FLOAT_MINIMIZED_WIDTH}
       maxHeight={DETAIL_MAX_HEIGHT}
       defaultPosition={{ top: panelTopLeft.top, left: panelTopLeft.left }}
@@ -1231,7 +1406,11 @@ export function LayerClickDetailFloating({
       onHeaderOpenInNewWindow={
         selected
           ? () => {
-              openLayerClickDetailBlank(selected, fields)
+              openLayerClickDetailBlank(
+                selected,
+                fields,
+                mapContext?.mapBackgroundMapIdRef?.current
+              )
             }
           : undefined
       }
@@ -1247,7 +1426,7 @@ export function LayerClickDetailFloating({
       }
     >
       {pickListMode ? (
-        <div className="scrollbar-thin max-h-[240px] min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-1">
+        <div className="scrollbar-thin mr-[10px] max-h-[240px] min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-1">
           <ul className="m-0 list-none p-0" role="listbox" aria-label="레이어 선택">
             {hits.map((hit) => {
               const label = hitLabel(hit)
@@ -1336,7 +1515,11 @@ export function LayerClickDetailFloating({
                         onClick={(e) => {
                           e.stopPropagation()
                           setListHighlightKey(hit.key)
-                          openLayerClickDetailBlank(hit)
+                          openLayerClickDetailBlank(
+                            hit,
+                            undefined,
+                            mapContext?.mapBackgroundMapIdRef?.current
+                          )
                         }}
                         className="standard-map-float-header-close inline-flex h-6 w-6 items-center justify-center text-primary"
                       >

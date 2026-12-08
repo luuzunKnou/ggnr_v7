@@ -1,11 +1,13 @@
 'use client';
 
 import { useState, useCallback } from 'react';
+import { Settings } from 'lucide-react';
 import { useSession } from 'next-auth/react';
+import { LayerStylePanel } from '@/app/(pages)/map/_mapContents/layerStyle/LayerStylePanel';
 import { Switch } from '@/app/shadcnComponents/ui/switch';
 import { isSuperUser } from '@/lib/auth/superUser';
 import { cn } from '@/lib/utils';
-import { getLegendGraphicUrl } from '@/app/(pages)/map/_mapComponents/layerFactory/serviceLayerFactory';
+import { useUserLegendUrl } from '@/app/(pages)/map/_mapContents/layerStyle/useUserLegendUrl';
 import {
   MAP_LAYER_PANEL_MAX_H_CLASS,
   MAP_LAYER_PANEL_SURFACE_CLASS,
@@ -28,6 +30,8 @@ interface JimokLandownLayerSelectorProps {
   className?: string;
   /** false면 전체 선택·해제 숨김 (인쇄 등) */
   showBulkActions?: boolean;
+  /** true면 행마다 톱니(개인 스타일) 표시. 인쇄 등에서는 끔 */
+  styleEnabled?: boolean;
 }
 
 /**
@@ -42,7 +46,10 @@ export function JimokLandownLayerSelector({
   onClose,
   className,
   showBulkActions = true,
+  styleEnabled = false,
 }: JimokLandownLayerSelectorProps) {
+  const [styleOpenFor, setStyleOpenFor] = useState<string | null>(null);
+  const userLegendUrl = useUserLegendUrl();
   const { data: session } = useSession();
   const showEngInTitle = isSuperUser(session?.user?.id);
 
@@ -119,14 +126,17 @@ export function JimokLandownLayerSelector({
           layers.map((opt) => {
             const checked = selectedTableNames.has(opt.tableName);
             const useFallback = failedLegendLayers.has(opt.tableName);
-            const legendUrl = getLegendGraphicUrl(opt.tableName, opt.tableName);
+            const legendUrl = userLegendUrl(opt.tableName, opt.tableName);
             return (
-              <label
-                key={opt.tableName}
+              <div key={opt.tableName}>
+              <div
                 className={cn(
-                  'standard-map-float-row-hover flex cursor-pointer items-center justify-between gap-2 py-0.5 pl-2 pr-4',
+                  'standard-map-float-row-hover flex items-center',
                   checked && 'bg-blue-50 dark:bg-white/20 dark_v2:bg-primary/10'
                 )}
+              >
+              <label
+                className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 py-0.5 pl-2 pr-2"
               >
                 <span className="flex min-w-0 flex-1 items-center gap-2">
                   {useFallback ? (
@@ -166,6 +176,32 @@ export function JimokLandownLayerSelector({
                   className="h-3.5 w-3.5 shrink-0 rounded border-slate-300 text-blue-600 focus:ring-blue-500 dark:border-white/30"
                 />
               </label>
+              {styleEnabled && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setStyleOpenFor((prev) => (prev === opt.tableName ? null : opt.tableName))
+                  }
+                  className={cn(
+                    'mr-2 shrink-0 rounded p-0.5',
+                    styleOpenFor === opt.tableName
+                      ? 'text-[#0ea5e9]'
+                      : 'text-slate-400 hover:text-slate-700 dark:text-white/50 dark:hover:text-white'
+                  )}
+                  title="내 레이어 스타일 (개인용)"
+                  aria-label="내 레이어 스타일"
+                >
+                  <Settings className="h-3.5 w-3.5" strokeWidth={1.5} />
+                </button>
+              )}
+              </div>
+              {styleEnabled && styleOpenFor === opt.tableName && (
+                <LayerStylePanel
+                  defineTableName={opt.tableName}
+                  onClose={() => setStyleOpenFor(null)}
+                />
+              )}
+              </div>
             );
           })
         )}

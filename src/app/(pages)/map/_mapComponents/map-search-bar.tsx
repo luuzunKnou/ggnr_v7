@@ -4,7 +4,8 @@ import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { Search, X, ChevronDown, LayoutGrid, Check, Loader2, History, EyeOff, Scaling } from 'lucide-react';
+import { Search, X, ChevronDown, LayoutGrid, Check, Loader2, History, EyeOff, Scaling, Route, Waves, Building2 } from 'lucide-react';
+import { systemDefaultLayersTitle } from '../_mapContents/systemDefaultLayers/systemDefaultLayersConfig';
 import { Input } from '@/app/shadcnComponents/ui/input';
 import {
   Dialog,
@@ -999,6 +1000,25 @@ export function MapSearchBar({
         >
           <EyeOff className="w-5 h-5" strokeWidth={2} />
         </MapSearchBarIconButton>
+        {mapContext?.systemDefaultLayersActive &&
+          mapContext.systemDefaultLayersKind &&
+          (() => {
+            const kind = mapContext.systemDefaultLayersKind;
+            const layersOn = mapContext.systemDefaultLayersOn;
+            const Icon =
+              kind === 'river' ? Waves : kind === 'build' ? Building2 : Route;
+            return (
+              <MapSearchBarIconButton
+                title={systemDefaultLayersTitle(kind, layersOn)}
+                active={layersOn}
+                onClick={() =>
+                  mapContext.setSystemDefaultLayersOn((on) => !on)
+                }
+              >
+                <Icon className="w-5 h-5" strokeWidth={2} />
+              </MapSearchBarIconButton>
+            );
+          })()}
         </div>
       </div>,
           document.body

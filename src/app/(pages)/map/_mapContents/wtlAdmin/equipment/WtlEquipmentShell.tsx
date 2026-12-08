@@ -66,10 +66,11 @@ export function WtlEquipmentShell(props: Props) {
     () => ({
       tabs,
       isTabEnabled: (name: string) =>
-        !tabsLoading && enabledSet.has(String(name ?? '').trim()),
+        enabledSet.has(String(name ?? '').trim()),
       listGroupOptions: listEquipmentGroupOptions,
       listUndergroundTableNames: () => listAllEquipmentUndergroundTableNames(tabs),
       tabLabel: equipmentTabLabel,
+      tabsLoading,
       emptyNoTab: '활성화된 설비 레이어가 없습니다.',
       emptyNoLayer: '선택한 설비에 등록된 레이어가 없습니다.',
       emptyNoQuery: '설비를 조회할 수 없습니다.',

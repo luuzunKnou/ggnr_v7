@@ -24,7 +24,8 @@ function occupationLedgerPreset(
     includeHiddenDetail: true,
     dateFields: [],
     childTableName: b.jijukTable,
-    additionalChildTableNames: [b.mgjTable],
+    /** 변동·조건은 프로젝트 runtime 설정에 따라 상세에서 덮어씀 — 여기선 물건지만 기본 */
+    additionalChildTableNames: [b.mgjTable].filter((t): t is string => Boolean(t && String(t).trim())),
     childParentField: f.childParentField,
     childAddressField: f.childAddressField,
     childAddressPartFields: f.childAddressPartFields,

@@ -80,6 +80,8 @@ export type WtlFacilityShellCatalog = {
   listUndergroundTableNames: () => string[]
   /** 탭 버튼 문구 — tables.json 한글명 */
   tabLabel: (tab: string) => string
+  /** 외부 카탈로그(설비관리 등) 탭 목록 로딩 중 */
+  tabsLoading?: boolean
   emptyNoTab?: string
   emptyNoLayer?: string
   emptyNoQuery?: string
@@ -143,6 +145,11 @@ export function WtlFacilityShell({
       listUndergroundTableNames: () => listAllFacilityUndergroundTableNames(facilityTabs),
     }
   }, [catalogProp, enabledTabSet, facilityTabs])
+
+  /** 시설: 내부 탭 로딩 / 설비 등: catalog.tabsLoading */
+  const effectiveTabsLoading = usesExternalCatalog
+    ? Boolean(catalogProp?.tabsLoading)
+    : tabsLoading
 
   const isTabEnabled = useCallback(
     (name: string) => catalog.isTabEnabled(name),
@@ -598,13 +605,13 @@ export function WtlFacilityShell({
 
   /** 탭·활성 목록 로드 후 선택 (비활성 탭은 선택하지 않음) */
   useEffect(() => {
-    if (tabsLoading) return
+    if (effectiveTabsLoading) return
     const cat = catalogRef.current
     setTab((prev) => {
       if (prev && cat.tabs.includes(prev) && isTabEnabled(prev)) return prev
       return firstEnabledTab(cat.tabs, isTabEnabled)
     })
-  }, [tabsKey, enabledTabsKey, tabsLoading, isTabEnabled])
+  }, [tabsKey, enabledTabsKey, effectiveTabsLoading, isTabEnabled])
 
   const relatedOnKey = useMemo(
     () => [...relatedOn].sort().join('\0'),
@@ -1507,13 +1514,13 @@ export function WtlFacilityShell({
                       </button>
                     </div>
                   </div>
-                ) : groupsLoading || tabsLoading ? null : (
+                ) : groupsLoading || effectiveTabsLoading ? null : (
                   <p className="mt-2 px-0.5 text-[11px] text-muted-foreground">
                     {catalog.emptyNoTab ?? DEFAULT_CATALOG_BASE.emptyNoTab}
                   </p>
                 )}
               </div>
-              {tab && isTabEnabled(tab) && (selectedSource || groupsLoading || visibleSyncReady!) ? (
+              {tab && isTabEnabled(tab) && (selectedSource || groupsLoading || !visibleSyncReady) ? (
                 <WtlFacilityListView
                   rows={
                     visibleSyncReady && groupsReadyTabRef.current === tab
@@ -1525,7 +1532,7 @@ export function WtlFacilityShell({
                       ? total
                       : 0
                   }
-                  loading={loading || groupsLoading || visibleSyncReady!}
+                  loading={loading || groupsLoading || !visibleSyncReady}
                   loadingMore={loadingMore}
                   error={
                     visibleSyncReady && groupsReadyTabRef.current === tab
@@ -1558,6 +1565,20 @@ export function WtlFacilityShell({
                   excelBusy={excelExporting}
                   relatedFacilityCounts={null}
                 />
+              ) : effectiveTabsLoading || groupsLoading ? (
+                <WtlFacilityListView
+                  rows={[]}
+                  total={0}
+                  loading
+                  loadingMore={false}
+                  error={null}
+                  fieldsTable={null}
+                  fieldsTableFallback={null}
+                  selectedId={null}
+                  onSelect={() => {}}
+                  sorts={[]}
+                  relatedFacilityCounts={null}
+                />
               ) : (
                 <div className="flex min-h-0 flex-1 items-center justify-center px-3">
                   <p className="text-xs text-muted-foreground">
@@ -1586,8 +1607,8 @@ export function WtlFacilityShell({
             <WtlFacilityDetailPanel
               row={selected}
               schema={selectedSource?.schema}
-              showFacilityInfoLink={title === '설비관리' || title === '이력관리'}
-              showHistoryCard={title === '설비관리' || title === '이력관리'}
+              showFacilityInfoLink={title === '설비관리'}
+              showHistoryCard={title === '시설관리' || title === '설비관리'}
               serviceName={title}
               onClose={() => {
                 setSelectedId(null)
@@ -1624,21 +1645,30 @@ export function WtlFacilityShell({
         open={shpPledgeOpen}
         onOpenChange={setShpPledgeOpen}
         tableKorName={facilityKorName}
-        onSubmit={async (pledgeName) => {
+        onSubmit={async (pledgeName, ctx) => {
           if (!selectedSource) return { success: false, error: '대상 없음' }
           setShpExporting(true)
           try {
-            return await postDataRequestJson('/api/data-request/submit-wtl-facility-shp', {
-              pledgeName,
-              table: selectedSource.tableName,
-              schema: selectedSource.schema,
-              tableKorName: facilityKorName,
-              keyword,
-              areaWkts5181:
-                showLocationFilter && effectiveAreaWkts5181.length > 0
-                  ? effectiveAreaWkts5181
-                  : null,
-            })
+            ctx.onProgress({ done: 0, total: 1, message: '시설 SHP 준비 중…' })
+            return await postDataRequestJson(
+              '/api/data-request/submit-wtl-facility-shp',
+              {
+                pledgeName,
+                table: selectedSource.tableName,
+                schema: selectedSource.schema,
+                tableKorName: facilityKorName,
+                keyword,
+                areaWkts5181:
+                  showLocationFilter && effectiveAreaWkts5181.length > 0
+                    ? effectiveAreaWkts5181
+                    : null,
+              },
+              {
+                onProgress: ctx.onProgress,
+                signal: ctx.signal,
+                disconnectSignal: ctx.disconnectSignal,
+              }
+            )
           } finally {
             setShpExporting(false)
           }

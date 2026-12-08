@@ -23,7 +23,7 @@ export const dataRequestFile = pgTable('data_request_file', {
   fileAcceptUser: varchar('file_accept_user'),
   /** GGNR_DATA_DIR 기준 상대 경로 (폴더) */
   filePath: varchar('file_path').notNull(),
-  /** SHP, 레이어(SHP), ZIP, EXCEL, 첨부파일, 정사영상 등 */
+  /** SHP, ZIP, EXCEL, 첨부파일 등 (과거 레이어(SHP)·정사영상은 정규화) */
   fileType: varchar('file_type').notNull(),
   fileDate: timestamp('file_date', { mode: 'string' }).notNull(),
   filePledge: boolean('file_pledge').notNull().default(true),

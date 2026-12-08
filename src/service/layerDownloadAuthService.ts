@@ -1,5 +1,7 @@
 /**
- * 레이어별 SHP·엑셀 / 첨부 다운로드 승인 주체 (layer_download_auth)
+ * 레이어별 SHP·엑셀·첨부 다운로드 승인 주체 (layer_download_auth)
+ * 첨부파일도 auth_type 권한을 따른다. team이면 auth_detail(ug_name[])로 승인 부서 제한.
+ * team인데 부서가 비면 접수 시 자동승인과 동일.
  */
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from '@/database/db';
@@ -33,6 +35,41 @@ export function normalizeLayerSchema(raw: unknown): 'layer' | 'public_layer' {
     : 'layer';
 }
 
+/** 팀장 승인 부서 선택에서 제외 — 해당 부서는 항상 승인 가능 */
+export const TEAM_AUTH_DETAIL_EXCLUDED_UG = new Set(['관리자', '개발자']);
+
+/** auth_detail jsonb → ug_name 배열 또는 null (파싱 실패·빈값 → null). 관리자·개발자 제외 */
+export function normalizeAuthDetail(raw: unknown): string[] | null {
+  if (raw == null) return null;
+  let arr: unknown = raw;
+  if (typeof raw === 'string') {
+    const t = raw.trim();
+    if (!t || t === 'null') return null;
+    try {
+      arr = JSON.parse(t);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(arr)) return null;
+  const names = arr
+    .map((x) => String(x ?? '').trim())
+    .filter((n) => n && !TEAM_AUTH_DETAIL_EXCLUDED_UG.has(n));
+  return names.length ? Array.from(new Set(names)) : null;
+}
+
+export function mergeAuthDetail(
+  a: string[] | null | undefined,
+  b: string[] | null | undefined
+): string[] | null {
+  const left = normalizeAuthDetail(a);
+  const right = normalizeAuthDetail(b);
+  if (!left && !right) return null;
+  if (!left) return right;
+  if (!right) return left;
+  return Array.from(new Set([...left, ...right]));
+}
+
 /** none < auto < team < admin — 여러 레이어일 때 가장 엄격한 값 */
 export function pickStrictestDownloadAuth(
   values: LayerDownloadAuthValue[]
@@ -57,38 +94,36 @@ export function pickStrictestDownloadAuth(
 
 /**
  * tables.json(defineLayer) 기준 기본값.
- * SHP/엑셀=auto, 첨부=none. 레이어명·한글명·그룹에 «민원»이면 SHP/엑셀=team.
+ * SHP·엑셀·첨부=auto. 레이어명·한글명·그룹에 «민원»이면 team.
  */
 export function resolveDownloadAuthDefaultsFromDefine(
   row: Record<string, unknown> | null | undefined
-): { shpExcel: LayerDownloadAuthValue; attachment: LayerDownloadAuthValue } {
+): { authType: LayerDownloadAuthValue; authDetail: string[] | null } {
   const name = String(row?.define_table_name ?? '');
   const kor = String(row?.define_table_kor_name ?? '');
   const group = String(row?.define_table_group ?? '');
   const isMinwon =
     name.includes('민원') || kor.includes('민원') || group.includes('민원');
 
-  const shpRaw = String(row?.define_table_shp_excel ?? '').trim();
-  const attachRaw = String(row?.define_table_attachment ?? '').trim();
+  const raw = String(
+    row?.define_table_auth_type ?? row?.define_table_shp_excel ?? ''
+  ).trim();
 
-  const shpExcel = shpRaw
-    ? normalizeLayerDownloadAuth(shpRaw)
+  const authType = raw
+    ? normalizeLayerDownloadAuth(raw)
     : isMinwon
       ? LDA_AUTH_TEAM
       : LDA_AUTH_AUTO;
-  const attachment = attachRaw
-    ? normalizeLayerDownloadAuth(attachRaw)
-    : LDA_AUTH_NONE;
 
-  return { shpExcel, attachment };
+  return { authType, authDetail: null };
 }
 
 async function loadDefineAuthMap(): Promise<
-  Map<string, { shpExcel: LayerDownloadAuthValue; attachment: LayerDownloadAuthValue }>
+  Map<string, { authType: LayerDownloadAuthValue; authDetail: string[] | null }>
 > {
   const map = new Map<
     string,
-    { shpExcel: LayerDownloadAuthValue; attachment: LayerDownloadAuthValue }
+    { authType: LayerDownloadAuthValue; authDetail: string[] | null }
   >();
   try {
     const { getDefineLayerTables } = await import('@/service/devTestService');
@@ -145,7 +180,6 @@ async function findAuthRow(schema: 'layer' | 'public_layer', tableName: string) 
     )
     .limit(1);
   if (exact) return exact;
-  // 대소문자 불일치 대비
   const rows = await db
     .select()
     .from(layerDownloadAuth)
@@ -188,8 +222,8 @@ async function seedMissingFromGeometryColumns(): Promise<void> {
       .values({
         tableSchema: schema,
         tableName: table,
-        shpExcel: defaults.shpExcel,
-        attachment: defaults.attachment,
+        authType: defaults.authType,
+        authDetail: null,
         updatedAt: now,
       })
       .onConflictDoNothing();
@@ -208,8 +242,8 @@ export async function ensureLayerDownloadAuthReady(): Promise<void> {
 export type LayerDownloadAuthRow = {
   tableSchema: string;
   tableName: string;
-  shpExcel: LayerDownloadAuthValue;
-  attachment: LayerDownloadAuthValue;
+  authType: LayerDownloadAuthValue;
+  authDetail: string[] | null;
 };
 
 export async function listLayerDownloadAuth(): Promise<{
@@ -228,8 +262,8 @@ export async function listLayerDownloadAuth(): Promise<{
       rows: rows.map((r) => ({
         tableSchema: String(r.tableSchema ?? ''),
         tableName: String(r.tableName ?? ''),
-        shpExcel: normalizeLayerDownloadAuth(r.shpExcel),
-        attachment: normalizeLayerDownloadAuth(r.attachment),
+        authType: normalizeLayerDownloadAuth(r.authType),
+        authDetail: normalizeAuthDetail(r.authDetail),
       })),
     };
   } catch (e: unknown) {
@@ -248,8 +282,8 @@ export async function getLayerDownloadAuth(params: {
   skipParent?: boolean;
 }): Promise<{
   success: true;
-  shpExcel: LayerDownloadAuthValue;
-  attachment: LayerDownloadAuthValue;
+  authType: LayerDownloadAuthValue;
+  authDetail: string[] | null;
 } | {
   success: false;
   error: string;
@@ -260,8 +294,8 @@ export async function getLayerDownloadAuth(params: {
   try {
     await ensureLayerDownloadAuthReady();
     const row = await findAuthRow(schema, tableName);
-    let shpExcel: LayerDownloadAuthValue;
-    let attachment: LayerDownloadAuthValue;
+    let authType: LayerDownloadAuthValue;
+    let authDetail: string[] | null;
     if (!row) {
       const defineMap = await loadDefineAuthMap();
       const defaults =
@@ -274,19 +308,19 @@ export async function getLayerDownloadAuth(params: {
         .values({
           tableSchema: schema,
           tableName,
-          shpExcel: defaults.shpExcel,
-          attachment: defaults.attachment,
+          authType: defaults.authType,
+          authDetail: null,
           updatedAt: now,
         })
         .onConflictDoNothing();
-      shpExcel = defaults.shpExcel;
-      attachment = defaults.attachment;
+      authType = defaults.authType;
+      authDetail = null;
     } else {
-      shpExcel = normalizeLayerDownloadAuth(row.shpExcel);
-      attachment = normalizeLayerDownloadAuth(row.attachment);
+      authType = normalizeLayerDownloadAuth(row.authType);
+      authDetail =
+        authType === LDA_AUTH_TEAM ? normalizeAuthDetail(row.authDetail) : null;
     }
 
-    // 분할 자식이면 부모 권한과 합쳐 더 엄격한 쪽 적용 (부모 admin → 자식 다운로드에도 반영)
     if (!params.skipParent) {
       const parentMap = await loadParentLayerMap();
       const parent = parentMap.get(tableName.toLowerCase());
@@ -297,16 +331,21 @@ export async function getLayerDownloadAuth(params: {
           skipParent: true,
         });
         if (parentAuth.success) {
-          shpExcel = pickStrictestDownloadAuth([shpExcel, parentAuth.shpExcel]);
-          attachment = pickStrictestDownloadAuth([
-            attachment,
-            parentAuth.attachment,
-          ]);
+          const next = pickStrictestDownloadAuth([authType, parentAuth.authType]);
+          if (next === LDA_AUTH_TEAM) {
+            authDetail = mergeAuthDetail(
+              authType === LDA_AUTH_TEAM ? authDetail : null,
+              parentAuth.authType === LDA_AUTH_TEAM ? parentAuth.authDetail : null
+            );
+          } else {
+            authDetail = null;
+          }
+          authType = next;
         }
       }
     }
 
-    return { success: true, shpExcel, attachment };
+    return { success: true, authType, authDetail };
   } catch (e: unknown) {
     return { success: false, error: e instanceof Error ? e.message : String(e) };
   }
@@ -315,19 +354,30 @@ export async function getLayerDownloadAuth(params: {
 export async function upsertLayerDownloadAuth(params: {
   schema?: string;
   tableName?: string;
-  field?: 'shpExcel' | 'attachment' | 'shp_excel' | 'attachment';
+  /** @deprecated 호환 — authType / auth_type 사용 */
+  field?: string;
   value?: string;
+  authType?: string;
+  authDetail?: unknown;
 }): Promise<{ success: true } | { success: false; error: string }> {
   const tableName = String(params.tableName ?? '').trim();
   if (!tableName) return { success: false, error: 'tableName이 필요합니다.' };
   const schema = normalizeLayerSchema(params.schema);
+
   const fieldRaw = String(params.field ?? '').trim();
-  const isShp = fieldRaw === 'shpExcel' || fieldRaw === 'shp_excel';
-  const isAttach = fieldRaw === 'attachment';
-  if (!isShp && !isAttach) {
-    return { success: false, error: 'field는 shpExcel 또는 attachment 여야 합니다.' };
-  }
-  const value = normalizeLayerDownloadAuth(params.value);
+  const valueFromField =
+    fieldRaw === 'authType' ||
+    fieldRaw === 'auth_type' ||
+    fieldRaw === 'shpExcel' ||
+    fieldRaw === 'shp_excel' ||
+    !fieldRaw
+      ? params.value
+      : undefined;
+
+  const authType = normalizeLayerDownloadAuth(
+    params.authType ?? valueFromField ?? params.value
+  );
+
   const now = new Date().toISOString();
   try {
     await ensureLayerDownloadAuthReady();
@@ -341,14 +391,40 @@ export async function upsertLayerDownloadAuth(params: {
         )
       )
       .limit(1);
+
+    let detailToStore: string[] | null = null;
+    if (authType === LDA_AUTH_TEAM) {
+      if (params.authDetail !== undefined) {
+        // 레이어 목록에서 부서 지정 저장 시 배열 필수.
+        // 빈 배열·파싱 실패만 거부. null은 레이어 설정(타입만) 허용.
+        if (Array.isArray(params.authDetail) && params.authDetail.length === 0) {
+          return { success: false, error: '팀장 승인 시 부서를 1개 이상 선택하세요.' };
+        }
+        if (params.authDetail === null) {
+          detailToStore = null;
+        } else {
+          detailToStore = normalizeAuthDetail(params.authDetail);
+          if (!detailToStore?.length) {
+            return { success: false, error: '팀장 승인 시 부서를 1개 이상 선택하세요.' };
+          }
+        }
+      } else if (existing[0]) {
+        // type만 변경·유지 시 기존 detail 보존 (레거시 null 허용)
+        detailToStore = normalizeAuthDetail(existing[0].authDetail);
+      } else {
+        // 레이어 설정에서 team 타입만 지정 — detail은 레이어 목록에서 나중에 채움
+        detailToStore = null;
+      }
+    }
+
     if (existing[0]) {
       await db
         .update(layerDownloadAuth)
-        .set(
-          isShp
-            ? { shpExcel: value, updatedAt: now }
-            : { attachment: value, updatedAt: now }
-        )
+        .set({
+          authType,
+          authDetail: detailToStore,
+          updatedAt: now,
+        })
         .where(
           and(
             eq(layerDownloadAuth.tableSchema, schema),
@@ -359,8 +435,8 @@ export async function upsertLayerDownloadAuth(params: {
       await db.insert(layerDownloadAuth).values({
         tableSchema: schema,
         tableName,
-        shpExcel: isShp ? value : LDA_AUTH_AUTO,
-        attachment: isAttach ? value : LDA_AUTH_NONE,
+        authType,
+        authDetail: detailToStore,
         updatedAt: now,
       });
     }
@@ -370,10 +446,11 @@ export async function upsertLayerDownloadAuth(params: {
   }
 }
 
-/** 여러 테이블의 attachment(또는 shpExcel) 중 가장 엄격한 값 (부모 권한 포함) */
+/** 여러 테이블의 authType 중 가장 엄격한 값 (부모 권한 포함). 첨부도 동일. */
 export async function resolveStrictestAuthForTables(params: {
   tables: { schema?: string; tableName: string }[];
-  kind: 'shpExcel' | 'attachment';
+  /** @deprecated 첨부·SHP 통합 후 무시됨 */
+  kind?: 'shpExcel' | 'attachment' | 'authType';
 }): Promise<LayerDownloadAuthValue> {
   if (!params.tables.length) return LDA_AUTH_AUTO;
   const parentMap = await loadParentLayerMap();
@@ -408,7 +485,65 @@ export async function resolveStrictestAuthForTables(params: {
       values.push(LDA_AUTH_AUTO);
       continue;
     }
-    values.push(params.kind === 'shpExcel' ? res.shpExcel : res.attachment);
+    values.push(res.authType);
   }
   return values.length ? pickStrictestDownloadAuth(values) : LDA_AUTH_AUTO;
+}
+
+/** 테이블들의 엄격한 authType + team일 때 authDetail 합집합 */
+export async function resolveStrictestAuthDetailForTables(params: {
+  tables: { schema?: string; tableName: string }[];
+}): Promise<{
+  authType: LayerDownloadAuthValue;
+  authDetail: string[] | null;
+}> {
+  if (!params.tables.length) {
+    return { authType: LDA_AUTH_AUTO, authDetail: null };
+  }
+  const parentMap = await loadParentLayerMap();
+  const seen = new Set<string>();
+  const expanded: { schema?: string; tableName: string }[] = [];
+  for (const t of params.tables) {
+    const name = String(t.tableName ?? '').trim();
+    if (!name) continue;
+    const schema = normalizeLayerSchema(t.schema);
+    const selfKey = `${schema}:${name.toLowerCase()}`;
+    if (!seen.has(selfKey)) {
+      seen.add(selfKey);
+      expanded.push({ schema, tableName: name });
+    }
+    const parent = parentMap.get(name.toLowerCase());
+    if (parent) {
+      const parentKey = `${schema}:${parent.toLowerCase()}`;
+      if (!seen.has(parentKey)) {
+        seen.add(parentKey);
+        expanded.push({ schema, tableName: parent });
+      }
+    }
+  }
+
+  let authType: LayerDownloadAuthValue = LDA_AUTH_NONE;
+  let authDetail: string[] | null = null;
+  for (const t of expanded) {
+    const res = await getLayerDownloadAuth({
+      schema: t.schema,
+      tableName: t.tableName,
+      skipParent: true,
+    });
+    if (!res.success) continue;
+    const next = pickStrictestDownloadAuth([authType, res.authType]);
+    if (next === LDA_AUTH_TEAM) {
+      authDetail = mergeAuthDetail(
+        authType === LDA_AUTH_TEAM ? authDetail : null,
+        res.authType === LDA_AUTH_TEAM ? res.authDetail : null
+      );
+    } else {
+      authDetail = null;
+    }
+    authType = next;
+  }
+  if (authType === LDA_AUTH_NONE && expanded.length) {
+    authType = LDA_AUTH_AUTO;
+  }
+  return { authType, authDetail };
 }

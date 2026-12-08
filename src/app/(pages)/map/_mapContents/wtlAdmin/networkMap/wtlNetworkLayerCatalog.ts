@@ -186,6 +186,11 @@ export const WTL_NET_LAYER_DEFS: readonly WtlNetLayerDef[] = [
     defineTable: 'wtl_rsrv_ps',
     /** 논리키 POINT. 한글명 remap(wtl_tank_ps)은 POLYGON — 클릭순위는 물리 shp_type */
     geomKind: 'point',
+    nameExpr: `COALESCE(NULLIF(trim(rsr_nam),''), NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: null,
+    materialCol: null,
+    lengthCol: null,
+    yearCol: 'fns_ymd',
   },
   {
     key: 'wtl_fire_ps',
@@ -371,6 +376,31 @@ function escCql(s: string): string {
   return String(s).replace(/'/g, "''")
 }
 
+/** nameExpr SQL 조각에서 WMS 키워드 검색용 단순 컬럼명만 추출 */
+const NAME_EXPR_SKIP_TOKENS = new Set([
+  'coalesce',
+  'nullif',
+  'trim',
+  'text',
+  'ogc_fid',
+  'null',
+  'true',
+  'false',
+])
+
+function keywordColsFromNameExpr(nameExpr: string | undefined | null): string[] {
+  if (nameExpr == null) return ['ftr_idn']
+  const cols: string[] = []
+  const seen = new Set<string>()
+  for (const m of String(nameExpr).matchAll(/\b([a-z_][a-z0-9_]*)\b/gi)) {
+    const col = m[1]!.toLowerCase()
+    if (NAME_EXPR_SKIP_TOKENS.has(col) || seen.has(col)) continue
+    seen.add(col)
+    cols.push(col)
+  }
+  return cols
+}
+
 /** 급수구역·분구·블록 — 출처 그룹 밖, 지하시설물 동기화·슬롯 단일화용 */
 export const WTL_NET_ZONE_LAYER_KEYS = [
   'wtl_wtsa_as',
@@ -453,8 +483,8 @@ export function buildWtlNetSearchCql(
       }
     } else {
       for (const wkt of areaWkts) {
-        // WITHIN: 경계만 접한 도형 제외 (관로·시설)
-        parts.push(`WITHIN(geom, ${wkt})`)
+        // 목록 SQL(ST_Intersects)과 동일 — WITHIN이면 구역을 가로지르는 관로·면이 탈락
+        parts.push(`INTERSECTS(geom, ${wkt})`)
       }
     }
   }
@@ -538,15 +568,16 @@ export function buildWtlNetSearchCql(
 
   const kw = String(filter.keyword ?? '').trim()
   if (kw) {
-    const like = `'%${escCql(kw)}%'`
+    // ECQL LIKE 우측은 문자열 리터럴만 허용 — strToLowerCase('%…%') 는 파싱 오류
+    const like = `'%${escCql(kw.toLowerCase())}%'`
     const ors: string[] = []
-    // nameExpr 기본·ftr_idn 포함 레이어만 — wtl_pipe_ps 등 컬럼 없는 테이블 제외
-    const nameExpr = def.nameExpr
-    if (nameExpr == null || /\bftr_idn\b/i.test(nameExpr)) {
-      ors.push(`strToLowerCase(ftr_idn) LIKE strToLowerCase(${like})`)
+    // nameExpr 식별 컬럼 전부 — met_num 등 (ftr_idn만이면 계량기번호 검색 시 WMS 공백)
+    // ogc_fid만인 레이어(wtl_pipe_ps)는 추출 없음 → 키워드 CQL 생략
+    for (const col of keywordColsFromNameExpr(def.nameExpr)) {
+      ors.push(`strToLowerCase(${col}) LIKE ${like}`)
     }
-    if (dipCol) ors.push(`strToLowerCase(${dipCol}) LIKE strToLowerCase(${like})`)
-    if (mopCol) ors.push(`strToLowerCase(${mopCol}) LIKE strToLowerCase(${like})`)
+    if (dipCol) ors.push(`strToLowerCase(${dipCol}) LIKE ${like}`)
+    if (mopCol) ors.push(`strToLowerCase(${mopCol}) LIKE ${like}`)
     if (ors.length > 0) parts.push(`(${ors.join(' OR ')})`)
   }
 

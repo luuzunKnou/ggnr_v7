@@ -10,7 +10,7 @@
  * 2. 공사위치 선택 → (전체가 작으면) 줌인 / 이미 가까우면 유지
  * 3. 관련시설·필지 등 클릭 → 맵무브·줌 없음(강조만)
  *
- * ■ 탭 6개 조회 범위 (필지·관련시설·건물·수용가·공사이력·공사위치 목록)
+ * ■ 탭 조회 범위 (필지·관련시설·건물·수용가·공사이력·공사위치 목록 · 첨부파일은 별도)
  * - «선택한 공사위치 1개»가 아님.
  * - «화면에 보이는 시설만» ON → 지금 지도에 겹치는 공사위치들의 합집합
  * - OFF → 해당 공사 공사위치 전체
@@ -34,7 +34,15 @@
  * =============================================================================
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import {
+  cloneElement,
+  isValidElement,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from 'react'
 import type { Extent } from 'ol/extent'
 import OlGeoJSON from 'ol/format/GeoJSON'
 import WKT from 'ol/format/WKT'
@@ -79,6 +87,7 @@ export type RelatedTab =
   | 'building'
   | 'customer'
   | 'cons'
+  | 'attach'
 
 type ParcelRow = {
   address: string
@@ -221,6 +230,7 @@ const TABS: { id: RelatedTab; label: string }[] = [
   { id: 'building', label: '관련건물' },
   { id: 'customer', label: '수용가' },
   { id: 'cons', label: '공사이력' },
+  { id: 'attach', label: '첨부파일' },
 ]
 
 const geoJsonFormat = new OlGeoJSON()
@@ -282,19 +292,22 @@ type Tone = {
 }
 
 const TONE_V0: Tone = {
-  tabWrap: 'grid shrink-0 grid-cols-3 border-b border-border',
-  tabOn: 'h-8 border-b-2 border-primary bg-primary/5 px-1 text-[11px] -mb-px font-semibold text-primary',
-  tabOff: 'h-8 border-b-2 border-transparent px-1 text-[11px] -mb-px text-muted-foreground hover:bg-muted/40 hover:text-foreground',
+  /** 4열 기준 줄바꿈 — 둘째 줄(3칸)도 flex-1로 가로 full 균등 */
+  tabWrap: 'flex shrink-0 flex-wrap border-b border-border',
+  tabOn:
+    'h-8 min-w-0 flex-1 basis-1/4 border-b-2 border-primary bg-primary/5 px-1 text-[11px] -mb-px font-semibold text-primary',
+  tabOff:
+    'h-8 min-w-0 flex-1 basis-1/4 border-b-2 border-transparent px-1 text-[11px] -mb-px text-muted-foreground hover:bg-muted/40 hover:text-foreground',
   count: 'ml-0.5 text-[10px]',
   body: 'min-h-0 flex-1 overflow-y-auto px-2 pb-2 pt-1.5',
-  card: 'overflow-hidden rounded border border-slate-200',
-  head: 'flex border-b border-slate-200 bg-slate-50 text-xs font-semibold text-foreground',
+  card: 'overflow-hidden rounded border border-border',
+  head: 'flex border-b border-border bg-muted/50 text-xs font-semibold text-foreground',
   headPad: 'px-2 py-1.5',
-  row: 'flex w-full items-center border-b border-slate-100 text-left text-xs last:border-b-0',
-  rowOn: 'bg-blue-50 text-blue-900',
-  rowOff: 'text-foreground hover:bg-slate-50',
+  row: 'flex w-full items-center border-b border-border text-left text-xs last:border-b-0',
+  rowOn: 'bg-primary/10 text-primary',
+  rowOff: 'text-foreground hover:bg-muted/50',
   cell: 'px-2 py-1.5',
-  empty: 'py-8 text-center text-xs text-slate-400',
+  empty: 'py-8 text-center text-xs text-muted-foreground',
 }
 
 type Props = {
@@ -317,6 +330,9 @@ type Props = {
   onOpenHistoryWork?: (consCode: string) => void
   /** 외부에서 관련탭 강제(조회 후 공사위치 등) */
   tabLand?: { tab: RelatedTab; token: number } | null
+  /** 첨부파일 탭 건수·본문 (2번째 패널 하단 탭) */
+  attachCount?: number
+  attachPanel?: ReactNode
 }
 
 export function WtlConsRelatedTabs({
@@ -334,6 +350,8 @@ export function WtlConsRelatedTabs({
   zoneLoading = false,
   onOpenHistoryWork,
   tabLand = null,
+  attachCount = 0,
+  attachPanel = null,
 }: Props) {
   void _activeZone // 선택=줌·강조만. 탭 조회 범위에는 쓰지 않음
   const tone = TONE_V0
@@ -744,6 +762,7 @@ export function WtlConsRelatedTabs({
     building: visibleBuildings.length,
     customer: visibleCustomers.length,
     cons: visibleConsRows.length,
+    attach: attachCount,
   }
 
   const parcelItems = useMemo<LayerRowParcelItem[]>(
@@ -929,7 +948,13 @@ export function WtlConsRelatedTabs({
           화면에 보이는 시설만 표시합니다
         </label>
       ) : null}
-      <div className={cn(tone.body, tab === 'parcel' && 'flex flex-col overflow-hidden')}>
+      <div
+        className={cn(
+          tone.body,
+          tab === 'parcel' && 'flex flex-col overflow-hidden',
+          tab === 'attach' && 'hidden'
+        )}
+      >
         {tab === 'zone' ? (
           <ZoneTable
             tone={tone}
@@ -956,10 +981,20 @@ export function WtlConsRelatedTabs({
           />
         ) : tab === 'customer' ? (
           <CustomerTable tone={tone} rows={visibleCustomers} pickedId={pickedId} onToggle={toggleRow} />
-        ) : (
+        ) : tab === 'attach' ? null : (
           <ConsTable tone={tone} rows={visibleConsRows} pickedId={pickedId} onToggle={toggleRow} />
         )}
       </div>
+      {/* 첨부 패널 — 탭 선택 시에만 마운트. 배지 건수는 부모 summary 조회 */}
+      {attachPanel && tab === 'attach' ? (
+        <div className={cn(tone.body, 'flex flex-col overflow-hidden p-2')}>
+          {isValidElement(attachPanel)
+            ? cloneElement(attachPanel as ReactElement<{ active?: boolean }>, {
+                active: true,
+              })
+            : attachPanel}
+        </div>
+      ) : null}
       {kind === 'wtl' || kind === 'swl' ? (
         <WtlConsHistoryFocusFloating
           kind={kind}
@@ -1054,7 +1089,7 @@ function ZoneTable({
                 <span className={cn('min-w-0 flex-[1.1] truncate', tone.cell)} title={z.location}>
                   {z.location}
                 </span>
-                <span className={cn('min-w-0 flex-1 truncate text-slate-600', tone.cell)} title={z.note}>
+                <span className={cn('min-w-0 flex-1 truncate text-muted-foreground', tone.cell)} title={z.note}>
                   {z.note}
                 </span>
               </button>
@@ -1105,13 +1140,13 @@ function FacilityTable({
                 }
               >
                 <span
-                  className={cn('w-[5.5rem] shrink-0 truncate text-slate-600', tone.cell)}
+                  className={cn('w-[5.5rem] shrink-0 truncate text-muted-foreground', tone.cell)}
                   title={facilityKindLabel(r.layerKey)}
                 >
                   {facilityKindLabel(r.layerKey)}
                 </span>
                 <span
-                  className={cn('w-[4.25rem] shrink-0 truncate text-slate-500', tone.cell)}
+                  className={cn('w-[4.25rem] shrink-0 truncate text-muted-foreground', tone.cell)}
                   title={attrLabel}
                 >
                   {attrLabel}
@@ -1119,7 +1154,7 @@ function FacilityTable({
                 <span className={cn('min-w-0 flex-1 truncate', tone.cell)} title={attrValue}>
                   {attrValue}
                 </span>
-                <span className={cn('w-14 shrink-0 truncate text-slate-600', tone.cell)}>{r.year}</span>
+                <span className={cn('w-14 shrink-0 truncate text-muted-foreground', tone.cell)}>{r.year}</span>
               </button>
             </li>
           )
@@ -1161,10 +1196,10 @@ function BuildingTable({
               <span className={cn('w-20 shrink-0 truncate', tone.cell)} title={r.bldNm}>
                 {r.bldNm || '—'}
               </span>
-              <span className={cn('w-10 shrink-0 truncate text-slate-600', tone.cell)} title={r.jimok || '—'}>
+              <span className={cn('w-10 shrink-0 truncate text-muted-foreground', tone.cell)} title={r.jimok || '—'}>
                 {r.jimok || '—'}
               </span>
-              <span className={cn('min-w-0 flex-1 truncate text-slate-600', tone.cell)} title={r.addr || r.platLoc || r.jibun}>
+              <span className={cn('min-w-0 flex-1 truncate text-muted-foreground', tone.cell)} title={r.addr || r.platLoc || r.jibun}>
                 {r.addr || r.platLoc || r.jibun || '—'}
               </span>
             </button>
@@ -1207,10 +1242,10 @@ function CustomerTable({
               <span className={cn('min-w-0 flex-[0.9] truncate', tone.cell)} title={r.name}>
                 {r.name}
               </span>
-              <span className={cn('min-w-0 flex-1 truncate text-slate-600', tone.cell)} title={r.address}>
+              <span className={cn('min-w-0 flex-1 truncate text-muted-foreground', tone.cell)} title={r.address}>
                 {r.address || '—'}
               </span>
-              <span className={cn('w-[4.5rem] shrink-0 truncate text-slate-600', tone.cell)}>{r.meterNo || '—'}</span>
+              <span className={cn('w-[4.5rem] shrink-0 truncate text-muted-foreground', tone.cell)}>{r.meterNo || '—'}</span>
             </button>
           </li>
         ))}
@@ -1262,8 +1297,8 @@ function ConsTable({
               <span className={cn('min-w-0 flex-1 truncate', tone.cell)} title={r.name}>
                 {r.name}
               </span>
-              <span className={cn('w-[4.5rem] shrink-0 truncate text-slate-600', tone.cell)}>{r.doneDate}</span>
-              <span className={cn('w-[5.5rem] shrink-0 truncate text-right text-slate-600', tone.cell)}>{r.amount}</span>
+              <span className={cn('w-[4.5rem] shrink-0 truncate text-muted-foreground', tone.cell)}>{r.doneDate}</span>
+              <span className={cn('w-[5.5rem] shrink-0 truncate text-right text-muted-foreground', tone.cell)}>{r.amount}</span>
             </button>
           </li>
         ))}

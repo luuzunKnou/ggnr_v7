@@ -15,6 +15,7 @@ const SECTIONS = [
   { id: 'nodejs', label: 'Node.js 및 npm 설치' },
   { id: 'install_postgresql', label: 'PostgreSQL 설치' },
   { id: 'install_db_pg18', label: '- PostgreSQL 18 버전 설치' },
+  { id: 'install_db_pg_hba', label: '- pg_hba.conf 파일 수정' },
   { id: 'install_db', label: 'DB 생성' },
   { id: 'install_db_run_pgadmin', label: '- pgAdmin 실행' },
   { id: 'install_db_create_user', label: '- User 생성' },
@@ -251,14 +252,26 @@ npm -v`}</CodeBlock>
                       alt="PostGIS Bundle에서 Enable ALL GDAL Drivers 체크"
                     />
                   </li>
+                </ul>
+              </li>
+              <li className="space-y-3">
+                <h2 id="install_db_pg_hba" className={SUB_HEADING}>
+                  <InlineCode>pg_hba.conf</InlineCode> 파일 수정
+                </h2>
+                <p>
+                  위치: <InlineCode>postgresql/18/data/pg_hba.conf</InlineCode>
+                </p>
+                <ul className={STEP_LIST}>
                   <li>
-                    <p>
-                      <InlineCode>pg_hba.conf</InlineCode> 파일 수정
-                    </p>
-                    <p>
-                      위치: <InlineCode>postgresql/18/data/pg_hba.conf</InlineCode>
-                    </p>
-                    <p>최하단에 아래 내용 추가하기</p>
+                    <p>시연일 경우 아래 내용 추가</p>
+                    <div className="mt-1">
+                      <CodeBlock>{`host    all             all             192.168.120.0/24        scram-sha-256
+host    all             all             192.168.126.0/24        scram-sha-256
+host    all             all             192.168.127.0/24        scram-sha-256`}</CodeBlock>
+                    </div>
+                  </li>
+                  <li>
+                    <p>해당 서버에 대해서만 적용할 경우</p>
                     <div className="mt-1">
                       <CodeBlock>{`host    all             all             [해당 서버 IP]/32         scram-sha-256`}</CodeBlock>
                     </div>

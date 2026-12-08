@@ -10,11 +10,7 @@ export const LAYER_CLICK_DETAIL_BLOCKED_OPENED = [
   'wtlNetworkMap',
   'wtlFacility',
   'wtlEquipment',
-  // 공간분석은 관로·제수변·계량기 속성조회 허용 (차단하지 않음)
-  // 상·하수 공사대장 opened 키(consLedgerVariant) — 기존 플로팅은 유지, 신규만 막음
-  'constructionLedger',
-  'sewerConstructionLedger',
-  'wtlConstructionLedger',
+  // 공간분석·공사대장은 차단하지 않음 — 전역 레이어 클릭 상세(속성 플로팅) 허용
   'swlNetworkMap',
   'wtlComplaint',
   'wtlMemo',
@@ -97,6 +93,8 @@ export function isLayerClickDetailBlockedByPanelFlags(flags: {
   occupationLedgerPanelOpen?: boolean
   useFeePanelOpen?: boolean
   roadLedgerPanelOpen?: boolean
+  /** 도로 시스템 기본 합쳐보기 — 목록 없이도 identify 가로채기 */
+  roadDefaultViewActive?: boolean
   fmsLinkagePanelOpen?: boolean
 }): boolean {
   return Boolean(
@@ -109,6 +107,7 @@ export function isLayerClickDetailBlockedByPanelFlags(flags: {
       flags.occupationLedgerPanelOpen ||
       flags.useFeePanelOpen ||
       flags.roadLedgerPanelOpen ||
+      flags.roadDefaultViewActive ||
       flags.fmsLinkagePanelOpen
   )
 }

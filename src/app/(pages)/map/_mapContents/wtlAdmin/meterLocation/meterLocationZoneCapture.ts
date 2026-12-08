@@ -1,15 +1,9 @@
 'use client'
 
 import { Map, View } from 'ol'
-import Feature from 'ol/Feature'
-import Point from 'ol/geom/Point'
 import ImageLayer from 'ol/layer/Image'
-import VectorLayer from 'ol/layer/Vector'
 import ImageWMS from 'ol/source/ImageWMS'
-import VectorSource from 'ol/source/Vector'
 import type XYZ from 'ol/source/XYZ'
-import { Circle as CircleStyle, Fill, Stroke, Style, Text } from 'ol/style'
-import type { FeatureLike } from 'ol/Feature'
 import { defaults as defaultControls } from 'ol/control'
 import { fromLonLat } from 'ol/proj'
 import { fromString } from 'ol/transform'
@@ -37,34 +31,40 @@ const MARKER_EDGE_PAD_PX = METER_MARKER_RADIUS_PX + 8
 
 const CAPTURE_BUILDING_LAYERS = [
   { tableName: 'tl_sgco_rnadr_mst', zIndex: 8 },
-  { tableName: 'tl_sgco_rnadr_dong', zIndex: 9 },
 ] as const
 
 export type MeterZoneCapturePoint = {
   label: string
   point4326: [number, number]
   pnu?: string | null
-  /** 보고서 표 번호(1부터) — 지도 벡터 마커에 표시 */
+  /** 보고서 표 번호(1부터) — 줌/겹침 판정용 */
   index: number
+  /** 수용가주소(hom_adr) 라벨 */
+  homAdr?: string | null
+  /** 급수전계량기 번호(met_num) — wtl_meta_ps CQL */
+  metNum?: string | null
 }
 
-function meterIndexStyle(feature: FeatureLike): Style {
-  const idx = String(feature.get('index') ?? '')
-  return new Style({
-    image: new CircleStyle({
-      radius: 12,
-      fill: new Fill({ color: '#2563eb' }),
-      stroke: new Stroke({ color: '#ffffff', width: 2.5 }),
-    }),
-    text: new Text({
-      text: idx,
-      font: 'bold 12px "Malgun Gothic","Apple SD Gothic Neo",sans-serif',
-      fill: new Fill({ color: '#ffffff' }),
-      textAlign: 'center',
-      textBaseline: 'middle',
-    }),
-    zIndex: 30,
-  })
+const META_TABLE = 'wtl_meta_ps'
+/**
+ * 라벨 크기: ENV label_size 미지정 → SLD Categorize(축척) — wtl_pipe_lm_etc와 동일(15/14/0).
+ * 글자색만 유지. ignore_scale은 심볼 표시용.
+ */
+const META_WMS_ENV = [
+  'ignore_scale:1',
+  'wtl_meta_ps_label_property_name:hom_adr',
+  'wtl_meta_ps_label_font_weight:bold',
+  'wtl_meta_ps_label_halo_radius:2',
+  'wtl_meta_ps_label_color:0f172a',
+].join(';')
+
+function buildMetNumCql(metNums: string[]): string | undefined {
+  const unique = [
+    ...new Set(metNums.map((n) => String(n ?? '').trim()).filter(Boolean)),
+  ]
+  if (unique.length === 0) return undefined
+  const list = unique.map((n) => `'${n.replace(/'/g, "''")}'`).join(',')
+  return `met_num IN (${list})`
 }
 
 export type MeterZoneCaptureResult = {
@@ -269,15 +269,6 @@ function normalizeExtent(
   return [xmin, ymin, xmax, ymax]
 }
 
-function buildJijukPnuCql(pnus: string[]): string | undefined {
-  const unique = [
-    ...new Set(pnus.map((p) => p.replace(/\D/g, '').slice(0, 19)).filter(Boolean)),
-  ]
-  if (unique.length === 0) return undefined
-  const list = unique.map((p) => `'${p.replace(/'/g, "''")}'`).join(',')
-  return `pnu IN (${list})`
-}
-
 function compositeOffscreenToCanvas(map: MapType, target: HTMLCanvasElement): boolean {
   const size = map.getSize()
   if (!size) return false
@@ -455,25 +446,13 @@ export function createMeterZoneCaptureSession(
   const tileSource = bg.getSource()
 
   const geoServerBase = getGeoServerBase()
-  const jijukSource = new ImageWMS({
-    url: `${geoServerBase}/${WORKSPACE}/wms`,
-    params: {
-      LAYERS: `${WORKSPACE}:jijuk`,
-      STYLES: 'jijuk',
-      TRANSPARENT: true,
-      FORMAT: 'image/png',
-      CQL_FILTER: 'INCLUDE',
-    },
-    serverType: 'geoserver',
-    ratio: 1,
-    imageLoadFunction: geoserverWmsImageLoadFunction,
-    crossOrigin: 'anonymous',
-  })
-  const jijukLayer = new ImageLayer({
-    source: jijukSource,
-    zIndex: 10,
-    visible: false,
-  })
+
+  const METER_BLDG_ENV = [
+    'tl_sgco_rnadr_mst_fill:1347db',
+    'tl_sgco_rnadr_mst_fill_opacity:0.25',
+    'tl_sgco_rnadr_mst_stroke:1347db',
+    'tl_sgco_rnadr_mst_stroke_width:1',
+  ].join(';')
 
   const buildingEntries = CAPTURE_BUILDING_LAYERS.map(({ tableName, zIndex }) => {
     const source = new ImageWMS({
@@ -483,6 +462,7 @@ export function createMeterZoneCaptureSession(
         STYLES: tableName,
         TRANSPARENT: true,
         FORMAT: 'image/png',
+        ...(tableName === 'tl_sgco_rnadr_mst' ? { ENV: METER_BLDG_ENV } : {}),
       },
       serverType: 'geoserver',
       ratio: 1,
@@ -497,13 +477,25 @@ export function createMeterZoneCaptureSession(
     return { source, layer }
   })
 
-  // 보고서 캡처: 계량기 WMS 미사용 — 번호 벡터만 표시
-  const indexSource = new VectorSource()
-  const indexLayer = new VectorLayer({
-    source: indexSource,
-    style: meterIndexStyle,
+  const metaSource = new ImageWMS({
+    url: `${geoServerBase}/${WORKSPACE}/wms`,
+    params: {
+      LAYERS: `${WORKSPACE}:${META_TABLE}`,
+      STYLES: META_TABLE,
+      TRANSPARENT: true,
+      FORMAT: 'image/png',
+      ENV: META_WMS_ENV,
+      CQL_FILTER: '1=0',
+    },
+    serverType: 'geoserver',
+    ratio: 1,
+    imageLoadFunction: geoserverWmsImageLoadFunction,
+    crossOrigin: 'anonymous',
+  })
+  const metaLayer = new ImageLayer({
+    source: metaSource,
     zIndex: 40,
-    visible: true,
+    visible: false,
   })
 
   // git 기존: 확대 스냅(constrainResolution)
@@ -516,7 +508,7 @@ export function createMeterZoneCaptureSession(
 
   const map = new Map({
     target: host,
-    layers: [bg, ...buildingEntries.map((e) => e.layer), jijukLayer, indexLayer],
+    layers: [bg, ...buildingEntries.map((e) => e.layer), metaLayer],
     view,
     controls: defaultControls({ attribution: false, zoom: false }),
     interactions: [],
@@ -532,12 +524,10 @@ export function createMeterZoneCaptureSession(
     const wmsCap = captureCount === 0 ? 6000 : 4500
     const tileWait = tileSource ? watchTiles(tileSource, tileCap) : null
     const wmsWaits = [
-      ...(jijukLayer.getVisible()
-        ? [watchImageWms(jijukSource, wmsCap)]
-        : []),
       ...buildingEntries
         .filter((e) => e.layer.getVisible())
         .map((e) => watchImageWms(e.source, wmsCap)),
+      ...(metaLayer.getVisible() ? [watchImageWms(metaSource, wmsCap)] : []),
     ]
     map.renderSync()
     tileWait?.arm()
@@ -568,40 +558,26 @@ export function createMeterZoneCaptureSession(
         map.updateSize()
         applyViewToExtent(view, extent3857)
 
-        const pnus = points
-          .map((p) => String(p.pnu ?? '').replace(/\D/g, '').slice(0, 19))
-          .filter(Boolean)
-        const jijukCql = buildJijukPnuCql(pnus)
-
-        if (jijukCql) {
-          jijukLayer.setVisible(true)
-          jijukSource.updateParams({
-            LAYERS: `${WORKSPACE}:jijuk`,
-            STYLES: 'jijuk',
-            CQL_FILTER: jijukCql,
-            _: String(Date.now()),
-          })
-        } else {
-          jijukLayer.setVisible(false)
-          jijukSource.updateParams({ CQL_FILTER: undefined })
-        }
-
         for (const { source, layer } of buildingEntries) {
           layer.setVisible(true)
           source.updateParams({ _: String(Date.now()) })
         }
 
-        // 계량기 WMS 대신 표 번호 벡터 마커만
-        indexSource.clear()
-        for (const p of points) {
-          const lon = Number(p.point4326[0])
-          const lat = Number(p.point4326[1])
-          if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue
-          const feature = new Feature({
-            geometry: new Point(fromLonLat([lon, lat])),
-            index: p.index,
+        const metCql = buildMetNumCql(
+          points.map((p) => String(p.metNum ?? p.label ?? '').trim()).filter(Boolean)
+        )
+        if (metCql) {
+          metaLayer.setVisible(true)
+          metaSource.updateParams({
+            LAYERS: `${WORKSPACE}:${META_TABLE}`,
+            STYLES: META_TABLE,
+            ENV: META_WMS_ENV,
+            CQL_FILTER: metCql,
+            _: String(Date.now()),
           })
-          indexSource.addFeature(feature)
+        } else {
+          metaLayer.setVisible(false)
+          metaSource.updateParams({ CQL_FILTER: '1=0' })
         }
 
         // 타일·WMS 로드 완료 후 캡처 (미로드 격자·빈 지도 방지)
@@ -663,7 +639,6 @@ export function createMeterZoneCaptureSession(
     dispose() {
       if (disposed) return
       disposed = true
-      indexSource.clear()
       map.setTarget(undefined)
       host.remove()
     },
