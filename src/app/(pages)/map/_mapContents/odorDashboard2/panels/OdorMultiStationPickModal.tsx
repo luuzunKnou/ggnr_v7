@@ -7,6 +7,9 @@ import { cn } from '@/lib/utils'
 import { MAP_UI_Z_CLASS } from '@/lib/mapUiZIndex'
 import type { OdorStationRow } from '../odorDashboard2StationRows'
 
+/** 추이비교 다중 선택 최대 지점 수 (현재 지점 포함) */
+export const ODOR_COMPARE_MAX_STATIONS = 12
+
 type Props = {
   open: boolean
   stations: OdorStationRow[]
@@ -32,8 +35,10 @@ export function OdorMultiStationPickModal({
   onClose,
 }: Props) {
   const single = mode === 'single'
-  const modalTitle = single ? '비교 지점 선택' : '다중 측정 지점 선택'
+  const modalTitle = '비교 지점 선택'
   const [draft, setDraft] = useState<Set<string>>(() => new Set(selectedIds))
+  /** 다중 선택이 최대치(현재 지점 포함 12개)에 도달 — 미선택 지점은 비활성 */
+  const multiFull = !single && draft.size >= ODOR_COMPARE_MAX_STATIONS
   const [keyword, setKeyword] = useState('')
   const [openAgencies, setOpenAgencies] = useState<Record<string, boolean>>({})
 
@@ -47,7 +52,8 @@ export function OdorMultiStationPickModal({
       const other = sel.find((id) => id !== cur)
       setDraft(new Set(other ? [cur, other] : [cur]))
     } else {
-      setDraft(new Set(sel.includes(cur) ? sel : [...sel, cur]))
+      const others = sel.filter((id) => id !== cur)
+      setDraft(new Set([cur, ...others].slice(0, ODOR_COMPARE_MAX_STATIONS)))
     }
     setKeyword('')
   }, [open])
@@ -97,6 +103,7 @@ export function OdorMultiStationPickModal({
       }
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
+      else if (next.size >= ODOR_COMPARE_MAX_STATIONS) return prev
       else next.add(id)
       next.add(currentStationId)
       return next
@@ -201,7 +208,7 @@ export function OdorMultiStationPickModal({
                                 }
                                 className="mt-0.5 cursor-pointer"
                                 checked={checked}
-                                disabled={isCurrent}
+                                disabled={isCurrent || (multiFull && !checked)}
                                 onChange={() => {}}
                                 onClick={() => toggle(s.id)}
                               />
@@ -231,6 +238,18 @@ export function OdorMultiStationPickModal({
         </div>
 
         <div className="flex shrink-0 items-center justify-end gap-1.5 border-t border-border px-3 py-2">
+          {!single ? (
+            <span
+              className={cn(
+                'mr-auto text-[12px] tabular-nums',
+                multiFull ? 'text-amber-500' : 'text-muted-foreground'
+              )}
+              title={`현재 지점 포함 최대 ${ODOR_COMPARE_MAX_STATIONS}개`}
+            >
+              {draft.size} / {ODOR_COMPARE_MAX_STATIONS}개 선택
+              {multiFull ? ' · 최대' : ''}
+            </span>
+          ) : null}
           <button
             type="button"
             title="취소"

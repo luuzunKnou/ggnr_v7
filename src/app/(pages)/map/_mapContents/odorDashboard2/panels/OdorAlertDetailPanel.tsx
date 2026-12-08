@@ -130,7 +130,7 @@ type Props = {
   layout?: 'grid' | 'flex'
   /** 추이비교 다중 지점 선택용 목록 */
   stations?: OdorStationRow[]
-  /** 추이비교 지점 선택 — single(기본): 현재 지점 외 1개 · multi: 다중(보고서 조회) */
+  /** 추이비교 지점 선택 — multi(기본): 현재 지점 포함 최대 12개 · single: 다른 1개만 */
   comparePickMode?: 'single' | 'multi'
   /** 통신 계통도(시스템상태) 화면으로 이동 — 메뉴 연동 후 연결 */
   onOpenCommDiagram?: () => void
@@ -327,7 +327,7 @@ export function OdorAlertDetailPanel({
   alert,
   layout = 'grid',
   stations = [],
-  comparePickMode = 'single',
+  comparePickMode = 'multi',
   onOpenCommDiagram,
 }: Props) {
   const isFlex = layout === 'flex'
@@ -531,11 +531,11 @@ export function OdorAlertDetailPanel({
       <div className="flex shrink-0">
         <button
           type="button"
-          title={comparePickMode === 'single' ? '비교 지점 선택' : '다중 측정 지점 선택'}
+          title="비교 지점 선택"
           onClick={() => setPickOpen(true)}
           className="inline-flex h-7 cursor-pointer items-center rounded border border-border bg-background px-1.5 text-[12px] font-normal text-muted-foreground hover:bg-muted/50 hover:text-foreground"
         >
-          {comparePickMode === 'single' ? '비교 지점 선택' : '다중 측정 지점 선택'}
+          비교 지점 선택
         </button>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-1">

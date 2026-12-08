@@ -52,6 +52,11 @@ const SERIES_COLORS = [
   'rgb(20, 184, 166)',
   'rgb(244, 63, 94)',
   'rgb(99, 102, 241)',
+  /* 추이비교 최대 12개 지점 — 색 중복 없이 */
+  'rgb(132, 204, 22)',
+  'rgb(217, 70, 239)',
+  'rgb(100, 116, 139)',
+  'rgb(180, 83, 9)',
 ]
 
 function hashSeed(id: string): number {
