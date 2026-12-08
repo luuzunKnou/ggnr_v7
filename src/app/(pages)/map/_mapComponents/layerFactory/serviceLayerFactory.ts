@@ -11,6 +11,7 @@ import {
 import { getGeoServerBase } from '@/lib/geoserverUrl';
 import { mergeIgnoreScaleEnv } from './iconScaleWmsEnv';
 import { withBasePath } from '@/lib/basePath';
+import { resolveMapServiceWmsLayerNames } from '@/lib/mapServiceWmsAlias';
 import { isOrthoDataQueryLayerId } from '../../_mapContents/aerialView/orthoDataQueryLayerId';
 
 const WORKSPACE = 'ggnr';
@@ -22,7 +23,12 @@ const WMS_VIEWPORT_IMAGE_RATIO = 1.5;
  * 범례 이미지 — 테이블이 없어도 500이 나지 않도록 앱 프록시를 탄다.
  * primary=1 이면 라벨·화살표가 있어도 대표 선·면·점만 받는다.
  */
-export function getLegendGraphicUrl(layerName: string, styleName?: string): string {
+export function getLegendGraphicUrl(
+  layerName: string,
+  styleName?: string,
+  /** 지정 시 캐시 구분용 v 파라미터 추가 (개인 스타일 변경 직후 갱신) */
+  version?: number | string
+): string {
   const layer = String(layerName ?? '').trim();
   if (!layer) return '';
   const params = new URLSearchParams({
@@ -33,6 +39,7 @@ export function getLegendGraphicUrl(layerName: string, styleName?: string): stri
   });
   const style = String(styleName ?? '').trim();
   if (style) params.set('style', style);
+  if (version != null && version !== '') params.set('v', String(version));
   return withBasePath(`/api/geoserver/legend?${params.toString()}`);
 }
 
@@ -383,8 +390,8 @@ export function useServiceLayerSync(
       return;
     }
 
-    const rawNames = Array.from(visibleLayerNames).filter(
-      (n) => !isOrthoDataQueryLayerId(n)
+    const rawNames = resolveMapServiceWmsLayerNames(
+      Array.from(visibleLayerNames).filter((n) => !isOrthoDataQueryLayerId(n))
     );
     // 기하 타입 없어도 강제 하단(시설물·보조 레이어) 정렬은 항상 적용
     const names = sortLayerNamesForWmsStack(

@@ -911,199 +911,211 @@ export function VersionManagerContent() {
 
   return (
     <div className="flex h-full min-h-0 flex-col p-2">
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden rounded border p-3">
-        {/* select·옵션·버튼은 고정 / 단계 목록만 ProgressStagesList 내부 스크롤 */}
-        <div className="shrink-0 space-y-2">
-          <div className="text-sm font-medium">최신 소스 적용</div>
-          <p className="text-xs text-muted-foreground">
-            브라우저가 GNMS에서 소스 ZIP을 받아 이 서버에 반영합니다. 버전을 고른 뒤 서버 상태를 선택하세요.
-          </p>
-          <div className="space-y-2">
-            <div className={sectionClass}>
-              <div className="flex flex-wrap items-baseline gap-2">
-                <div className="text-xs text-muted-foreground">적용 버전</div>
-                <div className="text-xs text-foreground">
-                  현재: {appliedDisplay}
+      <div className="grid min-h-0 flex-1 grid-cols-[2fr_3fr] grid-rows-2 gap-2 overflow-hidden rounded border p-3">
+        {/* 조건 | 실시간 로그 */}
+        <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded border">
+          <div className="shrink-0 border-b px-3 py-1.5 text-xs font-medium text-muted-foreground">
+            조건
+          </div>
+          <div className="min-h-0 flex-1 space-y-2 overflow-auto p-3">
+            <div className="text-sm font-medium">최신 소스 적용</div>
+            <p className="text-xs text-muted-foreground">
+              브라우저가 GNMS에서 소스 ZIP을 받아 이 서버에 반영합니다. 버전을 고른 뒤 서버 상태를
+              선택하세요.
+            </p>
+            <div className="space-y-2">
+              <div className={sectionClass}>
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <div className="text-xs text-muted-foreground">적용 버전</div>
+                  <div className="text-xs text-foreground">현재: {appliedDisplay}</div>
+                </div>
+                <select
+                  className="h-8 w-full rounded border border-input bg-background px-2 text-xs text-foreground disabled:opacity-60"
+                  value={selectedFolder}
+                  disabled={busy || listLoading || versionEntries.length === 0}
+                  onChange={(e) => setSelectedFolder(e.target.value)}
+                >
+                  {listLoading && <option value="">목록 불러오는 중...</option>}
+                  {!listLoading && versionEntries.length === 0 && (
+                    <option value="">버전 없음</option>
+                  )}
+                  {versionEntries.map((entry) => (
+                    <option key={entry.folder} value={entry.folder}>
+                      {versionOptionLabel(entry, appliedVersion)}
+                    </option>
+                  ))}
+                </select>
+                {listError && <p className="text-xs text-red-600">{listError}</p>}
+              </div>
+              <div className={sectionClass}>
+                <div className="text-xs text-muted-foreground">서버 상태</div>
+                <ProfileRadios />
+              </div>
+              <div className={sectionClass}>
+                <div className="text-xs text-muted-foreground">적용 방식</div>
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <label className="flex cursor-pointer items-center gap-1" title="덮어쓰기">
+                    <input
+                      type="radio"
+                      name="applyLayout"
+                      className="cursor-pointer"
+                      checked={applyLayout === 'overwrite'}
+                      disabled={busy}
+                      onChange={() => setApplyLayout('overwrite')}
+                    />
+                    덮어쓰기
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-1" title="새 폴더 생성">
+                    <input
+                      type="radio"
+                      name="applyLayout"
+                      className="cursor-pointer"
+                      checked={applyLayout === 'sibling'}
+                      disabled={busy}
+                      onChange={() => setApplyLayout('sibling')}
+                    />
+                    새 폴더 생성
+                  </label>
+                </div>
+                {sibling ? (
+                  <p className="text-xs text-muted-foreground">
+                    상위 폴더에 버전 폴더를 만든 뒤, 그 폴더에서 현재 프로젝트·구분으로 빌드하고
+                    서비스를 다시 등록합니다.
+                  </p>
+                ) : null}
+              </div>
+              <div className={sectionClass}>
+                <div className="text-xs text-muted-foreground">재시작 방식</div>
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <label className="flex items-center gap-1">
+                    <input
+                      type="radio"
+                      name="restartMode"
+                      checked={restartMode === 'exit'}
+                      disabled={busy || sibling}
+                      onChange={() => setRestartMode('exit')}
+                    />
+                    서비스 재실행(프로세스 종료)
+                  </label>
+                  <label className="flex items-center gap-1">
+                    <input
+                      type="radio"
+                      name="restartMode"
+                      checked={restartMode === 'launcher'}
+                      disabled={busy || sibling}
+                      onChange={() => setRestartMode('launcher')}
+                    />
+                    Node 런처(Node 내 앱 재실행)
+                  </label>
+                  <label className="flex items-center gap-1">
+                    <input
+                      type="radio"
+                      name="restartMode"
+                      checked={restartMode === 'none'}
+                      disabled={busy || sibling}
+                      onChange={() => setRestartMode('none')}
+                    />
+                    재시작 안 함
+                  </label>
                 </div>
               </div>
-              <select
-                className="h-8 w-full max-w-xl rounded border border-input bg-background px-2 text-xs text-foreground disabled:opacity-60"
-                value={selectedFolder}
-                disabled={busy || listLoading || versionEntries.length === 0}
-                onChange={(e) => setSelectedFolder(e.target.value)}
-              >
-                {listLoading && <option value="">목록 불러오는 중...</option>}
-                {!listLoading && versionEntries.length === 0 && (
-                  <option value="">버전 없음</option>
-                )}
-                {versionEntries.map((entry) => (
-                  <option key={entry.folder} value={entry.folder}>
-                    {versionOptionLabel(entry, appliedVersion)}
-                  </option>
-                ))}
-              </select>
-              {listError && <p className="text-xs text-red-600">{listError}</p>}
-            </div>
-            <div className={sectionClass}>
-              <div className="text-xs text-muted-foreground">서버 상태</div>
-              <ProfileRadios />
-            </div>
-            <div className={sectionClass}>
-              <div className="text-xs text-muted-foreground">적용 방식</div>
-              <div className="flex flex-wrap items-center gap-3 text-xs">
-                <label className="flex cursor-pointer items-center gap-1" title="덮어쓰기">
+              <div className={sectionClass}>
+                <div className="text-xs text-muted-foreground">스키마 안내</div>
+                <label
+                  className="flex cursor-pointer items-center gap-1.5 text-xs"
+                  title="자동 진행"
+                >
                   <input
-                    type="radio"
-                    name="applyLayout"
+                    type="checkbox"
                     className="cursor-pointer"
-                    checked={applyLayout === 'overwrite'}
-                    disabled={busy}
-                    onChange={() => setApplyLayout('overwrite')}
-                  />
-                  덮어쓰기
-                </label>
-                <label className="flex cursor-pointer items-center gap-1" title="새 폴더 생성">
-                  <input
-                    type="radio"
-                    name="applyLayout"
-                    className="cursor-pointer"
-                    checked={applyLayout === 'sibling'}
-                    disabled={busy}
-                    onChange={() => setApplyLayout('sibling')}
-                  />
-                  새 폴더 생성
-                </label>
-              </div>
-              {sibling ? (
-                <p className="text-xs text-muted-foreground">
-                  상위 폴더에 버전 폴더를 만든 뒤, 그 폴더에서 현재 프로젝트·구분으로 빌드하고 서비스를 다시 등록합니다.
-                </p>
-              ) : null}
-            </div>
-            <div className={sectionClass}>
-              <div className="text-xs text-muted-foreground">재시작 방식</div>
-              <div className="flex flex-wrap items-center gap-3 text-xs">
-                <label className="flex items-center gap-1">
-                  <input
-                    type="radio"
-                    name="restartMode"
-                    checked={restartMode === 'exit'}
+                    checked={schemaSyncAutoContinue}
                     disabled={busy || sibling}
-                    onChange={() => setRestartMode('exit')}
+                    onChange={(e) => setSchemaSyncAutoContinuePersist(e.target.checked)}
                   />
-                  서비스 재실행(프로세스 종료)
-                </label>
-                <label className="flex items-center gap-1">
-                  <input
-                    type="radio"
-                    name="restartMode"
-                    checked={restartMode === 'launcher'}
-                    disabled={busy || sibling}
-                    onChange={() => setRestartMode('launcher')}
-                  />
-                  Node 런처(Node 내 앱 재실행)
-                </label>
-                <label className="flex items-center gap-1">
-                  <input
-                    type="radio"
-                    name="restartMode"
-                    checked={restartMode === 'none'}
-                    disabled={busy || sibling}
-                    onChange={() => setRestartMode('none')}
-                  />
-                  재시작 안 함
+                  자동 진행 (Drizzle 스키마 안내 모달 없이)
                 </label>
               </div>
             </div>
-            <div className={sectionClass}>
-              <div className="text-xs text-muted-foreground">스키마 안내</div>
-              <label
-                className="flex cursor-pointer items-center gap-1.5 text-xs"
-                title="자동 진행"
-              >
-                <input
-                  type="checkbox"
-                  className="cursor-pointer"
-                  checked={schemaSyncAutoContinue}
-                  disabled={busy || sibling}
-                  onChange={(e) => setSchemaSyncAutoContinuePersist(e.target.checked)}
-                />
-                자동 진행 (Drizzle 스키마 안내 모달 없이)
-              </label>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <Button
-              type="button"
-              disabled={busy || !canApply}
-              onClick={() => void runUpdate()}
-              className="gap-1"
-            >
-              {busy ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <RefreshCw className="h-4 w-4" />
-              )}
-              최신 소스 전체 적용
-            </Button>
-            <Button type="button" variant="outline" disabled title="준비 중">
-              최신소스 일부 적용(준비중)
-            </Button>
-            <span
-              className="inline-flex"
-              title={!busy ? '적용이 진행 중이 아닙니다.' : undefined}
-            >
+            <div className="flex flex-wrap items-center gap-2 pt-1">
               <Button
                 type="button"
-                variant="outline"
-                disabled={!busy}
-                title={busy ? '취소' : undefined}
-                onClick={() => abortRef.current?.abort()}
-                className={!busy ? undefined : 'cursor-pointer'}
+                disabled={busy || !canApply}
+                onClick={() => void runUpdate()}
+                className="gap-1"
               >
-                취소
+                {busy ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-4 w-4" />
+                )}
+                최신 소스 전체 적용
               </Button>
-            </span>
-          </div>
-          <ProgressBar />
-          <p className="text-xs text-muted-foreground">{progress.message}</p>
-          {progress.error && (
-            <p className="whitespace-pre-wrap break-words text-xs text-red-600">{progress.error}</p>
-          )}
-        </div>
-        <ProgressStagesList
-          stages={stages}
-          className="shrink-0 rounded border px-3 py-2 text-xs"
-        />
-        <div className="flex min-h-0 flex-1 gap-2 overflow-hidden">
-          <div className="flex min-h-0 min-w-0 flex-[1] flex-col overflow-hidden">
-            <LiveLogsPanel logs={progress.logs} />
-          </div>
-          <div className="flex min-h-0 min-w-0 flex-[2] flex-col overflow-hidden rounded border bg-muted/10">
-            <div className="shrink-0 border-b px-3 py-1.5 text-xs font-medium text-muted-foreground">
-              적용 결과
+              <Button type="button" variant="outline" disabled title="준비 중">
+                최신소스 일부 적용(준비중)
+              </Button>
+              <span
+                className="inline-flex"
+                title={!busy ? '적용이 진행 중이 아닙니다.' : undefined}
+              >
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!busy}
+                  title={busy ? '취소' : undefined}
+                  onClick={() => abortRef.current?.abort()}
+                  className={!busy ? undefined : 'cursor-pointer'}
+                >
+                  취소
+                </Button>
+              </span>
             </div>
-            <div className="min-h-0 flex-1 overflow-auto p-3 text-xs">
-              {relayResult ? (
-                <div className="space-y-1">
-                  {relayResult.installDir ? <div>설치 폴더: {relayResult.installDir}</div> : null}
-                  <div>적용: {relayResult.appliedFiles}건</div>
-                  <div>제외: {relayResult.skippedFiles}건</div>
-                  <div>
-                    GeoServer 중지:{' '}
-                    {relayResult.geoserver?.stopMessage ?? relayResult.geoserver?.message ?? '-'}
-                  </div>
-                  {relayResult.geoserver?.startMessage ? (
-                    <div>GeoServer 기동: {relayResult.geoserver.startMessage}</div>
-                  ) : null}
-                  <div>재시작: {relayResult.restart?.message}</div>
+            <ProgressBar />
+            <p className="text-xs text-muted-foreground">{progress.message}</p>
+            {progress.error && (
+              <p className="whitespace-pre-wrap break-words text-xs text-red-600">{progress.error}</p>
+            )}
+          </div>
+        </section>
+
+        <section className="flex min-h-0 min-w-0 flex-col overflow-hidden">
+          <LiveLogsPanel logs={progress.logs} />
+        </section>
+
+        {/* 단계 | 적용결과 */}
+        <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded border">
+          <div className="shrink-0 border-b px-3 py-1.5 text-xs font-medium text-muted-foreground">
+            단계
+          </div>
+          <ProgressStagesList
+            stages={stages}
+            className="min-h-0 flex-1 overflow-y-auto px-3 py-2 text-xs"
+          />
+        </section>
+
+        <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded border bg-muted/10">
+          <div className="shrink-0 border-b px-3 py-1.5 text-xs font-medium text-muted-foreground">
+            적용 결과
+          </div>
+          <div className="min-h-0 flex-1 overflow-auto p-3 text-xs">
+            {relayResult ? (
+              <div className="space-y-1">
+                {relayResult.installDir ? <div>설치 폴더: {relayResult.installDir}</div> : null}
+                <div>적용: {relayResult.appliedFiles}건</div>
+                <div>제외: {relayResult.skippedFiles}건</div>
+                <div>
+                  GeoServer 중지:{' '}
+                  {relayResult.geoserver?.stopMessage ?? relayResult.geoserver?.message ?? '-'}
                 </div>
-              ) : (
-                <div className="text-muted-foreground">적용 결과가 없습니다.</div>
-              )}
-            </div>
+                {relayResult.geoserver?.startMessage ? (
+                  <div>GeoServer 기동: {relayResult.geoserver.startMessage}</div>
+                ) : null}
+                <div>재시작: {relayResult.restart?.message}</div>
+              </div>
+            ) : (
+              <div className="text-muted-foreground">적용 결과가 없습니다.</div>
+            )}
           </div>
-        </div>
+        </section>
       </div>
       <SchemaSyncPreviewModal
         open={schemaModalOpen}

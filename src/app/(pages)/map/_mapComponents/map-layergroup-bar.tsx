@@ -33,7 +33,7 @@ import { cn } from '@/lib/utils';
 import { call } from '@/lib/api';
 import { getLayerGroupIconMap, defaultLayerGroupIcon } from '@/config/layerGroupIcon';
 import { isWmsCompanionLayer } from '@/lib/wmsCompanionLayers';
-import { getLegendGraphicUrl } from './layerFactory/serviceLayerFactory';
+import { useUserLegendUrl } from '../_mapContents/layerStyle/useUserLegendUrl';
 import type { LayerFilterRow } from './layerFactory/serviceLayerFactory';
 export type { LayerFilterRow };
 
@@ -54,6 +54,7 @@ const OPENED_LAYER_SETTING = 'layerSetting';
 
 export function MapLayergroupBar() {
   const mapContext = useMapContext();
+  const userLegendUrl = useUserLegendUrl();
   const mapRef = mapContext?.mapInstanceRef ?? null;
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -344,14 +345,14 @@ export function MapLayergroupBar() {
             <div
               ref={dropdownRef}
               className={cn(
-                'fixed z-[9999] w-[220px] transition-opacity duration-300',
+                'fixed z-9999 w-[220px] transition-opacity duration-300',
                 dropdownFadeIn ? 'opacity-100' : 'opacity-0'
               )}
               style={{ left: dropdownLeft, top: dropdownTop }}
             >
               <div className="overflow-hidden rounded-[10px] border border-slate-200 bg-white shadow-lg">
                 {/* Header */}
-                <div className="flex items-center justify-between border-b border-slate-200 bg-primary/[0.03] px-4 py-1.5">
+                <div className="flex items-center justify-between border-b border-slate-200 bg-primary/3 px-4 py-1.5">
                   <div className="flex items-center gap-3.5 h-2">
                   </div>
                 </div>
@@ -373,7 +374,7 @@ export function MapLayergroupBar() {
                             tabIndex={0}
                             className={cn(
                               'group flex items-center gap-1.5 px-4 py-[3px] transition-all duration-150 cursor-pointer',
-                              isChecked ? 'bg-primary/[0.04]' : 'hover:bg-slate-50'
+                              isChecked ? 'bg-primary/4' : 'hover:bg-slate-50'
                             )}
                             onClick={() => {
                               if (visibleLayerNames.has(defineTableName)) return;
@@ -394,7 +395,7 @@ export function MapLayergroupBar() {
                           >
                             <span className="w-5 h-5 shrink-0 rounded-full overflow-hidden [background:transparent]">
                               <img
-                                src={getLegendGraphicUrl(defineTableName)}
+                                src={userLegendUrl(defineTableName)}
                                 alt=""
                                 className="w-full h-full object-contain object-center"
                                 onError={(e) => {

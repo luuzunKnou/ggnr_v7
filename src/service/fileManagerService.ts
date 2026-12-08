@@ -535,6 +535,56 @@ export async function listServiceFileDataFiles(params: {
 }
 
 /**
+ * 첨부 배지·폴더 탭용 — 폴더명 목록 + 폴더별 파일 수·합계.
+ * meta 없이 readdir만 (숨김 패널 N회 조회 대체).
+ */
+export async function summarizeServiceFileDataCounts(params: {
+  layerName: string;
+  keyValue: string;
+  /** 루트 파일 탭 표시명 (기본 «기타») */
+  rootFolderLabel?: string;
+}): Promise<{
+  folders: string[];
+  countsByFolder: Record<string, number>;
+  total: number;
+}> {
+  const rootLabel = String(params.rootFolderLabel ?? '기타').trim() || '기타';
+  const { folders, hasRootFiles } = await listServiceFileDataFolders({
+    layerName: params.layerName,
+    keyValue: params.keyValue,
+  });
+  const tabFolders = [...folders];
+  if (hasRootFiles && !tabFolders.includes(rootLabel)) {
+    tabFolders.push(rootLabel);
+  }
+  tabFolders.sort((a, b) => {
+    if (a === rootLabel) return 1;
+    if (b === rootLabel) return -1;
+    return a.localeCompare(b, 'ko');
+  });
+  const list =
+    tabFolders.length > 0 ? tabFolders : hasRootFiles ? [rootLabel] : [rootLabel];
+  const countsByFolder: Record<string, number> = {};
+  let total = 0;
+  await Promise.all(
+    list.map(async (folder) => {
+      const sub =
+        folder && folder !== rootLabel ? folder : undefined;
+      const files = await listServiceFileDataFiles({
+        layerName: params.layerName,
+        keyValue: params.keyValue,
+        subfolder: sub,
+        includeMeta: false,
+      });
+      const n = files.length;
+      countsByFolder[folder] = n;
+      total += n;
+    })
+  );
+  return { folders: list, countsByFolder, total };
+}
+
+/**
  * file_data/{layer}/{key}/ 하위 폴더명 + 루트에 파일이 있는지.
  * size/mtime 없이 readdir만 사용 (대량 루트 파일에도 빠름).
  */

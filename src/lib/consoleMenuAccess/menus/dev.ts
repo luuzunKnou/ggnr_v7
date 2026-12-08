@@ -10,6 +10,7 @@ export const DEV_CONSOLE_MENUS = [
   { id: 'userManager', label: '사용자관리' },
   { id: 'permissionFeature', label: '권한관리' },
   { id: 'accessRequestQueue', label: '권한 신청 처리' },
+  { id: 'landLinkageQueryLog', label: 'KRAS 개인정보 관리' },
   { id: 'shpFileUploader', label: 'SHP File Uploader' },
   { id: 'exlFileUploader', label: 'Excel File Uploader' },
   { id: 'dataFileUploader', label: '첨부파일 관리' },
@@ -17,6 +18,7 @@ export const DEV_CONSOLE_MENUS = [
   { id: 'versionManager', label: '최신 소스 적용' },
   { id: 'layerManager', label: '레이어 관리' },
   { id: 'dataHistoryManager', label: '데이터 이력관리' },
+  { id: 'dataRequestApprove', label: '데이터 다운로드 요청' },
   { id: 'systemVar', label: '시스템 변수' },
   { id: 'systemControl', label: '시스템 통합제어', suOnly: true },
   { id: 'projectCompose', label: '프로젝트 구성' },
@@ -33,10 +35,9 @@ export const DEV_CONSOLE_MENUS = [
   { id: 'userAccessStats', label: '사용자 접속현황' },
   { id: 'userMgmtHistory', label: '사용자 관리 이력' },
   { id: 'userPermHistory', label: '사용자 권한 관리 이력' },
-  { id: 'threeJs', label: 'ThreeJs' },
-  { id: 'cesium', label: 'Cesium' },
   { id: 'installManual', label: 'V7 설치' },
   { id: 'baseDataManual', label: '기초 데이터' },
+  { id: 'serverRestartManual', label: '서버 재실행' },
 ] as const satisfies readonly ConsoleMenuDef[];
 
 export type DevConsoleMenuId = (typeof DEV_CONSOLE_MENUS)[number]['id'];

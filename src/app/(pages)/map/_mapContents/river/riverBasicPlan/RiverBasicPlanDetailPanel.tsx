@@ -156,6 +156,10 @@ type PlanItem = {
   planName: string;
   planLen: string;
   rivpName: string;
+  /** 자기 rivp_code (기본계획도 필터용) */
+  rivpCode: string;
+  /** 지도 하위 레이어(색인도·종단·횡단·구조물) 필터용 — 합본이면 덮인 계획 코드 포함 */
+  rivpCodes: string[];
   rivpSuffix: string;
 };
 
@@ -833,6 +837,8 @@ export function RiverBasicPlanDetailPanel({
             planName?: string;
             planLen?: string;
             rivpName?: string;
+            rivpCode?: string;
+            rivpCodes?: string[];
             rivpSuffix?: string;
           }) => {
             const rivpName = String(raw.rivpName ?? "").trim();
@@ -845,6 +851,10 @@ export function RiverBasicPlanDetailPanel({
               planName: String(raw.planName ?? "").trim(),
               planLen: String(raw.planLen ?? "").trim(),
               rivpName,
+              rivpCode: String(raw.rivpCode ?? "").trim(),
+              rivpCodes: (Array.isArray(raw.rivpCodes) ? raw.rivpCodes : [])
+                .map((c) => String(c ?? "").trim())
+                .filter(Boolean),
               rivpSuffix,
             };
           },

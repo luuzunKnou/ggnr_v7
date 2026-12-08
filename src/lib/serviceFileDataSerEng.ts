@@ -19,6 +19,10 @@ export const SER_FILE_ENG = {
   /** 하수도 공사대장 — file_data/swl_cons_as/{cons_code}/ */
   sewerConstructionLedger: 'sewerConstructionLedger',
   complaint: 'complaint',
+  /** 하수악취 민원 V2 — file_data/odorComplaintV2/comp/{key}/ */
+  odorComplaintV2: 'odorComplaintV2',
+  /** 하수악취 조치내역 V2 — file_data/odorActionV2/act/{key}/ */
+  odorActionV2: 'odorActionV2',
   memo: 'memo',
   /** GCP 위치 사진 1장 — file_data/gcp/{ogc_fid}/ */
   gcp: 'gcp',
@@ -26,6 +30,8 @@ export const SER_FILE_ENG = {
   notice: 'notice',
   /** 자료실 첨부 — file_data/board/{key}/ */
   board: 'board',
+  /** 시스템 불편신고 — file_data/system_feedback/{key}/ */
+  systemFeedback: 'systemFeedback',
 } as const;
 
 export type SerFileEng = (typeof SER_FILE_ENG)[keyof typeof SER_FILE_ENG];

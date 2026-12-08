@@ -8,6 +8,7 @@
 
 import { call } from '@/lib/api';
 import { searchJusoAddress } from '@/lib/jusoAddrLink';
+import { isUnsafeVworldSearchQuery } from '@/lib/vworldSearchQueryGuard';
 
 const VWORLD_SEARCH_BASE = 'https://api.vworld.kr/req/search';
 const VWORLD_ADDRESS_BASE = 'https://api.vworld.kr/req/address';
@@ -576,6 +577,9 @@ function searchOneJsonp(
   apiKey: string
 ): Promise<JsonpSearchResult> {
   const { maxResults = 5 } = options;
+  if (isUnsafeVworldSearchQuery(trimmed)) {
+    return Promise.resolve({ items: [], scriptFailed: false, statusFailed: true });
+  }
   const params = buildSearchParams(trimmed, options, apiKey);
 
   return new Promise<JsonpSearchResult>((resolve) => {

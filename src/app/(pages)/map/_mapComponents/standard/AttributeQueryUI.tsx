@@ -14,14 +14,14 @@ import {
   Search,
   Database,
   SlidersHorizontal,
-  Palette,
+  Settings,
   X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useMapContext } from '../MapContext';
 import { scheduleAnimateMapToCenter3857 } from '../config/mapAutoNavigation';
 import { canStartMapDrawInteraction } from '../mapDrawInteraction';
-import { getLegendGraphicUrl } from '../layerFactory/serviceLayerFactory';
+import { useUserLegendUrl } from '../../_mapContents/layerStyle/useUserLegendUrl';
 import { transformCoordinate } from '../services/coordinateService';
 import type { IdentifyLayerResult } from '../hooks/useFeatureIdentify';
 import {
@@ -29,6 +29,7 @@ import {
   isOrthoDataQueryLayerId,
 } from '../../_mapContents/aerialView/orthoDataQueryLayerId';
 import { MapHitOverlapSelect } from '../MapHitOverlapSelect';
+import { LayerStylePanel } from '../../_mapContents/layerStyle/LayerStylePanel';
 import { useSearchParams } from 'next/navigation';
 
 /** layer 스키마 테이블 목록 (DB 기준) */
@@ -203,6 +204,8 @@ export function AttributeQueryUI({ activeTableName, onOpenDataPanel, onClearData
   const [expandedGroups, setExpandedGroups] = useState<string[]>([]);
   const [layerTotals, setLayerTotals] = useState<Record<string, number>>({});
   const [failedLegendLayers, setFailedLegendLayers] = useState<Set<string>>(new Set());
+  const [styleOpenFor, setStyleOpenFor] = useState<string | null>(null);
+  const userLegendUrl = useUserLegendUrl();
   /** 도형검색 API(searchDefineLayersByGeometry) 진행 중 — 시설관리 도형검색과 동일 UX */
   const [geometrySearchLoading, setGeometrySearchLoading] = useState(false);
   const onLegendError = useCallback((tableName: string) => {
@@ -305,7 +308,11 @@ export function AttributeQueryUI({ activeTableName, onOpenDataPanel, onClearData
   // 데이터 조회 레이어 목록: DB + defineLayer 메타 → 현재 시스템 layerGroupList ∪ 미소속(공통) 그룹
   useEffect(() => {
     let cancelled = false;
-    const dbPromise = call('', 'POST', { service: 'devTestService', action: 'getLayerTableList', params: {} });
+    const dbPromise = call('', 'POST', {
+      service: 'devTestService',
+      action: 'getLayerTableList',
+      params: { includeAttributeTables: true },
+    });
     /** 레이어 설정 순서·프로젝트 분할 idx — 지하시설물과 동일 소스 */
     const metaPromise = call('', 'POST', {
       service: 'devTestService',
@@ -1546,7 +1553,7 @@ export function AttributeQueryUI({ activeTableName, onOpenDataPanel, onClearData
               </div>
 
               {isGroupOpen && (
-                <div className={cn(hasActiveLayer ? 'bg-primary/[0.03]' : 'bg-muted/30')}>
+                <div className={cn(hasActiveLayer ? 'bg-primary/3' : 'bg-muted/30')}>
                   {filteredLayers.map((layer) => {
                     const isOrtho = isOrthoDataQueryLayerId(layer.tableName);
                     const isActive = activeTableName === layer.tableName;
@@ -1556,8 +1563,8 @@ export function AttributeQueryUI({ activeTableName, onOpenDataPanel, onClearData
                     const totalCount = isOrtho ? null : layerTotals[layer.tableName];
 
                     return (
+                      <React.Fragment key={layer.id}>
                       <div
-                        key={layer.id}
                         role="button"
                         tabIndex={0}
                         onClick={() => handleLayerClick(layer)}
@@ -1579,7 +1586,7 @@ export function AttributeQueryUI({ activeTableName, onOpenDataPanel, onClearData
                           />
                         ) : (
                           <img
-                            src={getLegendGraphicUrl(layer.tableName, layer.tableName)}
+                            src={userLegendUrl(layer.tableName, layer.tableName)}
                             alt=""
                             className="shrink-0 w-5 h-5 object-contain border border-border rounded"
                             onError={() => onLegendError(layer.tableName)}
@@ -1609,10 +1616,16 @@ export function AttributeQueryUI({ activeTableName, onOpenDataPanel, onClearData
                               <button
                                 type="button"
                                 className="p-0.5 rounded text-muted-foreground hover:text-primary hover:bg-muted/60 transition-colors"
-                                title="스타일 설정"
-                                onClick={(e) => e.stopPropagation()}
+                                title="스타일 설정 (개인용)"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setStyleOpenFor((prev) => (prev === layer.tableName ? null : layer.tableName));
+                                }}
                               >
-                                <Palette className="w-3.5 h-3.5" strokeWidth={1.5} />
+                                <Settings
+                                  className={cn('w-3.5 h-3.5', styleOpenFor === layer.tableName && 'text-primary')}
+                                  strokeWidth={1.5}
+                                />
                               </button>
                             </>
                           )}
@@ -1644,6 +1657,13 @@ export function AttributeQueryUI({ activeTableName, onOpenDataPanel, onClearData
                           />
                         </div>
                       </div>
+                      {!isOrtho && styleOpenFor === layer.tableName && (
+                        <LayerStylePanel
+                          defineTableName={layer.tableName}
+                          onClose={() => setStyleOpenFor(null)}
+                        />
+                      )}
+                      </React.Fragment>
                     );
                   })}
                 </div>

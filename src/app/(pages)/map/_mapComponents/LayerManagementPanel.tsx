@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Settings, ChevronDown, ChevronRight, X, Search, SlidersHorizontal, Palette, Trash2, Star } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { getLegendGraphicUrl } from './layerFactory/serviceLayerFactory';
+import { useUserLegendUrl } from '../_mapContents/layerStyle/useUserLegendUrl';
 import type { LayerFilterRow } from './map-layergroup-bar';
 
 type DefineLayerRow = {
@@ -53,6 +53,7 @@ export function LayerManagementPanel({
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [layerFields, setLayerFields] = useState<Record<string, DefineField[]>>({});
+  const userLegendUrl = useUserLegendUrl();
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearchQuery(searchQuery), 300);
@@ -126,11 +127,11 @@ export function LayerManagementPanel({
   return (
     <>
       <div
-        className="fixed inset-0 z-[100] bg-black/50"
+        className="fixed inset-0 z-100 bg-black/50"
         onClick={onClose}
         aria-hidden
       />
-      <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-[101] w-[960px] h-[85vh] flex flex-col bg-muted/40 rounded-[10px] shadow-2xl border border-border overflow-hidden">
+      <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-101 w-[960px] h-[85vh] flex flex-col bg-muted/40 rounded-[10px] shadow-2xl border border-border overflow-hidden">
         {/* Header */}
         <div className="shrink-0 px-4 py-2.5 bg-[#F1F9FB] border-b border-border">
           <div className="flex items-center justify-between">
@@ -261,7 +262,7 @@ export function LayerManagementPanel({
                             >
                                 <span className="w-3 h-3 shrink-0 rounded overflow-hidden [background:transparent]">
                                   <img
-                                    src={getLegendGraphicUrl(defineTableName)}
+                                    src={userLegendUrl(defineTableName)}
                                     alt=""
                                     className="w-full h-full object-cover object-center scale-150"
                                     onError={(e) => {

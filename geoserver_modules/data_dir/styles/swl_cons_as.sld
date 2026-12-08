@@ -23,6 +23,7 @@
           <sld:Abstract>Abstract</sld:Abstract>
 
           <sld:PolygonSymbolizer>
+            <!-- 면 채우기 비활성 (요청: 배경색 삭제)
             <sld:Fill>
               <sld:CssParameter name="fill">
                 <ogc:Function name="strConcat">
@@ -41,6 +42,7 @@
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Fill>
+            -->
 
             <sld:Stroke>
               <sld:CssParameter name="stroke">

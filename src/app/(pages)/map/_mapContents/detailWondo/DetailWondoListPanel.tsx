@@ -211,7 +211,7 @@ export function DetailWondoListPanel({
                 key={item.id}
                 className={cn(
                   'standard-map-float-row-hover flex cursor-pointer items-center justify-between gap-2 py-1 pl-3 pr-4',
-                  checked && 'bg-blue-50 dark:bg-white/20'
+                  checked && 'bg-blue-50 dark:bg-white/20 dark_v2:bg-primary/10'
                 )}
                 title={detailWondoLabel(item)}
               >

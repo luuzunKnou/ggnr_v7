@@ -1,6 +1,6 @@
 import type { PpmZoneBounds } from '@/app/(pages)/(index)/odorPh/odorAlertDetailMock'
 
-/** 표7 배경 — 정상(녹) · 주의(투명) · 경보(연붉) */
+/** 표7 배경 — 정상(녹) · 주의(노랑=#eab308) · 경보(연붉) — 목록 악취등급 강조색과 동일 */
 export function ppmZoneBoxAnnotations(
   zones: PpmZoneBounds,
   axis: 'x' | 'y'
@@ -30,7 +30,12 @@ export function ppmZoneBoxAnnotations(
 
   return {
     ...band('zoneNormal', 0, zones.normalMax, 'rgba(34, 197, 94, 0.22)'),
-    ...band('zoneCaution', zones.normalMax, zones.cautionMax, 'rgba(0, 0, 0, 0)'),
+    ...band(
+      'zoneCaution',
+      zones.normalMax,
+      zones.cautionMax,
+      'rgba(250, 204, 21, 0.12)'
+    ),
     ...band('zoneAlert', zones.cautionMax, zones.chartMax, 'rgba(248, 113, 113, 0.22)'),
   }
 }
@@ -62,6 +67,7 @@ export function thresholdLineAnnotation(
       borderWidth: 1.5,
       borderDash: [6, 4],
       drawTime: 'afterDatasetsDraw' as const,
+      /** 수치 라벨은 차트 밖 범례에만 — 농도 선과 겹침 방지 */
     },
   }
 }

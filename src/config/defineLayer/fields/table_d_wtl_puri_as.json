@@ -576,7 +576,7 @@
   },
   {
     "define_field_name": "pwr_saf",
-    "define_field_kor_name": "pwr_saf",
+    "define_field_kor_name": "사용전력",
     "define_field_type": "NUMBER",
     "define_field_idx": 6,
     "define_field_is_required": false,
@@ -826,7 +826,7 @@
   },
   {
     "define_field_name": "sup_are",
-    "define_field_kor_name": "sup_are",
+    "define_field_kor_name": "급수지역",
     "define_field_type": "TEXT",
     "define_field_idx": 16,
     "define_field_is_required": false,

@@ -9,15 +9,8 @@
             <sld:Graphic>
               <sld:Mark>
                 <sld:WellKnownName>circle</sld:WellKnownName>
-                <sld:Fill>
-                  <sld:CssParameter name="fill">#E91E63</sld:CssParameter>
-                  <sld:CssParameter name="fill-opacity">0.5</sld:CssParameter>
-                </sld:Fill>
-                <sld:Stroke>
-                  <sld:CssParameter name="stroke">#FFFFFF</sld:CssParameter>
-                  <sld:CssParameter name="stroke-opacity">0.5</sld:CssParameter>
-                  <sld:CssParameter name="stroke-width">1.5</sld:CssParameter>
-                </sld:Stroke>
+                <sld:Fill/>
+                <sld:Stroke/>
               </sld:Mark>
               <sld:Size>
                 <ogc:Function name="min">

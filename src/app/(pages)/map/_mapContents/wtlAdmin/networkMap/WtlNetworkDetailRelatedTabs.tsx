@@ -9,7 +9,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
-import { Gauge, History, Map as MapIcon, Paperclip } from 'lucide-react'
+import { ClipboardList, Gauge, History, Map as MapIcon, Paperclip } from 'lucide-react'
 import GeoJSON from 'ol/format/GeoJSON'
 import VectorLayer from 'ol/layer/Vector'
 import VectorSource from 'ol/source/Vector'
@@ -26,6 +26,7 @@ import {
   selectDefineLayerListFields,
   type DefineFieldLike,
 } from '../../../_mapComponents/standard/defineLayerRowUtils'
+import { DataHistoryCardSection } from '../../../_mapComponents/dataHistoryCard/DataHistoryCardSection'
 import { WtlFacilityDataHistoryTab } from '../facility/WtlFacilityDataHistoryTab'
 import {
   resolveWtlNetworkRowKeyTarget,
@@ -46,7 +47,10 @@ import {
   WtlNetworkWimsHistoryTab,
 } from './WtlNetworkWimsHistoryTab'
 import { isRelatedChildParentKey } from '../../layerClickDetail/layerClickDetailRelatedConfig'
-import { computeRelatedChildModalBesideParent } from '../../layerClickDetail/relatedChildModalPlacement'
+import {
+  computeRelatedChildModalBesideParent,
+  type RelatedChildModalPlacement,
+} from '../../layerClickDetail/relatedChildModalPlacement'
 import type { WtlNetworkRow } from './wtlNetworkTypes'
 
 export type WtlNetworkDetailRelatedOverlay = {
@@ -82,12 +86,20 @@ type Props = {
    */
   relatedChildAsModal?: boolean
   /**
-   * 지도 기본 모달 루트 — 있으면 자식 상세를 그 좌측(공간 없으면 위)에 배치.
+   * 지도 기본 모달 루트 — 있으면 자식 상세를 그 우측(공간 없으면 위·최대한 우측)에 배치.
    */
   relatedModalAnchorHostRef?: RefObject<HTMLElement | null>
+  /** 데이터 이력관리 조회 서비스명 (펌프현황 등 자식 상세) */
+  serviceName?: string | null
 }
 
-type ActiveTab = 'map' | 'attach' | 'dataHistory' | 'wimsHistory' | string
+type ActiveTab =
+  | 'map'
+  | 'attach'
+  | 'historyCard'
+  | 'dataHistory'
+  | 'wimsHistory'
+  | string
 
 const LIST_SKELETON_COLS = 4
 const LIST_SKELETON_ROWS = 5
@@ -110,7 +122,7 @@ function RelatedListSkeleton({
       aria-label="목록 불러오는 중"
       title="목록 불러오는 중"
     >
-      <thead className="sticky top-0 z-[3]">
+      <thead className="sticky top-0 z-3">
         <tr>
           {Array.from({ length: cols }, (_, i) => (
             <th
@@ -200,15 +212,14 @@ export function WtlNetworkDetailRelatedTabs({
   mapTabContent,
   relatedChildAsModal = false,
   relatedModalAnchorHostRef,
+  serviceName = '관망조회',
 }: Props) {
   const hasMapTab = mapTabContent != null
   const mapContext = useMapContext()
   const [relatedDetail, setRelatedDetail] = useState<RelatedRow | null>(null)
   const [relatedDetailCollapsed, setRelatedDetailCollapsed] = useState(false)
-  const [relatedDetailAnchor, setRelatedDetailAnchor] = useState<{
-    top: number
-    left: number
-  } | null>(null)
+  const [relatedDetailAnchor, setRelatedDetailAnchor] =
+    useState<RelatedChildModalPlacement | null>(null)
   const parentKey = useMemo(() => {
     const fromLayer = String(item.layerKey ?? '')
       .trim()
@@ -446,6 +457,7 @@ export function WtlNetworkDetailRelatedTabs({
     if (showWimsTab) {
       out.push({ id: 'wimsHistory', label: 'WIMS 검침 이력' })
     }
+    out.push({ id: 'historyCard', label: '이력 카드' })
     out.push({ id: 'dataHistory', label: '데이터 이력관리' })
     return out
   }, [hasMapTab, relatedTabs, showWimsTab])
@@ -470,6 +482,7 @@ export function WtlNetworkDetailRelatedTabs({
     if (
       active === 'map' ||
       active === 'attach' ||
+      active === 'historyCard' ||
       active === 'dataHistory' ||
       active === 'wimsHistory' ||
       !activeTable ||
@@ -487,6 +500,7 @@ export function WtlNetworkDetailRelatedTabs({
     if (
       active === 'map' ||
       active === 'attach' ||
+      active === 'historyCard' ||
       active === 'dataHistory' ||
       active === 'wimsHistory' ||
       !activeTable ||
@@ -653,6 +667,20 @@ export function WtlNetworkDetailRelatedTabs({
         ) : null}
         <button
           type="button"
+          title="이력 카드"
+          className={cn(
+            'inline-flex h-9 min-w-[7.5rem] shrink-0 cursor-pointer items-center justify-center gap-1 border-b-2 px-2 text-[11px] font-medium pointer-events-auto',
+            active === 'historyCard'
+              ? 'border-primary bg-primary/5 text-primary'
+              : 'border-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground'
+          )}
+          onClick={() => setActive('historyCard')}
+        >
+          <ClipboardList className="h-3 w-3 shrink-0" aria-hidden />
+          <span className="truncate">이력 카드</span>
+        </button>
+        <button
+          type="button"
           title="데이터 이력관리"
           className={cn(
             'inline-flex h-9 min-w-[7.5rem] shrink-0 cursor-pointer items-center justify-center gap-1 border-b-2 px-2 text-[11px] font-medium pointer-events-auto',
@@ -682,6 +710,18 @@ export function WtlNetworkDetailRelatedTabs({
           <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card">
             <WtlNetworkWimsHistoryTab
               item={item}
+              relatedModalAnchorHostRef={relatedModalAnchorHostRef}
+            />
+          </div>
+        ) : active === 'historyCard' ? (
+          <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card">
+            <DataHistoryCardSection
+              hisGubun={String(
+                historySourceRow.tableName ?? item.layerKey ?? ''
+              ).trim()}
+              ftrIdn={ftrIdn}
+              showAgency
+              variant="panel"
               relatedModalAnchorHostRef={relatedModalAnchorHostRef}
             />
           </div>
@@ -723,7 +763,7 @@ export function WtlNetworkDetailRelatedTabs({
               ) : (
                 /* border-collapse+sticky 는 th 보더·배경이 깨져 tbody가 비침 → separate 고정 */
                 <table className="w-full min-w-0 table-fixed border-separate border-spacing-0 text-left text-[11px]">
-                  <thead className="sticky top-0 z-[3]">
+                  <thead className="sticky top-0 z-3">
                     <tr>
                       {listFields.map((f, i) => {
                         const key = String(f.define_field_name ?? '').trim()
@@ -795,12 +835,13 @@ export function WtlNetworkDetailRelatedTabs({
       </div>
       {relatedChildAsModal && relatedDetail ? (
         <WtlFacilityRelatedDetailFloating
-          key={`related-${relatedDetail.ogcFid ?? selectedIdx ?? 0}-${relatedDetailAnchor?.left ?? 'd'}-${relatedDetailAnchor?.top ?? 'd'}`}
+          key={`related-${activeTable}-${relatedDetail.ogcFid ?? selectedIdx ?? 0}`}
           title={activeRelatedLabel}
           row={relatedDetail}
           bundle={listBundle}
           table={activeTable}
           schema="layer"
+          serviceName={serviceName}
           anchorPosition={relatedDetailAnchor}
           onClose={() => {
             setRelatedDetail(null)

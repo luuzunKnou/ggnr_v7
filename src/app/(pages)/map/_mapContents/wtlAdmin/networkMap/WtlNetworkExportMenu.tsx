@@ -27,12 +27,11 @@ import {
   DialogTitle,
 } from '@/app/shadcnComponents/ui/dialog'
 
-/** 관망조회 하단 도구 버튼 스타일 · 전체 UI 레이아웃 */
+/** 관망조회 하단 도구 버튼 스타일 */
 export type WtlNetworkToolBtnVariant =
   | 'legacy'
   | 'iconLabel'
   | 'iconLabelColor'
-  | 'fullLayout'
 
 export type WtlNetworkExportScope = 'all' | 'filtered'
 
@@ -90,6 +89,10 @@ type Props = {
   showCrsSelect?: boolean
   /** SHP 전용 — 수치지형도·배경영상 체크 목록 */
   showExtraAssets?: boolean
+  /** 읍면동·리·급수블록·구역설정 등 검색 도형 있음 — 부가자료도 동일 범위 */
+  hasSearchAreaGeom?: boolean
+  /** «화면에 보이는 시설만» — 도형 없을 때 부가자료도 현재 화면 범위 */
+  onlyInViewFacilities?: boolean
   onConfirm: (
     scope: WtlNetworkExportScope,
     layerKeys: string[],
@@ -114,6 +117,8 @@ export function WtlNetworkExportMenu({
   availableKeys = null,
   showCrsSelect = false,
   showExtraAssets = false,
+  hasSearchAreaGeom = false,
+  onlyInViewFacilities = true,
   onConfirm,
 }: Props) {
   const [open, setOpen] = useState(false)
@@ -135,6 +140,10 @@ export function WtlNetworkExportMenu({
   const [digitalMapError, setDigitalMapError] = useState<string | null>(null)
   const [aerialError, setAerialError] = useState<string | null>(null)
   const layerListScrollRef = useRef<HTMLDivElement | null>(null)
+  /** 모달이 방금 열린 때만 초기화 — 열린 중 layers/available 갱신으로 범위·체크 리셋 금지 */
+  const wasOpenRef = useRef(false)
+  /** 사용자가 부가·전체선택을 만진 뒤에는 수치지형도 기본 자동체크를 덮어쓰지 않음 */
+  const extrasTouchedRef = useRef(false)
 
   const selectedKeySet = useMemo(() => {
     const list =
@@ -156,20 +165,48 @@ export function WtlNetworkExportMenu({
   }
 
   useEffect(() => {
-    if (!open) return
-    setScope('all')
-    setTargetSrs(WTL_NETWORK_SHP_DEFAULT_SRS)
-    setDigitalMapChecked(new Set())
-    setDigitalMapFormat('original')
-    setAerialChecked(new Set())
-    const next = new Set<string>()
-    for (const layer of layers) {
-      if (!isLayerAvailable(layer.key)) continue
-      if (selectedKeySet.has(layer.key.toLowerCase())) next.add(layer.key)
+    if (!open) {
+      wasOpenRef.current = false
+      extrasTouchedRef.current = false
+      setDigitalMapChecked(new Set())
+      setAerialChecked(new Set())
+      return
     }
-    setChecked(next)
-    // availableKeys·선택 키 기준으로만 초기화
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- open 시 스냅샷
+
+    const justOpened = !wasOpenRef.current
+    wasOpenRef.current = true
+
+    if (justOpened) {
+      extrasTouchedRef.current = false
+      setScope('all')
+      setTargetSrs(WTL_NETWORK_SHP_DEFAULT_SRS)
+      setDigitalMapFormat('original')
+      setAerialChecked(new Set())
+      const next = new Set<string>()
+      for (const layer of layers) {
+        if (!isLayerAvailable(layer.key)) continue
+        if (selectedKeySet.has(layer.key.toLowerCase())) next.add(layer.key)
+      }
+      setChecked(next)
+      return
+    }
+
+    // 열린 중: 선택 유지. 더 이상 선택 불가한 키만 제거.
+    const validKeys = new Set(
+      layers
+        .filter((layer) => isLayerAvailable(layer.key))
+        .map((layer) => layer.key)
+    )
+    setChecked((prev) => {
+      let changed = false
+      const next = new Set<string>()
+      for (const key of prev) {
+        if (validKeys.has(key)) next.add(key)
+        else changed = true
+      }
+      return changed ? next : prev
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- open 전환·목록 갱신만
   }, [open, layers, selectedKeySet, availableKeys])
 
   useEffect(() => {
@@ -185,7 +222,7 @@ export function WtlNetworkExportMenu({
     setDigitalMapError(null)
     void call('', 'POST', {
       service: 'digitalMapService',
-      action: 'listFolders',
+      action: 'listExportFolders',
       params: {},
     })
       .then((res) => {
@@ -196,26 +233,32 @@ export function WtlNetworkExportMenu({
               '수치지형도 목록을 불러오지 못했습니다.'
           )
           setDigitalMapItems([])
+          if (!extrasTouchedRef.current) setDigitalMapChecked(new Set())
           return
         }
         const data = (res.data ?? res) as {
-          folders?: Array<{ name?: string; dxfCount?: number }>
+          folders?: Array<{ name?: string; label?: string }>
         }
         const folders = Array.isArray(data.folders) ? data.folders : []
-        setDigitalMapItems(
-          folders
-            .map((f) => {
-              const name = String(f.name ?? '').trim()
-              if (!name) return null
-              return { id: name, label: name }
-            })
-            .filter((x): x is ExtraListItem => x != null)
-        )
+        const items = folders
+          .map((f) => {
+            const name = String(f.name ?? '').trim()
+            if (!name) return null
+            const label = String(f.label ?? '').trim() || name
+            return { id: name, label }
+          })
+          .filter((x): x is ExtraListItem => x != null)
+        setDigitalMapItems(items)
+        /** 수치지형도 기본 선택 — 사용자가 이미 전체선택/부가를 건드렸으면 유지 */
+        if (!extrasTouchedRef.current) {
+          setDigitalMapChecked(new Set(items.map((it) => it.id)))
+        }
       })
       .catch((e) => {
         if (cancelled) return
         setDigitalMapError(e instanceof Error ? e.message : String(e))
         setDigitalMapItems([])
+        if (!extrasTouchedRef.current) setDigitalMapChecked(new Set())
       })
       .finally(() => {
         if (!cancelled) setDigitalMapLoading(false)
@@ -249,10 +292,6 @@ export function WtlNetworkExportMenu({
   }, [open, showExtraAssets])
 
   useEffect(() => {
-    if (scope === 'all') {
-      setDigitalMapChecked(new Set())
-      setAerialChecked(new Set())
-    }
     layerListScrollRef.current?.scrollTo({ top: 0 })
   }, [scope])
 
@@ -279,7 +318,8 @@ export function WtlNetworkExportMenu({
       ),
     [layers, availableKeys]
   )
-  const showExtrasInList = showExtraAssets && scope === 'filtered'
+  /** 수치지형도·배경영상 — 전체/검색조건 모두 선택 가능(전체+배경은 confirm 고지) */
+  const showExtrasInList = showExtraAssets
   const digitalMapSelectable =
     showExtrasInList && !digitalMapLoading ? digitalMapItems : []
   const aerialSelectable =
@@ -338,6 +378,7 @@ export function WtlNetworkExportMenu({
     setter: Dispatch<SetStateAction<Set<string>>>,
     id: string
   ) => {
+    extrasTouchedRef.current = true
     setter((prev) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
@@ -351,6 +392,7 @@ export function WtlNetworkExportMenu({
     items: ExtraListItem[],
     on: boolean
   ) => {
+    extrasTouchedRef.current = true
     setter((prev) => {
       const next = new Set(prev)
       for (const it of items) {
@@ -362,6 +404,7 @@ export function WtlNetworkExportMenu({
   }
 
   const toggleAllLayers = (on: boolean) => {
+    extrasTouchedRef.current = true
     setChecked((prev) => {
       const next = new Set(prev)
       for (const it of selectableLayers) {
@@ -371,11 +414,20 @@ export function WtlNetworkExportMenu({
       return next
     })
     if (!showExtrasInList) return
-    if (digitalMapSelectable.length > 0) {
-      toggleExtraGroup(setDigitalMapChecked, digitalMapSelectable, on)
+    // 로딩 중이어도 응답 후 기본 자동체크가 다시 켜지지 않도록 표시
+    const dmItems =
+      digitalMapSelectable.length > 0 ? digitalMapSelectable : digitalMapItems
+    const aerialItemsForToggle =
+      aerialSelectable.length > 0 ? aerialSelectable : aerialItems
+    if (dmItems.length > 0) {
+      toggleExtraGroup(setDigitalMapChecked, dmItems, on)
+    } else if (!on) {
+      setDigitalMapChecked(new Set())
     }
-    if (aerialSelectable.length > 0) {
-      toggleExtraGroup(setAerialChecked, aerialSelectable, on)
+    if (aerialItemsForToggle.length > 0) {
+      toggleExtraGroup(setAerialChecked, aerialItemsForToggle, on)
+    } else if (!on) {
+      setAerialChecked(new Set())
     }
   }
 
@@ -383,13 +435,31 @@ export function WtlNetworkExportMenu({
     const keys = layers
       .filter((l) => checked.has(l.key) && isLayerAvailable(l.key))
       .map((l) => l.key)
-    const dmFolders =
-      showExtraAssets && scope === 'filtered' ? [...digitalMapChecked] : []
-    const aerialIds =
-      showExtraAssets && scope === 'filtered' ? [...aerialChecked] : []
+    const dmFolders = showExtraAssets ? [...digitalMapChecked] : []
+    const aerialIds = showExtraAssets ? [...aerialChecked] : []
     if (keys.length === 0 && dmFolders.length === 0 && aerialIds.length === 0) {
       window.alert('다운로드할 레이어 또는 수치지형도·배경영상을 선택하세요.')
       return
+    }
+    /** 전체, 또는 검색조건이어도 도형·화면제한 없으면 부가자료 원본 전부 → 장시간 고지 */
+    const extrasUnbounded =
+      scope === 'all' || (!hasSearchAreaGeom && !onlyInViewFacilities)
+    if (
+      extrasUnbounded &&
+      (aerialIds.length > 0 || dmFolders.length > 0)
+    ) {
+      const parts: string[] = []
+      if (aerialIds.length > 0) parts.push('배경영상(배경지도)')
+      if (dmFolders.length > 0) parts.push('수치지형도')
+      const what = parts.join('·')
+      const scopeNote =
+        scope === 'all'
+          ? `${what}를(을) 전부 받으면 용량이 커서 시간이 많이 소요될 수 있습니다.`
+          : `위치·구역 도형이 없고 «화면에 보이는 시설만»도 꺼져 있어, 선택한 ${what}은(는) 원본 전부로 내려받습니다.\n용량이 커서 시간이 많이 소요될 수 있습니다.`
+      const ok = window.confirm(
+        `${scopeNote}\n장시간 진행될 수 있으니 브라우저를 닫지 말고 기다려 주세요.\n\n계속할까요?`
+      )
+      if (!ok) return
     }
     setOpen(false)
     onConfirm(
@@ -418,30 +488,52 @@ export function WtlNetworkExportMenu({
     onToggleGroup: (on: boolean) => void
     /** 수치지형도 — 원본/PNG */
     formatRadios?: boolean
+    disabled?: boolean
+    /** 데이터 있을 때 괄호 안내 (전체 비활성·검색조건 안내 등) */
+    statusHint?: string
   }) => {
     const empty = !opts.loading && opts.items.length === 0
+    const disabled = Boolean(opts.disabled)
+    const hint = empty
+      ? '데이터 없음'
+      : opts.statusHint
+        ? opts.statusHint
+        : null
     const allOn =
-      opts.items.length > 0 && opts.items.every((it) => opts.checkedSet.has(it.id))
-    const someOn = opts.items.some((it) => opts.checkedSet.has(it.id))
+      !disabled &&
+      opts.items.length > 0 &&
+      opts.items.every((it) => opts.checkedSet.has(it.id))
+    const someOn =
+      !disabled && opts.items.some((it) => opts.checkedSet.has(it.id))
     return (
-      <div className="mb-3 last:mb-1">
+      <div
+        className={cn('mb-3 last:mb-1', disabled && 'opacity-60')}
+        title={hint ?? undefined}
+      >
         <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
           <input
             type="checkbox"
             className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-40"
-            checked={!empty && allOn}
-            disabled={empty || opts.loading}
+            checked={!empty && !disabled && allOn}
+            disabled={empty || opts.loading || disabled}
             ref={(el) => {
-              if (el) el.indeterminate = !empty && someOn && !allOn
+              if (el) el.indeterminate = !empty && !disabled && someOn && !allOn
             }}
-            title={empty ? `${opts.title} (데이터 없음)` : `${opts.title} 전체`}
-            onChange={() => opts.onToggleGroup(!allOn)}
+            title={
+              hint
+                ? `${opts.title} (${hint})`
+                : `${opts.title} 전체`
+            }
+            onChange={() => {
+              if (disabled) return
+              opts.onToggleGroup(!allOn)
+            }}
           />
           <span className="text-[11px] font-semibold text-muted-foreground">
             {opts.title}
-            {empty ? (
+            {hint ? (
               <span className="ml-1 font-normal text-muted-foreground/80">
-                (데이터 없음)
+                ({hint})
               </span>
             ) : null}
           </span>
@@ -484,7 +576,7 @@ export function WtlNetworkExportMenu({
         {opts.error ? (
           <p className="mb-1 pl-5 text-[11px] text-destructive">{opts.error}</p>
         ) : null}
-        {empty ? null : (
+        {empty || disabled ? null : (
           <ul className="space-y-0.5 pl-5">
             {opts.items.map((it) => (
               <li key={it.id}>
@@ -508,12 +600,20 @@ export function WtlNetworkExportMenu({
     )
   }
 
+  const extrasStatusHint =
+    scope === 'all' || (!hasSearchAreaGeom && !onlyInViewFacilities)
+      ? '원본 전부를 담습니다. 시간이 많이 소요될 수 있습니다.'
+      : hasSearchAreaGeom && onlyInViewFacilities
+        ? '검색 도형과 현재 화면이 겹치는 범위로 요청됩니다.'
+        : hasSearchAreaGeom
+          ? '읍면동·리·급수블록·구역설정 등 검색 도형 범위로 요청됩니다.'
+          : '«화면에 보이는 시설만» 기준 현재 화면 범위로 요청됩니다.'
+
   return (
     <>
       <div
         className={cn(
-          'relative min-w-0',
-          variant === 'fullLayout' ? 'w-full shrink-0' : 'flex-1',
+          'relative min-w-0 flex-1',
           className
         )}
       >
@@ -535,11 +635,6 @@ export function WtlNetworkExportMenu({
             variant === 'iconLabel' &&
               (active || open) &&
               'border-primary bg-primary text-primary-foreground hover:bg-primary/90',
-            variant === 'fullLayout' &&
-              'rounded border border-border bg-background px-1.5 text-[11px] font-medium text-foreground hover:bg-muted/50',
-            variant === 'fullLayout' &&
-              (active || open) &&
-              'border-primary !bg-primary text-primary-foreground hover:!bg-primary/90',
             variant === 'iconLabelColor' &&
               'rounded border px-1.5 text-[11px] font-medium transition-colors',
             variant === 'iconLabelColor' &&
@@ -587,9 +682,11 @@ export function WtlNetworkExportMenu({
           <div className="shrink-0 space-y-2 border-b border-border px-4 py-3">
             {showExtraAssets ? (
               <p className="text-[11px] text-muted-foreground">
-                수치지형도·배경영상(자체항공)은 «검색 조건 적용 다운로드»에서만 선택할
-                수 있으며, 구역설정 또는 «화면 내 시설만 표시» 범위와 겹치는 자료만
-                ZIP에 넣습니다.
+                «모든 자료»는 선택한 수치지형도·배경영상 원본 전부입니다.
+                «지금 조회한 자료만»은 읍면동·리·급수블록·구역설정 도형과
+                «화면에 보이는 시설만»이 켜져 있으면 그 교집합, 도형만 있으면
+                도형, 화면만 있으면 현재 화면, 둘 다 없으면 원본 전부(장시간
+                소요 가능)로 넣습니다.
               </p>
             ) : null}
             <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
@@ -600,7 +697,7 @@ export function WtlNetworkExportMenu({
                 checked={scope === 'all'}
                 onChange={() => setScope('all')}
               />
-              전체 다운로드
+              모든 자료
             </label>
             <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
               <input
@@ -610,7 +707,7 @@ export function WtlNetworkExportMenu({
                 checked={scope === 'filtered'}
                 onChange={() => setScope('filtered')}
               />
-              검색 조건 적용 다운로드
+              지금 조회한 자료만
             </label>
             {showCrsSelect ? (
               <label className="flex items-center gap-2 pt-1 text-xs text-foreground">
@@ -671,6 +768,7 @@ export function WtlNetworkExportMenu({
                   onToggleGroup: (on) =>
                     toggleExtraGroup(setDigitalMapChecked, digitalMapItems, on),
                   formatRadios: true,
+                  statusHint: extrasStatusHint,
                 })}
                 {renderExtraCategory({
                   title: '배경영상',
@@ -681,6 +779,7 @@ export function WtlNetworkExportMenu({
                   onToggleItem: (id) => toggleExtraSet(setAerialChecked, id),
                   onToggleGroup: (on) =>
                     toggleExtraGroup(setAerialChecked, aerialItems, on),
+                  statusHint: extrasStatusHint,
                 })}
               </>
             ) : null}

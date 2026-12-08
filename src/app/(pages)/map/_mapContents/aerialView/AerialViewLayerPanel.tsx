@@ -320,7 +320,7 @@ export function AerialViewLayerPanel({
                             <label
                               className={cn(
                                 'standard-map-float-row-hover flex cursor-pointer items-center gap-2 px-3 py-1',
-                                checked && 'bg-blue-50 dark:bg-white/20'
+                                checked && 'bg-blue-50 dark:bg-white/20 dark_v2:bg-primary/10'
                               )}
                             >
                               <input

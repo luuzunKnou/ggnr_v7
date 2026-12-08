@@ -13,7 +13,10 @@ import { cn, copyTextToClipboard } from '@/lib/utils';
 import { useMapContext } from '../MapContext';
 import { MapFloatingPanel } from '../MapFloatingPanel';
 import { COMPLAINT_DETAIL_PANEL_DEFAULT_TOP } from '../complaint/complaintPanelLayout';
-import { computeRelatedChildModalBesideParent } from '@/app/(pages)/map/_mapContents/layerClickDetail/relatedChildModalPlacement';
+import {
+  computeRelatedChildModalBesideParent,
+  type RelatedChildModalPlacement,
+} from '@/app/(pages)/map/_mapContents/layerClickDetail/relatedChildModalPlacement';
 import {
   LAND_INFO_LIST_TD,
   LAND_INFO_LIST_TH,
@@ -86,6 +89,21 @@ function formatYmd(raw: string): string {
   return raw.trim();
 }
 
+/**
+ * 검침일: METER_DAY는 일자(DD), METER_YM은 년월(YYYYMM).
+ * 예) YM=200105, DAY=25 → 2001-05-25
+ */
+function formatMeterReadingDate(ym: string, day: string): string {
+  const ymText = ym.trim();
+  const dayText = day.trim();
+  if (!ymText && !dayText) return '';
+  if (/^\d{8}$/.test(dayText)) return formatYmd(dayText);
+  if (/^\d{6}$/.test(ymText) && /^\d{1,2}$/.test(dayText)) {
+    return formatYmd(ymText + dayText.padStart(2, '0'));
+  }
+  return formatYmd(dayText);
+}
+
 function formatNumber(raw: string): string {
   if (!raw.trim()) return '';
   const n = Number(raw);
@@ -98,16 +116,21 @@ function formatAvg(value: number | null): string {
 }
 
 function formatCell(
+  row: WimsHistoryRow,
   key: keyof WimsHistoryRow,
-  kind: 'code' | 'date' | 'number' | 'text',
-  raw: string
+  kind: 'code' | 'date' | 'number' | 'text'
 ): string {
+  const raw = row[key] ?? '';
   if (kind === 'code') {
     if (key === 'jocode') return WIMS_JOCODE[raw] ?? raw;
     return WIMS_GOJIKIND[raw] ?? raw;
   }
-  if (kind === 'date') return formatYmd(raw);
+  if (kind === 'date') {
+    if (key === 'meterDay') return formatMeterReadingDate(row.meterYm, row.meterDay);
+    return formatYmd(raw);
+  }
   if (kind === 'number') return formatNumber(raw);
+  if (key === 'suytelno') return raw.trim() === '' ? '-' : raw;
   return raw;
 }
 
@@ -223,7 +246,7 @@ export function WimsInfoPanel({
   const [selectedStat, setSelectedStat] = useState<number | null>(null);
   const [selectedRow, setSelectedRow] = useState<WimsHistoryRow | null>(null);
   const [detailCollapsed, setDetailCollapsed] = useState(false);
-  const [detailAnchor, setDetailAnchor] = useState<{ top: number; left: number } | null>(null);
+  const [detailAnchor, setDetailAnchor] = useState<RelatedChildModalPlacement | null>(null);
   const [highlightGeom, setHighlightGeom] = useState<string | null>(null);
   const [excelBusy, setExcelBusy] = useState(false);
 
@@ -574,7 +597,7 @@ export function WimsInfoPanel({
             <table className="min-w-[640px] w-full border-collapse">
               <thead className={LAND_INFO_LIST_THEAD}>
                 <tr>
-                  {['수용가 번호', '계량기 번호', '성명', '주소', '평균 사용량', '평균 상수도 사용료', '상태'].map((label) => (
+                  {['수용가 번호', '계량기 번호', '성명', '주소', '평균 사용량', '평균 총사용료'].map((label) => (
                     <th key={label} className={LAND_INFO_LIST_TH} title={label}>
                       {label}
                     </th>
@@ -584,13 +607,13 @@ export function WimsInfoPanel({
               <tbody>
                 {statLoading ? (
                   <tr>
-                    <td colSpan={7} className={`${LAND_INFO_LIST_TD} text-center text-muted-foreground`}>
+                    <td colSpan={6} className={`${LAND_INFO_LIST_TD} text-center text-muted-foreground`}>
                       조회 중...
                     </td>
                   </tr>
                 ) : statList.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className={`${LAND_INFO_LIST_TD} text-center text-muted-foreground`}>
+                    <td colSpan={6} className={`${LAND_INFO_LIST_TD} text-center text-muted-foreground`}>
                       조회된 통계가 없습니다.
                     </td>
                   </tr>
@@ -601,15 +624,14 @@ export function WimsInfoPanel({
                     const customer = dash(row.customerNo);
                     const meter = dash(row.meterNo);
                     const use = formatAvg(row.avgUseQty);
-                    const fee = formatAvg(row.avgFreeQty);
-                    const state = dash(row.delYn);
+                    const fee = formatAvg(row.avgTotalQty);
                     return (
                       <tr
                         key={`${row.customerNo}_${row.meterNo}_${index}`}
                         className={`cursor-pointer ${selectedStat === index ? 'bg-primary/10' : ''}`}
                         onClick={() => onStatRow(row, index)}
                       >
-                        {[customer, meter, name, address, use, fee, state].map((cell, cellIndex) => (
+                        {[customer, meter, name, address, use, fee].map((cell, cellIndex) => (
                           <td key={cellIndex} className={LAND_INFO_LIST_TD} title={cell}>
                             {cell}
                           </td>
@@ -623,7 +645,7 @@ export function WimsInfoPanel({
           </div>
         </section>
 
-        <section className="flex min-h-0 flex-[2] flex-col overflow-hidden">
+        <section className="flex min-h-0 flex-2 flex-col overflow-hidden">
           <p className="mb-1 shrink-0 font-medium text-foreground">WIMS 검침이력</p>
           <div className="mb-1 flex w-full shrink-0 items-center gap-1">
             <label className="flex min-w-0 items-center gap-1 text-muted-foreground">
@@ -798,7 +820,7 @@ export function WimsInfoPanel({
                         selectedRow.customerNo === row.customerNo &&
                         selectedRow.gojikind === row.gojikind &&
                         selectedRow.useQty === row.useQty &&
-                        selectedRow.freeQty === row.freeQty;
+                        selectedRow.totalQty === row.totalQty;
                       return (
                         <tr
                           key={`${row.meterNo}_${row.meterDay}_${index}`}
@@ -817,7 +839,7 @@ export function WimsInfoPanel({
                           }}
                         >
                           {LIST_COLUMNS.map((col) => {
-                            const text = dash(formatCell(col.key, col.kind, row[col.key]));
+                            const text = dash(formatCell(row, col.key, col.kind));
                             return (
                               <td key={col.key} className="standard-table-td-compact" title={text}>
                                 {text}
@@ -869,7 +891,11 @@ export function WimsInfoPanel({
           viewport
           zLayer="detailRelated"
           width={WIMS_DETAIL_FLOAT_WIDTH}
-          maxHeight={WIMS_DETAIL_FLOAT_MAX_HEIGHT}
+          maxHeight={
+            detailAnchor?.maxHeightPx != null
+              ? `${detailAnchor.maxHeightPx}px`
+              : WIMS_DETAIL_FLOAT_MAX_HEIGHT
+          }
           className="bg-background backdrop-blur-none"
           defaultPosition={{
             top: detailAnchor?.top ?? COMPLAINT_DETAIL_PANEL_DEFAULT_TOP,
@@ -900,9 +926,10 @@ export function WimsInfoPanel({
                 {trimId(selectedRow.meterDay) || trimId(selectedRow.meterNo) ? (
                   <span
                     className="standard-detail-float-title-below"
-                    title={`${dash(formatYmd(selectedRow.meterDay))} / ${dash(selectedRow.meterNo)}`}
+                    title={`${dash(formatMeterReadingDate(selectedRow.meterYm, selectedRow.meterDay))} / ${dash(selectedRow.meterNo)}`}
                   >
-                    {dash(formatYmd(selectedRow.meterDay))} / {dash(selectedRow.meterNo)}
+                    {dash(formatMeterReadingDate(selectedRow.meterYm, selectedRow.meterDay))} /{' '}
+                    {dash(selectedRow.meterNo)}
                   </span>
                 ) : null}
               </div>
@@ -930,7 +957,7 @@ export function WimsInfoPanel({
             <div className="standard-detail-scroll">
               <div className="standard-detail-attr-table">
                 {DETAIL_COLUMNS.map((col) => {
-                  const text = dash(formatCell(col.key, col.kind, selectedRow[col.key]));
+                  const text = dash(formatCell(selectedRow, col.key, col.kind));
                   return (
                     <div key={col.key} className="contents">
                       <div className="standard-detail-attr-label standard-detail-attr-cell-border">

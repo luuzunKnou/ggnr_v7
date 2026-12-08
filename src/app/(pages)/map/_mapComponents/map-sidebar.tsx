@@ -10,9 +10,16 @@ import { call } from '@/lib/api';
 import { sidebarServicePolicy } from '@/lib/accessClient';
 import { useMyAccessSnapshot } from '@/hooks/useMyAccessSnapshot';
 import { ResourceAccessDeniedDialog } from '@/app/(pages)/_components/AccessRequest';
+import { CONS_LEDGER_VARIANTS } from '@/lib/consLedgerVariant';
 import { getOpenedKeyForSerEng } from '@/lib/mapServiceOpened';
+import { recordFeatureUse } from '@/lib/featureUsageClient';
 import { openShapeEditorMapWindow } from '@/lib/shapeEditorWindow';
 import { requestCloseMapFloatingDetail } from './mapFloatingDetailEvent';
+import { useMapContext } from './MapContext';
+
+const CONS_LEDGER_OPENED_KEYS = new Set(
+  Object.values(CONS_LEDGER_VARIANTS).map((v) => v.openedKey)
+);
 import {
   hasProtoUnreadNotifications,
   PROTO_NOTIF_CHANGED_EVENT,
@@ -43,7 +50,15 @@ interface SidebarButtonProps {
   className?: string;
 }
 
-function SidebarButton({ icon, label, onClick, isActive, disabled, iconOnly, className }: SidebarButtonProps) {
+function SidebarButton({
+  icon,
+  label,
+  onClick,
+  isActive,
+  disabled,
+  iconOnly,
+  className,
+}: SidebarButtonProps) {
   const labelPlain = label.replace(/\n/g, ' ');
   return (
     <button
@@ -53,9 +68,10 @@ function SidebarButton({ icon, label, onClick, isActive, disabled, iconOnly, cla
       title={labelPlain}
       aria-label={labelPlain}
       className={cn(
-        'flex w-[65px] flex-col items-center justify-center text-white/90 transition-colors hover:bg-white/10 hover:text-white',
+        'flex w-[65px] flex-col items-center justify-center text-white/90 hover:bg-white/10 hover:text-white',
+        'dark_v2:text-white/85 dark_v2:hover:bg-white/12 dark_v2:hover:text-white',
         iconOnly ? 'py-2.5' : 'pb-[7px] pt-[7px]',
-        isActive && 'bg-white/20 text-white',
+        isActive && 'bg-white/20 text-white dark_v2:bg-white/15 dark_v2:text-white',
         disabled && 'pointer-events-none cursor-not-allowed opacity-35 hover:bg-transparent',
         className
       )}
@@ -230,6 +246,8 @@ export function MapSidebar({ indexLogoSrc }: { indexLogoSrc: string }) {
     };
   }, [updateNavScrollState, stopNavScrollHold, sidebarItems.length]);
 
+  const mapContext = useMapContext();
+
   const toggleWindow = (windowName: string) => {
     const current = new URLSearchParams(Array.from(searchParams.entries()));
     const isCurrentlyActive = openedWindows.length === 1 && openedWindows[0] === windowName;
@@ -238,8 +256,16 @@ export function MapSidebar({ indexLogoSrc }: { indexLogoSrc: string }) {
     } else {
       current.set('opened', windowName);
     }
-    /** 업무 패널 전환·종료 시 body portal 상세(최소화 바 포함) 정리 신호 */
-    requestCloseMapFloatingDetail();
+    // 공사대장 열 때: 메뉴 클릭이 지도 식별로 새어 기존 지하시설물 선택이 꺼지지 않게
+    if (CONS_LEDGER_OPENED_KEYS.has(windowName) && !isCurrentlyActive) {
+      const until = Date.now() + 600;
+      if (mapContext?.suppressMapIdentifyUntilRef) {
+        mapContext.suppressMapIdentifyUntilRef.current = until;
+      }
+    } else {
+      /** 업무 패널 전환·종료 시 body portal 상세(최소화 바 포함) 정리 신호 */
+      requestCloseMapFloatingDetail();
+    }
     router.push(`/map?${current.toString()}`);
   };
 
@@ -247,6 +273,41 @@ export function MapSidebar({ indexLogoSrc }: { indexLogoSrc: string }) {
     requestCloseMapFloatingDetail();
     openShapeEditorMapWindow(systemKeyFromUrl || null);
   }, [systemKeyFromUrl]);
+
+  /** 기능 열기 — 새로 열 때만 사용 기록 (이미 열린 기능을 눌러 닫는 경우는 제외) */
+  const launchService = (serEng: string) => {
+    if (serEng === 'shapeEditor') {
+      recordFeatureUse(serEng, systemKeyFromUrl);
+      handleShapeEditorClick();
+      return;
+    }
+    const openedKey = getOpenedKeyForSerEng(serEng);
+    const isCurrentlyActive = openedWindows.length === 1 && openedWindows[0] === openedKey;
+    if (!isCurrentlyActive) recordFeatureUse(serEng, systemKeyFromUrl);
+    toggleWindow(openedKey);
+  };
+
+  /** 서비스 버튼 클릭 — 비공개 차단 시 권한 재확인 후 열기 */
+  const activateService = (serEng: string) => {
+    const item = serviceMap.get(serEng);
+    const isPriv = item?.ser_is_private === true;
+    const policy = isPriv ? sidebarServicePolicy(snapshot, serEng, true) : 'open';
+    if (policy === 'block') {
+      void (async () => {
+        const snap = await reload({ silent: true });
+        const next = sidebarServicePolicy(snap, serEng, true);
+        if (next === 'block') {
+          setDeniedSerEng(serEng);
+          setDeniedSerOpen(true);
+          return;
+        }
+        if (next === 'hidden') return;
+        launchService(serEng);
+      })();
+      return;
+    }
+    launchService(serEng);
+  };
 
   const renderServiceIcon = (item: ServiceItem) => {
     const svgRaw = item.ser_svg?.trim() ?? '';
@@ -282,10 +343,18 @@ export function MapSidebar({ indexLogoSrc }: { indexLogoSrc: string }) {
   };
 
   return (
-    <aside className="fixed left-0 top-0 flex h-screen w-[65px] flex-col items-center overflow-hidden bg-black/40 pt-2 backdrop-blur-sm z-50">
+    <aside
+      data-map-sidebar
+      className={cn(
+        'fixed left-0 top-0 z-50 flex h-screen w-[65px] flex-col items-center overflow-hidden pt-2 backdrop-blur-sm',
+        /* 라이트·일반다크: 지도 비치는 반투명 / odor_ph dark_v2: SCADA 패널톤 */
+        'bg-black/40',
+        'dark_v2:border-r dark_v2:border-border dark_v2:bg-background/70 dark_v2:backdrop-blur-md'
+      )}
+    >
       <Link
         href="/"
-        className="mb-1.5 flex h-[38px] w-[65px] shrink-0 items-center justify-center rounded transition-colors hover:bg-white/10"
+        className="mb-1.5 flex h-[38px] w-[65px] shrink-0 items-center justify-center rounded hover:bg-white/10 dark_v2:hover:bg-white/10"
         title="메인으로"
       >
         <Image
@@ -309,7 +378,7 @@ export function MapSidebar({ indexLogoSrc }: { indexLogoSrc: string }) {
           {navHover && canScrollUp && (
             <button
               type="button"
-              className="absolute left-0 right-0 top-0 z-[2] flex h-6 items-center justify-center bg-gradient-to-b from-black/55 to-transparent text-white/90"
+              className="absolute left-0 right-0 top-0 z-2 flex h-6 items-center justify-center bg-gradient-to-b from-black/55 to-transparent text-white/90 dark_v2:from-background/90"
               aria-label="메뉴 위로 스크롤"
               onMouseEnter={() => startNavScrollHold(-1)}
               onMouseLeave={stopNavScrollHold}
@@ -328,36 +397,12 @@ export function MapSidebar({ indexLogoSrc }: { indexLogoSrc: string }) {
               const label = item.ser_kor ?? serEng;
               const isPriv = item.ser_is_private === true;
               const policy = isPriv ? sidebarServicePolicy(snapshot, serEng, true) : 'open';
-              const onSvcClick =
-                policy === 'block'
-                  ? () => {
-                      void (async () => {
-                        const snap = await reload({ silent: true });
-                        const next = sidebarServicePolicy(snap, serEng, true);
-                        if (next === 'block') {
-                          setDeniedSerEng(serEng);
-                          setDeniedSerOpen(true);
-                          return;
-                        }
-                        if (next === 'hidden') return;
-                        if (serEng === 'shapeEditor') {
-                          handleShapeEditorClick();
-                          return;
-                        }
-                        toggleWindow(getOpenedKeyForSerEng(serEng));
-                      })();
-                    }
-                  : serEng === 'shapeEditor'
-                    ? handleShapeEditorClick
-                    : serEng === 'parcelAnalysis'
-                      ? () => toggleWindow(getOpenedKeyForSerEng(serEng))
-                      : () => toggleWindow(openedKey);
               return (
                 <SidebarButton
                   key={serEng}
                   icon={renderServiceIcon(item)}
                   label={label}
-                  onClick={onSvcClick}
+                  onClick={() => activateService(serEng)}
                   isActive={
                     policy !== 'block' &&
                     serEng !== 'shapeEditor' &&
@@ -371,7 +416,7 @@ export function MapSidebar({ indexLogoSrc }: { indexLogoSrc: string }) {
           {navHover && canScrollDown && (
             <button
               type="button"
-              className="absolute bottom-0 left-0 right-0 z-[2] flex h-6 items-center justify-center bg-gradient-to-t from-black/55 to-transparent text-white/90"
+              className="absolute bottom-0 left-0 right-0 z-2 flex h-6 items-center justify-center bg-gradient-to-t from-black/55 to-transparent text-white/90 dark_v2:from-background/90"
               aria-label="메뉴 아래로 스크롤"
               onMouseEnter={() => startNavScrollHold(1)}
               onMouseLeave={stopNavScrollHold}
@@ -381,7 +426,7 @@ export function MapSidebar({ indexLogoSrc }: { indexLogoSrc: string }) {
           )}
         </nav>
         {/* 계정 구역 */}
-        <div className="relative mt-1 flex w-full shrink-0 flex-col border-t border-white/15 pb-[5px] pt-1">
+        <div className="relative mt-1 flex w-full shrink-0 flex-col border-t border-white/15 pb-[5px] pt-1 dark_v2:border-white/10">
           <div ref={myInfoAnchorRef} className="w-full">
             <SidebarButton
               icon={

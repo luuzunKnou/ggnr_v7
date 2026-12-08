@@ -26,7 +26,6 @@ import { cn } from "@/lib/utils"
 import { useShootingRequestUiEnabled } from "@/app/(pages)/map/_mapContents/shootingRequest/useShootingRequestUiEnabled"
 import {
   isUavFamilySystemKey,
-  isUavUsProject,
 } from "@/app/(pages)/map/_mapContents/shootingRequest/shootingRequestUiFlag"
 
 // 패널 아이템 타입 정의
@@ -94,6 +93,9 @@ function MapControlButton({
         "hover:bg-slate-100 hover:text-primary",
         "dark:text-white/90 dark:hover:bg-white/10 dark:hover:text-primary",
         isActive && "bg-slate-100 text-primary dark:bg-white/20 dark:text-primary",
+        /* odor_ph dark_v2: 회색(white/N) 대신 primary 틴트 배경 + 밝은 시안 글자 */
+        "dark_v2:hover:bg-primary/10 dark_v2:hover:text-[#8fdcf0]",
+        isActive && "dark_v2:bg-primary/15 dark_v2:text-[#8fdcf0]",
         roundTop && "rounded-t-[4px]",
         roundBottom && "rounded-b-[4px]"
       )}
@@ -163,7 +165,10 @@ export function MapControlPanel({
                 </div>
               )
             })}
-            <div className="flex w-full flex-col overflow-hidden rounded-[5px] border border-slate-200 bg-white/95 text-foreground shadow-lg backdrop-blur-sm dark:border-white/10 dark:bg-black/95 dark:text-white/90">
+            <div
+              data-map-control-rail
+              className="flex w-full flex-col overflow-hidden rounded-[5px] border border-slate-200 bg-white/95 text-foreground shadow-lg backdrop-blur-sm dark:border-white/10 dark:bg-black/95 dark:text-white/90"
+            >
               {items.map((item, itemIndex) => {
                 const isActive = activeIds.includes(item.id)
                 const isFirst = itemIndex === 0
@@ -243,15 +248,15 @@ export const defaultMapControlGroups: MapControlGroup[] = [
   },
 ]
 
-/** UAV 조회·관리에서만 노출하는 우측 컨트롤. 울산은 시스템과 무관하게 항상 노출 */
+/** UAV 조회·관리에서만 노출하는 우측 컨트롤. UAV 시스템이 켜진 프로젝트는 시스템과 무관하게 노출(3D) */
 const UAV_ONLY_CONTROL_IDS = new Set(["aerial-view", "shooting-request"])
 
-/** 현재 시스템에 맞게 맵 컨트롤 그룹 필터 (드론영상·촬영요청 = UAV 전용, 울산은 항상) */
+/** 현재 시스템에 맞게 맵 컨트롤 그룹 필터 (드론영상·촬영요청 = UAV 전용) */
 export function mapControlGroupsForSystem(
   systemKey: string,
-  projectName?: string
+  uavEnabledInProject?: boolean
 ): MapControlGroup[] {
-  if (isUavUsProject(projectName) || isUavFamilySystemKey(systemKey)) {
+  if (uavEnabledInProject || isUavFamilySystemKey(systemKey)) {
     return defaultMapControlGroups
   }
   return defaultMapControlGroups.map((g) => ({

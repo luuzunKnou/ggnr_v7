@@ -55,6 +55,12 @@ import { useWindpathAnalysis } from '../_mapContents/windpathAnalysis/useWindpat
 import FloodSimPanel from '../_mapContents/floodSim/FloodSimPanel';
 import FloodSimResultPanel from '../_mapContents/floodSim/FloodSimResultPanel';
 import { useFloodSim } from '../_mapContents/floodSim/useFloodSim';
+import { useShootingRequestUiEnabled } from '../_mapContents/shootingRequest/useShootingRequestUiEnabled';
+import {
+  ODOR_ADMIN_V2_SYSTEM_KEY,
+  ODOR_DASHBOARD_V2_OPENED_KEY,
+} from '../_mapContents/odorDashboardV2/odorDashboardConfig';
+import { OdorSidebarMapPeek } from '../_mapContents/odorDashboardV2/OdorSidebarMapPeek';
 
 /** 3D 오른쪽 패널에서 다중 토글 허용 id (OpenLayers MULTI_SELECT_IDS 와 동일 계열) */
 const MULTI_SELECT_CONTROLS_3D = ['cadastral', 'thematic-map'] as const;
@@ -81,6 +87,13 @@ function readInitialTilesDataSource(): GgnrDataSource {
   } catch {
     return 'local';
   }
+}
+
+/** odorAdminV2 통합현황 기본 진입 — opened 비어 있어도 곧 대시보드로 채워짐 */
+function isOdorLiveDashboardOpen(systemKey: string, openedParam: string | null): boolean {
+  if (systemKey !== ODOR_ADMIN_V2_SYSTEM_KEY) return false;
+  const opened = (openedParam ?? '').split(',').filter(Boolean);
+  return opened.length === 0 || opened.includes(ODOR_DASHBOARD_V2_OPENED_KEY);
 }
 
 const CesiumMap = dynamic(() => import('../../3dMap/CesiumMap'), { ssr: false });
@@ -183,9 +196,24 @@ export default function MapViewModeWrapper({
   const router = useRouter();
   const searchParams = useSearchParams();
   const systemKey = searchParams.get('system') ?? '';
+  /**
+   * 통합현황 콜드 스타트 — 본지도 마운트 지연.
+   * 다른 메뉴로 한 번이라도 나가면 이후에는 유지(스트립 비침용).
+   */
+  const odorLiveDashboardOpen = isOdorLiveDashboardOpen(
+    systemKey,
+    searchParams.get('opened')
+  );
+  const mainMapBootedRef = useRef(!odorLiveDashboardOpen);
+  if (!odorLiveDashboardOpen) {
+    mainMapBootedRef.current = true;
+  }
+  const showMainMap = mainMapBootedRef.current;
+  const mapChromeSuppressed = mapContext?.mapChromeSuppressed ?? false;
+  const uavEnabledInProject = useShootingRequestUiEnabled();
   const mapControlGroups3d = useMemo(
-    (): MapControlGroup[] => mapControlGroupsForSystem(systemKey, projectName),
-    [systemKey, projectName]
+    (): MapControlGroup[] => mapControlGroupsForSystem(systemKey, uavEnabledInProject),
+    [systemKey, uavEnabledInProject]
   );
 
   /** 프로젝트 3D 기본상태(로컬스토리지·내장) 적용 */
@@ -899,34 +927,42 @@ export default function MapViewModeWrapper({
 
   return (
     <div className="relative w-full h-full">
+      {/* 통합현황 콜드 스타트: 본지도 대신 좌측 경량 스트립만 (사이드바 비침) */}
+      {viewMode === '2d' && !showMainMap ? (
+        <OdorSidebarMapPeek center={defaultCenter} />
+      ) : null}
       {viewMode === '2d' && (
         <MapSplitLayout
           splitActive={secondaryKind != null}
           primary={
-            <OpenLayersMap
-              defaultCenter={defaultCenter}
-              projectName={projectName}
-              extraControls={
-                show3dMap ? (
-                  <button
-                    type="button"
-                    onClick={() => setViewMode('3d')}
-                    className={cn(
-                      'flex h-[45px] w-full min-w-0 flex-col items-center justify-center gap-1 overflow-hidden box-border p-0 transition-colors cursor-pointer',
-                      'hover:bg-slate-100 hover:text-primary',
-                      'dark:text-white/90 dark:hover:bg-white/10 dark:hover:text-primary'
-                    )}
-                    title="3D 지도"
-                    aria-label="3D 지도"
-                  >
-                    <Box className="h-4 w-4 shrink-0" strokeWidth={1.5} />
-                    <span className="max-w-full whitespace-nowrap overflow-hidden truncate px-0.5 text-center leading-tight text-[9px]">
-                      3D지도
-                    </span>
-                  </button>
-                ) : undefined
-              }
-            />
+            showMainMap ? (
+              <OpenLayersMap
+                defaultCenter={defaultCenter}
+                projectName={projectName}
+                extraControls={
+                  show3dMap ? (
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('3d')}
+                      className={cn(
+                        'flex h-[45px] w-full min-w-0 flex-col items-center justify-center gap-1 overflow-hidden box-border p-0 transition-colors cursor-pointer',
+                        'hover:bg-slate-100 hover:text-primary',
+                        'dark:text-white/90 dark:hover:bg-white/10 dark:hover:text-primary'
+                      )}
+                      title="3D 지도"
+                      aria-label="3D 지도"
+                    >
+                      <Box className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+                      <span className="max-w-full whitespace-nowrap overflow-hidden truncate px-0.5 text-center leading-tight text-[9px]">
+                        3D지도
+                      </span>
+                    </button>
+                  ) : undefined
+                }
+              />
+            ) : (
+              <div className="h-full w-full bg-background" aria-hidden />
+            )
           }
           secondary={secondaryPanel}
           gutterControls={gutterControls}
@@ -1016,10 +1052,10 @@ export default function MapViewModeWrapper({
             onStart={() => sunlight.startPlayback(sunlight.selectedDate)}
           />
           {/* 2D와 동일: 우측 맵 컨트롤 body 포털(목록·상세 z-10 위). 래퍼 pointer-events-none */}
-          {mapControlPortalReady3d &&
+          {mapControlPortalReady3d && !mapChromeSuppressed &&
             createPortal(
               <div
-                className="pointer-events-none fixed right-4 z-[40] flex flex-col items-end gap-3"
+                className="pointer-events-none fixed right-4 z-40 flex flex-col items-end gap-3"
                 style={{ top: '60px' }}
               >
                 <div className="pointer-events-none flex items-start gap-3">

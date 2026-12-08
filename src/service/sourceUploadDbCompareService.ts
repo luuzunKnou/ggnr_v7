@@ -88,7 +88,7 @@ export async function compareDrizzleSchemaForSourceUpload(
         kind: 'missing_table',
         schema: t.schema,
         table: t.table,
-        detail: '스키마에만 존재',
+        detail: '앱 정의에만 있음',
       });
     }
 

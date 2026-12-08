@@ -25,10 +25,13 @@ import {
 import { getRowValueByField } from '@/app/(pages)/map/_mapComponents/standard/defineLayerRowUtils'
 import { MapFloatingPanel } from '@/app/(pages)/map/_mapComponents/MapFloatingPanel'
 import { COMPLAINT_DETAIL_PANEL_DEFAULT_TOP } from '@/app/(pages)/map/_mapComponents/complaint/complaintPanelLayout'
-import { computeRelatedChildModalBesideParent } from '@/app/(pages)/map/_mapContents/layerClickDetail/relatedChildModalPlacement'
+import {
+  computeRelatedChildModalBesideParent,
+  type RelatedChildModalPlacement,
+} from '@/app/(pages)/map/_mapContents/layerClickDetail/relatedChildModalPlacement'
 import {
   WIMS_HISTORY_DETAIL_COLUMNS,
-  WIMS_HISTORY_LIST_COLUMNS,
+  WIMS_HISTORY_WIMS_LIST_COLUMNS,
 } from '@/lib/wimsHistoryColumns'
 import {
   WIMS_GOJIKIND,
@@ -39,7 +42,7 @@ import {
 import { WtlFacilityTableLoadingRow } from '../facility/WtlFacilityTableLoadingRow'
 import type { WtlNetworkRow } from './wtlNetworkTypes'
 
-const LIST_COLUMNS = WIMS_HISTORY_LIST_COLUMNS
+const LIST_COLUMNS = WIMS_HISTORY_WIMS_LIST_COLUMNS
 const DETAIL_COLUMNS = WIMS_HISTORY_DETAIL_COLUMNS
 const COL_COUNT = LIST_COLUMNS.length
 /** 화면에 보이는 th 컬럼 키 — 통합검색 대상 */
@@ -62,6 +65,17 @@ function formatYmd(raw: string): string {
   return raw.trim()
 }
 
+function formatMeterReadingDate(ym: string, day: string): string {
+  const ymText = ym.trim()
+  const dayText = day.trim()
+  if (!ymText && !dayText) return ''
+  if (/^\d{8}$/.test(dayText)) return formatYmd(dayText)
+  if (/^\d{6}$/.test(ymText) && /^\d{1,2}$/.test(dayText)) {
+    return formatYmd(ymText + dayText.padStart(2, '0'))
+  }
+  return formatYmd(dayText)
+}
+
 function formatNumber(raw: string): string {
   if (!raw.trim()) return ''
   const n = Number(raw)
@@ -77,8 +91,12 @@ function formatCell(
   const raw = trimId(row[key])
   if (kind === 'code' && key === 'jocode') return WIMS_JOCODE[raw] ?? raw
   if (kind === 'code' && key === 'gojikind') return WIMS_GOJIKIND[raw] ?? raw
-  if (kind === 'date') return formatYmd(raw)
+  if (kind === 'date') {
+    if (key === 'meterDay') return formatMeterReadingDate(row.meterYm, row.meterDay)
+    return formatYmd(raw)
+  }
   if (kind === 'number') return formatNumber(raw)
+  if (key === 'suytelno') return raw === '' ? '—' : raw
   return raw
 }
 
@@ -104,7 +122,7 @@ function isSameHistoryRow(a: WimsHistoryRow, b: WimsHistoryRow): boolean {
     a.meterNo === b.meterNo &&
     a.gojikind === b.gojikind &&
     a.useQty === b.useQty &&
-    a.freeQty === b.freeQty
+    a.totalQty === b.totalQty
   )
 }
 
@@ -117,7 +135,7 @@ export function isWtlMetaPsLayer(item: WtlNetworkRow): boolean {
 
 type Props = {
   item: WtlNetworkRow
-  /** 지도 기본 모달 루트 — 있으면 상세를 그 옆(공간 없으면 위)에 배치 */
+  /** 지도 기본 모달 루트 — 있으면 상세를 그 우측(공간 없으면 위·최대한 우측)에 배치 */
   relatedModalAnchorHostRef?: RefObject<HTMLElement | null>
 }
 
@@ -142,10 +160,8 @@ export function WtlNetworkWimsHistoryTab({
   const [keyword, setKeyword] = useState('')
   const [selectedRow, setSelectedRow] = useState<WimsHistoryRow | null>(null)
   const [detailCollapsed, setDetailCollapsed] = useState(false)
-  const [detailAnchor, setDetailAnchor] = useState<{
-    top: number
-    left: number
-  } | null>(null)
+  const [detailAnchor, setDetailAnchor] =
+    useState<RelatedChildModalPlacement | null>(null)
 
   const totalPages = Math.max(1, Math.ceil(total / WIMS_PAGE_SIZE))
   const loading = statusLoading || listLoading
@@ -319,7 +335,7 @@ export function WtlNetworkWimsHistoryTab({
   }
 
   const detailSubtitle = selectedRow
-    ? `${cellText(formatYmd(selectedRow.meterDay))} / ${cellText(selectedRow.meterNo)}`
+    ? `${cellText(formatMeterReadingDate(selectedRow.meterYm, selectedRow.meterDay))} / ${cellText(selectedRow.meterNo)}`
     : ''
 
   return (
@@ -486,7 +502,11 @@ export function WtlNetworkWimsHistoryTab({
           viewport
           zLayer="detailRelated"
           width="420px"
-          maxHeight="70vh"
+          maxHeight={
+            detailAnchor?.maxHeightPx != null
+              ? `${detailAnchor.maxHeightPx}px`
+              : '70vh'
+          }
           className="bg-background backdrop-blur-none"
           defaultPosition={{
             top: detailAnchor?.top ?? COMPLAINT_DETAIL_PANEL_DEFAULT_TOP,

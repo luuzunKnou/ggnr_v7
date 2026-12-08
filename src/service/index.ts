@@ -24,6 +24,7 @@ import * as permissionService from './permissionService';
 import * as usrService from './usrService';
 import * as userLogService from './userLogService';
 import * as loginLogService from './loginLogService';
+import * as featureUsageService from './featureUsageService';
 import * as riverBasicPlanService from './riverBasicPlanService';
 import * as riverIndexOrientationService from './riverIndexOrientationService';
 import * as riverIllegalOccupationService from './riverIllegalOccupationService';
@@ -44,6 +45,8 @@ import * as roadUseLedgerService from './roadUseLedgerService';
 import * as roadFrontageBuildingService from './roadFrontageBuildingService';
 import * as roadFrontageMarkerService from './roadFrontageMarkerService';
 import * as radiationShelterService from './radiationShelterService';
+import * as securityLightService from './securityLightService';
+import * as streetLightService from './streetLightService';
 import * as waterPlaySignService from './waterPlaySignService';
 import * as riverUseLedgerService from './riverUseLedgerService';
 import * as usageDataAsService from './usageDataAsService';
@@ -69,6 +72,8 @@ import * as floodRiskService from './floodRiskService';
 import * as floodSimService from './floodSimService';
 import * as terrainDemService from './terrainDemService';
 import * as landLinkageService from './landLinkageService';
+import * as landLinkageQueryLogService from './landLinkageQueryLogService';
+import * as krasPiiPermissionService from './krasPiiPermissionService';
 import * as seumService from './seumService';
 /** API `service: 'seumPermitService'` 호환 — seumService와 동일 모듈 */
 import * as seumPermitService from './seumService';
@@ -90,10 +95,12 @@ import * as fmsLinkageService from './fmsLinkageService';
 import * as groundwaterPermitService from './groundwaterPermitService';
 import * as waterAdminComplaintService from './waterAdminComplaintService';
 import * as bizNotifService from './bizNotifService';
+import * as consAlertService from './consAlertService';
 import * as thematicMapService from './thematicMapService';
 import * as roadWorkHandbookService from './roadWorkHandbookService';
 import * as qgisLayerControlService from './qgisLayerControlService';
 import * as userDataUploadService from './userDataUploadService';
+import * as myMapService from './myMapService';
 import * as systemControlService from './systemControlService';
 import * as splitLayerService from './splitLayerService';
 import * as dashboardStatsService from './dashboardStatsService';
@@ -105,6 +112,11 @@ import * as individualLandPriceService from './individualLandPriceService';
 import * as odorSensorService from './odorSensorService';
 import * as realTransactionPriceService from './realTransactionPriceService';
 import * as smallPublicService from './smallPublicService';
+import * as smallPublicPlanService from './smallPublicPlanService';
+import * as dataRequestService from './dataRequestService';
+import * as layerDownloadAuthService from './layerDownloadAuthService';
+import * as systemFeedbackService from './systemFeedbackService';
+import * as userLayerStyleService from './userLayerStyleService';
 
 export {
   configService,
@@ -132,6 +144,7 @@ export {
   usrService,
   userLogService,
   loginLogService,
+  featureUsageService,
   riverBasicPlanService,
   riverIndexOrientationService,
   riverIllegalOccupationService,
@@ -152,6 +165,8 @@ export {
   roadFrontageBuildingService,
   roadFrontageMarkerService,
   radiationShelterService,
+  securityLightService,
+  streetLightService,
   waterPlaySignService,
   riverUseLedgerService,
   usageDataAsService,
@@ -177,6 +192,8 @@ export {
   floodSimService,
   terrainDemService,
   landLinkageService,
+  landLinkageQueryLogService,
+  krasPiiPermissionService,
   seumService,
   seumPermitService,
   memoService,
@@ -196,9 +213,11 @@ export {
   groundwaterPermitService,
   waterAdminComplaintService,
   bizNotifService,
+  consAlertService,
   roadWorkHandbookService,
   qgisLayerControlService,
   userDataUploadService,
+  myMapService,
   systemControlService,
   splitLayerService,
   dashboardStatsService,
@@ -210,4 +229,9 @@ export {
   odorSensorService,
   realTransactionPriceService,
   smallPublicService,
+  smallPublicPlanService,
+  dataRequestService,
+  layerDownloadAuthService,
+  systemFeedbackService,
+  userLayerStyleService,
 };

@@ -1,5 +1,5 @@
 /**
- * 계량기위치 — 계량기번호(met_num)로 위치 조회
+ * 계량기위치 — 계량기번호(met_num)·수용가주소 설명(hom_adr)로 위치 조회
  */
 import { sql } from 'drizzle-orm';
 import db from '@/database/db';
@@ -14,6 +14,9 @@ export type WtlMeterByNumberDto = {
   found: boolean;
 };
 
+/** 주소 조회 결과 — 번호 조회 DTO와 동일 형태 */
+export type WtlMeterByAddressDto = WtlMeterByNumberDto;
+
 function esc(s: string): string {
   return s.replace(/'/g, "''");
 }
@@ -21,6 +24,11 @@ function esc(s: string): string {
 function asStr(v: unknown): string {
   if (v == null) return '';
   return String(v).trim();
+}
+
+/** 공백·전각공백 제거 — 주소 비교 키 */
+function compactAddressKey(value: string): string {
+  return value.replace(/[\s\u00a0]+/g, '');
 }
 
 function parseLonLat(raw: unknown): [number, number] | null {
@@ -123,6 +131,146 @@ export async function locateMetersByNumbers(params: {
         input,
         meterNo: hit.meterNo,
         address: hit.address,
+        point: hit.point,
+        found: true,
+      };
+    }),
+  };
+}
+
+/**
+ * 수용가주소 설명(hom_adr)으로 급수전계량기 위치(4326)를 조회한다.
+ * 공백 무시 일치·접미사 일치를 허용한다. (예: 「외서읍 용지로 22」 ↔ DB 동일 문자열)
+ */
+export async function locateMetersByAddresses(params: {
+  addresses?: string[] | null;
+}): Promise<{ rows: WtlMeterByAddressDto[] }> {
+  const addresses = (params.addresses ?? [])
+    .map((a) => String(a ?? '').trim())
+    .filter(Boolean);
+  if (addresses.length === 0) return { rows: [] };
+  if (!(await tableExists('layer', 'wtl_meta_ps'))) {
+    return {
+      rows: addresses.map((input) => ({
+        input,
+        meterNo: input,
+        address: '',
+        point: null,
+        found: false,
+      })),
+    };
+  }
+
+  const uniqueInputs: Array<{ input: string; key: string }> = [];
+  const seenKey = new Set<string>();
+  for (const input of addresses) {
+    const key = compactAddressKey(input);
+    if (!key || seenKey.has(key)) continue;
+    seenKey.add(key);
+    uniqueInputs.push({ input, key });
+  }
+  if (uniqueInputs.length === 0) {
+    return {
+      rows: addresses.map((input) => ({
+        input,
+        meterNo: input,
+        address: '',
+        point: null,
+        found: false,
+      })),
+    };
+  }
+
+  const valuesSql = uniqueInputs
+    .map((row) => `('${esc(row.input)}', '${esc(row.key)}')`)
+    .join(',');
+  // 공백·NBSP 제거 키 — JS compactAddressKey 와 동일 취지
+  const adrKeyExpr =
+    "regexp_replace(replace(trim(t.hom_adr), chr(160), ' '), '\\s+', '', 'g')";
+  const res = await db.execute(
+    sql.raw(
+      `WITH inputs(input, key) AS (
+         VALUES ${valuesSql}
+       ),
+       cand AS (
+         SELECT
+           i.input,
+           i.key,
+           trim(t.met_num) AS "meterNo",
+           COALESCE(NULLIF(trim(t.hom_adr),''), '') AS address,
+           ST_AsGeoJSON(ST_Transform(ST_Centroid(t.geom), 4326))::json AS geom,
+           ${adrKeyExpr} AS adr_key,
+           t.ogc_fid
+         FROM inputs i
+         JOIN layer.wtl_meta_ps t
+           ON t.geom IS NOT NULL
+          AND NULLIF(trim(t.hom_adr),'') IS NOT NULL
+          AND NULLIF(trim(t.met_num),'') IS NOT NULL
+          AND (
+            ${adrKeyExpr} = i.key
+            OR (
+              length(${adrKeyExpr}) > length(i.key)
+              AND right(${adrKeyExpr}, length(i.key)) = i.key
+              AND substring(
+                ${adrKeyExpr}
+                from greatest(length(${adrKeyExpr}) - length(i.key), 1)
+                for 1
+              ) !~ '[0-9-]'
+            )
+          )
+       )
+       SELECT DISTINCT ON (input)
+         input,
+         "meterNo",
+         address,
+         geom
+       FROM cand
+       ORDER BY
+         input,
+         CASE WHEN adr_key = key THEN 0 ELSE 1 END,
+         length(adr_key),
+         ogc_fid`
+    )
+  );
+
+  const byInput = new Map<
+    string,
+    { meterNo: string; address: string; point: [number, number] | null }
+  >();
+  const byKey = new Map<
+    string,
+    { meterNo: string; address: string; point: [number, number] | null }
+  >();
+  for (const row of res.rows ?? []) {
+    const r = row as Record<string, unknown>;
+    const input = asStr(r.input);
+    const meterNo = asStr(r.meterNo);
+    if (!input || !meterNo) continue;
+    const hit = {
+      meterNo,
+      address: asStr(r.address),
+      point: parseLonLat(r.geom),
+    };
+    byInput.set(input, hit);
+    byKey.set(compactAddressKey(input), hit);
+  }
+
+  return {
+    rows: addresses.map((input) => {
+      const hit = byInput.get(input) ?? byKey.get(compactAddressKey(input));
+      if (!hit || !hit.point) {
+        return {
+          input,
+          meterNo: hit?.meterNo || input,
+          address: hit?.address ?? '',
+          point: null,
+          found: false,
+        };
+      }
+      return {
+        input,
+        meterNo: hit.meterNo,
+        address: hit.address || input,
         point: hit.point,
         found: true,
       };

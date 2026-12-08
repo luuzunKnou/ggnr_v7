@@ -4,6 +4,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { createPortal } from "react-dom";
 import { History, Loader2, Search, X } from "lucide-react";
 import { Input } from "@/app/shadcnComponents/ui/input";
+import { MAP_UI_Z_CLASS } from "@/lib/mapUiZIndex";
+import { cn } from "@/lib/utils";
 import { searchAddress, searchAddressAndPlace, type VWorldAddressItem } from "./vworldAddressSearch";
 
 const ADDRESS_DEBOUNCE_MS = 300;
@@ -13,6 +15,8 @@ const RECENT_QUERIES_MAX = 10;
 const FIELD_DROPDOWN_WIDE_PX = 28 * 16; // 28rem
 const FIELD_DROPDOWN_GAP_PX = 4;
 const FIELD_DROPDOWN_VIEWPORT_PAD_PX = 12;
+/** field 드롭다운 최대 높이(약 4~5행) */
+const FIELD_DROPDOWN_MAX_HEIGHT_PX = 200;
 
 function loadRecentQueries(): string[] {
   if (typeof window === "undefined") return [];
@@ -214,7 +218,11 @@ export function AddressSearchPanel({
       Math.min(left, window.innerWidth - width - FIELD_DROPDOWN_VIEWPORT_PAD_PX)
     );
     const top = br.bottom + FIELD_DROPDOWN_GAP_PX;
-    const maxHeight = Math.max(160, window.innerHeight - top - FIELD_DROPDOWN_VIEWPORT_PAD_PX);
+    const room = window.innerHeight - top - FIELD_DROPDOWN_VIEWPORT_PAD_PX;
+    const maxHeight = Math.min(
+      FIELD_DROPDOWN_MAX_HEIGHT_PX,
+      Math.max(120, room)
+    );
     setFieldRect({ top, left, width, maxHeight });
   }, [fieldDropdown, fieldDropdownAlign]);
 
@@ -369,7 +377,11 @@ export function AddressSearchPanel({
     createPortal(
       <div
         ref={fieldDropdownRef}
-        className="pointer-events-auto fixed z-[120] overflow-x-hidden overflow-y-auto rounded-md border border-border bg-card shadow-lg"
+        className={cn(
+          'pointer-events-auto fixed overflow-x-hidden overflow-y-auto rounded-md border border-border bg-card shadow-lg',
+          // 민원·상세 플로팅(detail=10050)보다 위
+          MAP_UI_Z_CLASS.nestedDialog
+        )}
         style={{
           top: fieldRect.top,
           left: fieldRect.left,
@@ -398,7 +410,7 @@ export function AddressSearchPanel({
           isField
             ? compact
               ? 'flex h-[20px] w-full min-w-0 items-center gap-0.5 rounded-none border-0 bg-transparent px-0'
-              : 'flex h-8 w-full min-w-0 items-center gap-1.5 rounded-md border border-border/80 bg-muted/30 px-2'
+              : 'flex h-8 w-full min-w-0 items-center gap-1.5 rounded-md border border-border bg-background px-2'
             : 'flex items-center gap-2 rounded-[5px] border border-border bg-background px-2 py-1.5'
         }
       >
@@ -424,9 +436,9 @@ export function AddressSearchPanel({
           className={
             isField
               ? compact
-                ? 'h-[20px] min-h-0 min-w-0 flex-1 border-0 bg-transparent px-0.5 text-[11px] shadow-none focus-visible:border-0 focus-visible:ring-0'
-                : 'h-7 min-h-7 min-w-0 flex-1 border-0 bg-transparent px-0 text-[12px] shadow-none focus-visible:border-0 focus-visible:ring-0'
-              : 'h-5 min-h-5 border-0 bg-transparent px-0 text-[12px] shadow-none focus-visible:border-0 focus-visible:ring-0'
+                ? 'h-[20px] min-h-0 min-w-0 flex-1 border-0 !bg-transparent px-0.5 text-[11px] shadow-none focus-visible:border-0 focus-visible:ring-0 dark:!bg-transparent'
+                : 'h-7 min-h-7 min-w-0 flex-1 border-0 !bg-transparent px-0 text-[12px] shadow-none focus-visible:border-0 focus-visible:ring-0 dark:!bg-transparent'
+              : 'h-5 min-h-5 border-0 !bg-transparent px-0 text-[12px] shadow-none focus-visible:border-0 focus-visible:ring-0 dark:!bg-transparent'
           }
         />
         {query.trim().length > 0 && (

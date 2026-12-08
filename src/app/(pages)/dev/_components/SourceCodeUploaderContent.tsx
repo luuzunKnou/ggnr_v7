@@ -35,7 +35,7 @@ type UploadRow = {
   category: SourceUploadCategory;
   status: 'ok' | 'fail' | 'skipped' | 'warn';
   error?: string;
-  /** 비고 옆 도움말 title — 스키마 불일치 n건 상세 등 */
+  /** 비고 옆 도움말 title — 앱 테이블 정의↔DB 불일치 n건 상세 등 */
   errorTitle?: string;
 };
 
@@ -104,7 +104,7 @@ function buildBaseStages(
     },
     { id: 'preflight', label: '대상 서버 상태 확인', state: 'pending' },
     { id: 'scan', label: '소스 스캔/필터링', state: 'pending' },
-    { id: 'dbCompare', label: '스키마 SQL ↔ DB 비교', state: 'pending' },
+    { id: 'dbCompare', label: '앱 테이블 정의 ↔ DB 비교', state: 'pending' },
     { id: 'zip', label: 'ZIP 압축', state: 'pending' },
     { id: 'init', label: '원격 업로드 세션 생성', state: 'pending' },
     { id: 'chunk', label: '청크 전송', state: 'pending' },
@@ -135,7 +135,7 @@ const STAGE_LABEL: Record<StageId, string> = {
   typeCheck: '타입 검사 중...',
   preflight: '대상 서버 상태 확인 중...',
   scan: '소스 스캔/필터링 중...',
-  dbCompare: '스키마 SQL ↔ DB 비교 중...',
+  dbCompare: '앱 테이블 정의 ↔ DB 비교 중...',
   zip: 'ZIP 압축 중...',
   init: '원격 업로드 세션 생성 중...',
   chunk: 'ZIP 청크 전송 중...',
@@ -816,12 +816,12 @@ export function SourceCodeUploaderContent() {
         patchStages({
           dbCompare: {
             state: 'warn',
-            detail: `스키마 SQL ↔ DB 차이 ${diffCount || '?'}건`,
+            detail: `앱 테이블 정의 ↔ DB 차이 ${diffCount || '?'}건`,
           },
         });
         setRows([
           {
-            file: '(스키마 비교)',
+            file: '(앱 테이블 정의 비교)',
             category: 'core',
             status: 'warn',
             error: formatDbSchemaMismatchWarning(diffCount),
@@ -829,8 +829,8 @@ export function SourceCodeUploaderContent() {
           },
         ]);
         /** 확인 대기는 실패 이력 남기지 않음 */
-        setProgressText('DB 스키마 불일치 — 확인 필요');
-        appendLog('DB 불일치 — 사용자 확인 대기 (경고)');
+        setProgressText('앱 테이블 정의와 DB 불일치 — 확인 필요');
+        appendLog('앱 테이블 정의와 DB 불일치 — 사용자 확인 대기 (경고)');
         return;
       }
 
@@ -1030,7 +1030,7 @@ export function SourceCodeUploaderContent() {
         dbCompare: schemaWarn
           ? {
               state: 'warn',
-              detail: `스키마 SQL ↔ DB 차이 ${dbCompareJson?.diffCount}건`,
+              detail: `앱 테이블 정의 ↔ DB 차이 ${dbCompareJson?.diffCount}건`,
             }
           : { state: 'done' },
         zip: { state: 'done', detail: typeof json.zipName === 'string' ? json.zipName : undefined },
@@ -1054,7 +1054,10 @@ export function SourceCodeUploaderContent() {
           ? (json.warnings as string[]).filter((x) => typeof x === 'string')
           : [];
         const warnings: string[] = [...serverWarnings];
-        if (schemaWarn && !warnings.some((w) => w.includes('스키마'))) {
+        if (
+          schemaWarn &&
+          !warnings.some((w) => w.includes('앱 테이블 정의') || w.includes('스키마'))
+        ) {
           warnings.push(formatDbSchemaMismatchWarning(dbCompareJson?.diffCount ?? 0));
         }
         await recordFinalUploadHistoryClient({
@@ -1133,7 +1136,13 @@ export function SourceCodeUploaderContent() {
       {dbConfirm?.open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
           <div className="w-full max-w-md rounded border bg-background p-4 shadow-lg">
-            <div className="mb-2 text-sm font-medium">접속 DB와 스키마 SQL이 다릅니다.</div>
+            <div className="mb-2 text-sm font-medium">
+              앱에 정의된 관리용 테이블과 접속 DB가 다릅니다.
+            </div>
+            <p className="mb-2 text-xs text-muted-foreground">
+              프로그램 코드의 앱 테이블·컬럼 정의와 지금 접속한 DB를 비교한 결과입니다.
+              지도 레이어 설정과는 무관하며, DB에만 있는 레이어 테이블은 비교하지 않습니다.
+            </p>
             <p className="mb-2 whitespace-pre-wrap text-xs text-muted-foreground">
               차이 {dbConfirm.diffCount}건
               {'\n'}
@@ -1147,14 +1156,14 @@ export function SourceCodeUploaderContent() {
                 title="중단"
                 onClick={() => {
                   setDbConfirm(null);
-                  appendLog('업로드 중단 — DB 스키마 불일치 (경고, 이력 없음)');
-                  setProgressText('업로드 중단 — DB 스키마 불일치 (경고)');
+                  appendLog('업로드 중단 — 앱 테이블 정의와 DB 불일치 (경고, 이력 없음)');
+                  setProgressText('업로드 중단 — 앱 테이블 정의와 DB 불일치 (경고)');
                   setRows([
                     {
-                      file: '(스키마 비교)',
+                      file: '(앱 테이블 정의 비교)',
                       category: 'core',
                       status: 'warn',
-                      error: 'DB 스키마 불일치 — 사용자 중단',
+                      error: '앱 테이블 정의와 DB 불일치 — 사용자 중단',
                     },
                   ]);
                 }}

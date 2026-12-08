@@ -61,6 +61,7 @@ import {
   DATA_QUERY_SELECTION_PULSE_STEP,
   insertLayerBelowServiceLayer,
 } from '@/lib/mapDataQueryMapHighlight';
+import { applyMapDisplayGeomsToRows } from './applyMapDisplayGeoms';
 import VectorSource from 'ol/source/Vector';
 import VectorLayer from 'ol/layer/Vector';
 import GeoJSON from 'ol/format/GeoJSON';
@@ -171,10 +172,13 @@ function InfoSection({
   editing = false,
   editValues,
   onFieldChange,
+  emphasizeEditable = false,
 }: {
   title: string;
   fields: InfoField[];
   defaultOpen?: boolean;
+  /** 수정 모드에서 편집 가능한 칸을 배경색·진한 테두리로 강조 (나의지도) */
+  emphasizeEditable?: boolean;
   editing?: boolean;
   editValues?: Record<string, string>;
   onFieldChange?: (fieldKey: string, value: string) => void;
@@ -213,10 +217,23 @@ function InfoSection({
                 >
                   <span className="block min-w-0 truncate">{field.label}</span>
                 </dt>
-                <dd className="flex h-full min-w-0 items-center bg-background px-2 text-[11px] leading-none text-slate-900 dark:text-foreground">
+                <dd
+                  className={cn(
+                    'flex h-full min-w-0 items-center text-[11px] leading-none text-slate-900 dark:text-foreground',
+                    emphasizeEditable && editing && !field.readOnly
+                      ? // 칸 전체가 입력 영역: 평소 연한 배경, 포커스되면 칸 전체에 테두리·흰 배경
+                        'bg-background ring-2 ring-inset ring-primary/30 transition-shadow focus-within:ring-[3px] focus-within:ring-primary'
+                      : 'bg-background px-2'
+                  )}
+                >
                   {editing && !field.readOnly ? (
                     <input
-                      className="h-6 w-full min-w-0 rounded border border-border bg-background px-1.5 text-[11px] outline-none focus:border-primary focus:ring-1 focus:ring-primary/25"
+                      className={cn(
+                        'min-w-0 text-[11px] outline-none',
+                        emphasizeEditable
+                          ? 'h-full w-full cursor-text border-0 bg-transparent px-2 text-slate-950 dark:text-white'
+                          : 'h-6 w-full rounded border border-border bg-background px-1.5 focus:border-primary focus:ring-1 focus:ring-primary/25'
+                      )}
                       value={editValues?.[field.fieldKey] ?? ''}
                       onChange={(e) => onFieldChange?.(field.fieldKey, e.target.value)}
                     />
@@ -349,6 +366,10 @@ type LayerDataPanelProps = {
   initialDataKey?: string;
   /** true: 도로대장 시설 목록과 동일한 컬럼·표시(코드표 기반). 시설관리에서 연 경우에만 켬 */
   useRoadLedgerFacilityListColumns?: boolean;
+  /** 패널 맨 아래 추가 액션 영역 (예: 나의지도 SHP 받기) */
+  panelFooterExtra?: React.ReactNode;
+  /** 기본정보 수정 모드에서 편집 가능한 칸을 배경색으로 강조 (나의지도) */
+  emphasizeEditableFields?: boolean;
 };
 
 type IdentifyHistoryEntry =
@@ -448,6 +469,8 @@ export function LayerDataPanel({
   onDataTableChange,
   initialDataKey,
   useRoadLedgerFacilityListColumns = false,
+  panelFooterExtra,
+  emphasizeEditableFields = false,
 }: LayerDataPanelProps) {
   const mapContext = useMapContext();
   const canWriteDataQuery = useSerWriteAccess('dataQuery');
@@ -1325,7 +1348,7 @@ export function LayerDataPanel({
         });
 
     Promise.all([fieldsPromise, dataPromise])
-      .then(([fieldsRes, dataRes]) => {
+      .then(async ([fieldsRes, dataRes]) => {
         if (cancelled || initSeq !== loadPageSeqRef.current) return;
         // 복원 페이로드는 이 로드가 대상 테이블일 때만 소비
         const restoreDone = isListRestore ? restoreState : null;
@@ -1366,9 +1389,18 @@ export function LayerDataPanel({
           : null;
         setKeyFieldName(resolvedKeyFieldName);
 
+        const withDisplayGeoms = (rows: Record<string, unknown>[]) =>
+          applyMapDisplayGeomsToRows(
+            activeLayer.physicalTableName,
+            activeLayer.schema,
+            rows
+          );
+
         if (isListRestore && restoreDone) {
           const data = dataRes?.data ?? dataRes;
-          const dataRows: Record<string, unknown>[] = Array.isArray(data?.rows) ? data.rows : [];
+          const rawRows: Record<string, unknown>[] = Array.isArray(data?.rows) ? data.rows : [];
+          const dataRows = await withDisplayGeoms(rawRows);
+          if (cancelled || initSeq !== loadPageSeqRef.current) return;
           const dataTotal =
             typeof data?.total === 'number'
               ? data.total
@@ -1401,9 +1433,11 @@ export function LayerDataPanel({
             highlightSourceRef.current?.clear();
             showIdentifyFeatureOnMap(dataRows[idx]);
           } else if (restoreDone.selectedRow) {
-            setSelectedRowData(restoreDone.selectedRow);
+            const [restored] = await withDisplayGeoms([restoreDone.selectedRow]);
+            if (cancelled || initSeq !== loadPageSeqRef.current) return;
+            setSelectedRowData(restored);
             highlightSourceRef.current?.clear();
-            showIdentifyFeatureOnMap(restoreDone.selectedRow);
+            showIdentifyFeatureOnMap(restored);
           } else {
             showCurrentListOnMap(dataRows);
           }
@@ -1422,11 +1456,13 @@ export function LayerDataPanel({
           };
           const inner = packed?.__keyOpen ? packed.dataRes : dataRes;
           const data = (inner as { data?: unknown } | undefined)?.data ?? inner;
-          const dataRows: Record<string, unknown>[] = Array.isArray(
+          const rawRows: Record<string, unknown>[] = Array.isArray(
             (data as { rows?: unknown } | undefined)?.rows
           )
             ? ((data as { rows: Record<string, unknown>[] }).rows)
             : [];
+          const dataRows = await withDisplayGeoms(rawRows);
+          if (cancelled || initSeq !== loadPageSeqRef.current) return;
           const dataTotal =
             typeof (data as { total?: unknown } | undefined)?.total === 'number'
               ? (data as { total: number }).total
@@ -1451,7 +1487,9 @@ export function LayerDataPanel({
           }
         } else if (!isIdentify) {
           const data = dataRes?.data ?? dataRes;
-          const dataRows = Array.isArray(data?.rows) ? data.rows : [];
+          const rawRows = Array.isArray(data?.rows) ? data.rows : [];
+          const dataRows = await withDisplayGeoms(rawRows);
+          if (cancelled || initSeq !== loadPageSeqRef.current) return;
           const dataTotal = typeof data?.total === 'number' ? data.total : 0;
           setRows(dataRows);
           setTotal(dataTotal);
@@ -1553,10 +1591,16 @@ export function LayerDataPanel({
           ...(activeLayer.rowFilterSql ? { rowFilter: activeLayer.rowFilterSql } : {}),
         },
       })
-        .then((res) => {
+        .then(async (res) => {
           if (seq !== loadPageSeqRef.current) return;
           const data = res?.data ?? res;
-          const dataRows: Record<string, unknown>[] = Array.isArray(data?.rows) ? data.rows : [];
+          const rawRows: Record<string, unknown>[] = Array.isArray(data?.rows) ? data.rows : [];
+          const dataRows = await applyMapDisplayGeomsToRows(
+            activeLayer.physicalTableName,
+            activeLayer.schema,
+            rawRows
+          );
+          if (seq !== loadPageSeqRef.current) return;
           const dataTotal = typeof data?.total === 'number' ? data.total : total;
           // 행·칸 수를 같이 맞춰 한 렌더에 반영 (30칸+7행 / 7칸+30행 방지)
           setListPageSize(ps);
@@ -1609,6 +1653,18 @@ export function LayerDataPanel({
           ) {
             highlightOnlySelectedRef.current = false;
             highlightSourceRef.current?.clear();
+            // 선택 행 geom도 표시용으로 맞춰 재강조
+            const selected = selectedRowDataRef.current;
+            if (selected != null) {
+              const [displaySelected] = await applyMapDisplayGeomsToRows(
+                activeLayer.physicalTableName,
+                activeLayer.schema,
+                [selected]
+              );
+              if (seq !== loadPageSeqRef.current) return;
+              if (displaySelected !== selected) setSelectedRowData(displaySelected);
+              showIdentifyFeatureOnMap(displaySelected, { fit: false });
+            }
           } else {
             showCurrentListOnMap(dataRows);
           }
@@ -1620,7 +1676,7 @@ export function LayerDataPanel({
           setLoading(false);
         });
     },
-    [activeLayer, total, listPageSize, mapContext, showCurrentListOnMap]
+    [activeLayer, total, listPageSize, mapContext, showCurrentListOnMap, showIdentifyFeatureOnMap]
   );
 
   // 앱 안에서 행 선택 시 URL의 dataKey만 반영 → 선택/하이라이트 동기화 (목록↔상세 칸 수 맞춤)
@@ -2348,10 +2404,10 @@ export function LayerDataPanel({
           'flex flex-col overflow-hidden',
           isIdentifyMode
             ? hasDetail
-              ? 'flex-[3] min-h-0'
+              ? 'flex-3 min-h-0'
               : 'flex-1 min-h-0'
             : hasDetail
-              ? 'flex-[3] min-h-0'
+              ? 'flex-3 min-h-0'
               : 'flex-1 min-h-0'
         )}
       >
@@ -2583,7 +2639,7 @@ export function LayerDataPanel({
 
       {/* Detail section - 2/3 */}
       {hasDetail && selectedRow && (
-        <div className="flex-[7] min-h-0 flex flex-col border-t-2 border-primary/30 bg-background overflow-hidden">
+        <div className="flex-7 min-h-0 flex flex-col border-t-2 border-primary/30 bg-background overflow-hidden">
           {/* Detail tabs */}
           <div className="flex border-b border-border shrink-0">
             {detailTabs.map(({ id, label, icon: TabIcon }) => (
@@ -2612,6 +2668,7 @@ export function LayerDataPanel({
                   title="기본정보"
                   fields={basicInfoFields}
                   defaultOpen={true}
+                  emphasizeEditable={emphasizeEditableFields}
                   editing={editingBasic}
                   editValues={basicDraft}
                   onFieldChange={(fieldKey, value) =>
@@ -2935,6 +2992,7 @@ export function LayerDataPanel({
                     </>
                   ) : (
                     <>
+                      {panelFooterExtra}
                       {!dataQueryReadOnly && (
                       <button
                         type="button"
@@ -3026,18 +3084,25 @@ export function LayerDataPanel({
                   rowKeyForAttachments != null &&
                   activeLayer != null &&
                   attachmentQuery.files.length > 0 ? (
-                    <a
-                      href={serviceFileDataZipDownloadUrl(
-                        SER_FILE_ENG.dataQuery,
-                        activeLayer.physicalTableName,
-                        rowKeyForAttachments,
-                        { layerDisplayName: activeLayer.name }
-                      )}
-                      download
-                      className="rounded border border-border bg-background px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-muted/50"
+                    <button
+                      type="button"
+                      title="전체 다운로드"
+                      onClick={() => {
+                        const zipUrl = serviceFileDataZipDownloadUrl(
+                          SER_FILE_ENG.dataQuery,
+                          activeLayer.physicalTableName,
+                          rowKeyForAttachments,
+                          { layerDisplayName: activeLayer.name }
+                        );
+                        triggerServiceFileDownload(
+                          zipUrl,
+                          `${activeLayer.name || '첨부'}_첨부파일.zip`
+                        );
+                      }}
+                      className="cursor-pointer rounded border border-border bg-background px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-muted/50"
                     >
                       전체 다운로드
-                    </a>
+                    </button>
                   ) : (
                     <span className="rounded border border-border bg-muted/30 px-2.5 py-1 text-[11px] text-muted-foreground cursor-not-allowed">
                       전체 다운로드
@@ -3048,6 +3113,12 @@ export function LayerDataPanel({
               </div>
             )}
           </div>
+        </div>
+      )}
+      {/* 상세 하단(기본정보 행)이 열려 있으면 그 행 안에 표시하므로 별도 행은 상세가 없을 때만 */}
+      {panelFooterExtra != null && !(hasDetail && selectedRow) && (
+        <div className="shrink-0 border-t border-border bg-muted/30 px-3 py-2">
+          <div className="flex items-center justify-end gap-1.5">{panelFooterExtra}</div>
         </div>
       )}
     </div>

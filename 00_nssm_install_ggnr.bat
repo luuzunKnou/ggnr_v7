@@ -23,6 +23,7 @@ chcp 65001 >nul
 ::   NSSM_OBJECT_NAME / NSSM_OBJECT_PASS (demo G: share)
 :: - on failure: pause + C:\logs\nssm_install_last.log
 :: - on success: pause unless GGNR_NSSM_FROM_STARTER=1
+:: - after start: poll Get-Service Running up to 60s (StartPending ok; one brief Stopped for AppExit Restart)
 :: =============================================================================
 
 set "SERVICE_NAME=GGNR_V7"
@@ -217,14 +218,14 @@ if defined GGNR_NSSM_OBJECT_NAME if defined GGNR_NSSM_OBJECT_PASS (
 
 if /i "!START_AFTER_RIGHT!"=="1" (
   echo [서비스등록] 권한 반영을 기다린 뒤 서비스를 시작합니다...
-  timeout /t 3 /nobreak >nul
+  timeout /t 3 /nobreak >nul <nul
 ) else (
   echo [서비스등록] 서비스를 시작합니다...
 )
 "%NSSM%" start %SERVICE_NAME%
 if errorlevel 1 if /i "!START_AFTER_RIGHT!"=="1" (
   echo [권한] 바로 시작되지 않았습니다. 권한 반영 후 다시 시작합니다...
-  timeout /t 5 /nobreak >nul
+  timeout /t 5 /nobreak >nul <nul
   "%NSSM%" start %SERVICE_NAME%
 )
 if errorlevel 1 (
@@ -257,11 +258,9 @@ if errorlevel 1 (
 )
 
 echo [서비스등록] 시작 직후 상태를 확인합니다...
-timeout /t 3 /nobreak >nul
-"%NSSM%" status %SERVICE_NAME%
-"%NSSM%" status %SERVICE_NAME% | findstr /I /C:"SERVICE_RUNNING" >nul
+call :wait_service_running 60
 if errorlevel 1 (
-  echo [오류] 등록은 되었으나 서비스가 바로 멈췄습니다.
+  echo [오류] 등록은 되었으나 서비스가 기동 확인에 실패했습니다.
   echo        시작 파일의 구분이 운영인지, 기동 오류 로그를 확인하세요.
   echo        표준 출력: %LOG_OUT%
   echo        오류 출력: %LOG_ERR%
@@ -304,6 +303,8 @@ if "!KEEP_OPEN!"=="1" (
 exit /b 0
 
 :fail_end
+if not defined EXIT_EC set "EXIT_EC=1"
+if "!EXIT_EC!"=="" set "EXIT_EC=1"
 echo.
 echo ===== 실패 =====
 echo [오류] 서비스 등록에 실패했습니다 ^(종료=!EXIT_EC!^). 위 메시지를 확인하세요.
@@ -323,15 +324,45 @@ pause >nul
 goto :eof
 
 :log_line
-echo %~1>> "%INSTALL_LOG%"
+:: Redirection must come first. `echo …=1>>file` is parsed as handle `1>>` and drops the code.
+>>"%INSTALL_LOG%" echo(%~1
 goto :eof
+
+:: Poll until Windows service is Running (or timeout seconds).
+:: Prefer Get-Service (avoids nssm status CR/encoding mismatch that never matches SERVICE_RUNNING).
+:: START_PENDING ok; one brief Stopped/Paused tolerated once (AppExit Restart).
+:wait_service_running
+set "WAIT_MAX=%~1"
+if not defined WAIT_MAX set "WAIT_MAX=60"
+echo [서비스등록] 최대 %WAIT_MAX%초 동안 서비스 기동을 확인합니다...
+powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+  "$svcName='%SERVICE_NAME%'; $max=[int]'%WAIT_MAX%'; $deadline=(Get-Date).AddSeconds($max); $sawDown=$false;" ^
+  "while ((Get-Date) -lt $deadline) {" ^
+  "  $svc = Get-Service -Name $svcName -ErrorAction SilentlyContinue;" ^
+  "  if (-not $svc) { Write-Host '[서비스등록] 서비스를 아직 찾지 못했습니다. 재시도...'; Start-Sleep -Seconds 2; continue };" ^
+  "  $st = [string]$svc.Status;" ^
+  "  if ($st -eq 'Running') { Write-Host ('[확인] 서비스 상태 = Running'); exit 0 };" ^
+  "  if ($st -eq 'StartPending' -or $st -eq 'ContinuePending') { Write-Host ('[서비스등록] 시작 중... (' + $st + ')'); Start-Sleep -Seconds 2; continue };" ^
+  "  if (($st -eq 'Stopped' -or $st -eq 'Paused') -and -not $sawDown) {" ^
+  "    $sawDown=$true; Write-Host ('[서비스등록] 잠시 ' + $st + '. 자동 재시작을 기다립니다...'); Start-Sleep -Seconds 2; continue" ^
+  "  };" ^
+  "  Write-Host ('[서비스등록] 현재 상태=' + $st); Start-Sleep -Seconds 2" ^
+  "};" ^
+  "$last = Get-Service -Name $svcName -ErrorAction SilentlyContinue;" ^
+  "Write-Host ('[오류] ' + $max + '초 안에 Running 이 되지 않았습니다. 마지막 상태=' + $(if ($last) { $last.Status } else { '(없음)' }));" ^
+  "exit 1"
+if errorlevel 1 (
+  "%NSSM%" status %SERVICE_NAME% 2>nul
+  exit /b 1
+)
+exit /b 0
 
 :force_clear_before_stop
 "%NSSM%" set %SERVICE_NAME% AppStopMethodSkip 1 >nul 2>&1
 "%NSSM%" set %SERVICE_NAME% AppStopMethodConsole 500 >nul 2>&1
 call :kill_listen_port %APP_PORT%
 call :kill_ggnr_start_cmds
-timeout /t 1 /nobreak >nul
+timeout /t 1 /nobreak >nul <nul
 goto :eof
 
 :nssm_stop_with_timeout
@@ -366,7 +397,7 @@ for /f "tokens=5" %%P in ('netstat -ano ^| findstr /R /C:":%KP% .*LISTENING"') d
     taskkill /F /PID %%P /T >nul 2>&1
   )
 )
-timeout /t 1 /nobreak >nul
+timeout /t 1 /nobreak >nul <nul
 goto :eof
 
 :EnsureLogFolders

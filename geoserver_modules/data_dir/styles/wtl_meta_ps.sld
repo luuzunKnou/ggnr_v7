@@ -155,16 +155,35 @@
             <sld:Font>
               <sld:CssParameter name="font-family">Gulim</sld:CssParameter>
               <sld:CssParameter name="font-size">
-                <ogc:Function name="env">
-                  <ogc:Literal>wtl_meta_ps_label_size</ogc:Literal>
-                  <ogc:Literal>0</ogc:Literal>
+                <ogc:Function name="if_then_else">
+                  <ogc:Function name="greaterThan">
+                    <ogc:Function name="env">
+                      <ogc:Literal>wtl_meta_ps_label_size</ogc:Literal>
+                      <ogc:Literal>0</ogc:Literal>
+                    </ogc:Function>
+                    <ogc:Literal>0</ogc:Literal>
+                  </ogc:Function>
+                  <ogc:Function name="env">
+                    <ogc:Literal>wtl_meta_ps_label_size</ogc:Literal>
+                  </ogc:Function>
+                  <ogc:Function name="Categorize">
+                    <ogc:Function name="env">
+                      <ogc:Literal>wms_scale_denominator</ogc:Literal>
+                      <ogc:Literal>0</ogc:Literal>
+                    </ogc:Function>
+                    <ogc:Literal>15</ogc:Literal>
+                    <ogc:Literal>5000</ogc:Literal>
+                    <ogc:Literal>14</ogc:Literal>
+                    <ogc:Literal>10000</ogc:Literal>
+                    <ogc:Literal>0</ogc:Literal>
+                  </ogc:Function>
                 </ogc:Function>
               </sld:CssParameter>
               <sld:CssParameter name="font-style">normal</sld:CssParameter>
               <sld:CssParameter name="font-weight">
                 <ogc:Function name="env">
                   <ogc:Literal>wtl_meta_ps_label_font_weight</ogc:Literal>
-                  <ogc:Literal>normal</ogc:Literal>
+                  <ogc:Literal>bold</ogc:Literal>
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Font>

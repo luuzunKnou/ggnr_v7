@@ -378,7 +378,7 @@ export function UserDataUploadPanel({ onClose }: Props) {
 
   useEffect(() => {
     if (!excelTable) return;
-    const auto = autoPickExcelColumns(excelTable.columns);
+    const auto = autoPickExcelColumns(excelTable.columns, excelTable.rows);
     setPick(auto);
     setLocMode(auto.x >= 0 && auto.y >= 0 ? 'coords' : auto.address >= 0 ? 'address' : auto.wkt >= 0 ? 'wkt' : 'coords');
     setManualCrs(null);
