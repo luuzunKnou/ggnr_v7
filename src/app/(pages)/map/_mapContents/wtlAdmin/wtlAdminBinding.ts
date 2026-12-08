@@ -14,6 +14,13 @@ export const WTL_ADMIN_EMPTY_SER_ENGS = [
   'swlConstructionLedger',
   'swlFacility',
   'swlDrainage',
+  'swlEquipment',
+  'swlSpatialAnalysis',
+  'swlConsPermit',
+  'swlMaintenance',
+  'swlCivil',
+  'swlStats',
+  'swlHandbook',
 ] as const
 
 export type WtlAdminEmptySerEng = (typeof WTL_ADMIN_EMPTY_SER_ENGS)[number]
@@ -77,6 +84,34 @@ const BINDINGS: Record<WtlAdminEmptySerEng, WtlAdminEmptyBinding> = {
   swlDrainage: {
     serEng: 'swlDrainage',
     title: '배수설비',
+  },
+  swlEquipment: {
+    serEng: 'swlEquipment',
+    title: '설비관리',
+  },
+  swlSpatialAnalysis: {
+    serEng: 'swlSpatialAnalysis',
+    title: '공간분석',
+  },
+  swlConsPermit: {
+    serEng: 'swlConsPermit',
+    title: '인가·사용개시',
+  },
+  swlMaintenance: {
+    serEng: 'swlMaintenance',
+    title: '유지관리',
+  },
+  swlCivil: {
+    serEng: 'swlCivil',
+    title: '민원관리',
+  },
+  swlStats: {
+    serEng: 'swlStats',
+    title: '통계/보고서',
+  },
+  swlHandbook: {
+    serEng: 'swlHandbook',
+    title: '업무편람',
   },
 }
 

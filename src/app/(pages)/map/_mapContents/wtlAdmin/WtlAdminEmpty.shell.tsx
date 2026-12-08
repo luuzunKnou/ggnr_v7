@@ -5,7 +5,8 @@ import { X } from 'lucide-react'
 import { MapSideListPanel } from '../../_mapComponents/MapSideListPanel'
 import { WtlAiAgentShell } from './aiAgent/WtlAiAgentShell'
 import { SwlAiAgentShell } from '../swlAdmin/aiAgent/SwlAiAgentShell'
-import { SwlAdminTabShell } from '../swlAdmin/SwlAdminTabShell'
+import { SwlAdminWorkspace } from '../swlAdmin/SwlAdminWorkspace'
+import { SWL_MOCK_SER_ENGS } from '../swlAdmin/swlAdminMenu'
 import { WtlConstructionLedgerShell } from './constructionLedger/WtlConstructionLedgerShell'
 import { WtlEquipmentShell } from './equipment/WtlEquipmentShell'
 import { WtlFacilityShell } from './facility/WtlFacilityShell'
@@ -35,14 +36,8 @@ export function WtlAdminEmptyShell(props: Props) {
     onClose: props.onClose,
   }
   if (props.serEng === 'swlAiAgent') return <SwlAiAgentShell {...base} />
-  if (props.serEng === 'swlNetworkMap') {
-    return <SwlAdminTabShell {...base} tabKey="swlNetwork" title="관망조회" noun="관로·맨홀" />
-  }
-  if (props.serEng === 'swlFacility') {
-    return <SwlAdminTabShell {...base} tabKey="swlFacility" title="처리시설" noun="시설" />
-  }
-  if (props.serEng === 'swlDrainage') {
-    return <SwlAdminTabShell {...base} tabKey="swlDrainage" title="배수설비" noun="배수설비" />
+  if (SWL_MOCK_SER_ENGS.includes(props.serEng)) {
+    return <SwlAdminWorkspace {...base} serEng={props.serEng} />
   }
   if (props.serEng === 'swlConstructionLedger') {
     return <WtlConstructionLedgerShell {...base} kind="swl" />
