@@ -320,6 +320,9 @@ function parseSidoSigunguFromAddress(address: string): { sido: string; sigungu: 
   return { sido, sigungu }
 }
 
+/** VWorld 응답이 느리면 지도 SSR이 멈춘 것처럼 보이므로 짧게 끊는다 */
+const VWORLD_GEOCODE_TIMEOUT_MS = 2500
+
 async function geocodeAddressVworld(
   address: string,
   apiKey: string,
@@ -336,7 +339,11 @@ async function geocodeAddressVworld(
   u.searchParams.set("format", "json")
   u.searchParams.set("key", apiKey)
   try {
-    const res = await fetch(u.toString(), { method: "GET", cache: "no-store" })
+    const res = await fetch(u.toString(), {
+      method: "GET",
+      cache: "no-store",
+      signal: AbortSignal.timeout(VWORLD_GEOCODE_TIMEOUT_MS),
+    })
     if (!res.ok) return null
     const data = (await res.json()) as {
       response?: {
@@ -366,6 +373,11 @@ export function getIndexFooterConfig(_params?: unknown): {
   }
 }
 
+/** 프로세스 내 캐시 — 지도 메뉴를 연속으로 열 때 VWorld를 매번 기다리지 않음 */
+let cachedMapCenter:
+  | { key: string; value: { lon: number; lat: number } | null }
+  | null = null
+
 /**
  * runtime.env 의 FOOTER_ADDR 마지막 주소 조각을 파싱해 기본 지도 중심 좌표를 구합니다.
  * 예: "영주시 | 054-639-6000 | 36040 경상북도 영주시 시청로 1" → "경상북도 영주시 시청로 1"
@@ -376,9 +388,16 @@ export async function getDefaultMapCenterFromFooter(): Promise<{ lon: number; la
   const address = extractAddressFromFooterAddr(footerAddr)
   const apiKey = vars.VWORLD_API_KEY?.trim() ?? ""
   if (!address || !apiKey) return null
-  const road = await geocodeAddressVworld(address, apiKey, "ROAD")
-  if (road) return road
-  return geocodeAddressVworld(address, apiKey, "PARCEL")
+  const cacheKey = `${address}|${apiKey}`
+  if (cachedMapCenter?.key === cacheKey) return cachedMapCenter.value
+  /** 도로·지번 병행 — 둘 다 실패해도 최대 타임아웃 1회분만 대기 */
+  const [road, parcel] = await Promise.all([
+    geocodeAddressVworld(address, apiKey, "ROAD"),
+    geocodeAddressVworld(address, apiKey, "PARCEL"),
+  ])
+  const value = road ?? parcel
+  cachedMapCenter = { key: cacheKey, value }
+  return value
 }
 
 /**

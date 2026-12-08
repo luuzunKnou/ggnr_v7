@@ -119,7 +119,7 @@ export function BudgetFormSection({ title, actions, children }: { title?: string
 }
 
 export const budgetFieldClass =
-  'h-9 w-full min-w-0 rounded-md border border-border bg-background px-2.5 text-[13px] outline-none focus:border-primary focus:ring-2 focus:ring-primary/20'
+  'h-9 w-full min-w-0 rounded-md border border-border bg-background px-2.5 text-[13px] outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/25'
 
 /** 목록 표 — 12px. 세로칸 구분·금액은 오른쪽 붙임. table-fixed로 머리·본문·계 열 맞춤 */
 export const budgetListTableClass =

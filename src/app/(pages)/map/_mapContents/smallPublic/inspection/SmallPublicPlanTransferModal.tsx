@@ -91,7 +91,7 @@ export function SmallPublicPlanTransferModal({
       {...overlay}
       size="lg"
       title="정비계획 이관"
-      subtitle="위험으로 바뀐 시설을 고른 뒤 «이관»을 누르면 정비계획 목록에 작성중으로 추가됩니다."
+      subtitle="위험으로 바뀐 시설을 고른 뒤 «이관»을 누르면 정비계획 목록에 추가됩니다."
       showHeaderClose
       onClose={onCancel}
       bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden"
@@ -135,7 +135,7 @@ export function SmallPublicPlanTransferModal({
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="시설명·읍면·리명"
-            className="h-8 w-full rounded-md border border-border bg-background pl-7 pr-2 text-[12px] outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
+            className="h-8 w-full rounded-md border border-border bg-background pl-7 pr-2 text-[12px] outline-none placeholder:text-muted-foreground focus:border-primary/50 focus:ring-1 focus:ring-primary/25"
           />
         </div>
       </div>

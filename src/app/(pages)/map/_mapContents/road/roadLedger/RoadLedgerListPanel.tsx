@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import { call } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -20,6 +20,8 @@ import {
   getRoadLedgerRankBadgeStyle,
   pickRoadLedgerOgcFid,
 } from "./roadLedgerFormat";
+import { RoadLedgerBulkExcelDownload } from "./RoadLedgerBulkExcelDownload";
+import type { RoadLedgerBulkItem } from "./exportRoadLedgerBulkExcel";
 /** extent 없음·오류 시 맞춤 줌과 함께 이동할 기본 중심(지도 초기와 동일, EPSG:3857) */
 function getDefaultMapCenter3857(): [number, number] {
   return fromLonLat([DEFAULT_CENTER_LON, DEFAULT_CENTER_LAT]) as [number, number];
@@ -70,6 +72,21 @@ function formatRoadLedgerDsgdateForList(raw: string): string {
   const mo = nums[1] ? nums[1].padStart(2, "0").slice(-2) : "00";
   const d = nums[2] ? nums[2].padStart(2, "0").slice(-2) : "00";
   return `${y}-${mo}-${d}`;
+}
+
+/** 도로대장 목록 행 표시 문구 — 화면과 일괄 엑셀이 같은 값을 쓰도록 한 곳에서 계산 */
+function getRoadLedgerListRowDisplay(item: RoadLedgerListRow, project: string) {
+  const showSectSuffix = item.roadLedgerShowSectSuffix !== false;
+  const sectToken = String(item.sect ?? "").trim();
+  const sectInTitle = showSectSuffix && Boolean(sectToken);
+  const baseLine = formatRoadLedgerNameSectLabel(item.roadName, item.sect, { showSectSuffix });
+  const parenNums = formatRoadLedgerParenRoadNoSectOnly(item.roadNo, item.sect, { sectInTitle });
+  const rankLabel = formatRoadLedgerRoadRankForTitle(item.roadRank, project);
+  const titleLine = [baseLine, parenNums].filter(Boolean).join(" ");
+  const dsg = item.roadLedgerDsgdate?.trim() ?? "";
+  const lenM = formatRoadLedgerLengthM(item.roadLedgerLenth ?? "");
+  const hasMeta = Boolean(dsg || lenM);
+  return { titleLine, rankLabel, dsg, lenM, hasMeta };
 }
 
 /** 도로대장 목록 최초 1회만 전체 extent 맞춤 — 서브메뉴 재진입 시 지도 깜빡임 방지 */
@@ -218,10 +235,33 @@ export function RoadLedgerListPanel({ onClose }: Props) {
     return () => clearTimeout(t);
   }, [keyword]);
 
+  /** 일괄 엑셀용 — 목록에 보이는 값 그대로 */
+  const bulkItems = useMemo<RoadLedgerBulkItem[]>(
+    () =>
+      items.map((item, i) => {
+        const d = getRoadLedgerListRowDisplay(item, bootProject);
+        return {
+          no: i + 1,
+          ogcFid: item.roadLedgerOgcFid,
+          rdid: String(item.rdid ?? "").trim(),
+          rankLabel: d.rankLabel,
+          title: d.titleLine,
+          dsgdate: d.hasMeta ? formatRoadLedgerDsgdateForList(d.dsg) : "",
+          length: d.hasMeta ? d.lenM || "—" : "",
+        };
+      }),
+    [items, bootProject]
+  );
+
   return (
     <div className="flex min-h-0 h-full flex-col bg-background">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
-        <span className="text-sm font-semibold text-foreground">도로대장</span>
+        <span className="min-w-0 flex-1 text-sm font-semibold text-foreground">도로대장</span>
+        <RoadLedgerBulkExcelDownload
+          items={bulkItems}
+          project={bootProject}
+          disabled={loading || items.length === 0}
+        />
         <button
           type="button"
           onClick={onClose}
@@ -261,20 +301,10 @@ export function RoadLedgerListPanel({ onClose }: Props) {
             </colgroup>
             <tbody>
               {items.map((item) => {
-                const showSectSuffix = item.roadLedgerShowSectSuffix !== false;
-                const sectToken = String(item.sect ?? "").trim();
-                const sectInTitle = showSectSuffix && Boolean(sectToken);
-                const baseLine = formatRoadLedgerNameSectLabel(item.roadName, item.sect, {
-                  showSectSuffix,
-                });
-                const parenNums = formatRoadLedgerParenRoadNoSectOnly(item.roadNo, item.sect, {
-                  sectInTitle,
-                });
-                const rankLabel = formatRoadLedgerRoadRankForTitle(item.roadRank, bootProject);
-                const titleLine = [baseLine, parenNums].filter(Boolean).join(" ");
-                const dsg = item.roadLedgerDsgdate?.trim() ?? "";
-                const lenM = formatRoadLedgerLengthM(item.roadLedgerLenth ?? "");
-                const hasMeta = Boolean(dsg || lenM);
+                const { titleLine, rankLabel, dsg, lenM, hasMeta } = getRoadLedgerListRowDisplay(
+                  item,
+                  bootProject
+                );
 
                 const isSelected = selectedOgcFid != null && selectedOgcFid === item.roadLedgerOgcFid;
                 const isBusy = loadingOgcFid === item.roadLedgerOgcFid;

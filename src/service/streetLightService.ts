@@ -1,12 +1,16 @@
 /**
- * 가로등 — 수급 가로등 엑셀 적재 테이블(rdl_lamp_ps) 목록·상세 (조회 전용)
+ * 가로등 — 수급(rdl_lamp_ps, 도로과) + 공공(street_lamp, 재난안전) 통합 목록·상세 (조회 전용)
  */
 import { pool } from '@/database/db';
 
 type Params = Record<string, unknown>;
 
+export type StreetLightSource = 'supply' | 'public';
+
 export type StreetLightListItem = {
   key: string;
+  source: StreetLightSource;
+  sourceLabel: string;
   id: string;
   location: string;
   manageNo: string;
@@ -14,7 +18,8 @@ export type StreetLightListItem = {
   lat: number | null;
 };
 
-export type StreetLightDetail = {
+export type StreetLightSupplyDetail = {
+  source: 'supply';
   id: string;
   manageNo: string;
   fcltType: string;
@@ -42,7 +47,26 @@ export type StreetLightDetail = {
   lat: number | null;
 };
 
-const TABLE = 'rdl_lamp_ps';
+export type StreetLightPublicDetail = {
+  source: 'public';
+  id: string;
+  manageNo: string;
+  fcltCd: string;
+  fcltType: string;
+  addr: string;
+  roadNmAddr: string;
+  stdgCtpvCd: string;
+  stdgSggCd: string;
+  stdgEmdCd: string;
+  sn: string;
+  manager: string;
+  dataSource: string;
+  lon: number | null;
+  lat: number | null;
+};
+
+const SUPPLY_TABLE = 'rdl_lamp_ps';
+const PUBLIC_TABLE = 'street_lamp';
 
 function tx(v: unknown): string {
   return String(v ?? '').trim();
@@ -53,15 +77,15 @@ function toNum(v: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-async function tableExists(): Promise<boolean> {
+async function tableExists(table: string): Promise<boolean> {
   const res = await pool.query<{ r: string | null }>(`SELECT to_regclass($1) AS r`, [
-    `layer.${TABLE}`,
+    `layer.${table}`,
   ]);
   return Boolean(res.rows[0]?.r);
 }
 
 /** 위치: 행정동(앞 숫자 코드 제거, 00 부서코드 제외) + 세부지역. 없으면 주소 */
-function locationOf(hangdong: string, detailArea: string, addr: string): string {
+function locationOfSupply(hangdong: string, detailArea: string, addr: string): string {
   const hangRaw = tx(hangdong);
   const hang = /^00/.test(hangRaw) ? '' : hangRaw.replace(/^\d+/, '').trim();
   const area = tx(detailArea);
@@ -69,13 +93,41 @@ function locationOf(hangdong: string, detailArea: string, addr: string): string 
   return joined || tx(addr) || '-';
 }
 
-export async function list(
-  p: Params
-): Promise<{ items: StreetLightListItem[]; total: number }> {
-  if (!(await tableExists())) return { items: [], total: 0 };
+function locationOfPublic(row: {
+  addr?: unknown;
+  roadNmAddr?: unknown;
+  stdgEmdCd?: unknown;
+}): string {
+  const addr = tx(row.addr);
+  if (addr) return addr;
+  const road = tx(row.roadNmAddr);
+  if (road) return road;
+  const emd = tx(row.stdgEmdCd);
+  return emd || '-';
+}
 
-  const keyword = tx(p.keyword);
-  const limit = Math.min(20000, Math.max(1, Number(p.limit ?? 5000)));
+function makeKey(source: StreetLightSource, id: string): string {
+  return `${source}:${id}`;
+}
+
+export function parseStreetLightKey(
+  key: string | null | undefined
+): { source: StreetLightSource; id: string } | null {
+  const s = tx(key);
+  const m = /^(supply|public):(.+)$/.exec(s);
+  if (!m) return null;
+  const source = m[1] as StreetLightSource;
+  const id = tx(m[2]);
+  if (!id) return null;
+  return { source, id };
+}
+
+async function listSupply(
+  keyword: string,
+  limit: number
+): Promise<StreetLightListItem[]> {
+  if (!(await tableExists(SUPPLY_TABLE))) return [];
+
   const params: unknown[] = [];
   const whereParts: string[] = ['t.geom IS NOT NULL'];
   if (keyword) {
@@ -89,34 +141,101 @@ export async function list(
 
   const res = await pool.query<Record<string, unknown>>(
     `SELECT t.id::text AS row_id, t.manage_no, t.hangdong, t.detail_area, t.addr, t.lon, t.lat
-     FROM layer.${TABLE} t
+     FROM layer.${SUPPLY_TABLE} t
      WHERE ${whereParts.join(' AND ')}
      ORDER BY t.id ASC
      LIMIT $${params.length}`,
     params
   );
 
-  const items = res.rows.map((row) => {
+  return res.rows.map((row) => {
     const id = tx(row.row_id);
     return {
-      key: id,
+      key: makeKey('supply', id),
+      source: 'supply' as const,
+      sourceLabel: '도로과',
       id,
-      location: locationOf(tx(row.hangdong), tx(row.detail_area), tx(row.addr)),
+      location: locationOfSupply(tx(row.hangdong), tx(row.detail_area), tx(row.addr)),
       manageNo: tx(row.manage_no) || id,
       lon: toNum(row.lon),
       lat: toNum(row.lat),
     };
   });
+}
+
+async function listPublic(
+  keyword: string,
+  limit: number
+): Promise<StreetLightListItem[]> {
+  if (!(await tableExists(PUBLIC_TABLE))) return [];
+
+  const params: unknown[] = [];
+  const whereParts: string[] = ['t.geom IS NOT NULL'];
+  if (keyword) {
+    params.push(`%${keyword}%`);
+    const i = params.length;
+    whereParts.push(
+      `(t.fclt_cd ILIKE $${i} OR t.sn ILIKE $${i} OR t.addr ILIKE $${i} OR t.road_nm_addr ILIKE $${i} OR t.fclt_gvmnfc_nm ILIKE $${i} OR t.stdg_emd_cd ILIKE $${i})`
+    );
+  }
+  params.push(limit);
+
+  const res = await pool.query<Record<string, unknown>>(
+    `SELECT t.id::text AS row_id, t.fclt_cd, t.sn, t.addr, t.road_nm_addr, t.stdg_emd_cd, t.lon, t.lat
+     FROM layer.${PUBLIC_TABLE} t
+     WHERE ${whereParts.join(' AND ')}
+     ORDER BY t.id ASC
+     LIMIT $${params.length}`,
+    params
+  );
+
+  return res.rows.map((row) => {
+    const id = tx(row.row_id);
+    return {
+      key: makeKey('public', id),
+      source: 'public' as const,
+      sourceLabel: '재난안전',
+      id,
+      location: locationOfPublic({
+        addr: row.addr,
+        roadNmAddr: row.road_nm_addr,
+        stdgEmdCd: row.stdg_emd_cd,
+      }),
+      manageNo: tx(row.fclt_cd) || tx(row.sn) || id,
+      lon: toNum(row.lon),
+      lat: toNum(row.lat),
+    };
+  });
+}
+
+export async function list(
+  p: Params
+): Promise<{ items: StreetLightListItem[]; total: number }> {
+  const keyword = tx(p.keyword);
+  const source = tx(p.source) as StreetLightSource | 'all' | '';
+  const limit = Math.min(20000, Math.max(1, Number(p.limit ?? 5000)));
+
+  const wantSupply = !source || source === 'all' || source === 'supply';
+  const wantPublic = !source || source === 'all' || source === 'public';
+
+  const [supply, pub] = await Promise.all([
+    wantSupply ? listSupply(keyword, limit) : Promise.resolve([]),
+    wantPublic ? listPublic(keyword, limit) : Promise.resolve([]),
+  ]);
+
+  const items = [...supply, ...pub].slice(0, limit);
   return { items, total: items.length };
 }
 
-export async function get(p: Params): Promise<{ item: StreetLightDetail | null }> {
+export async function getSupply(
+  p: Params
+): Promise<{ item: StreetLightSupplyDetail | null }> {
   const id = tx(p.id);
   if (!id) return { item: null };
-  if (!(await tableExists())) return { item: null };
+  if (!(await tableExists(SUPPLY_TABLE))) return { item: null };
 
   const res = await pool.query<Record<string, unknown>>(
-    `SELECT t.* FROM layer.${TABLE} t WHERE t.id::text = $1 LIMIT 1`,
+    `SELECT t.* FROM layer.${SUPPLY_TABLE} t WHERE t.id::text = $1 LIMIT 1`,
     [id]
   );
   const row = res.rows[0];
@@ -125,6 +244,7 @@ export async function get(p: Params): Promise<{ item: StreetLightDetail | null }
   const v = (c: string) => tx(row[c]) || '-';
   return {
     item: {
+      source: 'supply',
       id: tx(row.id),
       manageNo: tx(row.manage_no) || tx(row.id),
       fcltType: v('fclt_type'),
@@ -152,4 +272,61 @@ export async function get(p: Params): Promise<{ item: StreetLightDetail | null }
       lat: toNum(row.lat),
     },
   };
+}
+
+export async function getPublic(
+  p: Params
+): Promise<{ item: StreetLightPublicDetail | null }> {
+  const id = tx(p.id);
+  if (!id) return { item: null };
+  if (!(await tableExists(PUBLIC_TABLE))) return { item: null };
+
+  const res = await pool.query<Record<string, unknown>>(
+    `SELECT t.* FROM layer.${PUBLIC_TABLE} t WHERE t.id::text = $1 LIMIT 1`,
+    [id]
+  );
+  const row = res.rows[0];
+  if (!row) return { item: null };
+
+  const v = (c: string) => tx(row[c]) || '-';
+  return {
+    item: {
+      source: 'public',
+      id: tx(row.id),
+      manageNo: tx(row.fclt_cd) || tx(row.sn) || tx(row.id),
+      fcltCd: v('fclt_cd'),
+      fcltType: v('fclt_type'),
+      addr: v('addr'),
+      roadNmAddr: v('road_nm_addr'),
+      stdgCtpvCd: v('stdg_ctpv_cd'),
+      stdgSggCd: v('stdg_sgg_cd'),
+      stdgEmdCd: v('stdg_emd_cd'),
+      sn: v('sn'),
+      manager: v('fclt_gvmnfc_nm'),
+      dataSource: v('source') === '-' ? '재난안전데이터공유플랫폼' : v('source'),
+      lon: toNum(row.lon),
+      lat: toNum(row.lat),
+    },
+  };
+}
+
+export async function get(
+  p: Params
+): Promise<{
+  item: StreetLightSupplyDetail | StreetLightPublicDetail | null;
+}> {
+  const parsed = parseStreetLightKey(tx(p.key)) ?? {
+    source: tx(p.source) as StreetLightSource,
+    id: tx(p.id),
+  };
+  if (!parsed.source || !parsed.id) return { item: null };
+  if (parsed.source === 'supply') {
+    const r = await getSupply({ id: parsed.id });
+    return { item: r.item };
+  }
+  if (parsed.source === 'public') {
+    const r = await getPublic({ id: parsed.id });
+    return { item: r.item };
+  }
+  return { item: null };
 }

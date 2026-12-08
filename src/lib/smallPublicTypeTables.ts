@@ -3,12 +3,12 @@
  * 점검·평가·정비·첨부는 cons_code(관리번호)로 이 테이블들을 찾아간다.
  */
 export const SPF_TYPE_TABLES = [
-  { type: '세천', table: 'spf_creek', shpFile: '세천', geom: 'LineString', kor: '세천', consPrefix: 'SSF01FAC' },
-  { type: '소교량', table: 'spf_bridge', shpFile: '소교량', geom: 'Point', kor: '소교량', consPrefix: 'SSF04FAC' },
-  { type: '취입보', table: 'spf_intake', shpFile: '취입보', geom: 'Point', kor: '취입보', consPrefix: 'SSF06FAC' },
-  { type: '마을진입로', table: 'spf_village', shpFile: '마을진입로', geom: 'LineString', kor: '마을진입로', consPrefix: 'SSF02FAC' },
-  { type: '농로', table: 'spf_farm', shpFile: '농로', geom: 'LineString', kor: '농로', consPrefix: 'SSF03FAC' },
-  { type: '낙차공', table: 'spf_drop', shpFile: '낙차공', geom: 'Point', kor: '낙차공', consPrefix: 'SSF06FAC' },
+  { type: '세천', table: 'spf_creek', shpFile: 'spf_creek', geom: 'LineString', kor: '세천', consPrefix: 'SSF01FAC' },
+  { type: '소교량', table: 'spf_bridge', shpFile: 'spf_bridge', geom: 'Point', kor: '소교량', consPrefix: 'SSF04FAC' },
+  { type: '취입보', table: 'spf_intake', shpFile: 'spf_intake', geom: 'Point', kor: '취입보', consPrefix: 'SSF06FAC' },
+  { type: '마을진입로', table: 'spf_village', shpFile: 'spf_village', geom: 'LineString', kor: '마을진입로', consPrefix: 'SSF02FAC' },
+  { type: '농로', table: 'spf_farm', shpFile: 'spf_farm', geom: 'LineString', kor: '농로', consPrefix: 'SSF03FAC' },
+  { type: '낙차공', table: 'spf_drop', shpFile: 'spf_drop', geom: 'Point', kor: '낙차공', consPrefix: 'SSF06FAC' },
 ] as const
 
 export type SpfFacTypeName = (typeof SPF_TYPE_TABLES)[number]['type']

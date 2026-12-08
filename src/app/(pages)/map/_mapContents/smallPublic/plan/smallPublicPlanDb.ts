@@ -1,27 +1,34 @@
 /**
- * 정비계획 명세서 — layer.spf_plan_fac DB 행 모델·계산. 사업량 m, 사업비 백만원, 정비율 %.
- * DB에는 «정비된 부분»의 사업량·사업비 칸이 없어 전체 = 정비된 + 중기 + 5개년 후로 저장하고,
+ * 정비계획 명세서 — layer.spf_plan_fac (시설명 + 시작연도 + 종료연도 구간별 1건).
+ * 화면에서 소교량은 같은 읍면·리·구간끼리 «○○리_소교량_통합» 행으로 묶어 보여 준다(수치는 하위 합산, 우선순위만 입력).
+ * DB에는 «정비된 부분» 칸이 없어 전체 = 정비된 + 중기 + 5개년 후로 저장하고,
  * 읽을 때 정비된 부분 = 전체 − 중기 − 5개년 후 로 되돌린다.
  */
 
 /** 중기 연차 수(1~5차년) */
 export const PLAN_DB_YEARS = 5
 
-export type PlanDbPeriod = { id: number; startYear: number; endYear: number }
-
 export type PlanQtyCost = { qty: number; costMil: number }
 
-/** 정비계획 목록 한 줄 — 시설명·위치는 관리번호(소교량은 묶음 관리번호)로 조회한 값 */
+/** 5개년 구간 */
+export type PlanPeriod = { startYear: number; endYear: number }
+
+/** 정비계획 목록 한 줄(화면 — 소교량 통합 행은 children 에 하위 시설 행을 가진다) */
 export type PlanDbRow = {
+  /** 화면 행 구분키 — 일반 `p:{id}`, 통합 `g:{읍면}|{리}|{시작}|{종료}` */
+  rowKey: string
+  /** 일반 행 DB id (통합 행은 첫 하위 id) */
   id: number
-  planId: number
-  consCode: string
-  /** 소교량 리 묶음 여부 */
+  /** 통합 행이면 하위 시설 행 id 전체, 일반 행이면 [id] */
+  memberIds: number[]
   isBridgeGroup: boolean
+  /** 시설명 (통합 행은 «○○리_소교량_통합») */
   name: string
   type: string
   emd: string
   ri: string
+  startYear: number
+  endYear: number
   finalRank: number | null
   workloadM: number
   costMil: number
@@ -30,16 +37,37 @@ export type PlanDbRow = {
   people: number
   farmHa: number
   buildings: number
+  /** 통합 행의 하위 소교량 행 (일반 행은 빈 배열) */
+  children: PlanDbRow[]
 }
 
-/** 서버가 내려주는 명세서 데이터 — 연도구간 목록과 선택된 구간의 정비계획 목록 */
+export function planRowBizKey(row: Pick<PlanDbRow, 'rowKey'>): string {
+  return row.rowKey
+}
+
+/** 구간 표시 문자열 `2026~2030` */
+export function planPeriodLabel(p: PlanPeriod): string {
+  return `${p.startYear}~${p.endYear}`
+}
+
+/** `2026~2030` → 구간 (해석 불가면 null) */
+export function parsePlanPeriodLabel(label: string): PlanPeriod | null {
+  const m = String(label ?? '').match(/^(\d{4})~(\d{4})$/)
+  return m ? { startYear: Number(m[1]), endYear: Number(m[2]) } : null
+}
+
+/** 통합 행을 펼쳐 실제 시설 행만 (합계·엑셀은 이 목록으로 — 통합 행은 이중 집계 방지로 제외) */
+export function flattenPlanLeaves(rows: PlanDbRow[]): PlanDbRow[] {
+  return rows.flatMap((r) => (r.isBridgeGroup ? r.children : [r]))
+}
+
 export type PlanSheetPayload = {
-  plans: PlanDbPeriod[]
-  planId: number | null
+  /** 전체 행 (구간 구분 없이, 통합 행 포함) */
   rows: PlanDbRow[]
+  /** 데이터에 있는 5개년 구간 (오래된 순) */
+  periods: PlanPeriod[]
 }
 
-/** 명세서에서 입력하는 값 묶음 */
 export type PlanSheetValues = {
   midYears: PlanQtyCost[]
   done: PlanQtyCost
@@ -47,13 +75,19 @@ export type PlanSheetValues = {
   effect: { people: number; farmHa: number; buildings: number }
 }
 
-/** 저장 요청 한 줄 */
 export type PlanSaveEntry = {
+  /** 시설 행 id (통합 행은 수치 입력 없음) */
   id: number
   midYears: PlanQtyCost[]
   done: PlanQtyCost
   after: PlanQtyCost
   effect: { people: number; farmHa: number; buildings: number }
+}
+
+/** 우선순위 변경 — 소교량이면 서버가 같은 읍면·리·구간 전체로 넓혀 적용 */
+export type PlanRankEntry = {
+  ids: number[]
+  finalRank: number | null
 }
 
 export type PlanSheetCells = {
@@ -73,7 +107,6 @@ export type PlanSheetCells = {
 
 const emptyYears = (): PlanQtyCost[] => Array.from({ length: PLAN_DB_YEARS }, () => ({ qty: 0, costMil: 0 }))
 
-/** DB 행 → 입력값. 정비된 부분은 전체에서 중기·5개년 후를 뺀 나머지(음수는 0) */
 export function planSheetValuesOf(row: PlanDbRow): PlanSheetValues {
   const midYears = emptyYears().map((_, i) => row.years[i] ?? { qty: 0, costMil: 0 })
   const mid = midYears.reduce((a, y) => ({ qty: a.qty + y.qty, costMil: a.costMil + y.costMil }), { qty: 0, costMil: 0 })
@@ -88,17 +121,14 @@ export function planSheetValuesOf(row: PlanDbRow): PlanSheetValues {
   }
 }
 
-/** 부동소수 오차 정리(소수 3자리) */
 function round(n: number): number {
   return Math.round(n * 1000) / 1000
 }
 
-/** 정비율(%) = 사업량 ÷ 전체 사업량 × 100, 소수 1자리 */
 export function planRate(qty: number, totalQty: number): number | null {
   return totalQty > 0 ? Math.round((qty / totalQty) * 1000) / 10 : null
 }
 
-/** 입력값 → 명세서 한 줄 계산(전체 = 정비된 + 중기 + 5개년 후) */
 export function planSheetCellsOf(v: PlanSheetValues): PlanSheetCells {
   const mid = planSheetMid(v.midYears)
   const totalQty = round(v.done.qty + mid.qty + v.after.qty)
@@ -123,12 +153,10 @@ export function planCellsOfRow(row: PlanDbRow): PlanSheetCells {
   return planSheetCellsOf(planSheetValuesOf(row))
 }
 
-/** 중기 계(1~5차년 합) */
 export function planSheetMid(years: PlanQtyCost[]): PlanQtyCost {
   return years.reduce((a, y) => ({ qty: a.qty + y.qty, costMil: a.costMil + y.costMil }), { qty: 0, costMil: 0 })
 }
 
-/** 여러 줄 합계(계) — 정비율은 합계 사업량으로 다시 계산 */
 export function sumPlanSheetCells(list: PlanSheetCells[]): PlanSheetCells {
   const s = list.reduce<PlanSheetCells>(
     (a, c) => ({
@@ -170,7 +198,6 @@ export function sumPlanSheetCells(list: PlanSheetCells[]): PlanSheetCells {
   }
 }
 
-/** 시설명·위치 칸 — 위치는 «읍면 리» */
 export function planRowLocation(row: PlanDbRow): string {
   return [row.emd, row.ri].filter(Boolean).join(' ')
 }

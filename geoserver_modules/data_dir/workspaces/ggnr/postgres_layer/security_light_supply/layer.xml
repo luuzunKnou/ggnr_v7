@@ -1,0 +1,19 @@
+<layer>
+  <name>security_light_supply</name>
+  <id>LayerInfoImpl--1234febd:1a24df6899f:-77ad</id>
+  <type>VECTOR</type>
+  <defaultStyle>
+    <id>StyleInfoImpl--1234febd:1a24df6899f:-77ac</id>
+  </defaultStyle>
+  <resource class="featureType">
+    <id>FeatureTypeInfoImpl--1234febd:1a24df6899f:-77ae</id>
+  </resource>
+  <queryable>true</queryable>
+  <opaque>false</opaque>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-12-07 02:13:12.290 UTC</dateCreated>
+  <dateModified>2026-12-07 02:13:12.398 UTC</dateModified>
+</layer>

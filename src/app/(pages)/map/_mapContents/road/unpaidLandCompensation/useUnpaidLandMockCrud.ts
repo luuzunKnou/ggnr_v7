@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   UNPAID_LAND_EXPENSE_SETS,
   UNPAID_LAND_OWNERS,
@@ -8,6 +8,7 @@ import {
   UNPAID_LAND_ROAD_TYPES,
   buildUnpaidLandListRows,
   unpaidLandFeeLabelForRoad,
+  unpaidLandParcelOrder,
   unpaidLandParcelRoadType,
   type UnpaidLandExpenseSet,
   type UnpaidLandOwner,
@@ -44,11 +45,95 @@ function nextId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+const MOCK_STORAGE_KEY = "ggnr.unpaidLandCompensation.mock.v1";
+
+type SavedMock = {
+  parcels: UnpaidLandParcel[];
+  owners: UnpaidLandOwner[];
+  expenseSets: UnpaidLandExpenseSet[];
+};
+
+function stampMock(data: SavedMock): string {
+  return JSON.stringify(data);
+}
+
+/** 줄 자리(listOrder)는 빼고, 화면에 보이는 값만 비교한다. */
+function parcelValueKey(parcel: UnpaidLandParcel): string {
+  return JSON.stringify({
+    year: parcel.year,
+    seq: parcel.seq,
+    address: parcel.address,
+    jibun: parcel.jibun,
+    landCat: parcel.landCat,
+    area: parcel.area,
+    expenseSetId: parcel.expenseSetId ?? null,
+  });
+}
+
+function ownerValueKey(owner: UnpaidLandOwner): string {
+  return JSON.stringify({
+    parcelId: owner.parcelId,
+    name: owner.name,
+    roadType: owner.roadType,
+    parcelText: owner.parcelText,
+    area: owner.area,
+    amount: owner.amount ?? null,
+    amountNote: owner.amountNote ?? "",
+    areaNote: owner.areaNote ?? "",
+  });
+}
+
+function readSavedMock(): SavedMock | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(MOCK_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedMock>;
+    if (!Array.isArray(parsed.parcels) || !Array.isArray(parsed.owners) || !Array.isArray(parsed.expenseSets)) {
+      return null;
+    }
+    return {
+      parcels: parsed.parcels,
+      owners: parsed.owners,
+      expenseSets: parsed.expenseSets,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedMock(data: SavedMock): boolean {
+  try {
+    window.localStorage.setItem(MOCK_STORAGE_KEY, JSON.stringify(data));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** 목업 CRUD — 화면 state만. DB 연동 전 프로토타입 */
 export function useUnpaidLandMockCrud() {
   const [parcels, setParcels] = useState(cloneParcels);
   const [owners, setOwners] = useState(cloneOwners);
   const [expenseSets, setExpenseSets] = useState(cloneExpenseSets);
+  /** 마지막으로 저장한 목록. 화면과 다르면 저장 버튼이 켜지고, 달라진 행을 표시한다. */
+  const [savedBaseline, setSavedBaseline] = useState<SavedMock | null>(null);
+
+  useEffect(() => {
+    const saved = readSavedMock();
+    if (saved) {
+      setParcels(saved.parcels);
+      setOwners(saved.owners);
+      setExpenseSets(saved.expenseSets);
+      setSavedBaseline(saved);
+      return;
+    }
+    setSavedBaseline({
+      parcels: cloneParcels(),
+      owners: cloneOwners(),
+      expenseSets: cloneExpenseSets(),
+    });
+  }, []);
 
   const rows = useMemo(
     () => buildUnpaidLandListRows(parcels, owners, expenseSets),
@@ -78,9 +163,9 @@ export function useUnpaidLandMockCrud() {
 
   /**
    * 필지 추가.
-   * afterParcelId 있으면 그 행 바로 아래(같은 연도·연번+1)에 삽입.
-   * 선택 행에 합계수수료 등이 걸려 있으면 수수료를 새 행으로 넘겨
-   * 새 필지가 수수료 위(같은 묶음)에 오도록 함.
+   * 연번은 그 연도 마지막 번호+1. 아래 행 연번은 밀지 않는다.
+   * afterParcelId 가 있으면 그 줄 바로 아래에만 자리를 잡는다.
+   * 선택 행에 수수료가 걸려 있으면 수수료를 새 행으로 넘긴다.
    */
   const addParcel = useCallback((year: number, afterParcelId?: string | null) => {
     const parcelId = nextId("p");
@@ -92,10 +177,12 @@ export function useUnpaidLandMockCrud() {
         : undefined;
       const targetYear = after?.year ?? year;
       const sameYear = prev.filter((p) => p.year === targetYear);
-      const seq = after
-        ? after.seq + 1
+      const seq =
+        sameYear.length > 0 ? Math.max(...sameYear.map((p) => p.seq)) + 1 : 1;
+      const listOrder = after
+        ? unpaidLandParcelOrder(after) + 1
         : sameYear.length > 0
-          ? Math.max(...sameYear.map((p) => p.seq)) + 1
+          ? Math.max(...sameYear.map((p) => unpaidLandParcelOrder(p))) + 1
           : 1;
       /** 선택 행이 수수료 앵커면 → 새 행이 묶음 끝이 되도록 이전 */
       const movedExpenseId = after?.expenseSetId ?? null;
@@ -106,8 +193,8 @@ export function useUnpaidLandMockCrud() {
           if (movedExpenseId && p.id === after!.id) {
             next = { ...next, expenseSetId: null };
           }
-          if (p.year === targetYear && p.seq >= seq) {
-            next = { ...next, seq: next.seq + 1 };
+          if (after && p.year === targetYear && unpaidLandParcelOrder(p) >= listOrder) {
+            next = { ...next, listOrder: unpaidLandParcelOrder(p) + 1 };
           }
           return next;
         }),
@@ -115,6 +202,7 @@ export function useUnpaidLandMockCrud() {
           id: parcelId,
           year: targetYear,
           seq,
+          listOrder,
           address: "",
           jibun: "",
           landCat: "도",
@@ -359,11 +447,82 @@ export function useUnpaidLandMockCrud() {
     setOwners((prev) => prev.filter((o) => o.parcelId !== parcelId));
   }, []);
 
+  const currentStamp = useMemo(
+    () => stampMock({ parcels, owners, expenseSets }),
+    [parcels, owners, expenseSets]
+  );
+  const dirty = savedBaseline != null && currentStamp !== stampMock(savedBaseline);
+
+  const changedRows = useMemo(() => {
+    const parcelIds = new Set<string>();
+    const ownerIds = new Set<string>();
+    const feeKeys = new Set<string>();
+    if (!savedBaseline) return { parcelIds, ownerIds, feeKeys };
+
+    const savedParcels = new Map(savedBaseline.parcels.map((p) => [p.id, p]));
+    for (const parcel of parcels) {
+      const prev = savedParcels.get(parcel.id);
+      if (!prev || parcelValueKey(parcel) !== parcelValueKey(prev)) parcelIds.add(parcel.id);
+    }
+
+    const savedOwners = new Map(savedBaseline.owners.map((o) => [o.id, o]));
+    for (const owner of owners) {
+      const prev = savedOwners.get(owner.id);
+      if (!prev || ownerValueKey(owner) !== ownerValueKey(prev)) {
+        ownerIds.add(owner.id);
+        parcelIds.add(owner.parcelId);
+      }
+    }
+
+    const savedFees = new Map(savedBaseline.expenseSets.map((e) => [e.id, e]));
+    for (const set of expenseSets) {
+      const prev = savedFees.get(set.id);
+      set.items.forEach((item, index) => {
+        const before = prev?.items[index];
+        const sameRoad = (prev?.roadType ?? null) === (set.roadType ?? null);
+        if (
+          !prev ||
+          !before ||
+          !sameRoad ||
+          before.name !== item.name ||
+          before.amount !== item.amount
+        ) {
+          feeKeys.add(`${set.id}:${index}`);
+        }
+      });
+    }
+    return { parcelIds, ownerIds, feeKeys };
+  }, [expenseSets, owners, parcels, savedBaseline]);
+
+  const saveMock = useCallback(() => {
+    const data = {
+      parcels: parcels.map((p) => ({ ...p })),
+      owners: owners.map((o) => ({ ...o })),
+      expenseSets: expenseSets.map((e) => ({
+        ...e,
+        items: e.items.map((it) => ({ ...it })),
+      })),
+    };
+    if (!writeSavedMock(data)) return false;
+    setSavedBaseline(data);
+    return true;
+  }, [parcels, owners, expenseSets]);
+
   const resetMock = useCallback(() => {
-    setParcels(cloneParcels());
-    setOwners(cloneOwners());
-    setExpenseSets(cloneExpenseSets());
-  }, []);
+    const base = savedBaseline ?? {
+      parcels: cloneParcels(),
+      owners: cloneOwners(),
+      expenseSets: cloneExpenseSets(),
+    };
+    setParcels(base.parcels.map((p) => ({ ...p })));
+    setOwners(base.owners.map((o) => ({ ...o })));
+    setExpenseSets(
+      base.expenseSets.map((e) => ({
+        ...e,
+        items: e.items.map((it) => ({ ...it })),
+      }))
+    );
+  }, [savedBaseline]);
 
   return {
     rows,
@@ -378,6 +537,10 @@ export function useUnpaidLandMockCrud() {
     deleteExpenseItem,
     deleteParcel,
     resetMock,
+    saveMock,
+    dirty,
+    changedParcelIds: changedRows.parcelIds,
+    changedFeeKeys: changedRows.feeKeys,
   };
 }
 

@@ -62,7 +62,7 @@ type Props = {
  */
 export function SmallPublicInspectionShell({ leftOffsetPx, onTotalWidthChange, onClose, onOpenPlan }: Props) {
   const { facilities, inspections, reports, reportsVersion } = useSmallPublicStore()
-  /** 정비계획 DB에 이미 들어간 관리번호(소교량은 묶음 관리번호) — 이관 창 열 때 조회 */
+  /** 정비계획 DB에 이미 들어간 업무 키(시설명|점검년도) — 이관 창 열 때 조회 */
   const [plannedCodes, setPlannedCodes] = useState<Set<string>>(() => new Set())
   const [listWidth, setListWidth] = useState(LIST_DEFAULT_WIDTH)
   const [detailWidth, setDetailWidth] = useState(DETAIL_DEFAULT_WIDTH)
@@ -85,6 +85,8 @@ export function SmallPublicInspectionShell({ leftOffsetPx, onTotalWidthChange, o
   const [pickable, setPickable] = useState<SmallPublicFacility[]>([])
   /** 보고서 수정·대상 추가 후 선택한 보고서 상세를 다시 읽는 신호 */
   const [detailReloadSeq, setDetailReloadSeq] = useState(0)
+  /** reportsVersion만 바뀐 재조회는 로딩 스피너 생략 */
+  const prevReportsVersionRef = useRef(reportsVersion)
 
   const report = reportId ? (reports.find((r) => r.id === reportId) ?? null) : null
   const facility = facilityId ? (facilities.find((f) => f.id === facilityId) ?? null) : null
@@ -122,8 +124,10 @@ export function SmallPublicInspectionShell({ leftOffsetPx, onTotalWidthChange, o
   /** 보고서 목록 — 헤더·건수만(전체 시설 seed 없음) */
   useEffect(() => {
     let cancelled = false
+    const softReload = prevReportsVersionRef.current !== reportsVersion
+    prevReportsVersionRef.current = reportsVersion
     const handle = window.setTimeout(() => {
-      setListLoading(true)
+      if (!softReload) setListLoading(true)
       void call('', 'POST', {
         service: 'smallPublicService',
         action: 'listReports',
@@ -174,7 +178,7 @@ export function SmallPublicInspectionShell({ leftOffsetPx, onTotalWidthChange, o
         setListRows([])
         setListLoading(false)
       })
-    }, keyword ? 250 : 0)
+    }, keyword && !softReload ? 250 : 0)
     return () => {
       cancelled = true
       window.clearTimeout(handle)
@@ -247,6 +251,21 @@ export function SmallPublicInspectionShell({ leftOffsetPx, onTotalWidthChange, o
     () => (report ? report.rows.map((row) => ({ row, yearLatest: reportInspByFacility.get(row.facilityId) ?? null })) : []),
     [report, reportInspByFacility]
   )
+  /** 열린 보고서의 점검 완료 건수를 목록에 즉시 반영(서버 재집계 전) */
+  const displayListRows = useMemo(() => {
+    if (!report) return listRows
+    const inspectedLive = targets.filter((t) => t.yearLatest).length
+    const targetLive = Math.max(report.rows.length, inspectedLive)
+    return listRows.map((row) =>
+      row.report.id === report.id || row.report.year === report.year
+        ? {
+            ...row,
+            inspected: Math.max(row.inspected, inspectedLive),
+            targetCount: Math.max(row.targetCount, targetLive),
+          }
+        : row
+    )
+  }, [listRows, report, targets])
   const prev = prevReport
 
   /** 이관·보고서 미리보기 등 — 패널 폭이 아니라 지도 남은 폭 전체 */
@@ -273,9 +292,13 @@ export function SmallPublicInspectionShell({ leftOffsetPx, onTotalWidthChange, o
         const code = bridgeGroupCodeOfName(t.row.name)
         const rowId = bridgeGroupRowId(code)
         const date = t.yearLatest!.date
+        /* 계획에는 소교량이 시설별로 들어가므로 시설명으로 확인 (통합 행은 하위 전부 계획 있을 때만 «포함됨») */
+        const inPlan = plannedCodes.has(t.row.name)
         const g = groups.get(rowId)
         if (g) {
           g.memberCount = (g.memberCount ?? 0) + 1
+          g.alreadyInPlan = Boolean(g.alreadyInPlan) && inPlan
+          g.groupInPlan = Boolean(g.groupInPlan) || inPlan
           if (date > g.date) g.date = date
         } else {
           groups.set(rowId, {
@@ -286,9 +309,9 @@ export function SmallPublicInspectionShell({ leftOffsetPx, onTotalWidthChange, o
             ri: bridgeRiOfName(t.row.name),
             prevClass: t.row.prevClass,
             date,
-            alreadyInPlan: false,
+            alreadyInPlan: inPlan,
             memberCount: 1,
-            groupInPlan: plannedCodes.has(code),
+            groupInPlan: inPlan,
           })
         }
         members.set(rowId, [...(members.get(rowId) ?? []), t.row.facilityId])
@@ -302,7 +325,7 @@ export function SmallPublicInspectionShell({ leftOffsetPx, onTotalWidthChange, o
         ri: t.row.ri,
         prevClass: t.row.prevClass,
         date: t.yearLatest!.date,
-        alreadyInPlan: plannedCodes.has(t.row.facilityId),
+        alreadyInPlan: plannedCodes.has(t.row.name),
       })
     }
     rows.push(...groups.values())
@@ -310,16 +333,20 @@ export function SmallPublicInspectionShell({ leftOffsetPx, onTotalWidthChange, o
     return { transferRows: rows, bridgeMembers: members }
   }, [targets, plannedCodes])
 
-  /** 정비계획 DB에 이미 있는 관리번호를 조회한 뒤 이관 창을 연다 */
+  /** 정비계획 DB에 이미 있는 업무 키를 조회한 뒤 이관 창을 연다 */
   const openTransfer = () => {
     if (transferRows.length === 0) {
       window.alert('이번 보고서에서 위험으로 바뀐 시설이 없습니다.')
       return
     }
-    void call('', 'POST', { service: 'smallPublicPlanService', action: 'getPlannedCodes', params: {} })
+    void call('', 'POST', {
+      service: 'smallPublicPlanService',
+      action: 'getPlannedCodes',
+      params: { checkYear: report?.year ?? null },
+    })
       .then((res) => {
-        const data = (res?.data ?? res) as { success?: boolean; codes?: string[] } | undefined
-        setPlannedCodes(new Set(data?.success === false ? [] : (data?.codes ?? [])))
+        const data = (res?.data ?? res) as { success?: boolean; names?: string[] } | undefined
+        setPlannedCodes(new Set(data?.success === false ? [] : (data?.names ?? [])))
       })
       .catch(() => setPlannedCodes(new Set()))
       .finally(() => setTransferOpen(true))
@@ -332,7 +359,7 @@ export function SmallPublicInspectionShell({ leftOffsetPx, onTotalWidthChange, o
     }
   }
 
-  /** 이관 — 서버가 시설은 개별, 소교량은 리 묶음으로 정비계획(작성중)에 넣는다 */
+  /** 이관 — 서버가 시설명 기준으로 점검연도가 속한 5개년 구간에 시설당 1건씩 넣는다 */
   const confirmTransfer = (rowIds: string[]) => {
     setTransferOpen(false)
     if (rowIds.length === 0) return
@@ -341,7 +368,7 @@ export function SmallPublicInspectionShell({ leftOffsetPx, onTotalWidthChange, o
     void call('', 'POST', {
       service: 'smallPublicPlanService',
       action: 'transferToPlan',
-      params: { facilityIds },
+      params: { facilityIds, checkYear: report?.year ?? null },
     })
       .then((res) => {
         const data = (res?.data ?? res) as { success?: boolean; error?: string } | undefined
@@ -478,7 +505,7 @@ export function SmallPublicInspectionShell({ leftOffsetPx, onTotalWidthChange, o
                 year={year}
                 onYearChange={setYear}
                 yearOptions={yearOptions}
-                rows={listRows}
+                rows={displayListRows}
                 selectedId={reportId}
                 onSelect={selectReport}
                 onAdd={() => setReportForm({ initial: null })}
@@ -506,7 +533,11 @@ export function SmallPublicInspectionShell({ leftOffsetPx, onTotalWidthChange, o
                   onTransferToPlan={openTransfer}
                   onEdit={() => setReportForm({ initial: report })}
                   onDelete={() => {
-                    if (!window.confirm(`«${report.title}» 보고서를 삭제할까요? 점검 결과가 있는 보고서는 삭제되지 않습니다.`)) return
+                    if (targets.some((t) => t.yearLatest)) {
+                      window.alert('점검 기록이 있는 보고서는 삭제할 수 없습니다.')
+                      return
+                    }
+                    if (!window.confirm(`«${report.title}» 보고서를 삭제할까요?`)) return
                     void smallPublicActions.deleteReport(report.id).then((res) => {
                       if (!res.success) {
                         window.alert(res.error)
@@ -520,6 +551,7 @@ export function SmallPublicInspectionShell({ leftOffsetPx, onTotalWidthChange, o
                   onClose={onClose}
                   embedded
                   loading={detailLoading}
+                  canManage
                 />
               </div>
             ) : null}
@@ -550,7 +582,6 @@ export function SmallPublicInspectionShell({ leftOffsetPx, onTotalWidthChange, o
                 }}
                 onSaved={() => {
                   setInspectionForm(null)
-                  // 저장 후 상세로 남김
                 }}
               />
             ) : facilityYearInspection ? (

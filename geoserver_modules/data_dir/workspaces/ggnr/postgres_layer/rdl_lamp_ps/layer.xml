@@ -1,0 +1,19 @@
+<layer>
+  <name>rdl_lamp_ps</name>
+  <id>LayerInfoImpl--1234febd:1a24df6899f:-793c</id>
+  <type>VECTOR</type>
+  <defaultStyle>
+    <id>StyleInfoImpl--1234febd:1a24df6899f:-793b</id>
+  </defaultStyle>
+  <resource class="featureType">
+    <id>FeatureTypeInfoImpl--1234febd:1a24df6899f:-793d</id>
+  </resource>
+  <queryable>true</queryable>
+  <opaque>false</opaque>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-12-07 01:52:51.616 UTC</dateCreated>
+  <dateModified>2026-12-07 01:52:51.717 UTC</dateModified>
+</layer>

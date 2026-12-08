@@ -29,6 +29,8 @@ type State = {
   reports: SmallPublicInspectionReport[]
   /** 시설별 부속·상위(세천↔소교량·낙차공) — 상세 로드 시 */
   relatedByFacilityId: Record<string, SmallPublicFacility[]>
+  /** 시설별 변경이력 조회 키(cons·ogc_fid·시설명|연도) — 상세 로드 시 */
+  historyLogKeysByFacilityId: Record<string, string[]>
   /** dbf 시드 로딩 중 */
   loading: boolean
   /** 시드 로드 완료(실패 포함) */
@@ -45,6 +47,7 @@ function emptyState(): State {
     safetyDocs: [],
     reports: [],
     relatedByFacilityId: {},
+    historyLogKeysByFacilityId: {},
     loading: true,
     ready: false,
     reportsVersion: 0,
@@ -229,6 +232,25 @@ export function ensureSmallPublicFacilityList(): Promise<void> {
   return Promise.resolve()
 }
 
+/**
+ * 목록 응답은 슬림 행이라 주소·치수 등이 비어 있다. 이미 받은 상세 값은 지우지 않고,
+ * 목록이 책임지는 필드(이름·읍면·구분·좌표 등)만 갱신한다.
+ */
+function mergeListFieldsIntoFacility(prev: SmallPublicFacility, next: SmallPublicFacility): SmallPublicFacility {
+  return {
+    ...prev,
+    mngNo: next.mngNo || prev.mngNo,
+    name: next.name || prev.name,
+    type: next.type || prev.type,
+    emd: next.emd || prev.emd,
+    ri: next.ri || prev.ri,
+    candidate: next.candidate,
+    riskDate: prev.riskDate || next.riskDate,
+    coords: next.coords ?? prev.coords,
+    inspectionTarget: next.inspectionTarget || prev.inspectionTarget,
+  }
+}
+
 /** 목록 페이지 행을 스토어에 병합(선택·지도용). 전체 교체하지 않는다. */
 export function mergeSmallPublicListPage(rows: ListRowDto[]) {
   const expanded = expandListRows(rows)
@@ -236,7 +258,7 @@ export function mergeSmallPublicListPage(rows: ListRowDto[]) {
   const facMap = new Map(s.facilities.map((f) => [f.id, f]))
   for (const f of expanded.facilities) {
     const prev = facMap.get(f.id)
-    facMap.set(f.id, prev ? { ...f, planFiles: prev.planFiles, damageEvents: prev.damageEvents } : f)
+    facMap.set(f.id, prev ? mergeListFieldsIntoFacility(prev, f) : f)
   }
   const inspKeep = s.inspections.filter((i) => !expanded.inspections.some((x) => x.facilityId === i.facilityId))
   const evalKeep = s.candidateEvals.filter((e) => !expanded.candidateEvals.some((x) => x.facilityId === e.facilityId))
@@ -300,11 +322,13 @@ export function loadSmallPublicFacilityDetail(facilityId: string): Promise<void>
         inspections?: SmallPublicInspection[]
         candidateEvals?: SmallPublicCandidateEval[]
         relatedFacilities?: SmallPublicFacility[]
+        historyLogKeys?: string[]
       }
       if (!data?.success || !data.facility) return
       const s = getState()
       const facility = data.facility
       const related = data.relatedFacilities ?? []
+      const historyLogKeys = Array.isArray(data.historyLogKeys) ? data.historyLogKeys : []
       const nextInspections = [
         ...s.inspections.filter((i) => i.facilityId !== id),
         ...(data.inspections ?? []),
@@ -333,6 +357,7 @@ export function loadSmallPublicFacilityDetail(facilityId: string): Promise<void>
         inspections: nextInspections,
         candidateEvals: nextEvals,
         relatedByFacilityId: { ...s.relatedByFacilityId, [id]: related },
+        historyLogKeysByFacilityId: { ...s.historyLogKeysByFacilityId, [id]: historyLogKeys },
       })
     } catch {
       /* 목록 행으로 상세를 유지 */
@@ -522,24 +547,41 @@ export const smallPublicActions = {
     })
   },
 
-  /** 시설 삭제(DB) — 점검·후보지 평가·보고서 대상도 함께 지운다. 정비계획에 있는 시설은 서버가 거절 */
+  /** 시설 제외(DB) — 행은 남기고 구분을 «제외»로. 정비계획 포함 시 서버 거절 */
   async deleteFacility(id: string): Promise<{ success: true } | SmallPublicActionFail> {
     const res = await callSmallPublic<{ success: true }>('deleteFacility', { facilityId: id })
     if (!res.success) return res
     const s = getState()
     setState({
       ...s,
-      facilities: s.facilities.filter((f) => f.id !== id),
-      inspections: s.inspections.filter((i) => i.facilityId !== id),
-      candidateEvals: s.candidateEvals.filter((e) => e.facilityId !== id),
-      safetyDocs: s.safetyDocs.filter((d) => d.facilityId !== id),
-      reports: s.reports.map((r) => ({ ...r, rows: r.rows.filter((x) => x.facilityId !== id) })),
+      facilities: s.facilities.map((f) => (f.id === id ? { ...f, candidate: '제외' as SmallPublicCandidate } : f)),
       reportsVersion: s.reportsVersion + 1,
     })
     return { success: true }
   },
 
-  /** 점검 저장(DB spf_check) — 보고서에 연결해 저장하고, 최근 점검이면 평가구분을 시설 구분에 반영 */
+  /** 제외 해제(DB) — 로그의 직전 구분 값으로 복원, 없으면 «일반» */
+  async restoreFacility(id: string): Promise<{ success: true; candidate: SmallPublicCandidate } | SmallPublicActionFail> {
+    const res = await call('', 'POST', {
+      service: 'smallPublicSyncService',
+      action: 'restoreFacility',
+      params: { facilityId: id },
+    })
+    const data = (res?.data ?? res) as { success?: boolean; error?: string; candidate?: string } | undefined
+    if (!data || data.success === false) {
+      return { success: false, error: data?.error ?? '제외 해제에 실패했습니다.' }
+    }
+    const candidate = (data.candidate || '일반') as SmallPublicCandidate
+    const s = getState()
+    setState({
+      ...s,
+      facilities: s.facilities.map((f) => (f.id === id ? { ...f, candidate } : f)),
+      reportsVersion: s.reportsVersion + 1,
+    })
+    return { success: true, candidate }
+  },
+
+  /** 점검 저장 — 시설 레이어 그해 행 upsert. 최근 점검이면 평가구분을 시설 구분에 반영 */
   async saveInspection(
     next: SmallPublicInspection
   ): Promise<{ success: true; inspection: SmallPublicInspection } | SmallPublicActionFail> {
@@ -668,8 +710,7 @@ export const smallPublicActions = {
   },
 
   /**
-   * 보고서 추가·수정(DB spf_report). 추가하면 서버가 대상 시설을 자동으로 넣는다.
-   * 저장 후 보고서 본문(대상 목록)은 화면이 상세를 다시 읽어 채운다.
+   * 보고서(연도 메타) 추가·수정. 대상 목록은 상세 조회 시 시설 레이어 기준으로 채운다.
    */
   async saveReport(input: {
     id?: string
@@ -720,7 +761,7 @@ export const smallPublicActions = {
     return { success: true }
   },
 
-  /** 보고서에 대상 밖 시설(위험시설 재점검 등) 추가(DB spf_report_target) — 화면이 상세를 다시 읽는다 */
+  /** 보고서에 대상 밖 시설(위험시설 재점검 등) 추가 — 연도 메타 보장 후 화면이 상세를 다시 읽는다 */
   async addReportRow(reportId: string, facilityId: string): Promise<{ success: true } | SmallPublicActionFail> {
     const res = await callSmallPublic<{ success: true }>('addReportTarget', { reportId, facilityId })
     if (!res.success) return res
