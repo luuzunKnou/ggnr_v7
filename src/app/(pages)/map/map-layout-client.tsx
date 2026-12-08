@@ -2070,12 +2070,15 @@ function MapLayoutContent({
        */
       if (roadDefaultViewActive) {
         /** ListPanel unmount·필터 잔여를 기본 묶음으로 복구 */
-        void fetchRoadSystemDefaultLayerPrefs().then((roadPrefs) => {
-          applySystemDefaultLayers("road", setVisibleLayerNames, {
-            roadNetworkSourceMode: roadNetworkSourceMode ?? "legacy",
-            roadPrefs,
+        if (setVisibleLayerNames) {
+          const setVisible = setVisibleLayerNames
+          void fetchRoadSystemDefaultLayerPrefs().then((roadPrefs) => {
+            applySystemDefaultLayers("road", setVisible, {
+              roadNetworkSourceMode: roadNetworkSourceMode ?? "legacy",
+              roadPrefs,
+            })
           })
-        })
+        }
       } else {
         clearRoadNetworkWmsLayers(setVisibleLayerNames)
       }
