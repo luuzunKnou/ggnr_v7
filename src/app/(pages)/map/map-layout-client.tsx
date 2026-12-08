@@ -30,6 +30,10 @@ import { RiverBasicPlanMapDrawingFromMapHandler } from "./_mapContents/river/riv
 import { RoadLedgerListPanel } from "./_mapContents/road/roadLedger/RoadLedgerListPanel"
 import { RoadLedgerDetailPanel } from "./_mapContents/road/roadLedger/RoadLedgerDetailPanel"
 import { RoadLedgerFacilityAttrModal } from "./_mapContents/road/roadLedger/RoadLedgerFacilityAttrModal"
+import { LocalRoadLedgerListPanel } from "./_mapContents/road/localRoadLedger/LocalRoadLedgerListPanel"
+import { LocalRoadLedgerDetailPanel } from "./_mapContents/road/localRoadLedger/LocalRoadLedgerDetailPanel"
+import { LocalRoadLedgerFacilityAttrModal } from "./_mapContents/road/localRoadLedger/LocalRoadLedgerFacilityAttrModal"
+import { LOCAL_ROAD_LEDGER_OPENED_KEY } from "./_mapContents/road/localRoadLedger/localRoadLedgerConfig"
 import { RoadNetworkListPanel } from "./_mapContents/road/roadNetwork/RoadNetworkListPanel"
 import { RoadNetworkDetailPanel } from "./_mapContents/road/roadNetwork/RoadNetworkDetailPanel"
 import { clearRoadNetworkWmsLayers } from "./_mapContents/road/roadNetwork/roadNetworkMapSync"
@@ -287,6 +291,7 @@ import { SystemFeedbackModal } from "./_mapContents/systemFeedback/SystemFeedbac
 import { ROAD_LEDGER_SUMMARY_LAYER_ID } from "./_mapContents/road/roadLedger/roadLedgerDocLayerMap"
 import {
   clearServiceMenuLayerState,
+  ensureLocalRoadLedgerSummaryLayer,
   ensureRoadLedgerSummaryLayer,
 } from "@/lib/mapServiceMenuLayers"
 import { getOpenedKeyForSerEng, normalizeOpenedToken } from "@/lib/mapServiceOpened"
@@ -459,6 +464,14 @@ const ROAD_LEDGER_LIST_MAX_WIDTH = 680
 const ROAD_LEDGER_DETAIL_DEFAULT_WIDTH = 460
 const ROAD_LEDGER_DETAIL_MIN_WIDTH = 360
 const ROAD_LEDGER_DETAIL_MAX_WIDTH = 900
+
+const LOCAL_ROAD_LEDGER_LIST_DEFAULT_WIDTH = 400
+const LOCAL_ROAD_LEDGER_LIST_MIN_WIDTH = 300
+const LOCAL_ROAD_LEDGER_LIST_MAX_WIDTH = 680
+
+const LOCAL_ROAD_LEDGER_DETAIL_DEFAULT_WIDTH = 460
+const LOCAL_ROAD_LEDGER_DETAIL_MIN_WIDTH = 360
+const LOCAL_ROAD_LEDGER_DETAIL_MAX_WIDTH = 900
 
 const ROAD_NETWORK_LIST_DEFAULT_WIDTH = 400
 const ROAD_NETWORK_LIST_MIN_WIDTH = 300
@@ -769,6 +782,9 @@ function MapLayoutContent({
   const setRoadLedgerPanelOpen = mapContext?.setRoadLedgerPanelOpen
   const setRoadLedgerIdentifyRow = mapContext?.setRoadLedgerIdentifyRow
   const setRoadLedgerFacilityModal = mapContext?.setRoadLedgerFacilityModal
+  const setLocalRoadLedgerPanelOpen = mapContext?.setLocalRoadLedgerPanelOpen
+  const setLocalRoadLedgerIdentifyRow = mapContext?.setLocalRoadLedgerIdentifyRow
+  const setLocalRoadLedgerFacilityModal = mapContext?.setLocalRoadLedgerFacilityModal
   const setRoadNetworkSelectedId = mapContext?.setRoadNetworkSelectedId
   const setRoadNetworkPanelOpen = mapContext?.setRoadNetworkPanelOpen
   const setRoadNetworkOverlayRows = mapContext?.setRoadNetworkOverlayRows
@@ -852,6 +868,9 @@ function MapLayoutContent({
   const roadLedgerOpen = openedWindows.includes(ROAD_LEDGER_OPENED_KEY)
   const roadLedgerDetailOpen =
     roadLedgerOpen && Boolean(mapContext?.roadLedgerIdentifyRow)
+  const localRoadLedgerOpen = openedWindows.includes(LOCAL_ROAD_LEDGER_OPENED_KEY)
+  const localRoadLedgerDetailOpen =
+    localRoadLedgerOpen && Boolean(mapContext?.localRoadLedgerIdentifyRow)
   const roadNetworkOpen = openedWindows.includes(ROAD_NETWORK_OPENED_KEY)
   const roadNetworkDetailOpen =
     roadNetworkOpen && Boolean(mapContext?.roadNetworkSelectedId)
@@ -1158,6 +1177,8 @@ function MapLayoutContent({
     } else if (!skipRoadLedgerSummary) {
       if (serviceMenuKey === ROAD_LEDGER_OPENED_KEY) {
         ensureRoadLedgerSummaryLayer(layerCtx)
+      } else if (serviceMenuKey === LOCAL_ROAD_LEDGER_OPENED_KEY) {
+        ensureLocalRoadLedgerSummaryLayer(layerCtx)
       }
     }
     prevServiceMenuRef.current = serviceMenuKey
@@ -1187,6 +1208,12 @@ function MapLayoutContent({
   const [riverBasicPlanDetailWidth, setRiverBasicPlanDetailWidth] = useState(RIVER_BASIC_PLAN_DETAIL_DEFAULT_WIDTH)
   const [roadLedgerListWidth, setRoadLedgerListWidth] = useState(ROAD_LEDGER_LIST_DEFAULT_WIDTH)
   const [roadLedgerDetailWidth, setRoadLedgerDetailWidth] = useState(ROAD_LEDGER_DETAIL_DEFAULT_WIDTH)
+  const [localRoadLedgerListWidth, setLocalRoadLedgerListWidth] = useState(
+    LOCAL_ROAD_LEDGER_LIST_DEFAULT_WIDTH
+  )
+  const [localRoadLedgerDetailWidth, setLocalRoadLedgerDetailWidth] = useState(
+    LOCAL_ROAD_LEDGER_DETAIL_DEFAULT_WIDTH
+  )
   const [roadNetworkListWidth, setRoadNetworkListWidth] = useState(ROAD_NETWORK_LIST_DEFAULT_WIDTH)
   const [roadNetworkDetailWidth, setRoadNetworkDetailWidth] = useState(ROAD_NETWORK_DETAIL_DEFAULT_WIDTH)
   const [bikeRoadListWidth, setBikeRoadListWidth] = useState(BIKE_ROAD_LIST_DEFAULT_WIDTH)
@@ -1377,6 +1404,8 @@ function MapLayoutContent({
     (riverBasicPlanOpen && selectedRiverName ? riverBasicPlanDetailWidth : 0) +
     (roadLedgerOpen ? roadLedgerListWidth : 0) +
     (roadLedgerDetailOpen ? roadLedgerDetailWidth : 0) +
+    (localRoadLedgerOpen ? localRoadLedgerListWidth : 0) +
+    (localRoadLedgerDetailOpen ? localRoadLedgerDetailWidth : 0) +
     (roadNetworkOpen ? roadNetworkListWidth : 0) +
     (roadNetworkDetailOpen ? roadNetworkDetailWidth : 0) +
     (bikeRoadOpen ? bikeRoadListWidth : 0) +
@@ -1500,8 +1529,12 @@ function MapLayoutContent({
     riverBasicPlanDetailLeftPx + (riverBasicPlanOpen && selectedRiverName ? riverBasicPlanDetailWidth : 0)
   const roadLedgerDetailLeftPx =
     roadLedgerListLeftPx + (roadLedgerOpen ? roadLedgerListWidth : 0)
-  const afterRoadLedgerPanelsLeftPx =
+  const localRoadLedgerListLeftPx =
     roadLedgerDetailLeftPx + (roadLedgerDetailOpen ? roadLedgerDetailWidth : 0)
+  const localRoadLedgerDetailLeftPx =
+    localRoadLedgerListLeftPx + (localRoadLedgerOpen ? localRoadLedgerListWidth : 0)
+  const afterRoadLedgerPanelsLeftPx =
+    localRoadLedgerDetailLeftPx + (localRoadLedgerDetailOpen ? localRoadLedgerDetailWidth : 0)
   const roadNetworkListLeftPx = afterRoadLedgerPanelsLeftPx
   const roadNetworkDetailLeftPx =
     roadNetworkListLeftPx + (roadNetworkOpen ? roadNetworkListWidth : 0)
@@ -1806,6 +1839,10 @@ function MapLayoutContent({
   }, [setRoadLedgerPanelOpen, roadLedgerOpen])
 
   useEffect(() => {
+    setLocalRoadLedgerPanelOpen?.(localRoadLedgerOpen)
+  }, [setLocalRoadLedgerPanelOpen, localRoadLedgerOpen])
+
+  useEffect(() => {
     setRoadNetworkPanelOpen?.(roadNetworkOpen)
     if (!roadNetworkOpen) {
       setRoadNetworkSelectedId?.(null)
@@ -1892,6 +1929,17 @@ function MapLayoutContent({
       setRoadLedgerFacilityModal?.(null)
     }
   }, [roadLedgerOpen, setRoadLedgerIdentifyRow, setRoadLedgerFacilityModal])
+
+  useEffect(() => {
+    if (!localRoadLedgerOpen) {
+      setLocalRoadLedgerIdentifyRow?.(null)
+      setLocalRoadLedgerFacilityModal?.(null)
+    }
+  }, [
+    localRoadLedgerOpen,
+    setLocalRoadLedgerIdentifyRow,
+    setLocalRoadLedgerFacilityModal,
+  ])
 
   useEffect(() => {
     setRoadCctvPanelOpen?.(roadCctvOpen)
@@ -2182,6 +2230,13 @@ function MapLayoutContent({
     mapContext?.setRoadLedgerIdentifyRow?.(null)
     mapContext?.setRoadLedgerFacilityModal?.(null)
     const next = openedWindows.filter((w) => w !== ROAD_LEDGER_OPENED_KEY)
+    setOpened(next)
+  }
+
+  const handleHideLocalRoadLedger = () => {
+    mapContext?.setLocalRoadLedgerIdentifyRow?.(null)
+    mapContext?.setLocalRoadLedgerFacilityModal?.(null)
+    const next = openedWindows.filter((w) => w !== LOCAL_ROAD_LEDGER_OPENED_KEY)
     setOpened(next)
   }
 
@@ -3326,6 +3381,37 @@ function MapLayoutContent({
                 <RoadLedgerDetailPanel
                   row={mapContext.roadLedgerIdentifyRow}
                   onClose={() => mapContext?.setRoadLedgerIdentifyRow?.(null)}
+                />
+              </MapSideListPanel>
+            </div>
+          )}
+          {localRoadLedgerOpen && (
+            <div className="pointer-events-auto shrink-0">
+              <MapSideListPanel
+                width={localRoadLedgerListWidth}
+                minWidth={LOCAL_ROAD_LEDGER_LIST_MIN_WIDTH}
+                maxWidth={LOCAL_ROAD_LEDGER_LIST_MAX_WIDTH}
+                leftOffsetPx={localRoadLedgerListLeftPx}
+                onWidthChange={setLocalRoadLedgerListWidth}
+              >
+                <LocalRoadLedgerListPanel onClose={handleHideLocalRoadLedger} />
+              </MapSideListPanel>
+            </div>
+          )}
+          {localRoadLedgerOpen && mapContext?.localRoadLedgerIdentifyRow && (
+            <div className="pointer-events-auto shrink-0">
+              <MapSideListPanel
+                width={localRoadLedgerDetailWidth}
+                minWidth={LOCAL_ROAD_LEDGER_DETAIL_MIN_WIDTH}
+                maxWidth={LOCAL_ROAD_LEDGER_DETAIL_MAX_WIDTH}
+                leftOffsetPx={localRoadLedgerDetailLeftPx}
+                onWidthChange={setLocalRoadLedgerDetailWidth}
+                contentClassName="overflow-hidden"
+                serEng="localRoadLedger"
+              >
+                <LocalRoadLedgerDetailPanel
+                  row={mapContext.localRoadLedgerIdentifyRow}
+                  onClose={() => mapContext?.setLocalRoadLedgerIdentifyRow?.(null)}
                 />
               </MapSideListPanel>
             </div>
@@ -5193,6 +5279,13 @@ function MapLayoutContent({
                 overlayWidthPx={
                   roadLedgerListWidth +
                   (roadLedgerDetailOpen ? roadLedgerDetailWidth : 0)
+                }
+              />
+              <LocalRoadLedgerFacilityAttrModal
+                overlayLeftPx={localRoadLedgerListLeftPx}
+                overlayWidthPx={
+                  localRoadLedgerListWidth +
+                  (localRoadLedgerDetailOpen ? localRoadLedgerDetailWidth : 0)
                 }
               />
               <SerWriteAccessProvider serEng="dataQuery">

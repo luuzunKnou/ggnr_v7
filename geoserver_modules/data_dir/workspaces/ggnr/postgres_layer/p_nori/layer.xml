@@ -1,0 +1,19 @@
+<layer>
+  <name>p_nori</name>
+  <id>LayerInfoImpl--2cbad922:1a23aa439c7:-7e9e</id>
+  <type>VECTOR</type>
+  <defaultStyle>
+    <id>StyleInfoImpl--2cbad922:1a23aa439c7:-7e9d</id>
+  </defaultStyle>
+  <resource class="featureType">
+    <id>FeatureTypeInfoImpl--2cbad922:1a23aa439c7:-7e9f</id>
+  </resource>
+  <queryable>true</queryable>
+  <opaque>false</opaque>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-12-08 04:24:29.243 UTC</dateCreated>
+  <dateModified>2026-12-08 04:24:29.401 UTC</dateModified>
+</layer>

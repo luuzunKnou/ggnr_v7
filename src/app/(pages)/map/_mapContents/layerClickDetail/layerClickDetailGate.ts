@@ -32,6 +32,7 @@ export const LAYER_CLICK_DETAIL_BLOCKED_OPENED = [
   // 도로·하천 — identify 가로채기 패널
   'riverBasicPlan',
   'roadLedger',
+  'localRoadLedger',
   'roadNetwork',
   'roadFrontageBuilding',
   'roadFrontageMarker',
@@ -93,6 +94,7 @@ export function isLayerClickDetailBlockedByPanelFlags(flags: {
   occupationLedgerPanelOpen?: boolean
   useFeePanelOpen?: boolean
   roadLedgerPanelOpen?: boolean
+  localRoadLedgerPanelOpen?: boolean
   fmsLinkagePanelOpen?: boolean
 }): boolean {
   return Boolean(
@@ -105,6 +107,7 @@ export function isLayerClickDetailBlockedByPanelFlags(flags: {
       flags.occupationLedgerPanelOpen ||
       flags.useFeePanelOpen ||
       flags.roadLedgerPanelOpen ||
+      flags.localRoadLedgerPanelOpen ||
       flags.fmsLinkagePanelOpen
   )
 }

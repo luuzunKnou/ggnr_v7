@@ -29,6 +29,7 @@ import { withBasePath } from '@/lib/basePath';
 /** ser_eng 와 serviceListIcon 파일명이 다를 때 */
 const SERVICE_ICON_ALIASES: Record<string, string> = {
   radiationShelter: 'radiation',
+  localRoadLedger: 'roadLedger',
 };
 
 type ServiceItem = {

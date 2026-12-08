@@ -181,6 +181,7 @@ const SERVICE_FILE_SVG = new Set([
   'roadFrontageMarker',
   'roadInfra',
   'roadLedger',
+  'localRoadLedger',
   'roadNglFeeList',
   'roadOccupationLedger',
   'roadReward',

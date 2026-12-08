@@ -33,8 +33,22 @@ const DEFAULT_CRS = '5187';
 const YEAR_CRS: Record<string, string> = {
   '2012': '5186',
 };
+/**
+ * 같은 연도 안에서 도엽 묶음별 CRS가 다른 경우 (토큰=EPSG).
+ * 2019: 파일명 `25cm_2019_0004_…` 묶음은 중부원점(5186), 나머지 `0003_…` 는 기본 5187.
+ * → 서비스가 GGNR_ORTHO_FILE_CRS_OVERRIDE 로 받아 구역별 warp 후 합본
+ */
+const FILE_CRS_OVERRIDE: Record<string, string> = {
+  '2019': '0004=5186',
+};
 
-type YearJob = { year: string; src: string; group: string; crs: string };
+type YearJob = {
+  year: string;
+  src: string;
+  group: string;
+  crs: string;
+  fileCrsOverride?: string;
+};
 
 function crsForYear(year: string): string {
   return YEAR_CRS[year] ?? DEFAULT_CRS;
@@ -74,6 +88,7 @@ function listYearJobs(): YearJob[] {
         src: path.join(SERIES_ROOT, e.name),
         crs,
         group: `satellite_${e.name}_${crs}`,
+        fileCrsOverride: FILE_CRS_OVERRIDE[e.name],
       });
     }
   } catch (e) {
@@ -116,7 +131,10 @@ function runYear(job: YearJob, passthrough: string[]): Promise<number> {
     const child = spawn(process.execPath, args, {
       cwd: projectRoot,
       stdio: 'inherit',
-      env: process.env,
+      env: {
+        ...process.env,
+        ...(job.fileCrsOverride ? { GGNR_ORTHO_FILE_CRS_OVERRIDE: job.fileCrsOverride } : {}),
+      },
       windowsHide: true,
     });
     child.on('error', reject);

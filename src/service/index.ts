@@ -29,6 +29,7 @@ import * as riverIndexOrientationService from './riverIndexOrientationService';
 import * as riverIllegalOccupationService from './riverIllegalOccupationService';
 import * as privateLandAnalysisService from './privateLandAnalysisService';
 import * as roadLedgerService from './roadLedgerService';
+import * as localRoadLedgerService from './localRoadLedgerService';
 import * as roadVideoTrackService from './roadVideoTrackService';
 import * as roadNetworkService from './roadNetworkService';
 import * as bikeRoadNetService from './bikeRoadNetService';
@@ -144,6 +145,7 @@ export {
   riverIllegalOccupationService,
   privateLandAnalysisService,
   roadLedgerService,
+  localRoadLedgerService,
   roadVideoTrackService,
   roadNetworkService,
   bikeRoadNetService,

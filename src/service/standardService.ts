@@ -2706,3 +2706,151 @@ export async function getSafetyFacRelatedBuildingLayers(params: {
     return empty;
   }
 }
+
+// ─── 우클릭 주소(지번·도로명) — 내부 DB 조합 ─────────────────────────────────
+
+/**
+ * 필지번호(19자리) → 지번 주소. 시도·시군구는 sgg, 읍면동·리는 emd·ri 테이블에서 가져온다.
+ * 필지번호 구성: 시군구5 + 읍면동3 + 리2 + 산구분1(2=산) + 본번4 + 부번4
+ */
+async function buildJibunFromPnu(prefix: string, pnuRaw: string): Promise<string | null> {
+  const pnu = String(pnuRaw ?? '').replace(/\D/g, '');
+  if (pnu.length !== 19) return null;
+  const sch = SAFETY_FAC_BLDG_SCHEMA;
+  const esc = (s: string) => s.replace(/'/g, "''");
+
+  const lookupName = async (table: string, codeCol: string, nameCol: string, code: string) => {
+    const rel = await resolveLayerPhysicalRelName(sch, table);
+    if (!rel) return '';
+    const res = await db.execute(
+      sql.raw(
+        `SELECT "${nameCol}"::text AS nm FROM "${sch}"."${rel.replace(/"/g, '""')}"
+         WHERE "${codeCol}"::text = '${esc(code)}' LIMIT 1`
+      )
+    );
+    return String((res.rows?.[0] as { nm?: string } | undefined)?.nm ?? '').trim();
+  };
+
+  const emdNm = await lookupName('emd', 'emd_cd', 'emd_nm', pnu.slice(0, 8));
+  if (!emdNm) return null;
+  const riNm = pnu.slice(8, 10) === '00' ? '' : await lookupName('ri', 'ri_cd', 'ri_nm', pnu.slice(0, 10));
+
+  const bon = parseInt(pnu.slice(11, 15), 10);
+  const bu = parseInt(pnu.slice(15, 19), 10);
+  if (!Number.isFinite(bon) || bon <= 0) return null;
+  const san = pnu[10] === '2' ? '산 ' : '';
+  const num = `${san}${bon}${Number.isFinite(bu) && bu > 0 ? `-${bu}` : ''}`;
+  return [prefix, emdNm, riNm, num].filter(Boolean).join(' ');
+}
+
+/**
+ * 우클릭 좌표(3857) → 도로명주소. 건물(tl_sgco_rnadr_dong) → 건물군(tl_sgco_rnadr_mst) 순으로
+ * 좌표 포함 도형을 찾고, 도로명 글자는 tl_sprd_manage(시군구코드+도로명코드)에서 가져온다.
+ */
+async function buildRoadAddressAtPoint(prefix: string, x: number, y: number): Promise<string | null> {
+  const sch = SAFETY_FAC_BLDG_SCHEMA;
+  const safeSch = sch.replace(/"/g, '""');
+  const esc = (s: string) => s.replace(/'/g, "''");
+
+  {
+    type BuildingAddrRow = {
+      sig_cd?: string | null;
+      rn_cd?: string | null;
+      buld_mnnm?: string | null;
+      buld_slno?: string | null;
+      buld_se_cd?: string | null;
+    };
+    let found: BuildingAddrRow | null = null;
+
+    for (const tableName of ['tl_sgco_rnadr_dong', 'tl_sgco_rnadr_mst']) {
+      const rel = await resolveLayerPhysicalRelName(sch, tableName);
+      if (!rel) continue;
+      const meta = await resolveGeomMeta(sch, rel);
+      if (!meta) continue;
+      const safeRel = rel.replace(/"/g, '""');
+      const safeGeom = meta.geomCol.replace(/"/g, '""');
+      // 건물 테이블은 좌표계 메타가 0인 경우가 많다 — 실제 값 좌표계(0)에 맞춰야 비교 가능
+      const storedSrid = await probeJijukStoredSrid(sch, rel, meta.geomCol);
+      const projected = `ST_Transform(ST_SetSRID(ST_MakePoint(${x}, ${y}), 3857), ${meta.srid})`;
+      const pointSql = storedSrid === 0 ? `ST_SetSRID(${projected}, 0)` : projected;
+      const rows = await db.execute(
+        sql.raw(
+          `SELECT "sig_cd"::text AS sig_cd, "rn_cd"::text AS rn_cd,
+                  "buld_mnnm"::text AS buld_mnnm, "buld_slno"::text AS buld_slno,
+                  "buld_se_cd"::text AS buld_se_cd
+           FROM "${safeSch}"."${safeRel}"
+           WHERE "${safeGeom}" IS NOT NULL
+             AND ST_Intersects("${safeGeom}", ${pointSql})
+           ORDER BY ST_Area("${safeGeom}") ASC
+           LIMIT 1`
+        )
+      );
+      const row = rows.rows?.[0] as BuildingAddrRow | undefined;
+      if (row?.rn_cd && row?.buld_mnnm) {
+        found = row;
+        break;
+      }
+    }
+    if (!found) return null;
+
+    const sigCd = String(found.sig_cd ?? '').trim();
+    const rnCd = String(found.rn_cd ?? '').trim();
+    const main = Number(String(found.buld_mnnm ?? '').trim());
+    if (!rnCd || !Number.isFinite(main) || main <= 0) return null;
+
+    const manageRel = await resolveLayerPhysicalRelName(sch, 'tl_sprd_manage');
+    if (!manageRel) return null;
+    const safeManage = manageRel.replace(/"/g, '""');
+    const sigWhere = sigCd ? `AND "sig_cd"::text = '${esc(sigCd)}'` : '';
+    const roadRows = await db.execute(
+      sql.raw(
+        `SELECT "rn"::text AS rn
+         FROM "${safeSch}"."${safeManage}"
+         WHERE "rn_cd"::text = '${esc(rnCd)}' ${sigWhere}
+           AND "rn" IS NOT NULL AND btrim("rn"::text) <> ''
+         LIMIT 1`
+      )
+    );
+    const rn = String((roadRows.rows?.[0] as { rn?: string } | undefined)?.rn ?? '').trim();
+    if (!rn) return null;
+
+    const subRaw = Number(String(found.buld_slno ?? '').trim());
+    const sub = Number.isFinite(subRaw) && subRaw > 0 ? `-${subRaw}` : '';
+    const underground = String(found.buld_se_cd ?? '').trim() === '1' ? '지하 ' : '';
+    return `${prefix} ${rn} ${underground}${main}${sub}`;
+  }
+}
+
+/**
+ * 우클릭 좌표(3857)·필지번호 → 지번·도로명주소. 외부 API 없이 public_layer 에서 조합한다.
+ * 시도·시군구 이름은 sgg 테이블을 쓰며, 못 만든 값은 null (호출측이 VWorld 로 보완).
+ */
+export async function getAddressAtPoint(params: {
+  x: number;
+  y: number;
+  pnu?: string;
+}): Promise<{ road: string | null; jibun: string | null }> {
+  const { x, y } = params;
+  const empty = { road: null, jibun: null };
+  if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) {
+    return empty;
+  }
+  try {
+    const { fetchPublicLayerAddressPrefixes } = await import('@/lib/publicLayerSgg');
+    const { sidoName, sggName } = await fetchPublicLayerAddressPrefixes();
+    const prefix = [sidoName, sggName].filter(Boolean).join(' ');
+    if (!prefix) return empty;
+
+    const [jibun, road] = await Promise.all([
+      buildJibunFromPnu(prefix, String(params.pnu ?? '')).catch(() => null),
+      buildRoadAddressAtPoint(prefix, x, y).catch((e) => {
+        console.error('[getAddressAtPoint] road', e instanceof Error ? e.message : String(e));
+        return null;
+      }),
+    ]);
+    return { road, jibun };
+  } catch (e) {
+    console.error('[getAddressAtPoint]', e instanceof Error ? e.message : String(e));
+    return empty;
+  }
+}
