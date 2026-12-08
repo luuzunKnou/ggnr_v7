@@ -814,6 +814,37 @@ export async function getRoadNetworkRowById(params: {
   return { row: await fetchOneRowById(id) };
 }
 
+/**
+ * 노선번호 표지 점(ogc_fid) → 짝이 되는 통합 선 행 id.
+ * 왼쪽 도로망 상세 패널을 열 때 사용 (가운데 속성 모달 대신).
+ */
+export async function resolveRoadNetworkLineFromSignPoint(params: {
+  ogcFid?: number;
+}): Promise<{ rowId: string | null }> {
+  const ogcFid = Number(params?.ogcFid);
+  if (!Number.isFinite(ogcFid)) return { rowId: null };
+  const psTable = await resolveLayerTableName(ROAD_NETWORK_UNIFIED_PS);
+  const lsTable = await resolveUnifiedTableName();
+  if (!psTable || !lsTable) return { rowId: null };
+  const safePs = psTable.replace(/"/g, '""');
+  const safeLs = lsTable.replace(/"/g, '""');
+  const lsTypes = await getColumnTypeMap(lsTable);
+  const lineExpr = buildSignLineJoin(safeLs, lsTypes);
+  if (!lineExpr.includes('line_fid')) return { rowId: null };
+  const res = await db.execute(
+    sql.raw(
+      `SELECT ${lineExpr}
+       FROM layer."${safePs}" p
+       WHERE p.ogc_fid = ${Math.trunc(ogcFid)}
+       LIMIT 1`
+    )
+  );
+  const raw = (res.rows?.[0] as { line_fid?: unknown } | undefined)?.line_fid;
+  const lineFid = raw == null ? NaN : Number(raw);
+  if (!Number.isFinite(lineFid)) return { rowId: null };
+  return { rowId: `${ROAD_NETWORK_UNIFIED_LS}:${Math.trunc(lineFid)}` };
+}
+
 export type SaveRoadNetworkInput = {
   id?: string;
   roadName?: string;

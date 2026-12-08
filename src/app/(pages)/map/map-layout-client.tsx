@@ -30,14 +30,20 @@ import { RiverBasicPlanMapDrawingFromMapHandler } from "./_mapContents/river/riv
 import { RoadLedgerListPanel } from "./_mapContents/road/roadLedger/RoadLedgerListPanel"
 import { RoadLedgerDetailPanel } from "./_mapContents/road/roadLedger/RoadLedgerDetailPanel"
 import { RoadLedgerFacilityAttrModal } from "./_mapContents/road/roadLedger/RoadLedgerFacilityAttrModal"
+import { LocalRoadLedgerListPanel } from "./_mapContents/road/localRoadLedger/LocalRoadLedgerListPanel"
+import { LocalRoadLedgerDetailPanel } from "./_mapContents/road/localRoadLedger/LocalRoadLedgerDetailPanel"
+import { LocalRoadLedgerFacilityAttrModal } from "./_mapContents/road/localRoadLedger/LocalRoadLedgerFacilityAttrModal"
+import { LOCAL_ROAD_LEDGER_OPENED_KEY } from "./_mapContents/road/localRoadLedger/localRoadLedgerConfig"
 import { RoadNetworkListPanel } from "./_mapContents/road/roadNetwork/RoadNetworkListPanel"
 import { RoadNetworkDetailPanel } from "./_mapContents/road/roadNetwork/RoadNetworkDetailPanel"
 import { clearRoadNetworkWmsLayers } from "./_mapContents/road/roadNetwork/roadNetworkMapSync"
+import { useRoadNetworkSourceMode } from "./_mapContents/road/roadNetwork/useRoadNetworkSourceMode"
 import { useSystemDefaultLayers } from "./_mapContents/systemDefaultLayers/useSystemDefaultLayers"
 import {
   applySystemDefaultLayers,
   resolveSystemDefaultLayersKind,
 } from "./_mapContents/systemDefaultLayers/systemDefaultLayersConfig"
+import { fetchRoadSystemDefaultLayerPrefs } from "./_mapContents/systemDefaultLayers/roadSystemDefaultLayerPrefs"
 import { useRoadDefaultNetworkPick } from "./_mapContents/road/roadDefaultView/useRoadDefaultNetworkPick"
 import { BikeRoadDetailOverlay } from "./_mapContents/road/bikeRoad/BikeRoadDetailOverlay"
 import { BikeRoadMaintenancePanel } from "./_mapContents/road/bikeRoad/BikeRoadMaintenancePanel"
@@ -302,6 +308,7 @@ import { SystemFeedbackModal } from "./_mapContents/systemFeedback/SystemFeedbac
 import { ROAD_LEDGER_SUMMARY_LAYER_ID } from "./_mapContents/road/roadLedger/roadLedgerDocLayerMap"
 import {
   clearServiceMenuLayerState,
+  ensureLocalRoadLedgerSummaryLayer,
   ensureRoadLedgerSummaryLayer,
 } from "@/lib/mapServiceMenuLayers"
 import { getOpenedKeyForSerEng, normalizeOpenedToken } from "@/lib/mapServiceOpened"
@@ -484,6 +491,14 @@ const ROAD_LEDGER_LIST_MAX_WIDTH = 680
 const ROAD_LEDGER_DETAIL_DEFAULT_WIDTH = 460
 const ROAD_LEDGER_DETAIL_MIN_WIDTH = 360
 const ROAD_LEDGER_DETAIL_MAX_WIDTH = 900
+
+const LOCAL_ROAD_LEDGER_LIST_DEFAULT_WIDTH = 400
+const LOCAL_ROAD_LEDGER_LIST_MIN_WIDTH = 300
+const LOCAL_ROAD_LEDGER_LIST_MAX_WIDTH = 680
+
+const LOCAL_ROAD_LEDGER_DETAIL_DEFAULT_WIDTH = 460
+const LOCAL_ROAD_LEDGER_DETAIL_MIN_WIDTH = 360
+const LOCAL_ROAD_LEDGER_DETAIL_MAX_WIDTH = 900
 
 const ROAD_NETWORK_LIST_DEFAULT_WIDTH = 400
 const ROAD_NETWORK_LIST_MIN_WIDTH = 300
@@ -809,11 +824,15 @@ function MapLayoutContent({
   const setUseFeePanelOpen = mapContext?.setUseFeePanelOpen
   const setRoadLedgerPanelOpen = mapContext?.setRoadLedgerPanelOpen
   const setRoadDefaultViewActive = mapContext?.setRoadDefaultViewActive
+  const setRiverDefaultViewActive = mapContext?.setRiverDefaultViewActive
   const setSystemDefaultLayersActive = mapContext?.setSystemDefaultLayersActive
   const setSystemDefaultLayersKind = mapContext?.setSystemDefaultLayersKind
   const setSystemDefaultLayersOn = mapContext?.setSystemDefaultLayersOn
   const setRoadLedgerIdentifyRow = mapContext?.setRoadLedgerIdentifyRow
   const setRoadLedgerFacilityModal = mapContext?.setRoadLedgerFacilityModal
+  const setLocalRoadLedgerPanelOpen = mapContext?.setLocalRoadLedgerPanelOpen
+  const setLocalRoadLedgerIdentifyRow = mapContext?.setLocalRoadLedgerIdentifyRow
+  const setLocalRoadLedgerFacilityModal = mapContext?.setLocalRoadLedgerFacilityModal
   const setRoadNetworkSelectedId = mapContext?.setRoadNetworkSelectedId
   const setRoadNetworkPanelOpen = mapContext?.setRoadNetworkPanelOpen
   const setRoadNetworkOverlayRows = mapContext?.setRoadNetworkOverlayRows
@@ -895,6 +914,9 @@ function MapLayoutContent({
   const map3dDataOpen = openedWindows.includes(MAP_3D_DATA_OPENED_KEY)
   const riverBasicPlanOpen = openedWindows.includes(RIVER_BASIC_PLAN_OPENED_KEY)
   const roadLedgerOpen = openedWindows.includes(ROAD_LEDGER_OPENED_KEY)
+  const localRoadLedgerOpen = openedWindows.includes(LOCAL_ROAD_LEDGER_OPENED_KEY)
+  const localRoadLedgerDetailOpen =
+    localRoadLedgerOpen && Boolean(mapContext?.localRoadLedgerIdentifyRow)
   const roadNetworkOpen = openedWindows.includes(ROAD_NETWORK_OPENED_KEY)
   const systemDefaultLayersActive = useSystemDefaultLayers({
     systemKey: systemKeyFromUrl,
@@ -903,29 +925,39 @@ function MapLayoutContent({
     setSystemDefaultLayersActive,
     setSystemDefaultLayersKind,
     setRoadDefaultViewActive,
+    setRiverDefaultViewActive,
     layersOn: mapContext?.systemDefaultLayersOn ?? true,
     setLayersOn: setSystemDefaultLayersOn,
   })
+  const systemDefaultLayersOn = mapContext?.systemDefaultLayersOn ?? true
   const roadDefaultViewActive =
-    systemDefaultLayersActive && systemKeyFromUrl.trim() === "road"
+    systemDefaultLayersActive &&
+    systemDefaultLayersOn &&
+    systemKeyFromUrl.trim() === "road"
+  const riverDefaultViewActive =
+    systemDefaultLayersActive &&
+    systemDefaultLayersOn &&
+    systemKeyFromUrl.trim() === "river"
   useRoadDefaultNetworkPick(roadDefaultViewActive)
+  const roadNetworkSourceMode = useRoadNetworkSourceMode()
 
   /** 검색바에서 기본 묶음 끄면 도로 상세·강조도 닫음 */
   useEffect(() => {
-    if (!roadDefaultViewActive) return
-    if (mapContext?.systemDefaultLayersOn ?? true) return
+    if (systemDefaultLayersOn) return
+    if (systemKeyFromUrl.trim() !== "road") return
     setRoadLedgerIdentifyRow?.(null)
     setRoadLedgerFacilityModal?.(null)
     setRoadNetworkSelectedId?.(null)
     setRoadNetworkOverlayRows?.([])
   }, [
-    roadDefaultViewActive,
-    mapContext?.systemDefaultLayersOn,
+    systemDefaultLayersOn,
+    systemKeyFromUrl,
     setRoadLedgerIdentifyRow,
     setRoadLedgerFacilityModal,
     setRoadNetworkSelectedId,
     setRoadNetworkOverlayRows,
   ])
+
   const roadLedgerDetailOpen =
     Boolean(mapContext?.roadLedgerIdentifyRow) &&
     (roadLedgerOpen || roadDefaultViewActive)
@@ -1150,7 +1182,17 @@ function MapLayoutContent({
   const usageDataAsDetailOpen = usageDataAsOpen && Boolean(usageDataAsDetailId)
   const [occupationLedgerDetailId, setOccupationLedgerDetailId] = useState<string | null>(null)
   const [occupationLedgerListRefreshKey, setOccupationLedgerListRefreshKey] = useState(0)
-  const occupationLedgerDetailOpen = occupationLedgerOpen && Boolean(occupationLedgerDetailId)
+  /** 하천 기본보기: 목록 없이 점용 상세 — serEng 고정 */
+  const riverDefaultOccupationSerEng = "waterOccupationLedger" as const
+  const occupationLedgerDetailSerEng =
+    occupationLedgerSerEng ??
+    (riverDefaultViewActive && occupationLedgerDetailId
+      ? riverDefaultOccupationSerEng
+      : null)
+  const occupationLedgerDetailOpen =
+    Boolean(occupationLedgerDetailId) &&
+    Boolean(occupationLedgerDetailSerEng) &&
+    (occupationLedgerOpen || riverDefaultViewActive)
   const [roadWorkHandbookDetail, setRoadWorkHandbookDetail] = useState<HandbookDetailSelection | null>(null)
   const [roadWorkHandbookMode, setRoadWorkHandbookMode] = useState<HandbookViewMode>("target")
   const roadWorkHandbookDetailOpen = roadDocOpen && roadWorkHandbookDetail != null
@@ -1244,9 +1286,19 @@ function MapLayoutContent({
         nextServiceMenuKey: serviceMenuKey,
         skipRoadLedgerSummary,
       })
+      /** clear 직후 다시 켠 메뉴의 총괄은 keep 경로와 별도로 한 번 더 보장 */
+      if (!skipRoadLedgerSummary) {
+        if (serviceMenuKey === ROAD_LEDGER_OPENED_KEY) {
+          ensureRoadLedgerSummaryLayer(layerCtx)
+        } else if (serviceMenuKey === LOCAL_ROAD_LEDGER_OPENED_KEY) {
+          ensureLocalRoadLedgerSummaryLayer(layerCtx)
+        }
+      }
     } else if (!skipRoadLedgerSummary) {
       if (serviceMenuKey === ROAD_LEDGER_OPENED_KEY) {
         ensureRoadLedgerSummaryLayer(layerCtx)
+      } else if (serviceMenuKey === LOCAL_ROAD_LEDGER_OPENED_KEY) {
+        ensureLocalRoadLedgerSummaryLayer(layerCtx)
       }
     }
     prevServiceMenuRef.current = serviceMenuKey
@@ -1269,6 +1321,17 @@ function MapLayoutContent({
   const [selectedRiverName, setSelectedRiverName] = useState("")
   const [riverBasicPlanPreferredPlan, setRiverBasicPlanPreferredPlan] =
     useState<RiverBasicPlanPreferredPlan | null>(null)
+  const riverBasicPlanDetailOpen =
+    Boolean(selectedRiverName) && (riverBasicPlanOpen || riverDefaultViewActive)
+
+  /** 검색바에서 기본 묶음 끄면 하천 상세도 닫음 */
+  useEffect(() => {
+    if (systemDefaultLayersOn) return
+    if (systemKeyFromUrl.trim() !== "river") return
+    setSelectedRiverName("")
+    setRiverBasicPlanPreferredPlan(null)
+    setOccupationLedgerDetailId(null)
+  }, [systemDefaultLayersOn, systemKeyFromUrl])
   const [standardListPanelWidth, setStandardListPanelWidth] = useState(STANDARD_LIST_DEFAULT_WIDTH)
   const [complaintPanelWidth, setComplaintPanelWidth] = useState(COMPLAINT_PANEL_DEFAULT_WIDTH)
   const [map3dDataPanelWidth, setMap3dDataPanelWidth] = useState(MAP_3D_DATA_PANEL_DEFAULT_WIDTH)
@@ -1276,6 +1339,12 @@ function MapLayoutContent({
   const [riverBasicPlanDetailWidth, setRiverBasicPlanDetailWidth] = useState(RIVER_BASIC_PLAN_DETAIL_DEFAULT_WIDTH)
   const [roadLedgerListWidth, setRoadLedgerListWidth] = useState(ROAD_LEDGER_LIST_DEFAULT_WIDTH)
   const [roadLedgerDetailWidth, setRoadLedgerDetailWidth] = useState(ROAD_LEDGER_DETAIL_DEFAULT_WIDTH)
+  const [localRoadLedgerListWidth, setLocalRoadLedgerListWidth] = useState(
+    LOCAL_ROAD_LEDGER_LIST_DEFAULT_WIDTH
+  )
+  const [localRoadLedgerDetailWidth, setLocalRoadLedgerDetailWidth] = useState(
+    LOCAL_ROAD_LEDGER_DETAIL_DEFAULT_WIDTH
+  )
   const [roadNetworkListWidth, setRoadNetworkListWidth] = useState(ROAD_NETWORK_LIST_DEFAULT_WIDTH)
   const [roadNetworkDetailWidth, setRoadNetworkDetailWidth] = useState(ROAD_NETWORK_DETAIL_DEFAULT_WIDTH)
   /** 정비내역 표 패널 너비 — 예전 목록+상세 합친 폭을 기본으로 */
@@ -1478,9 +1547,11 @@ function MapLayoutContent({
     (layerListVisible ? standardListPanelWidth : 0) +
     (layerDataPanelOpen ? layerDataPanelWidth : 0) +
     (riverBasicPlanOpen ? riverBasicPlanListWidth : 0) +
-    (riverBasicPlanOpen && selectedRiverName ? riverBasicPlanDetailWidth : 0) +
+    (riverBasicPlanDetailOpen ? riverBasicPlanDetailWidth : 0) +
     (roadLedgerOpen ? roadLedgerListWidth : 0) +
     (roadLedgerDetailOpen ? roadLedgerDetailWidth : 0) +
+    (localRoadLedgerOpen ? localRoadLedgerListWidth : 0) +
+    (localRoadLedgerDetailOpen ? localRoadLedgerDetailWidth : 0) +
     (roadNetworkOpen ? roadNetworkListWidth : 0) +
     (roadNetworkDetailOpen ? roadNetworkDetailWidth : 0) +
     (bikeRoadListOpen ? bikeRoadListWidth : 0) +
@@ -1605,11 +1676,15 @@ function MapLayoutContent({
   const riverBasicPlanDetailLeftPx =
     riverBasicPlanListLeftPx + (riverBasicPlanOpen ? riverBasicPlanListWidth : 0)
   const roadLedgerListLeftPx =
-    riverBasicPlanDetailLeftPx + (riverBasicPlanOpen && selectedRiverName ? riverBasicPlanDetailWidth : 0)
+    riverBasicPlanDetailLeftPx + (riverBasicPlanDetailOpen ? riverBasicPlanDetailWidth : 0)
   const roadLedgerDetailLeftPx =
     roadLedgerListLeftPx + (roadLedgerOpen ? roadLedgerListWidth : 0)
-  const afterRoadLedgerPanelsLeftPx =
+  const localRoadLedgerListLeftPx =
     roadLedgerDetailLeftPx + (roadLedgerDetailOpen ? roadLedgerDetailWidth : 0)
+  const localRoadLedgerDetailLeftPx =
+    localRoadLedgerListLeftPx + (localRoadLedgerOpen ? localRoadLedgerListWidth : 0)
+  const afterRoadLedgerPanelsLeftPx =
+    localRoadLedgerDetailLeftPx + (localRoadLedgerDetailOpen ? localRoadLedgerDetailWidth : 0)
   const roadNetworkListLeftPx = afterRoadLedgerPanelsLeftPx
   const roadNetworkDetailLeftPx =
     roadNetworkListLeftPx + (roadNetworkOpen ? roadNetworkListWidth : 0)
@@ -1877,19 +1952,21 @@ function MapLayoutContent({
     setRiverBasicPlanSelectedRiver?.(selectedRiverName)
   }, [setRiverBasicPlanPanelOpen, setRiverBasicPlanSelectedRiver, riverBasicPlanOpen, selectedRiverName])
 
-  /** 기본계획 열릴 때 마지막 기준(없으면 하천). 닫히면 초기화 */
+  /** 기본계획 열릴 때 마지막 기준(없으면 하천). 목록 닫혀도 기본보기의 상세 선택은 유지 */
   useEffect(() => {
     if (riverBasicPlanOpen) {
       if (riverBasicPlanListAxis == null) {
         setRiverBasicPlanListAxis(readRiverBasicPlanListAxis())
       }
-    } else {
-      setRiverBasicPlanListAxis(null)
+      return
+    }
+    setRiverBasicPlanListAxis(null)
+    if (!riverDefaultViewActive) {
       setRiverPlanTab("river")
       setRiverBasicPlanPreferredPlan(null)
       setSelectedRiverName("")
     }
-  }, [riverBasicPlanOpen])
+  }, [riverBasicPlanOpen, riverDefaultViewActive])
 
   useEffect(() => {
     setUsageDataAsPanelOpen?.(usageDataAsOpen)
@@ -1901,7 +1978,8 @@ function MapLayoutContent({
 
   useEffect(() => {
     setOccupationLedgerPanelOpen?.(occupationLedgerOpen)
-    if (!occupationLedgerOpen) {
+    /** 하천 기본보기가 점용 레이어를 쓰는 동안은 목록 닫아도 WMS를 지우지 않음 */
+    if (!occupationLedgerOpen && !riverDefaultViewActive) {
       clearOccupationLedgerWmsLayers(setVisibleLayerNames, {
         serEng: occupationLedgerSerEng,
       })
@@ -1909,8 +1987,49 @@ function MapLayoutContent({
   }, [
     setOccupationLedgerPanelOpen,
     occupationLedgerOpen,
+    riverDefaultViewActive,
     setVisibleLayerNames,
     occupationLedgerSerEng,
+  ])
+
+  /** 하천 기본보기 — 목록 패널 없이도 점용 지도 클릭 → 왼쪽 상세 */
+  useEffect(() => {
+    if (!riverDefaultViewActive || occupationLedgerOpen) return
+    const pickRef = mapContext?.applyOccupationLedgerMapPickRef
+    if (!pickRef) return
+    const serEng = riverDefaultOccupationSerEng
+    pickRef.current = (pick) => {
+      const rawKey = String(pick?.rowKey ?? "").trim()
+      if (!rawKey) return
+      const opts = Array.isArray(pick?.overlapOptions) ? pick.overlapOptions : []
+      if (opts.length > 1) {
+        mapContext?.setOccupationLedgerMapHitOptions?.(opts)
+      }
+      void (async () => {
+        let rowKey = rawKey
+        try {
+          const res = await call("", "POST", {
+            service: "occupationLedgerService",
+            action: "resolveOccupationLedgerRowKey",
+            params: { key: rawKey, serEng },
+          })
+          const data = res?.data ?? res
+          const resolved = String(data?.key ?? "").trim()
+          if (resolved) rowKey = resolved
+        } catch {
+          /* 원본 키로 상세 오픈 */
+        }
+        setOccupationLedgerDetailId(rowKey)
+      })()
+    }
+    return () => {
+      pickRef.current = null
+    }
+  }, [
+    riverDefaultViewActive,
+    occupationLedgerOpen,
+    mapContext,
+    riverDefaultOccupationSerEng,
   ])
 
   useEffect(() => {
@@ -1923,10 +2042,14 @@ function MapLayoutContent({
 
   const prevRoadNetworkOpenRef = useRef(roadNetworkOpen)
   useEffect(() => {
+    setLocalRoadLedgerPanelOpen?.(localRoadLedgerOpen)
+  }, [setLocalRoadLedgerPanelOpen, localRoadLedgerOpen])
+
+  useEffect(() => {
     setRoadNetworkPanelOpen?.(roadNetworkOpen)
     const wasOpen = prevRoadNetworkOpenRef.current
     prevRoadNetworkOpenRef.current = roadNetworkOpen
-    /** 목록을 닫을 때만 정리. 기본 합쳐보기 중 false 유지 시 선택·레이어를 지우지 않음 */
+    /** 목록을 닫을 때만 정리. 기본 합쳐보기면 선택만 비우고 망도 레이어는 유지·복구 */
     if (!roadNetworkOpen && wasOpen) {
       setRoadNetworkSelectedId?.(null)
       setRoadNetworkOverlayRows?.([])
@@ -1940,13 +2063,27 @@ function MapLayoutContent({
       if (mapContext?.roadNetworkPointPickRef) {
         mapContext.roadNetworkPointPickRef.current = null
       }
-      if (mapContext?.applyRoadNetworkMapPickRef) {
-        mapContext.applyRoadNetworkMapPickRef.current = null
+      /**
+       * applyRoadNetworkMapPickRef 는 여기서 비우지 않는다.
+       * 목록 닫힘 → 기본보기 pick 훅이 다시 등록하는데, 이 effect가 뒤에서 null 하면
+       * 목록 없는 클릭이 영구히 죽는다. ListPanel·기본보기 훅 cleanup/등록에 맡긴다.
+       */
+      if (roadDefaultViewActive) {
+        /** ListPanel unmount·필터 잔여를 기본 묶음으로 복구 */
+        void fetchRoadSystemDefaultLayerPrefs().then((roadPrefs) => {
+          applySystemDefaultLayers("road", setVisibleLayerNames, {
+            roadNetworkSourceMode: roadNetworkSourceMode ?? "legacy",
+            roadPrefs,
+          })
+        })
+      } else {
+        clearRoadNetworkWmsLayers(setVisibleLayerNames)
       }
-      clearRoadNetworkWmsLayers(setVisibleLayerNames)
     }
   }, [
     roadNetworkOpen,
+    roadDefaultViewActive,
+    roadNetworkSourceMode,
     setRoadNetworkPanelOpen,
     setRoadNetworkSelectedId,
     setRoadNetworkOverlayRows,
@@ -1958,7 +2095,6 @@ function MapLayoutContent({
     setRoadNetworkEndpointMarkers,
     setRoadNetworkFocusedSitePointKey,
     mapContext?.roadNetworkPointPickRef,
-    mapContext?.applyRoadNetworkMapPickRef,
     setVisibleLayerNames,
   ])
 
@@ -2039,6 +2175,35 @@ function MapLayoutContent({
     setRoadLedgerFacilityModal,
     setRoadNetworkSelectedId,
     setRoadNetworkOverlayRows,
+  ])
+
+  const prevLocalRoadLedgerOpenRef = useRef(localRoadLedgerOpen)
+  useEffect(() => {
+    const wasOpen = prevLocalRoadLedgerOpenRef.current
+    prevLocalRoadLedgerOpenRef.current = localRoadLedgerOpen
+    /**
+     * 영덕 로컬 도로대장: 목록 on/off 와 상단 «도로대장 켜기»·총괄 가시성을 같이 맞춤.
+     * 열면 버튼·레이어 on, 닫으면 버튼·레이어 off(메뉴 clear).
+     */
+    if (localRoadLedgerOpen && !wasOpen) {
+      if (!systemDefaultLayersOn) {
+        setSystemDefaultLayersOn?.(true)
+      }
+      return
+    }
+    if (!localRoadLedgerOpen && wasOpen) {
+      setLocalRoadLedgerIdentifyRow?.(null)
+      setLocalRoadLedgerFacilityModal?.(null)
+      if (systemDefaultLayersOn) {
+        setSystemDefaultLayersOn?.(false)
+      }
+    }
+  }, [
+    localRoadLedgerOpen,
+    systemDefaultLayersOn,
+    setLocalRoadLedgerIdentifyRow,
+    setLocalRoadLedgerFacilityModal,
+    setSystemDefaultLayersOn,
   ])
 
   useEffect(() => {
@@ -2281,15 +2446,19 @@ function MapLayoutContent({
       const menuOpen = String(serviceMenuKey ?? "").trim() !== ""
       if (defaultKind && !menuOpen && setVisibleLayerNames) {
         setSystemDefaultLayersOn?.(true)
-        applySystemDefaultLayers(defaultKind, setVisibleLayerNames, {
-          roadNetworkSourceMode: "legacy",
-        })
-        window.setTimeout(() => {
-          if (!setVisibleLayerNames) return
+        void fetchRoadSystemDefaultLayerPrefs().then((roadPrefs) => {
           applySystemDefaultLayers(defaultKind, setVisibleLayerNames, {
             roadNetworkSourceMode: "legacy",
+            roadPrefs,
           })
-        }, 0)
+          window.setTimeout(() => {
+            if (!setVisibleLayerNames) return
+            applySystemDefaultLayers(defaultKind, setVisibleLayerNames, {
+              roadNetworkSourceMode: "legacy",
+              roadPrefs,
+            })
+          }, 0)
+        })
       }
     }
     if (!isOdorSystemKey) odorDefaultOpenedHandledRef.current = false
@@ -2360,6 +2529,13 @@ function MapLayoutContent({
     mapContext?.setRoadLedgerIdentifyRow?.(null)
     mapContext?.setRoadLedgerFacilityModal?.(null)
     const next = openedWindows.filter((w) => w !== ROAD_LEDGER_OPENED_KEY)
+    setOpened(next)
+  }
+
+  const handleHideLocalRoadLedger = () => {
+    mapContext?.setLocalRoadLedgerIdentifyRow?.(null)
+    mapContext?.setLocalRoadLedgerFacilityModal?.(null)
+    const next = openedWindows.filter((w) => w !== LOCAL_ROAD_LEDGER_OPENED_KEY)
     setOpened(next)
   }
 
@@ -3559,7 +3735,7 @@ function MapLayoutContent({
               </MapSideListPanel>
             </div>
           )}
-          {riverBasicPlanOpen && selectedRiverName && (
+          {riverBasicPlanDetailOpen && (
             <div className="pointer-events-auto shrink-0">
               <MapSideListPanel
                 width={riverBasicPlanDetailWidth}
@@ -3610,6 +3786,37 @@ function MapLayoutContent({
                 <RoadLedgerDetailPanel
                   row={mapContext.roadLedgerIdentifyRow}
                   onClose={() => mapContext?.setRoadLedgerIdentifyRow?.(null)}
+                />
+              </MapSideListPanel>
+            </div>
+          )}
+          {localRoadLedgerOpen && (
+            <div className="pointer-events-auto shrink-0">
+              <MapSideListPanel
+                width={localRoadLedgerListWidth}
+                minWidth={LOCAL_ROAD_LEDGER_LIST_MIN_WIDTH}
+                maxWidth={LOCAL_ROAD_LEDGER_LIST_MAX_WIDTH}
+                leftOffsetPx={localRoadLedgerListLeftPx}
+                onWidthChange={setLocalRoadLedgerListWidth}
+              >
+                <LocalRoadLedgerListPanel onClose={handleHideLocalRoadLedger} />
+              </MapSideListPanel>
+            </div>
+          )}
+          {localRoadLedgerOpen && mapContext?.localRoadLedgerIdentifyRow && (
+            <div className="pointer-events-auto shrink-0">
+              <MapSideListPanel
+                width={localRoadLedgerDetailWidth}
+                minWidth={LOCAL_ROAD_LEDGER_DETAIL_MIN_WIDTH}
+                maxWidth={LOCAL_ROAD_LEDGER_DETAIL_MAX_WIDTH}
+                leftOffsetPx={localRoadLedgerDetailLeftPx}
+                onWidthChange={setLocalRoadLedgerDetailWidth}
+                contentClassName="overflow-hidden"
+                serEng="localRoadLedger"
+              >
+                <LocalRoadLedgerDetailPanel
+                  row={mapContext.localRoadLedgerIdentifyRow}
+                  onClose={() => mapContext?.setLocalRoadLedgerIdentifyRow?.(null)}
                 />
               </MapSideListPanel>
             </div>
@@ -4223,7 +4430,9 @@ function MapLayoutContent({
               </MapSideListPanel>
             </div>
           )}
-          {occupationLedgerOpen && occupationLedgerSerEng && occupationLedgerDetailId && (
+          {occupationLedgerDetailOpen &&
+            occupationLedgerDetailSerEng &&
+            occupationLedgerDetailId && (
             <div className="pointer-events-auto shrink-0">
               <MapSideListPanel
                 width={occupationLedgerDetailWidth}
@@ -4231,10 +4440,10 @@ function MapLayoutContent({
                 maxWidth={OCCUPATION_LEDGER_DETAIL_MAX_WIDTH}
                 leftOffsetPx={occupationLedgerDetailLeftPx}
                 onWidthChange={setOccupationLedgerDetailWidth}
-                contentClassName="overflow-hidden" serEng={occupationLedgerSerEng}>
+                contentClassName="overflow-hidden" serEng={occupationLedgerDetailSerEng}>
                 <OccupationLedgerDetailPanel
                   detailId={occupationLedgerDetailId}
-                  serEng={occupationLedgerSerEng}
+                  serEng={occupationLedgerDetailSerEng}
                   onClose={() => setOccupationLedgerDetailId(null)}
                   onSelectDetailId={setOccupationLedgerDetailId}
                   onSaved={() => setOccupationLedgerListRefreshKey((k) => k + 1)}
@@ -4247,7 +4456,10 @@ function MapLayoutContent({
                     setOccupationLedgerListRefreshKey((k) => k + 1)
                   }}
                   overlayLeftPx={occupationLedgerPanelLeftPx}
-                  overlayWidthPx={occupationLedgerPanelWidth + occupationLedgerDetailWidth}
+                  overlayWidthPx={
+                    (occupationLedgerOpen ? occupationLedgerPanelWidth : 0) +
+                    occupationLedgerDetailWidth
+                  }
                 />
               </MapSideListPanel>
             </div>
@@ -5648,6 +5860,13 @@ function MapLayoutContent({
                 overlayWidthPx={
                   roadLedgerListWidth +
                   (roadLedgerDetailOpen ? roadLedgerDetailWidth : 0)
+                }
+              />
+              <LocalRoadLedgerFacilityAttrModal
+                overlayLeftPx={localRoadLedgerListLeftPx}
+                overlayWidthPx={
+                  localRoadLedgerListWidth +
+                  (localRoadLedgerDetailOpen ? localRoadLedgerDetailWidth : 0)
                 }
               />
               <SerWriteAccessProvider serEng="dataQuery">

@@ -3,10 +3,18 @@ import path from 'node:path';
 
 const DEFAULT = 'http://127.0.0.1:8080/geoserver';
 
-/** GEOSERVER_URL → start.ini jetty.http.port → 기본 8080 (00_geoserver_port_helpers.bat 와 동일 우선순위) */
+/**
+ * GEOSERVER_URL → GEOSERVER_PORT → start.ini jetty.http.port → 기본 8080
+ * (기동 시 syncGeoServerPortFromEnv 가 PORT로 ini를 맞춘 뒤 호출되는 전제)
+ */
 export function resolveGeoServerInternalUrl(): string {
   const fromEnv = process.env.GEOSERVER_URL?.trim();
   if (fromEnv) return fromEnv.replace(/\/$/, '');
+
+  const portOnly = process.env.GEOSERVER_PORT?.trim();
+  if (portOnly && /^\d+$/.test(portOnly)) {
+    return `http://127.0.0.1:${portOnly}/geoserver`;
+  }
 
   const iniPath = path.join(process.cwd(), 'geoserver_modules', 'geoserver', 'start.ini');
   try {

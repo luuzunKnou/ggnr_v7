@@ -58,8 +58,14 @@ if errorlevel 1 (
   ) >> "%EPSG_PROPS%"
 )
 
-REM symbol style URLs: sync www/symbol to start.ini port (GEOSERVER_URL)
+REM GEOSERVER_PORT → start.ini; symbol style URLs sync to that port (GEOSERVER_URL)
 set "PROJECT_ROOT=%MODULE_ROOT%\.."
+if exist "%PROJECT_ROOT%\scripts\sync-geoserver-port.ts" (
+  pushd "%PROJECT_ROOT%"
+  call npx tsx scripts/sync-geoserver-port.ts
+  if errorlevel 1 echo [WARN] GeoServer port sync failed - continuing GeoServer start.
+  popd
+)
 if exist "%PROJECT_ROOT%\scripts\sync-geoserver-symbol-style-urls.ts" (
   pushd "%PROJECT_ROOT%"
   call npx tsx scripts/sync-geoserver-symbol-style-urls.ts

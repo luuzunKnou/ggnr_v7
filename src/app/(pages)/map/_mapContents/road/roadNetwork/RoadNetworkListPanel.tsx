@@ -265,9 +265,15 @@ export function RoadNetworkListPanel({ onClose }: Props) {
     setServiceWmsCqlByLayer,
   ]);
 
+  const roadDefaultViewActiveRef = useRef(mapContext?.roadDefaultViewActive);
+  roadDefaultViewActiveRef.current = mapContext?.roadDefaultViewActive;
+
   useEffect(() => {
     return () => {
-      clearRoadNetworkWmsLayers(setVisibleLayerNames);
+      /** 검색바 기본 합쳐보기가 켜져 있으면 목록만 닫고 망도 WMS는 유지 */
+      if (!roadDefaultViewActiveRef.current) {
+        clearRoadNetworkWmsLayers(setVisibleLayerNames);
+      }
       clearRoadNetworkUnifiedCql(setServiceWmsCqlByLayer);
       syncRoadNetworkLayerCql(
         setServiceWmsCqlByLayer,

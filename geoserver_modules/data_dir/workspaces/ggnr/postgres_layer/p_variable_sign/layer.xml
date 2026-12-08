@@ -1,0 +1,19 @@
+<layer>
+  <name>p_variable_sign</name>
+  <id>LayerInfoImpl--2cbad922:1a23aa439c7:-7ead</id>
+  <type>VECTOR</type>
+  <defaultStyle>
+    <id>StyleInfoImpl--2cbad922:1a23aa439c7:-7eac</id>
+  </defaultStyle>
+  <resource class="featureType">
+    <id>FeatureTypeInfoImpl--2cbad922:1a23aa439c7:-7eae</id>
+  </resource>
+  <queryable>true</queryable>
+  <opaque>false</opaque>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-12-08 04:24:25.172 UTC</dateCreated>
+  <dateModified>2026-12-08 04:24:25.541 UTC</dateModified>
+</layer>
