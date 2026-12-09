@@ -778,7 +778,7 @@ export function WtlConstructionLedgerShell({
                       초기화
                     </button>
                   </div>
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className={cn('grid gap-1.5', kind === 'swl' ? 'grid-cols-2' : 'grid-cols-3')}>
                     <select
                       value={emdSelected}
                       onChange={(e) => setEmdSelected(e.target.value)}
@@ -806,6 +806,7 @@ export function WtlConstructionLedgerShell({
                         </option>
                       ))}
                     </select>
+                    {kind !== 'swl' ? (
                     <select
                       value={supplyBlock}
                       onChange={(e) => setSupplyBlock(e.target.value)}
@@ -819,6 +820,7 @@ export function WtlConstructionLedgerShell({
                         </option>
                       ))}
                     </select>
+                    ) : null}
                   </div>
                 </div>
                 <ul className="min-h-0 flex-1 overflow-y-auto">
