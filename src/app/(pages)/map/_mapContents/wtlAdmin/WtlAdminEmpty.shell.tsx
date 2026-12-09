@@ -4,6 +4,11 @@ import { useEffect, useState } from 'react'
 import { X } from 'lucide-react'
 import { MapSideListPanel } from '../../_mapComponents/MapSideListPanel'
 import { WtlAiAgentShell } from './aiAgent/WtlAiAgentShell'
+import { SwlAiAgentShell } from '../swlAdmin/aiAgent/SwlAiAgentShell'
+import { SwlAdminWorkspace } from '../swlAdmin/SwlAdminWorkspace'
+import { SwlAdminTabShell } from '../swlAdmin/SwlAdminTabShell'
+import { SwlSpatialAnalysisShell } from '../swlAdmin/spatialAnalysis/SwlSpatialAnalysisShell'
+import { SWL_MOCK_SER_ENGS } from '../swlAdmin/swlAdminMenu'
 import { WtlConstructionLedgerShell } from './constructionLedger/WtlConstructionLedgerShell'
 import { WtlEquipmentShell } from './equipment/WtlEquipmentShell'
 import { WtlFacilityShell } from './facility/WtlFacilityShell'
@@ -27,6 +32,28 @@ type Props = {
 }
 
 export function WtlAdminEmptyShell(props: Props) {
+  const base = {
+    leftOffsetPx: props.leftOffsetPx,
+    onTotalWidthChange: props.onTotalWidthChange,
+    onClose: props.onClose,
+  }
+  if (props.serEng === 'swlAiAgent') return <SwlAiAgentShell {...base} />
+  // 하수 관망조회·시설관리·설비관리·공사대장 = 상수 화면 그대로 (하수 레이어·목업 자료)
+  if (props.serEng === 'swlNetworkMap') return <WtlNetworkMapShell {...base} domain="swl" />
+  if (props.serEng === 'swlSpatialAnalysis') return <SwlSpatialAnalysisShell {...base} />
+  if (props.serEng === 'swlFacility') {
+    return <SwlAdminTabShell {...base} tabKey="swlFacility" title="시설관리" noun="시설" />
+  }
+  if (props.serEng === 'swlEquipment') {
+    return <SwlAdminTabShell {...base} tabKey="swlEquipment" title="설비관리" noun="설비" />
+  }
+  // 배수설비(상수 급수공사 자리)·원인자부담금 = 단계별 목업 화면
+  if ((SWL_MOCK_SER_ENGS as string[]).includes(props.serEng)) {
+    return <SwlAdminWorkspace {...base} serEng={props.serEng} />
+  }
+  if (props.serEng === 'swlConstructionLedger') {
+    return <WtlConstructionLedgerShell {...base} kind="swl" />
+  }
   if (props.serEng === 'wtlAiAgent') {
     return (
       <WtlAiAgentShell

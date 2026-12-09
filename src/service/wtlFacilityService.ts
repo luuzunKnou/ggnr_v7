@@ -60,6 +60,7 @@ const ADMIN_TABS_JSON_PATH = path.join(
 type AdminTabsJson = {
   wtlFacility?: unknown;
   wtlEquipment?: unknown;
+  [key: string]: unknown;
 };
 
 /** 탭 라벨 배열 정규화 */

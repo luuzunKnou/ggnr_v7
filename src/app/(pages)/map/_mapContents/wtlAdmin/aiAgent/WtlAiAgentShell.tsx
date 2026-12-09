@@ -4,13 +4,15 @@ import { useEffect, useRef, useState } from 'react'
 import { FileText, Send, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { MapSideListPanel } from '../../../_mapComponents/MapSideListPanel'
-import { WtlAiAgentReportModal } from './WtlAiAgentReportModal'
+import { WtlAiAgentReportModal, type WtlAiAgentReport } from './WtlAiAgentReportModal'
 
 const SIDEBAR_WIDTH = 65
 const MIN_WIDTH = 360
 const MAX_WIDTH = 4000
 
-const SAMPLES: { id: string; chip: string; question: string; answer: string }[] = [
+export type WtlAiAgentSample = { id: string; chip: string; question: string; answer: string }
+
+const SAMPLES: WtlAiAgentSample[] = [
   {
     id: 'nagok',
     chip: '나곡리 민원 공사',
@@ -56,8 +58,11 @@ type ChatMessage = {
   text: string
 }
 
-function sampleMessages(): ChatMessage[] {
-  return SAMPLES.flatMap((sample) => [
+const FALLBACK_ANSWER =
+  '위에 넣어 둔 다섯 질문 밖의 문의입니다. 주소, 읍면, 구경, 블록을 지정하면 공사대장·관망 연장·밸브 격리 순서로 같은 형식의 답을 낼 수 있습니다. 지금은 예시 답변만 연결되어 있습니다.'
+
+function sampleMessages(samples: WtlAiAgentSample[]): ChatMessage[] {
+  return samples.flatMap((sample) => [
     { id: `${sample.id}-q`, role: 'user' as const, text: sample.question },
     { id: `${sample.id}-a`, role: 'agent' as const, text: sample.answer },
   ])
@@ -67,6 +72,11 @@ type Props = {
   leftOffsetPx: number
   onTotalWidthChange: (width: number) => void
   onClose: () => void
+  /** 하수행정 등 다른 시스템 예시 (없으면 상수) */
+  samples?: WtlAiAgentSample[]
+  fallbackAnswer?: string
+  placeholder?: string
+  reports?: Record<string, WtlAiAgentReport>
 }
 
 function halfContentWidth(): number {
@@ -74,10 +84,18 @@ function halfContentWidth(): number {
   return Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round(content / 2)))
 }
 
-export function WtlAiAgentShell({ leftOffsetPx, onTotalWidthChange, onClose }: Props) {
+export function WtlAiAgentShell({
+  leftOffsetPx,
+  onTotalWidthChange,
+  onClose,
+  samples = SAMPLES,
+  fallbackAnswer = FALLBACK_ANSWER,
+  placeholder = '상수도 업무를 물어보세요',
+  reports,
+}: Props) {
   const [width, setWidth] = useState(720)
   const [draft, setDraft] = useState('')
-  const [messages, setMessages] = useState<ChatMessage[]>(sampleMessages)
+  const [messages, setMessages] = useState<ChatMessage[]>(() => sampleMessages(samples))
   const [reportId, setReportId] = useState<string | null>(null)
   const nextId = useRef(1)
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -120,7 +138,7 @@ export function WtlAiAgentShell({ leftOffsetPx, onTotalWidthChange, onClose }: P
       {
         id: agentId,
         role: 'agent',
-        text: '위에 넣어 둔 다섯 질문 밖의 문의입니다. 주소, 읍면, 구경, 블록을 지정하면 공사대장·관망 연장·밸브 격리 순서로 같은 형식의 답을 낼 수 있습니다. 지금은 예시 답변만 연결되어 있습니다.',
+        text: fallbackAnswer,
       },
     ])
     setDraft('')
@@ -157,7 +175,7 @@ export function WtlAiAgentShell({ leftOffsetPx, onTotalWidthChange, onClose }: P
           </div>
 
           <div className="flex shrink-0 flex-wrap gap-1.5 border-b border-slate-100 px-3 py-2">
-            {SAMPLES.map((sample) => (
+            {samples.map((sample) => (
               <button
                 key={sample.id}
                 type="button"
@@ -218,7 +236,7 @@ export function WtlAiAgentShell({ leftOffsetPx, onTotalWidthChange, onClose }: P
                 }
               }}
               rows={1}
-              placeholder="상수도 업무를 물어보세요"
+              placeholder={placeholder}
               className="box-border h-9 min-h-9 flex-1 resize-none overflow-hidden rounded-md border border-slate-200 px-2.5 py-0 text-xs leading-[34px] text-slate-800 outline-none focus:border-slate-400"
             />
             <button
@@ -231,7 +249,11 @@ export function WtlAiAgentShell({ leftOffsetPx, onTotalWidthChange, onClose }: P
           </form>
         </div>
       </MapSideListPanel>
-      <WtlAiAgentReportModal sampleId={reportId} onClose={() => setReportId(null)} />
+      <WtlAiAgentReportModal
+        sampleId={reportId}
+        reports={reports}
+        onClose={() => setReportId(null)}
+      />
     </div>
   )
 }

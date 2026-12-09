@@ -1,5 +1,6 @@
 import { notifyAuthRequired } from '@/lib/authRequiredEvent';
 import { withBasePath } from '@/lib/basePath';
+import { swlMockCall } from '@/lib/swlMock';
 
 /** 호출 시점에 basePath 반영 (모듈 로드 시점 고정 방지) */
 function apiBaseUrl(): string {
@@ -57,6 +58,10 @@ export function call(
   request?: any,
   requestOptions?: { signal?: AbortSignal }
 ): Promise<any> {
+  // 하수행정 시안(system=swlAdmin)은 서버를 부르지 않고 목업으로 답한다
+  const swlMock = swlMockCall(request);
+  if (swlMock) return swlMock;
+
   const authToken = getAuthToken();
   const meta = requestMeta(request);
   let url = apiBaseUrl() + api;

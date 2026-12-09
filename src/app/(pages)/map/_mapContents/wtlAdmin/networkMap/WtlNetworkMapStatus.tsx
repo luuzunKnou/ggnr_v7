@@ -26,6 +26,7 @@ import type {
   WtlNetworkStatusListFilter,
   WtlNetworkStatusStats,
 } from './wtlNetworkTypes'
+import { saaWord } from './wtlNetworkTypes'
 
 /** 메뉴 이탈 등 상위 abort 시 자식 요청도 끊는다. */
 function followAbortSignal(
@@ -576,13 +577,13 @@ function AxisMatrixTable({
           </div>
         ) : null}
         <div className="flex max-w-[140px] flex-1 flex-col gap-0.5">
-          <span className="standard-detail-hit-label text-[11px]">관용도</span>
+          <span className="standard-detail-hit-label text-[11px]">{saaWord()}</span>
           <CheckboxSelectDropdown
             placeholder="미선택"
             options={filterOptions.saas}
             value={filterDisplayValue(filters.saaCodes, saaAll)}
             onChange={(v) => setSaa(toFilterValue(v, saaAll))}
-            title="관용도"
+            title={saaWord()}
           />
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-3 pb-0.5 text-[11px] text-muted-foreground">
@@ -991,7 +992,7 @@ function SaaMatrixTable({
                   className="sticky border-b border-border bg-slate-100 dark:bg-muted p-0 font-medium text-foreground"
                   style={dipStickyStyle('label', { isHead: true, top: 0 })}
                 >
-                  <DiagonalCornerLabel rowLabel="관재질" colLabel="관용도" />
+                  <DiagonalCornerLabel rowLabel="관재질" colLabel={saaWord()} />
                 </th>
                 <th
                   className="sticky border-b border-l border-border bg-slate-100 dark:bg-muted p-[6px] font-medium text-foreground"
@@ -1099,7 +1100,12 @@ const EXPAND_META: Record<
   byDiameter: { title: '관경별 관로 연장', rowsKey: 'byDiameter' },
   byMaterial: { title: '관재질별 관로 연장', rowsKey: 'byMaterial' },
   byYear: { title: '연도별 관로 연장', rowsKey: 'byYear' },
-  bySaa: { title: '관용도별 관로 연장', rowsKey: 'bySaa' },
+  bySaa: {
+    get title() {
+      return `${saaWord()}별 관로 연장`
+    },
+    rowsKey: 'bySaa',
+  },
 }
 
 /** null = 전체(레거시 기본) */
@@ -1602,7 +1608,7 @@ export function WtlNetworkMapStatus({
             onExpand={() => setExpandKind('byYear')}
           />
           <LengthTable
-            title="관용도별 관로 연장"
+            title={`${saaWord()}별 관로 연장`}
             rows={stats.bySaa}
             progress={progress}
             pending={pending}
@@ -1659,7 +1665,7 @@ export function WtlNetworkMapStatus({
         ) : isSaaExpand ? (
           <div className="flex min-h-0 flex-1 flex-col">
             {saaLoading && !saaMatrix ? (
-              <p className="text-[11px] text-muted-foreground">관용도별 교차표 집계 중…</p>
+              <p className="text-[11px] text-muted-foreground">{saaWord()}별 교차표 집계 중…</p>
             ) : (
               <SaaMatrixTable
                 matrix={saaMatrix}

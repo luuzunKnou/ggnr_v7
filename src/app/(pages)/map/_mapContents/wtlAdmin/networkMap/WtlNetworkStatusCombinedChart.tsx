@@ -25,6 +25,7 @@ import type {
   WtlNetworkStatusListFilter,
 } from './wtlNetworkTypes'
 import { wtlNetworkStatusListFilterReloadSig } from './wtlNetworkMapSources'
+import { saaWord } from './wtlNetworkTypes'
 
 ChartJS.register(
   CategoryScale,
@@ -55,7 +56,12 @@ export type WtlNetworkStatusChartKind = 'diameter' | 'year' | 'saa'
 const CHART_KIND_OPTIONS: { id: WtlNetworkStatusChartKind; label: string }[] = [
   { id: 'diameter', label: '관경별' },
   { id: 'year', label: '연도별' },
-  { id: 'saa', label: '관용도별' },
+  {
+    id: 'saa',
+    get label() {
+      return `${saaWord()}별`
+    },
+  },
 ]
 
 const SERIES_COLORS = [
@@ -269,7 +275,7 @@ export function WtlNetworkStatusCombinedChart({
               data: activeCols.map((c) => Number(totalRow.lengths[c] ?? 0)),
             },
           ],
-          xAxisTitle: '관용도',
+          xAxisTitle: saaWord(),
         }
       }
       /** 연장(Y)이 있는 관재질만 범례 시리즈로 */
@@ -290,7 +296,7 @@ export function WtlNetworkStatusCombinedChart({
           label: r.label,
           data: activeCols.map((c) => Number(r.lengths[c] ?? 0)),
         })),
-        xAxisTitle: '관용도',
+        xAxisTitle: saaWord(),
       }
     }
     const matrix = kind === 'year' ? yearMatrix : dipMatrix
@@ -359,7 +365,7 @@ export function WtlNetworkStatusCombinedChart({
     ? kind === 'year'
       ? '연도별 총계'
       : kind === 'saa'
-        ? '관용도별 총계'
+        ? `${saaWord()}별 총계`
         : '관경별 총계'
     : (chartPayload?.xAxisTitle ?? '관경')
   const yAxisTitle = '연장'

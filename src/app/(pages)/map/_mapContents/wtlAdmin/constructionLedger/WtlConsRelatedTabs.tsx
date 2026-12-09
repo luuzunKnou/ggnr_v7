@@ -135,7 +135,13 @@ const FACILITY_LAYER_SKIP = new Set<string>([
   ...WTL_NET_ZONE_LAYER_KEYS,
 ])
 const FACILITY_LAYER_KEYS = WTL_NET_LAYER_DEFS.filter(
-  (d) => d.table && !FACILITY_LAYER_SKIP.has(d.key)
+  (d) => d.table && !FACILITY_LAYER_SKIP.has(d.key) && !d.key.startsWith('swl_')
+).map((d) => d.key)
+
+/** 하수 공사대장 관련시설: 하수 관망 레이어(처리분구·배수구역·업데이트 영역 제외) */
+const SWL_FACILITY_SKIP = new Set<string>(['swl_aodp_as', 'swl_dodp_as', 'swl_aodr_as', 'swl_dodr_as', 'swl_bssb_as', 'swl_task_as'])
+const SWL_FACILITY_LAYER_KEYS = WTL_NET_LAYER_DEFS.filter(
+  (d) => d.key.startsWith('swl_') && !SWL_FACILITY_SKIP.has(d.key)
 ).map((d) => d.key)
 
 function facilityStyleCode(row: WtlNetworkRow): string | null {
@@ -618,7 +624,7 @@ export function WtlConsRelatedTabs({
           action: 'getWtlNetworkList',
           params: {
             areaWkts5181: [parcelWkt],
-            layerKeys: FACILITY_LAYER_KEYS,
+            layerKeys: kind === 'swl' ? SWL_FACILITY_LAYER_KEYS : FACILITY_LAYER_KEYS,
             withGeom: true,
             limit: 600,
           },
@@ -634,8 +640,8 @@ export function WtlConsRelatedTabs({
       cancelled = true
     }
     // onRelatedFacilities는 setState라 안정. deps에 넣으면 콜백 교체 시 목록이 비워질 수 있음
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- parcelWkt만
-  }, [parcelWkt])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- parcelWkt·kind만
+  }, [parcelWkt, kind])
 
   /** 수용가: 구역 WKT마다 조회 후 id 합침(컬렉션 ring 변환 불가) */
   useEffect(() => {
@@ -932,7 +938,7 @@ export function WtlConsRelatedTabs({
             className={tab === item.id ? tone.tabOn : tone.tabOff}
             onClick={() => changeTab(item.id)}
           >
-            {item.label}
+            {kind === 'swl' && item.id === 'customer' ? '배수설비' : item.label}
             <span className={tone.count}>({counts[item.id]})</span>
           </button>
         ))}
@@ -980,7 +986,7 @@ export function WtlConsRelatedTabs({
             onClick={handleBuildingClick}
           />
         ) : tab === 'customer' ? (
-          <CustomerTable tone={tone} rows={visibleCustomers} pickedId={pickedId} onToggle={toggleRow} />
+          <CustomerTable tone={tone} rows={visibleCustomers} pickedId={pickedId} onToggle={toggleRow} swl={kind === 'swl'} />
         ) : tab === 'attach' ? null : (
           <ConsTable tone={tone} rows={visibleConsRows} pickedId={pickedId} onToggle={toggleRow} />
         )}
@@ -1215,21 +1221,24 @@ function CustomerTable({
   rows,
   pickedId,
   onToggle,
+  swl = false,
 }: {
   tone: Tone
   rows: CustomerRow[]
   pickedId: string | null
   onToggle: RowToggle
+  /** 하수: 수용가 대신 건물 배수설비(소유자·관리번호) */
+  swl?: boolean
 }) {
   if (rows.length === 0) {
-    return <p className={tone.empty}>교차하는 수용가가 없습니다.</p>
+    return <p className={tone.empty}>{swl ? '교차하는 배수설비가 없습니다.' : '교차하는 수용가가 없습니다.'}</p>
   }
   return (
     <div className={tone.card}>
       <div className={tone.head}>
-        <span className={cn('min-w-0 flex-[0.9]', tone.headPad)}>수용가</span>
+        <span className={cn('min-w-0 flex-[0.9]', tone.headPad)}>{swl ? '소유자' : '수용가'}</span>
         <span className={cn('min-w-0 flex-1', tone.headPad)}>주소</span>
-        <span className={cn('w-[4.5rem] shrink-0', tone.headPad)}>기물번호</span>
+        <span className={cn('w-[4.5rem] shrink-0', tone.headPad)}>{swl ? '관리번호' : '기물번호'}</span>
       </div>
       <ul>
         {rows.map((r) => (

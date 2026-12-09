@@ -96,12 +96,14 @@ import {
 } from './wtlNetworkMapSources'
 import { facilityTabLabel } from '../facility/wtlFacilityCatalog'
 import adminTabsJson from '@/config/wtlAdmin/adminTabs.json'
+import { setSwlMockNetworkVisibleKeys } from '@/lib/swlMock/networkMock'
 import tablesJson from '@/config/defineLayer/tables.json'
 import type {
   WtlNetworkFilterMeta,
   WtlNetworkRow,
   WtlNetworkStatusListFilter,
 } from './wtlNetworkTypes'
+import { setNetSaaWord } from './wtlNetworkTypes'
 
 
 const LIST_DEFAULT = 440
@@ -214,7 +216,7 @@ function buildGwanroItems(sourceId: string): DisplayItem[] {
   return [...(pipe.length > 0 ? pipe : GWANRO_PIPE_FALLBACK_ITEMS), ...GWANRO_FIXED_ITEMS]
 }
 
-const DISPLAY_GROUPS: { title: string; items: DisplayItem[] }[] = [
+const WTL_DISPLAY_GROUPS: { title: string; items: DisplayItem[] }[] = [
   {
     title: '관로',
     items: [...GWANRO_PIPE_FALLBACK_ITEMS, ...GWANRO_FIXED_ITEMS],
@@ -269,6 +271,73 @@ const DISPLAY_GROUPS: { title: string; items: DisplayItem[] }[] = [
   },
 ]
 
+/** 하수행정 관망조회 — 같은 화면, 하수 레이어 묶음 (DB에 없는 레이어 탭은 자동 숨김) */
+const SWL_DISPLAY_GROUPS: { title: string; items: DisplayItem[] }[] = [
+  {
+    title: '관로',
+    items: [
+      { define_table_name: 'swl_pipe_lm_sba004', define_table_kor_name: '오수관' },
+      { define_table_name: 'swl_pipe_lm_sba003', define_table_kor_name: '우수관' },
+      { define_table_name: 'swl_pipe_lm_etc', define_table_kor_name: '하수관거(합류·기타)' },
+      { define_table_name: 'swl_conn_ls', define_table_kor_name: '하수연결관' },
+      { define_table_name: 'swl_side_ls', define_table_kor_name: '측구' },
+    ],
+  },
+  {
+    title: '하수시설',
+    items: [
+      { define_table_name: 'swl_manh_ps_smu002', define_table_kor_name: '오수맨홀' },
+      { define_table_name: 'swl_manh_ps_smu001', define_table_kor_name: '우수맨홀' },
+      { define_table_name: 'swl_manh_ps_etc', define_table_kor_name: '하수맨홀(기타)' },
+      { define_table_name: 'swl_spot_ps_sbd002', define_table_kor_name: '오수받이' },
+      { define_table_name: 'swl_spot_ps_sbd001', define_table_kor_name: '우수받이' },
+      { define_table_name: 'swl_spot_ps_etc', define_table_kor_name: '물받이(기타)' },
+      { define_table_name: 'swl_spew_ps', define_table_kor_name: '토구' },
+      { define_table_name: 'swl_rsph_ps', define_table_kor_name: '역사이펀' },
+      { define_table_name: 'swl_vent_ps', define_table_kor_name: '환기구' },
+      { define_table_name: 'swl_clay_ps', define_table_kor_name: '우수토실' },
+    ],
+  },
+  {
+    title: '처리시설',
+    items: [
+      { define_table_name: 'swl_dran_ps', define_table_kor_name: '하수처리장' },
+      { define_table_name: 'swl_pump_ps', define_table_kor_name: '하수펌프장' },
+    ],
+  },
+  {
+    title: '처리구역',
+    items: [
+      { define_table_name: 'swl_aodp_as', define_table_kor_name: '처리구역' },
+      { define_table_name: 'swl_dodp_as', define_table_kor_name: '처리분구' },
+      { define_table_name: 'swl_aodr_as', define_table_kor_name: '배수구역' },
+      { define_table_name: 'swl_dodr_as', define_table_kor_name: '배수분구' },
+    ],
+  },
+  {
+    title: '배수설비',
+    items: [
+      { define_table_name: 'swl_bssb_ps', define_table_kor_name: '배수설비' },
+      { define_table_name: 'swl_bssb_as', define_table_kor_name: '배수설비구역' },
+    ],
+  },
+  {
+    title: '기타',
+    items: [
+      { define_table_name: 'swl_dept_ps', define_table_kor_name: '하수관거심도' },
+      { define_table_name: 'swl_task_as', define_table_kor_name: '하수 업데이트 내역' },
+    ],
+  },
+]
+
+/** 필터 범위(연도·관경·재질) 계산용 관로 키 */
+const SWL_FILTER_META_KEYS = ['swl_pipe_lm_sba004', 'swl_pipe_lm_sba003', 'swl_pipe_lm_etc', 'swl_conn_ls']
+
+export type WtlNetworkDomain = 'wtl' | 'swl'
+
+/** 지금 열린 관망조회의 레이어 묶음. 상수·하수 패널은 동시에 열리지 않는다 */
+let DISPLAY_GROUPS = WTL_DISPLAY_GROUPS
+
 type WtlNetLayerShowMode = 'underground' | 'thematic'
 
 const LAYER_SHOW_MODE_BY_GROUP: Record<string, WtlNetLayerShowMode> = {
@@ -294,7 +363,7 @@ const SEARCH_TOOLS = ['구역설정', '단면도', 'SHP 다운로드', '엑셀 �
 function allKeysOfAllDisplayGroups(): string[] {
   const keys = new Set<string>()
   for (const g of DISPLAY_GROUPS) {
-    if (g.title === '관로') {
+    if (g.title === '관로' && DISPLAY_GROUPS === WTL_DISPLAY_GROUPS) {
       for (const k of WTL_PIPE_SPLIT_LOGICAL_KEYS) keys.add(k)
       for (const it of GWANRO_FIXED_ITEMS) keys.add(it.define_table_name)
       continue
@@ -305,18 +374,31 @@ function allKeysOfAllDisplayGroups(): string[] {
 }
 
 /** 다운로드/Excel 모달 — 전체 레이어 목록 */
-const EXPORT_LAYER_OPTIONS: WtlNetworkExportLayerOption[] = DISPLAY_GROUPS.flatMap(
-  (g) =>
+function buildExportLayerOptions(): WtlNetworkExportLayerOption[] {
+  return DISPLAY_GROUPS.flatMap((g) =>
     g.items.map((item) => ({
       key: item.define_table_name,
       label: item.define_table_kor_name,
       group: g.title,
     }))
-)
+  )
+}
+let EXPORT_LAYER_OPTIONS: WtlNetworkExportLayerOption[] = buildExportLayerOptions()
 
-const INITIAL_GROUP = DISPLAY_GROUPS[0]?.title ?? '관로'
+let INITIAL_GROUP = DISPLAY_GROUPS[0]?.title ?? '관로'
 /** 전체 탭 레이어 기본 ON */
-const INITIAL_LAYER_KEYS = allKeysOfAllDisplayGroups()
+let INITIAL_LAYER_KEYS = allKeysOfAllDisplayGroups()
+
+/** 상수·하수 레이어 묶음 전환 (렌더 첫머리에서 호출) */
+function applyNetDomain(domain: WtlNetworkDomain) {
+  setNetSaaWord(domain === 'swl' ? '관종' : '관용도')
+  const next = domain === 'swl' ? SWL_DISPLAY_GROUPS : WTL_DISPLAY_GROUPS
+  if (DISPLAY_GROUPS === next) return
+  DISPLAY_GROUPS = next
+  EXPORT_LAYER_OPTIONS = buildExportLayerOptions()
+  INITIAL_GROUP = DISPLAY_GROUPS[0]?.title ?? '관로'
+  INITIAL_LAYER_KEYS = allKeysOfAllDisplayGroups()
+}
 
 /**
  * 관망 레이어 키 → 지하시설물 패널 tableName
@@ -334,6 +416,10 @@ function resolveUndergroundTableNames(key: string, sourceId: string): string[] {
   const keyName = String(key ?? '').trim()
   const defineName = String(def.defineTable ?? '').trim()
   const baseTable = String(def.table ?? '').trim()
+  // 하수 — 분할(오수관·우수맨홀 등)은 분할 레이어명, 나머지는 물리명
+  if (keyName.toLowerCase().startsWith('swl_')) {
+    return [def.cond ? keyName : baseTable].filter(Boolean)
+  }
   // 급수구역·분구·블록 — 출처(상수/대진) 그룹 밖. 물리명으로 지하시설물 동기화
   if (isWtlNetZoneLayerKey(key)) {
     return [...new Set([baseTable, defineName, keyName].filter(Boolean))]
@@ -481,6 +567,8 @@ type Props = {
   leftOffsetPx: number
   onTotalWidthChange: (width: number) => void
   onClose: () => void
+  /** 'swl' = 하수행정 관망조회 (같은 화면, 하수 레이어) */
+  domain?: WtlNetworkDomain
 }
 
 const RANGE_THUMB =
@@ -799,7 +887,13 @@ function bboxKey(bbox: [number, number, number, number] | null | undefined): str
   return bbox.map((n) => Math.round(n)).join(',')
 }
 
-export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }: Props) {
+export function WtlNetworkMapShell({
+  leftOffsetPx,
+  onTotalWidthChange,
+  onClose,
+  domain = 'wtl',
+}: Props) {
+  applyNetDomain(domain)
   const mapContext = useMapContext()
   useEnsureMapCenterInSggOnMount()
 
@@ -923,6 +1017,16 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
   const total = listWidth + (resultOpen ? resultWidth : 0)
   const enabledKeys = useMemo(() => [...extraOn], [extraOn])
   const enabledKeySet = useMemo(() => new Set(enabledKeys), [enabledKeys])
+
+  /** 하수행정 — 켜진 레이어를 목업 관망 벡터 레이어(지도)에 반영 */
+  useEffect(() => {
+    if (domain !== 'swl') return
+    setSwlMockNetworkVisibleKeys(enabledKeys)
+  }, [domain, enabledKeys])
+  useEffect(() => {
+    if (domain !== 'swl') return
+    return () => setSwlMockNetworkVisibleKeys(null)
+  }, [domain])
   const section = useWtlNetworkSection(enabledKeys)
   /** 단면도 최소화 — 상세 도킹 뒤에 이어서 배치 */
   const [sectionMinimized, setSectionMinimized] = useState(false)
@@ -1201,13 +1305,16 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
             service: 'wtlNetworkService',
             action: 'getWtlNetworkFilterMeta',
             params: {
-              layerKeys: [
-                'wtl_pipe_lm_saa004',
-                'wtl_pipe_lm_saa003',
-                'wtl_sply_ls',
-                'wtl_pipe_lm_etc',
-                'wtl_valv_ps',
-              ],
+              layerKeys:
+                domain === 'swl'
+                  ? SWL_FILTER_META_KEYS
+                  : [
+                      'wtl_pipe_lm_saa004',
+                      'wtl_pipe_lm_saa003',
+                      'wtl_sply_ls',
+                      'wtl_pipe_lm_etc',
+                      'wtl_valv_ps',
+                    ],
             },
           },
           { signal: ac.signal }
@@ -1841,7 +1948,9 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
         }
         if (locSelected && areaWkts5181.length === 0) {
           window.alert(
-            '선택한 위치 경계를 찾지 못했습니다. 읍면동·리·급수블록을 다시 선택하세요.'
+            domain === 'swl'
+              ? '선택한 위치 경계를 찾지 못했습니다. 읍면동·리를 다시 선택하세요.'
+              : '선택한 위치 경계를 찾지 못했습니다. 읍면동·리·급수블록을 다시 선택하세요.'
           )
           return
         }
@@ -2947,7 +3056,7 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
     const sid =
       availableSourceIds.find((id) => mapSources.has(id)) ?? availableSourceIds[0] ?? ''
     const groups = DISPLAY_GROUPS.map((g) =>
-      g.title === '관로' ? { ...g, items: buildGwanroItems(sid) } : g
+      g.title === '관로' && domain !== 'swl' ? { ...g, items: buildGwanroItems(sid) } : g
     )
     if (availableLayerKeys == null) return groups
     return groups.filter((g) =>
@@ -3052,6 +3161,7 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
               busy={shpExporting}
               busyLabel="SHP…"
               variant="legacy"
+              domain={domain}
               layers={EXPORT_LAYER_OPTIONS}
               selectedKeys={enabledKeys}
               availableKeys={availableLayerKeys}
@@ -3080,6 +3190,7 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
               busy={excelExporting}
               busyLabel="엑셀…"
               variant="legacy"
+              domain={domain}
               layers={EXPORT_LAYER_OPTIONS}
               selectedKeys={enabledKeys}
               availableKeys={availableLayerKeys}
@@ -3170,6 +3281,8 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
                   <div className="grid grid-cols-3 gap-1">
                     {sourceButtons.map((src) => {
                       const on = mapSources.has(src.id)
+                      const srcLabel =
+                        domain === 'swl' ? src.label.replace(/상수/g, '하수') : src.label
                       return (
                         <button
                           key={src.id}
@@ -3178,10 +3291,10 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
                             'standard-layer-toggle-chip cursor-pointer truncate font-medium',
                             on ? GROUP_BTN_ON : GROUP_BTN_OFF
                           )}
-                          title={src.label}
+                          title={srcLabel}
                           onClick={() => toggleMapSource(src.id)}
                         >
-                          {src.label}
+                          {srcLabel}
                         </button>
                       )
                     })}
@@ -3338,6 +3451,7 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
                             </option>
                           ))}
                         </select>
+                        {domain !== 'swl' && (
                         <select
                           value={supplyBlock}
                           onChange={(e) => setSupplyBlock(e.target.value)}
@@ -3352,6 +3466,7 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
                             </option>
                           ))}
                         </select>
+                        )}
                       </div>
                     </div>
                     <DualRange

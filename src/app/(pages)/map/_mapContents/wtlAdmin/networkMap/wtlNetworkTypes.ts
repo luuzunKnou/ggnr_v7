@@ -172,3 +172,12 @@ export type WtlNetworkSaaMatrixParams = {
   /** 리스트 패널 검색·화면 범위 */
   listFilter?: WtlNetworkStatusListFilter | null
 }
+
+/** 현황 통계의 관용도 칸 이름 — 하수(swl)는 관종(오수·우수·합류·차집·압송) */
+let NET_SAA_WORD = '관용도'
+export function setNetSaaWord(word: string) {
+  NET_SAA_WORD = word
+}
+export function saaWord(): string {
+  return NET_SAA_WORD
+}
