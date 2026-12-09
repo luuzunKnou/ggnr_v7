@@ -46,47 +46,8 @@ function redirectToAppHome(req: NextRequest, query?: Record<string, string>): Ne
   return NextResponse.redirect(home);
 }
 
-/** 하수행정 시안(system=swlAdmin) 화면에서 온 요청인지 — Referer로 판단 */
-function fromSwlAdmin(req: NextRequest): boolean {
-  const ref = req.headers.get('referer') || '';
-  return /[?&]system=swlAdmin(?:&|#|$)/.test(ref);
-}
-
-/** 1x1 투명 PNG */
-const SWL_BLANK_PNG = Uint8Array.from(
-  atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='),
-  (c) => c.charCodeAt(0)
-);
-
-/**
- * 하수행정 시안: GeoServer(WMS·WFS·범례)와 DB를 읽는 API를 서버로 보내지 않는다.
- * 통과: /api(서비스 호출 — 브라우저에서 이미 목업으로 가로챔, 설정·권한만 옴), /api/auth, /api/config
- */
-function swlAdminBlocked(req: NextRequest, path: string): NextResponse | null {
-  if (!fromSwlAdmin(req)) return null;
-  const isGeo = path === '/geoserver' || path.startsWith('/geoserver/') || path.includes('/geoserver/');
-  if (isGeo) {
-    const q = req.nextUrl.search.toLowerCase();
-    if (/request=(getmap|getlegendgraphic)/.test(q) || /format=image|\/gwc\//.test(q + path)) {
-      return new NextResponse(SWL_BLANK_PNG, {
-        status: 200,
-        headers: { 'content-type': 'image/png', 'cache-control': 'no-store' },
-      });
-    }
-    return NextResponse.json({ type: 'FeatureCollection', features: [], totalFeatures: 0, numberReturned: 0 });
-  }
-  if (path === '/api' || path.startsWith('/api/auth') || path.startsWith('/api/config')) return null;
-  if (path.startsWith('/api/')) {
-    return NextResponse.json({ success: true, rows: [], items: [], list: [], data: [], total: 0, totalCount: 0 });
-  }
-  return null;
-}
-
 export default auth((req) => {
   const path = req.nextUrl.pathname;
-
-  const swlBlocked = swlAdminBlocked(req, path);
-  if (swlBlocked) return swlBlocked;
 
   // basePath 사용 시 matcher만으로는 _next 제외가 깨질 수 있음 → 핸들러에서도 방어
   if (isStaticAssetPath(path)) return NextResponse.next();

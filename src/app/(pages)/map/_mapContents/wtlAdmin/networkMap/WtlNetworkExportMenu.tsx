@@ -76,8 +76,6 @@ type Props = {
   active?: boolean
   variant?: WtlNetworkToolBtnVariant
   icon?: ReactNode
-  /** 'swl' = 하수행정 관망조회 (급수블록 검색 없음) */
-  domain?: 'wtl' | 'swl'
   /** 전체 레이어 목록 */
   layers: WtlNetworkExportLayerOption[]
   /** 현재 지도에서 켜진 레이어 — 모달 열 때 미리 체크 */
@@ -114,7 +112,6 @@ export function WtlNetworkExportMenu({
   active = false,
   variant = 'legacy',
   icon,
-  domain = 'wtl',
   layers,
   selectedKeys = [],
   availableKeys = null,
@@ -603,14 +600,13 @@ export function WtlNetworkExportMenu({
     )
   }
 
-  const areaWords = domain === 'swl' ? '읍면동·리·구역설정' : '읍면동·리·급수블록·구역설정'
   const extrasStatusHint =
     scope === 'all' || (!hasSearchAreaGeom && !onlyInViewFacilities)
       ? '원본 전부를 담습니다. 시간이 많이 소요될 수 있습니다.'
       : hasSearchAreaGeom && onlyInViewFacilities
         ? '검색 도형과 현재 화면이 겹치는 범위로 요청됩니다.'
         : hasSearchAreaGeom
-          ? `${areaWords} 등 검색 도형 범위로 요청됩니다.`
+          ? '읍면동·리·급수블록·구역설정 등 검색 도형 범위로 요청됩니다.'
           : '«화면에 보이는 시설만» 기준 현재 화면 범위로 요청됩니다.'
 
   return (
@@ -687,7 +683,7 @@ export function WtlNetworkExportMenu({
             {showExtraAssets ? (
               <p className="text-[11px] text-muted-foreground">
                 «모든 자료»는 선택한 수치지형도·배경영상 원본 전부입니다.
-                «지금 조회한 자료만»은 {areaWords} 도형과
+                «지금 조회한 자료만»은 읍면동·리·급수블록·구역설정 도형과
                 «화면에 보이는 시설만»이 켜져 있으면 그 교집합, 도형만 있으면
                 도형, 화면만 있으면 현재 화면, 둘 다 없으면 원본 전부(장시간
                 소요 가능)로 넣습니다.

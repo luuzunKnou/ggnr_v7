@@ -18,8 +18,6 @@ type ReportSection = {
   table: ReportTable
 }
 
-export type WtlAiAgentReport = AgentReport
-
 type AgentReport = {
   title: string
   subtitle: string
@@ -277,12 +275,10 @@ const REPORTS: Record<string, AgentReport> = {
 type Props = {
   sampleId: string | null
   onClose: () => void
-  /** 다른 시스템 보고서 (없으면 상수) */
-  reports?: Record<string, AgentReport>
 }
 
-export function WtlAiAgentReportModal({ sampleId, onClose, reports }: Props) {
-  const report = sampleId ? (reports ?? REPORTS)[sampleId] ?? null : null
+export function WtlAiAgentReportModal({ sampleId, onClose }: Props) {
+  const report = sampleId ? REPORTS[sampleId] : null
   const sections = report?.sections ?? []
   const [activeId, setActiveId] = useState<string | null>(sections[0]?.id ?? null)
   const scrollRef = useRef<HTMLDivElement>(null)
