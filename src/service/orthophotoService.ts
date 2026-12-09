@@ -1729,6 +1729,58 @@ function logProcessStreams(
   }
 }
 
+/** 타일링(gdal2tiles) 병렬 프로세스 수. env GGNR_ORTHO_TILE_PROCESSES (1~8, 기본 4) */
+function getOrthoTileProcesses(): number {
+  const raw = Number((process.env.GGNR_ORTHO_TILE_PROCESSES ?? '').trim());
+  if (Number.isFinite(raw) && raw >= 1 && raw <= 8) return Math.floor(raw);
+  return 4;
+}
+
+/**
+ * 같은 연도 안에서 파일별 CRS가 다를 때 쓰는 예외 규칙.
+ * env GGNR_ORTHO_FILE_CRS_OVERRIDE = "0004=5186" (쉼표로 여러 개).
+ * 키는 파일명을 `_`로 나눈 토큰과 정확히 일치해야 한다.
+ */
+function getOrthoFileCrsOverrides(): Map<string, string> {
+  const raw = (process.env.GGNR_ORTHO_FILE_CRS_OVERRIDE ?? '').trim();
+  const map = new Map<string, string>();
+  for (const pair of raw.split(',')) {
+    const [token, epsg] = pair.split('=').map((s) => (s ?? '').trim());
+    if (token && epsg && /^\d{4,5}$/.test(epsg)) map.set(token, `EPSG:${epsg}`);
+  }
+  return map;
+}
+
+function fileSourceCrsFor(relPath: string, defaultCrs: string, overrides: Map<string, string>): string {
+  if (!overrides.size) return defaultCrs;
+  const stem = path.basename(relPath).replace(/\.[^.]+$/, '');
+  for (const token of stem.split('_')) {
+    const crs = overrides.get(token);
+    if (crs) return crs;
+  }
+  return defaultCrs;
+}
+
+/**
+ * 이전 실패 작업에서 보존된 warp TIF 재사용.
+ * env GGNR_ORTHO_REUSE_WARP = 기존 warp_3857.tif 절대 경로. 있으면 좌표 변환을 건너뛴다.
+ */
+async function tryReuseOrthoWarp(dest: string): Promise<boolean> {
+  const src = (process.env.GGNR_ORTHO_REUSE_WARP ?? '').trim();
+  if (!src) return false;
+  try {
+    const st = await fsPromises.stat(src);
+    if (!st.isFile() || st.size <= 0) return false;
+    await fsPromises.rename(src, dest).catch(async () => {
+      await fsPromises.copyFile(src, dest);
+    });
+    console.log(`[orthophoto] 기존 warp 재사용: ${src} -> ${dest}`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function runOrthophotoJob(params: {
   absSource: string;
   sourceRelativePath: string;
@@ -1755,6 +1807,8 @@ async function runOrthophotoJob(params: {
   localOnly?: boolean;
   /** 그룹 VRT 등에서 작업 경로를 미리 정한 경우 */
   workBaseOverride?: string;
+  /** true 면 absSource 가 이미 EPSG:3857 warp 결과(VRT 포함) → gdalwarp 생략 */
+  alreadyWarped?: boolean;
 }): Promise<void> {
   const {
     absSource,
@@ -1771,6 +1825,7 @@ async function runOrthophotoJob(params: {
     tileDriver = 'JPEG',
     localOnly = false,
     workBaseOverride,
+    alreadyWarped = false,
   } = params;
   let gFromPath: string;
   let outputSlug: string;
@@ -1879,7 +1934,7 @@ async function runOrthophotoJob(params: {
   );
 
   const tmpRoot = path.join(workBase, `ortho_xyz_${gFromPath}_${outputSlug}_${Date.now()}`);
-  const warp3857 = path.join(tmpRoot, 'warp_3857.tif');
+  const warp3857 = alreadyWarped ? absSource : path.join(tmpRoot, 'warp_3857.tif');
   const tilesStaging = path.join(tmpRoot, 'tiles_staging');
   let tileProgressTimer: ReturnType<typeof setInterval> | null = null;
   let warpProgressTimer: ReturnType<typeof setInterval> | null = null;
@@ -1937,6 +1992,12 @@ async function runOrthophotoJob(params: {
       absSource,
       warp3857,
     ];
+    const reusedWarp = alreadyWarped ? false : await tryReuseOrthoWarp(warp3857);
+    if (alreadyWarped) {
+      orthoJobLog(logCtx, '1/3 gdalwarp 생략', `구역별 3857 warp 합본 사용: ${absSource}`);
+    } else if (reusedWarp) {
+      orthoJobLog(logCtx, '1/3 gdalwarp 재사용(기존 warp)', warp3857);
+    } else {
     setOrthoPhase(groupName, 'warp', 0, '좌표 변환 중');
     orthoJobLog(logCtx, '1/3 gdalwarp 시작', `${gdalwarp} ${sourceCrs} -> EPSG:3857`);
 
@@ -1978,6 +2039,7 @@ async function runOrthophotoJob(params: {
       return;
     }
     orthoJobLog(logCtx, '1/3 gdalwarp 완료', `${warpMs}ms -> ${warp3857}`);
+    }
 
     try {
       const box = await getSourceCornerBoxFromTif(warp3857);
@@ -2000,7 +2062,7 @@ async function runOrthophotoJob(params: {
       '--webviewer=none',
       `--tiledriver=${tileDriver}`,
       ...(tileDriver === 'JPEG' ? [`--jpeg-quality=${String(jpegQuality)}`] : []),
-      '--processes=4',
+      `--processes=${getOrthoTileProcesses()}`,
       warp3857,
       tilesStaging,
     ];
@@ -2046,7 +2108,9 @@ async function runOrthophotoJob(params: {
     orthoJobLog(logCtx, '2/3 gdal2tiles 완료', `${tileMs}ms`);
     updateOrthoTileCountProgress(groupName, tilesStaging, '타일링', true);
 
-    try {
+    if (alreadyWarped) {
+      orthoJobLog(logCtx, '중간 합본 유지(호출측에서 정리)', warp3857);
+    } else try {
       await fsPromises.rm(warp3857, { force: true });
       orthoJobLog(logCtx, '중간 warp TIF 삭제', warp3857);
     } catch (e) {
@@ -2254,6 +2318,170 @@ async function prepareSatelliteTifGroupConversion(params: {
   };
 }
 
+/**
+ * 파일마다 CRS가 다른 그룹: CRS별 VRT → EPSG:3857 warp → 3857 합본 VRT → 타일링.
+ * 중간 warp 는 발행 성공 전까지 남겨 두어 타일 실패 시 재사용할 수 있게 한다.
+ */
+async function executeMixedCrsGroupConversion(
+  prepared: PreparedSatelliteGroupConversion,
+  fileCrsOf: (relPath: string) => string
+): Promise<void> {
+  const { groupName, tileSetId, zoomMin, zoomMax, jpegQuality, groupOutputSlug, sorted, localOnly } = prepared;
+  const base = getBaseDir();
+  const logCtx = { groupName, outputSlug: groupOutputSlug, sourceFile: 'mixed_crs', tileSetUi: tileSetId };
+
+  const byCrs = new Map<string, string[]>();
+  for (const f of sorted) {
+    const abs = resolveSafeRelative(f.relativePath);
+    if (!abs) continue;
+    const crs = fileCrsOf(f.relativePath);
+    byCrs.set(crs, [...(byCrs.get(crs) ?? []), abs]);
+  }
+  const summary = [...byCrs].map(([crs, list]) => `${crs} ${list.length}장`).join(', ');
+  orthoJobLog(logCtx, 'CRS 구역별 변환 시작', summary);
+
+  const gdalwarp = gdalToolPath('gdalwarp');
+  const gdalbuildvrt = gdalToolPath('gdalbuildvrt');
+  if (
+    !isConcreteToolPath(gdalwarp) ||
+    !opaqueExists(gdalwarp) ||
+    !isConcreteToolPath(gdalbuildvrt) ||
+    !opaqueExists(gdalbuildvrt)
+  ) {
+    setOrthoPhase(groupName, 'failed', 0, 'GDAL(gdalwarp/gdalbuildvrt)를 찾을 수 없습니다.');
+    return;
+  }
+  const gdalChildEnv = buildGdalChildEnv(gdalwarp);
+  const bundleDir = path.join(getOrthoDataWorkDir(), `ortho_mixed_${groupName}_${groupOutputSlug}_${Date.now()}`);
+  const startedAt = Date.now();
+  await fsPromises.mkdir(bundleDir, { recursive: true });
+
+  const failMixed = (note: string) => {
+    setOrthoPhase(groupName, 'failed', 0, note.slice(0, 200));
+    console.error(`[orthophoto] FAIL mixed group=${groupName} | ${note.slice(0, 800)} | 중간 보존: ${bundleDir}`);
+  };
+
+  const warpParts: string[] = [];
+  for (const [crs, absList] of byCrs) {
+    const tag = crs.replace(/^EPSG:/, '');
+    const listPath = path.join(bundleDir, `input_${tag}.txt`);
+    const partVrt = path.join(bundleDir, `part_${tag}.vrt`);
+    const partWarp = path.join(bundleDir, `warp_${tag}_3857.tif`);
+    await fsPromises.writeFile(listPath, `${absList.join('\n')}\n`, 'utf8');
+
+    setOrthoPhase(groupName, 'vrt', 0, `VRT 합본 중 (${crs} ${absList.length}장)`);
+    const gb = await runProcess(
+      gdalbuildvrt,
+      ['-overwrite', '-input_file_list', listPath, partVrt],
+      base,
+      0,
+      buildGdalChildEnv(gdalbuildvrt),
+      { activityTimeoutMs: 0, onStdout: (chunk) => updateOrthoJobProgress(groupName, chunk) }
+    );
+    logProcessStreams(logCtx, `gdalbuildvrt ${crs}`, gb);
+    if (gb.code !== 0) {
+      failMixed(`gdalbuildvrt(${crs}) 실패 code=${gb.code}\n${gb.stderr.slice(-1200)}`);
+      return;
+    }
+
+    setOrthoPhase(groupName, 'warp', 0, `좌표 변환 중 (${crs} → 3857)`);
+    const warpStarted = Date.now();
+    const w = await runProcess(
+      gdalwarp,
+      [
+        '-overwrite',
+        '-of',
+        'GTiff',
+        '-s_srs',
+        crs,
+        '-t_srs',
+        'EPSG:3857',
+        '-r',
+        'bilinear',
+        '-multi',
+        '-wo',
+        'NUM_THREADS=ALL_CPUS',
+        '-wo',
+        'OPTIMIZE_SIZE=TRUE',
+        '-co',
+        'BIGTIFF=YES',
+        ...ORTHO_WARP_COMPRESS_CO.flatMap((co) => ['-co', co]),
+        partVrt,
+        partWarp,
+      ],
+      base,
+      0,
+      gdalChildEnv,
+      {
+        activityTimeoutMs: 0,
+        activityWatchPath: partWarp,
+        onStdout: (chunk) => updateOrthoJobProgress(groupName, chunk),
+        onActivity: () => updateOrthoWarpByteProgress(groupName, partWarp),
+      }
+    );
+    logProcessStreams(logCtx, `gdalwarp ${crs}`, w);
+    if (w.code !== 0) {
+      failMixed(`gdalwarp(${crs}) 실패 code=${w.code}\n${w.stderr.slice(-1200)}`);
+      return;
+    }
+    orthoJobLog(logCtx, `1/3 gdalwarp 완료 (${crs})`, `${Date.now() - warpStarted}ms -> ${partWarp}`);
+    warpParts.push(partWarp);
+  }
+
+  const warpListPath = path.join(bundleDir, 'input_3857.txt');
+  const mosaicVrt = path.join(bundleDir, 'mosaic_3857.vrt');
+  await fsPromises.writeFile(warpListPath, `${warpParts.join('\n')}\n`, 'utf8');
+  const gbm = await runProcess(
+    gdalbuildvrt,
+    ['-overwrite', '-input_file_list', warpListPath, mosaicVrt],
+    base,
+    0,
+    buildGdalChildEnv(gdalbuildvrt),
+    { activityTimeoutMs: 0, onStdout: (chunk) => updateOrthoJobProgress(groupName, chunk) }
+  );
+  logProcessStreams(logCtx, 'gdalbuildvrt 3857 합본', gbm);
+  if (gbm.code !== 0) {
+    failMixed(`3857 합본 VRT 실패 code=${gbm.code}\n${gbm.stderr.slice(-1200)}`);
+    return;
+  }
+
+  const workBase = localOnly
+    ? await resolveOrthoWorkBase({
+        preferLocal: true,
+        absSource: mosaicVrt,
+        sourceCrs: 'EPSG:3857',
+        gdalwarp,
+        gdalChildEnv,
+        logCtx,
+      })
+    : getOrthoDataWorkDir();
+
+  await runOrthophotoJob({
+    absSource: mosaicVrt,
+    sourceRelativePath: `tiles_tif/${groupName}/(mixed_crs_3857.vrt)`,
+    sourceBaseName: 'mixed_crs_3857.vrt',
+    groupName,
+    sourceCrs: 'EPSG:3857',
+    tileSetId,
+    zoomMin,
+    zoomMax,
+    jpegQuality,
+    outputSlugOverride: groupOutputSlug,
+    localOnly,
+    workBaseOverride: workBase,
+    alreadyWarped: true,
+  });
+
+  // 발행 폴더가 이번 실행 이후에 갱신되었을 때만 중간 파일 정리
+  const publishedDir = path.join(base, 'tiles_jpg', groupName);
+  const published = fs.existsSync(publishedDir) && fs.statSync(publishedDir).mtimeMs >= startedAt;
+  if (published) {
+    await fsPromises.rm(bundleDir, { recursive: true, force: true }).catch(() => {});
+  } else {
+    console.warn(`[orthophoto] 발행 확인 안 됨 — 중간 파일 보존: ${bundleDir}`);
+  }
+}
+
 async function executeSatelliteTifGroupConversion(prepared: PreparedSatelliteGroupConversion): Promise<void> {
   const {
     groupName,
@@ -2266,6 +2494,12 @@ async function executeSatelliteTifGroupConversion(prepared: PreparedSatelliteGro
     sorted,
     localOnly,
   } = prepared;
+  const fileCrsOverrides = getOrthoFileCrsOverrides();
+  const fileCrsOf = (relPath: string) => fileSourceCrsFor(relPath, sourceCrs, fileCrsOverrides);
+  if (fileCrsOverrides.size > 0 && sorted.some((f) => fileCrsOf(f.relativePath) !== sourceCrs)) {
+    await executeMixedCrsGroupConversion(prepared, fileCrsOf);
+    return;
+  }
   const base = getBaseDir();
   const absPaths = sorted.map((f) => resolveSafeRelative(f.relativePath)).filter((x): x is string => !!x);
 

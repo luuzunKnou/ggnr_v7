@@ -1,0 +1,19 @@
+<layer>
+  <name>p_signal_lamp</name>
+  <id>LayerInfoImpl--2cbad922:1a23aa439c7:-7ebc</id>
+  <type>VECTOR</type>
+  <defaultStyle>
+    <id>StyleInfoImpl--2cbad922:1a23aa439c7:-7ebb</id>
+  </defaultStyle>
+  <resource class="featureType">
+    <id>FeatureTypeInfoImpl--2cbad922:1a23aa439c7:-7ebd</id>
+  </resource>
+  <queryable>true</queryable>
+  <opaque>false</opaque>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-12-08 04:24:21.389 UTC</dateCreated>
+  <dateModified>2026-12-08 04:24:21.618 UTC</dateModified>
+</layer>

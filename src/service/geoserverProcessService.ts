@@ -96,6 +96,12 @@ async function runStartGeoServerBat(): Promise<{ success: boolean; error?: strin
   }
 
   const projectRoot = process.cwd();
+  try {
+    const { syncGeoServerPortFromEnv } = await import('@/lib/syncGeoServerPort');
+    syncGeoServerPortFromEnv(projectRoot);
+  } catch {
+    /* env 미설정·ini 없음 시 기동은 계속 */
+  }
   const scriptPath = path.join(projectRoot, 'geoserver_modules', 'scripts', 'start-geoserver.bat');
   if (!fs.existsSync(scriptPath)) {
     return { success: false, error: `스크립트 없음: ${scriptPath} (cwd: ${projectRoot})` };
@@ -295,11 +301,24 @@ export async function ensureGeoServerRunning(options?: {
   /** 단계 로그 (run.ts 등) */
   onLog?: (message: string) => void;
 }): Promise<EnsureGeoServerResult> {
-  const forceRestart = options?.forceRestart === true;
+  let forceRestart = options?.forceRestart === true;
   const settleMs = options?.settleMsAfterStop ?? 2500;
   const readyTimeoutMs = options?.readyTimeoutMs ?? 120_000;
   const startingWaitMs = options?.startingWaitMs ?? 90_000;
   const log = options?.onLog ?? (() => {});
+
+  try {
+    const { syncGeoServerPortFromEnv } = await import('@/lib/syncGeoServerPort');
+    const sync = syncGeoServerPortFromEnv();
+    if (sync.changed) {
+      log(`포트 동기화: ${sync.message} — 재기동 필요`);
+      forceRestart = true;
+    } else if (sync.applied) {
+      log(`포트 동기화: ${sync.message}`);
+    }
+  } catch (e) {
+    log(`포트 동기화 스킵: ${e instanceof Error ? e.message : String(e)}`);
+  }
 
   if (!forceRestart) {
     log('상태 확인 중...');

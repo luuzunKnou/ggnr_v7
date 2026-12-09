@@ -1,0 +1,19 @@
+<layer>
+  <name>p_rosd</name>
+  <id>LayerInfoImpl--2cbad922:1a23aa439c7:-7ed1</id>
+  <type>VECTOR</type>
+  <defaultStyle>
+    <id>StyleInfoImpl--2cbad922:1a23aa439c7:-7ed0</id>
+  </defaultStyle>
+  <resource class="featureType">
+    <id>FeatureTypeInfoImpl--2cbad922:1a23aa439c7:-7ed2</id>
+  </resource>
+  <queryable>true</queryable>
+  <opaque>false</opaque>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-12-08 04:24:15.308 UTC</dateCreated>
+  <dateModified>2026-12-08 04:24:15.613 UTC</dateModified>
+</layer>
