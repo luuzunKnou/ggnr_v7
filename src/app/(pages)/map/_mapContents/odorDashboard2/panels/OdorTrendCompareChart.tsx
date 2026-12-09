@@ -84,6 +84,27 @@ function getMarkerIcon(kind: MarkerKind, color: string): HTMLImageElement | null
   return img
 }
 
+/** 최댓/최솟값 라벨이 들어갈 여유(px) — 글자 12px + offset 4 + 점 여백 */
+const EXTREMA_LABEL_ROOM_PX = 22
+
+type ExtremaLabelCtx = {
+  dataIndex: number
+  datasetIndex: number
+  chart: {
+    chartArea?: { top: number; bottom: number }
+    getDatasetMeta: (i: number) => { data: Array<{ y?: number } | undefined> }
+  }
+}
+
+/** 라벨을 점 위('up')/아래('down') 중 어디에 둘지 — 그래프 끝에 닿으면 안쪽으로 */
+function extremaLabelSide(ctx: ExtremaLabelCtx, isMax: boolean): 'up' | 'down' {
+  const area = ctx.chart.chartArea
+  const y = ctx.chart.getDatasetMeta(ctx.datasetIndex).data[ctx.dataIndex]?.y
+  if (!area || typeof y !== 'number') return isMax ? 'up' : 'down'
+  if (isMax) return y - area.top < EXTREMA_LABEL_ROOM_PX ? 'down' : 'up'
+  return area.bottom - y < EXTREMA_LABEL_ROOM_PX ? 'up' : 'down'
+}
+
 /** 가동 시작·완료 인덱스 */
 function abatementMarkers(points: { ppm: number; running: boolean }[]) {
   const starts: number[] = []
@@ -181,11 +202,14 @@ export function OdorTrendCompareChart({ series, thresholdPpm, zones }: Props) {
         datalabels: {
           display: (ctx: { dataIndex: number }) =>
             ctx.dataIndex === maxIdx || ctx.dataIndex === minIdx,
-          /** 위·아래 고정 — 점과 대응. 끝만 x를 아주 살짝 안쪽으로 */
-          align: (ctx: { dataIndex: number }) =>
-            ctx.dataIndex === maxIdx ? 'top' : 'bottom',
-          anchor: (ctx: { dataIndex: number }) =>
-            ctx.dataIndex === maxIdx ? 'end' : 'start',
+          /**
+           * 최댓값은 점 위·최솟값은 점 아래가 기본.
+           * 점이 그래프 위·아래 끝에 붙어 있으면(예: y축 표시 상한) 라벨이 잘리므로 안쪽으로 뒤집는다.
+           */
+          align: (ctx: ExtremaLabelCtx) =>
+            extremaLabelSide(ctx, ctx.dataIndex === maxIdx) === 'up' ? 'top' : 'bottom',
+          anchor: (ctx: ExtremaLabelCtx) =>
+            extremaLabelSide(ctx, ctx.dataIndex === maxIdx) === 'up' ? 'end' : 'start',
           offset: 4,
           xAdjust: (ctx: { dataIndex: number }) => {
             const i = ctx.dataIndex

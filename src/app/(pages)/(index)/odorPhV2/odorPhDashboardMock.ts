@@ -1026,7 +1026,8 @@ export function gradeH2sPpmLabel(grade: OdorGrade): string {
 
 /** 지점 H₂S 목업 ppm (등급 기반) */
 export function mockPpmFromGrade(grade: OdorGrade, seed = 0): number {
-  const base: Record<OdorGrade, number> = { 1: 0.4, 2: 1.1, 3: 2.9, 4: 5.2, 5: 8.1 };
+  /* 환경부 2020 등급 구간 안의 값 (1≤1 · 2≤3 · 3≤5 · 4≤10 · 5>10), seed 가산 최대 +0.42 */
+  const base: Record<OdorGrade, number> = { 1: 0.4, 2: 1.8, 3: 3.8, 4: 7.0, 5: 11.5 };
   return Math.round((base[grade] + (seed % 7) * 0.07) * 10) / 10;
 }
 
