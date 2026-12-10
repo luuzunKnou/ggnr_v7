@@ -358,8 +358,10 @@ const SWL_SYSTEM_PRESETS = {
     ],
   },
 } as const
-type SwlSystemPresetId = keyof typeof SWL_SYSTEM_PRESETS
-const SWL_SYSTEM_PRESET_IDS: SwlSystemPresetId[] = ['sewage', 'rain']
+/** 'all' = 하수 레이어 전체 (#4120) */
+type SwlSystemPresetId = keyof typeof SWL_SYSTEM_PRESETS | 'all'
+const SWL_SYSTEM_PRESET_IDS: SwlSystemPresetId[] = ['sewage', 'rain', 'all']
+const swlPresetLabel = (id: SwlSystemPresetId) => (id === 'all' ? '전체' : SWL_SYSTEM_PRESETS[id].label)
 
 /** 필터 범위(연도·관경·재질) 계산용 관로 키 */
 const SWL_FILTER_META_KEYS = [
@@ -3154,11 +3156,13 @@ export function WtlNetworkMapShell({
       return next
     })
   }
-  /** 하수 계통 단추: 그 계통 레이어만 켬, 켜진 단추를 다시 누르면 전체 켬 */
+  /** 하수 계통 단추 [오수계]·[우수계]·[전체]: 누른 단추의 레이어만 켬 */
   const swlPresetKeys = (id: SwlSystemPresetId): string[] =>
     layerButtonsLoading
       ? []
-      : SWL_SYSTEM_PRESETS[id].keys.filter((k) => isLayerSelectable(k))
+      : (id === 'all' ? allKeysOfAllDisplayGroups() : [...SWL_SYSTEM_PRESETS[id].keys]).filter((k) =>
+          isLayerSelectable(k)
+        )
   const isSwlPresetOn = (id: SwlSystemPresetId) => {
     const keys = swlPresetKeys(id)
     return keys.length > 0 && extraOn.size === keys.length && keys.every((k) => extraOn.has(k))
@@ -3166,10 +3170,6 @@ export function WtlNetworkMapShell({
   const applySwlPreset = (id: SwlSystemPresetId) => {
     const keys = swlPresetKeys(id)
     if (keys.length === 0) return
-    if (isSwlPresetOn(id)) {
-      setExtraOn(new Set(allKeysOfAllDisplayGroups().filter((k) => isLayerSelectable(k))))
-      return
-    }
     setExtraOn(new Set(keys))
   }
   const sourceButtons = availableSourceIds
@@ -3357,7 +3357,7 @@ export function WtlNetworkMapShell({
                   </div>
                   )}
                   {domain === 'swl' ? (
-                    <div className="grid grid-cols-2 gap-1">
+                    <div className="grid grid-cols-3 gap-1">
                       {SWL_SYSTEM_PRESET_IDS.map((id) => {
                         const on = isSwlPresetOn(id)
                         return (
@@ -3371,7 +3371,7 @@ export function WtlNetworkMapShell({
                             )}
                             onClick={() => applySwlPreset(id)}
                           >
-                            {SWL_SYSTEM_PRESETS[id].label}
+                            {swlPresetLabel(id)}
                           </button>
                         )
                       })}
