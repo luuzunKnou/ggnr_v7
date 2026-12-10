@@ -20,6 +20,7 @@ import {
   lonLatTo3857,
   type SteepSlopeSafetyCard,
 } from "./steepSlopeSafetyMock";
+import { resolveSteepSlopeCardLonLat } from "./steepSlopeEndpointCoords";
 
 const LAYER_PROP = "steepSlopeSafetyHighlight";
 
@@ -122,15 +123,14 @@ export function useSteepSlopeSafetyMapHighlight() {
         clearHighlight();
         return;
       }
-      const lon = Number(card.lon);
-      const lat = Number(card.lat);
-      if (!Number.isFinite(lon) || !Number.isFinite(lat) || (lon === 0 && lat === 0)) {
+      const resolved = resolveSteepSlopeCardLonLat(card.id, card.lon, card.lat);
+      if (!resolved) {
         clearHighlight();
         return;
       }
       const source = ensureSharedLayer(map);
       source.clear();
-      const coord = lonLatTo3857(lon, lat);
+      const coord = lonLatTo3857(resolved.lon, resolved.lat);
       const f = new Feature({ geometry: new Point(coord) });
       f.setId(card.id);
       source.addFeature(f);

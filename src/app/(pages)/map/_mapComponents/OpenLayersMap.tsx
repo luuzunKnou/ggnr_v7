@@ -1972,6 +1972,7 @@ export default function OpenLayersMap({
     (mapContext?.groundwaterPermitPanelOpen ?? false) ||
     (mapContext?.roadRewardPanelOpen ?? false) ||
     (mapContext?.roadLedgerVideoOpen ?? false) ||
+    (mapContext?.steepSlopeSafetyPanelOpen ?? false) ||
     !!layerRowGeomEdit ||
     !!spatialDrawRequest ||
     roadNetworkPointPickActive ||

@@ -715,6 +715,7 @@ export function SteepSlopeSafetyDetailPanel({
                   label={i === 0 ? "위치도" : p.label || "시설물 전경"}
                   url={p.url}
                   tall
+                  stretchX={i === 0}
                   isEditing={isEditing}
                   disabled={busy}
                   onPick={() => pickPhotoSlot(i)}
@@ -876,6 +877,7 @@ function PhotoSlotCard({
   label,
   url,
   tall,
+  stretchX,
   isEditing,
   disabled,
   onPick,
@@ -885,6 +887,8 @@ function PhotoSlotCard({
   label: string;
   url: string;
   tall?: boolean;
+  /** 세로 원본 좌·우 여백을 절반 정도만 가로로 메움 (위치도) */
+  stretchX?: boolean;
   isEditing: boolean;
   disabled?: boolean;
   onPick: () => void;
@@ -895,8 +899,8 @@ function PhotoSlotCard({
     <div className="overflow-hidden rounded border border-border bg-muted/30">
       <div
         className={cn(
-          "relative flex items-center justify-center bg-muted/40 text-[10px] text-muted-foreground",
-          tall ? "h-28" : "h-24"
+          "relative flex items-center justify-center overflow-hidden bg-muted/40 text-[10px] text-muted-foreground",
+          stretchX ? "h-32" : tall ? "h-28" : "h-24"
         )}
       >
         {url ? (
@@ -905,10 +909,18 @@ function PhotoSlotCard({
             title={`${label} 미리보기`}
             aria-label={`${label} 미리보기`}
             onClick={onPreview}
-            className="block h-full w-full"
+            className="block h-full w-full overflow-hidden"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={url} alt="" className="h-full w-full object-contain" />
+            <img
+              src={url}
+              alt=""
+              className={cn(
+                "h-full w-full object-contain",
+                // contain↔전폭 채움의 중간: 좌우 빈칸을 절반 정도만 가로로 메움
+                stretchX && "origin-center scale-x-[1.35]"
+              )}
+            />
           </button>
         ) : (
           "사진 없음"

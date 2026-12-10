@@ -8,6 +8,12 @@ import { fromLonLat } from 'ol/proj';
 import { call } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useMapContext } from '../../../_mapComponents/MapContext';
+import { RoadLightingListPager } from '../roadLighting/RoadLightingListPager';
+import {
+  ROAD_LIGHTING_PAGE_SIZE,
+  ROAD_LIGHTING_SEARCH_DEBOUNCE_MS,
+  roadLightingPageMeta,
+} from '../roadLighting/roadLightingListPaging';
 import type { StreetLightListItem } from '../streetLight/streetLightTypes';
 import type { PanelBoxListItem } from './panelBoxTypes';
 import { SecurityLightHitPopup } from '../securityLight/SecurityLightHitPopup';
@@ -44,9 +50,12 @@ export function PanelBoxListPanel({
   }, [applyMapViewPaddingRef]);
 
   const [items, setItems] = useState<PanelBoxListItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [keyword, setKeyword] = useState('');
+  const [debouncedKeyword, setDebouncedKeyword] = useState('');
   const [showLinkedLamps, setShowLinkedLamps] = useState(false);
   const [linkedLamps, setLinkedLamps] = useState<StreetLightListItem[]>([]);
   /** 지도 위 데이터 목록(Overlay) — 보안등·가로등과 같은 패턴 */
@@ -55,29 +64,54 @@ export function PanelBoxListPanel({
   const popupElRef = useRef<HTMLDivElement | null>(null);
   const [, setPopupReady] = useState(0);
 
-  const fetchList = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await call('', 'POST', {
-        service: 'panelBoxService',
-        action: 'list',
-        params: { keyword: '', limit: 20000 },
-      });
-      const data = res?.data ?? res;
-      const rows = Array.isArray(data?.items) ? (data.items as PanelBoxListItem[]) : [];
-      setItems(rows);
-    } catch (e: unknown) {
-      setItems([]);
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setDebouncedKeyword(keyword.trim());
+      setPage(1);
+    }, ROAD_LIGHTING_SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(t);
+  }, [keyword]);
 
   useEffect(() => {
-    void fetchList();
-  }, [fetchList]);
+    const { pageCount } = roadLightingPageMeta(total, page);
+    if (total > 0 && page > pageCount) setPage(pageCount);
+  }, [total, page]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    void call('', 'POST', {
+      service: 'panelBoxService',
+      action: 'list',
+      params: {
+        keyword: debouncedKeyword,
+        limit: ROAD_LIGHTING_PAGE_SIZE,
+        offset: (page - 1) * ROAD_LIGHTING_PAGE_SIZE,
+      },
+    })
+      .then((res) => {
+        if (cancelled) return;
+        const data = res?.data ?? res;
+        const rows = Array.isArray(data?.items)
+          ? (data.items as PanelBoxListItem[])
+          : [];
+        setItems(rows);
+        setTotal(Number(data?.total ?? rows.length) || 0);
+      })
+      .catch((e: unknown) => {
+        if (cancelled) return;
+        setItems([]);
+        setTotal(0);
+        setError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedKeyword, page]);
 
   const clearMapHitPopup = useCallback(() => {
     setMapHits([]);
@@ -86,7 +120,7 @@ export function PanelBoxListPanel({
 
   useEffect(() => {
     clearMapHitPopup();
-  }, [keyword, clearMapHitPopup]);
+  }, [debouncedKeyword, clearMapHitPopup]);
 
   const selectedManageNo = useMemo(() => {
     const row = items.find((r) => r.key === selectedKey);
@@ -173,13 +207,7 @@ export function PanelBoxListPanel({
     };
   }, [map]);
 
-  const filtered = useMemo(() => {
-    const q = keyword.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter(
-      (r) => r.location.toLowerCase().includes(q) || r.manageNo.toLowerCase().includes(q)
-    );
-  }, [items, keyword]);
+  const filtered = items;
 
   useEffect(() => {
     if (!selectedKey) return;
@@ -248,10 +276,9 @@ export function PanelBoxListPanel({
         </div>
         <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
           <span>
-            목록 {filtered.length.toLocaleString('ko-KR')}건
             {showLinkedLamps && selectedManageNo
-              ? ` · 연결 가로등 ${linkedLamps.length.toLocaleString('ko-KR')}개`
-              : ''}
+              ? `연결 가로등 ${linkedLamps.length.toLocaleString('ko-KR')}개`
+              : '목록'}
           </span>
           <button
             type="button"
@@ -336,6 +363,13 @@ export function PanelBoxListPanel({
           </table>
         )}
       </div>
+
+      <RoadLightingListPager
+        total={total}
+        page={page}
+        loading={loading}
+        onPageChange={setPage}
+      />
 
       {mapHits.length > 1 && popupElRef.current ? (
         <SecurityLightHitPopup

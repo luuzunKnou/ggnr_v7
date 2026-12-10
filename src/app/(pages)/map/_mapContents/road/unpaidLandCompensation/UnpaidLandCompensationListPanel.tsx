@@ -6,9 +6,19 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
-import { Plus, RotateCcw, Search, Trash2, X } from "lucide-react";
+import {
+  Plus,
+  Receipt,
+  RotateCcw,
+  Save,
+  Search,
+  Trash2,
+  UserPlus,
+  X,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useMapContext } from "../../../_mapComponents/MapContext";
 import { scheduleFitMapToExtent3857 } from "../../../_mapComponents/config/mapAutoNavigation";
@@ -34,13 +44,17 @@ import {
   UNPAID_LAND_EXCEL_RIGHT,
   UNPAID_LAND_EXCEL_ROAD_GROUPS,
   unpaidLandIsAreaField,
+  unpaidLandIsExpenseFeeRow,
   unpaidLandIsMoneyField,
   unpaidLandSeqFromId,
   type UnpaidLandEditField,
   type UnpaidLandRow,
 } from "./unpaidLandCompensationModel";
+import { AddressSearchPanel } from "../../../_mapComponents/addressSearch/AddressSearchPanel";
+import type { VWorldAddressItem } from "../../../_mapComponents/addressSearch/vworldAddressSearch";
 import { useUnpaidLandCompensationCrud } from "./useUnpaidLandCompensationCrud";
 import { useUnpaidLandParcelLocate } from "./useUnpaidLandParcelLocate";
+import { resolveUnpaidLandFromAddress } from "./unpaidLandResolveFromAddress";
 
 type Props = {
   onClose: () => void;
@@ -51,7 +65,41 @@ type EditTarget = {
   field: UnpaidLandEditField;
 };
 
+type RowContextMenu = {
+  x: number;
+  y: number;
+  rowId: string;
+};
+
 type RoadTypeSum = { parcels: number; area: number; amount: number };
+
+const CHECK_COL_W = 28;
+
+/** 부대비용 묶음 배경 (톤 0~3) — hover는 같은 색을 진하게 (muted로 덮지 않음) */
+const EXPENSE_GROUP_ROW = [
+  "bg-sky-500/10",
+  "bg-violet-500/10",
+  "bg-amber-500/10",
+  "bg-emerald-500/10",
+] as const;
+const EXPENSE_GROUP_ROW_HOVER = [
+  "hover:bg-sky-500/20",
+  "hover:bg-violet-500/20",
+  "hover:bg-amber-500/20",
+  "hover:bg-emerald-500/20",
+] as const;
+const EXPENSE_FEE_ROW = [
+  "bg-sky-500/20",
+  "bg-violet-500/20",
+  "bg-amber-500/20",
+  "bg-emerald-500/20",
+] as const;
+const EXPENSE_FEE_ROW_HOVER = [
+  "hover:bg-sky-500/30",
+  "hover:bg-violet-500/30",
+  "hover:bg-amber-500/30",
+  "hover:bg-emerald-500/30",
+] as const;
 
 /** 단일 열(rowSpan=2) */
 type BaseCol = {
@@ -124,10 +172,30 @@ function fitColWidthsToContainer(preferred: number[], containerW: number): numbe
   const sum = req.reduce((a, b) => a + b, 0);
   if (sum <= 0) return req;
   const scale = containerW / sum;
-  const minPx = Math.max(28, Math.min(36, Math.floor(containerW / Math.max(n * 2, 1))));
-  const out = req.map((w) => Math.max(minPx, Math.floor(w * scale)));
-  const used = out.reduce((a, b) => a + b, 0);
-  out[n - 1] = Math.max(minPx, out[n - 1]! + (containerW - used));
+  const baseMin = Math.max(28, Math.min(36, Math.floor(containerW / Math.max(n * 2, 1))));
+  /** 넓게 잡은 글자 열은 축소해도 너무 좁아지지 않게 */
+  const out = req.map((w) => {
+    const scaled = Math.floor(w * scale);
+    const floor = w >= 110 ? Math.max(baseMin, Math.floor(w * 0.72)) : baseMin;
+    return Math.max(floor, scaled);
+  });
+  let used = out.reduce((a, b) => a + b, 0);
+  if (used > containerW) {
+    let overflow = used - containerW;
+    for (let i = n - 1; i >= 0 && overflow > 0; i -= 1) {
+      const w = req[i]!;
+      const floor = w >= 110 ? Math.max(baseMin, Math.floor(w * 0.72)) : baseMin;
+      const canCut = Math.max(0, out[i]! - floor);
+      const cut = Math.min(canCut, overflow);
+      out[i]! -= cut;
+      overflow -= cut;
+    }
+    used = out.reduce((a, b) => a + b, 0);
+  }
+  out[n - 1] = Math.max(
+    req[n - 1]! >= 110 ? Math.max(baseMin, Math.floor(req[n - 1]! * 0.72)) : baseMin,
+    out[n - 1]! + (containerW - used)
+  );
   return out;
 }
 
@@ -140,6 +208,7 @@ function alignForDefine(defineName: string): string {
     n === "year" ||
     n === "jimok" ||
     n === "mgbs_id" ||
+    n === "owner" ||
     n === "match" ||
     n === "a1" ||
     n === "b1" ||
@@ -164,13 +233,14 @@ function buildExcelCols(
   const cols: ExcelCol[] = [];
 
   for (const name of UNPAID_LAND_EXCEL_LEFT) {
-    if (!listNames.has(name)) continue;
+    // 연번(mgbs_id)은 레이어목록 체크와 무관하게 항상 표시 (고유ID show_list=false)
+    if (name !== "mgbs_id" && !listNames.has(name)) continue;
     const editField = name === "mgbs_id" ? null : unpaidLandEditFieldFromDefine(name);
     if (name !== "mgbs_id" && !editField) continue;
     cols.push({
       kind: "base",
       defineName: name,
-      label: unpaidLandExcelBaseLabel(name, korByName.get(name)),
+      label: name === "mgbs_id" ? "연번" : unpaidLandExcelBaseLabel(name, korByName.get(name)),
       editField,
       asSeq: name === "mgbs_id",
       widthPref: name === "mgbs_id" ? 44 : unpaidLandColWidthPx(name),
@@ -278,6 +348,15 @@ function flattenLeafCols(cols: ExcelCol[]): Array<{
   return out;
 }
 
+function isUnpaidLandEditZero(raw: string): boolean {
+  const t = String(raw ?? "")
+    .replace(/,/g, "")
+    .trim();
+  if (!t) return true;
+  const n = Number(t);
+  return Number.isFinite(n) && n === 0;
+}
+
 function EditableCell(props: {
   editing: boolean;
   value: string;
@@ -286,10 +365,15 @@ function EditableCell(props: {
   widthPx?: number;
   onStart: () => void;
   onCommit: (value: string) => void;
+  /** Tab / Shift+Tab — 저장 후 옆 칸으로 */
+  onNavigate?: (value: string, direction: 1 | -1) => void;
   onCancel: () => void;
   display?: ReactNode;
   readOnly?: boolean;
+  /** 금액 0이면 편집 시작 시 빈칸 (입력하면 0이 남지 않음) */
+  clearZeroOnEdit?: boolean;
 }) {
+  const skipBlurCommitRef = useRef(false);
   const align = props.align ?? "text-left";
   const title = props.value.trim() || undefined;
   const widthStyle =
@@ -314,6 +398,8 @@ function EditableCell(props: {
       </td>
     );
   }
+  const editValue =
+    props.clearZeroOnEdit && isUnpaidLandEditZero(props.value) ? "" : props.value;
   return (
     <td
       className={cn("border border-border p-0 align-middle", props.className)}
@@ -321,18 +407,35 @@ function EditableCell(props: {
     >
       <input
         autoFocus
-        defaultValue={props.value}
+        defaultValue={editValue}
         className={cn(
           "h-7 w-full rounded border border-primary bg-background px-1.5 text-[11px] outline-none",
           align
         )}
-        onBlur={(e) => props.onCommit(e.target.value)}
+        onFocus={(e) => {
+          if (props.clearZeroOnEdit) e.currentTarget.select();
+        }}
+        onBlur={(e) => {
+          if (skipBlurCommitRef.current) {
+            skipBlurCommitRef.current = false;
+            return;
+          }
+          props.onCommit(e.target.value);
+        }}
         onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
+          if (e.key === "Tab" && props.onNavigate) {
+            e.preventDefault();
+            skipBlurCommitRef.current = true;
+            props.onNavigate(e.currentTarget.value, e.shiftKey ? -1 : 1);
+            return;
+          }
           if (e.key === "Enter") {
             e.preventDefault();
+            skipBlurCommitRef.current = true;
             props.onCommit(e.currentTarget.value);
           } else if (e.key === "Escape") {
             e.preventDefault();
+            skipBlurCommitRef.current = true;
             props.onCancel();
           }
         }}
@@ -340,6 +443,60 @@ function EditableCell(props: {
       />
     </td>
   );
+}
+
+function isUnpaidLandLeafEditable(
+  row: UnpaidLandRow,
+  leaf: { editField: UnpaidLandEditField | null; asSeq?: boolean }
+): boolean {
+  if (!leaf.editField || leaf.asSeq) return false;
+  if ((row.isExpenseFee || unpaidLandIsExpenseFeeRow(row)) && leaf.editField === "addr") {
+    return false;
+  }
+  return true;
+}
+
+function findNextUnpaidLandEdit(
+  rows: UnpaidLandRow[],
+  leafCols: Array<{ editField: UnpaidLandEditField | null; asSeq?: boolean }>,
+  current: EditTarget,
+  direction: 1 | -1
+): EditTarget | null {
+  const rowIdx = rows.findIndex((r) => r.id === current.id);
+  if (rowIdx < 0) return null;
+
+  const fieldsOf = (row: UnpaidLandRow) =>
+    leafCols
+      .filter((leaf) => isUnpaidLandLeafEditable(row, leaf))
+      .map((leaf) => leaf.editField!)
+      .filter(Boolean);
+
+  const fields = fieldsOf(rows[rowIdx]!);
+  const fieldIdx = fields.indexOf(current.field);
+
+  if (direction === 1) {
+    if (fieldIdx >= 0 && fieldIdx < fields.length - 1) {
+      return { id: current.id, field: fields[fieldIdx + 1]! };
+    }
+    for (let r = rowIdx + 1; r < rows.length; r++) {
+      const nextFields = fieldsOf(rows[r]!);
+      if (nextFields.length > 0) {
+        return { id: rows[r]!.id, field: nextFields[0]! };
+      }
+    }
+    return null;
+  }
+
+  if (fieldIdx > 0) {
+    return { id: current.id, field: fields[fieldIdx - 1]! };
+  }
+  for (let r = rowIdx - 1; r >= 0; r--) {
+    const prevFields = fieldsOf(rows[r]!);
+    if (prevFields.length > 0) {
+      return { id: rows[r]!.id, field: prevFields[prevFields.length - 1]! };
+    }
+  }
+  return null;
 }
 
 /**
@@ -356,9 +513,39 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
   const [defineFields, setDefineFields] = useState<DefineFieldLike[]>([]);
   const [fieldsError, setFieldsError] = useState<string | null>(null);
   const [containerW, setContainerW] = useState(0);
+  const [expensePickMode, setExpensePickMode] = useState(false);
+  const [checkedIds, setCheckedIds] = useState<string[]>([]);
+  const [expenseError, setExpenseError] = useState<string | null>(null);
+  const [rowMenu, setRowMenu] = useState<RowContextMenu | null>(null);
+  const [addrResolvingId, setAddrResolvingId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const initialLoadDoneRef = useRef(false);
   const yearDefaultedRef = useRef(false);
+
+  useEffect(() => {
+    if (!rowMenu) return;
+    const close = () => setRowMenu(null);
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    window.addEventListener("click", close);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [rowMenu]);
+
+  useEffect(() => {
+    if (edit?.field !== "addr") return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") setEdit(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [edit]);
 
   const {
     selectedId,
@@ -378,11 +565,59 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
     changedIds,
     loadRows,
     updateRow,
+    patchRow,
     addRow,
+    addOwnerFrom,
+    applyExpenseBundle,
     deleteRow,
     saveDirty,
     revertDirty,
   } = useUnpaidLandCompensationCrud();
+
+  const vworldApiKey = mapContext?.vworldApiKey ?? "";
+
+  const applyAddressSearch = async (rowId: string, item: VWorldAddressItem) => {
+    setAddrResolvingId(rowId);
+    setExpenseError(null);
+    try {
+      const resolved = await resolveUnpaidLandFromAddress(item);
+      patchRow(rowId, {
+        addr: resolved.addr,
+        ...(resolved.jimok ? { jimok: resolved.jimok } : {}),
+        ...(resolved.area ? { area: resolved.area } : {}),
+        geometry3857: resolved.geometry3857,
+        extent3857: resolved.extent3857,
+      });
+      if (resolved.error) setExpenseError(resolved.error);
+      setEdit(null);
+      const row = allRows.find((r) => r.id === rowId);
+      if (row && resolved.geometry3857) {
+        void locateRow({
+          ...row,
+          addr: resolved.addr,
+          geometry3857: resolved.geometry3857,
+          extent3857: resolved.extent3857,
+        });
+      }
+    } finally {
+      setAddrResolvingId(null);
+    }
+  };
+
+  /** 되돌리기·삭제로 목록에 없는 선택이 남으면 소유자 추가/삭제 등이 켜진 채로 남음 → 해제 */
+  useEffect(() => {
+    if (selectedId && !allRows.some((r) => r.id === selectedId)) {
+      clearLocate();
+    }
+  }, [allRows, selectedId, clearLocate]);
+
+  useEffect(() => {
+    setCheckedIds((prev) => {
+      if (prev.length === 0) return prev;
+      const next = prev.filter((id) => allRows.some((r) => r.id === id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [allRows]);
 
   useEffect(() => {
     let cancelled = false;
@@ -437,7 +672,8 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
 
   const fittedWidths = useMemo(() => {
     const pref = leafCols.map((c) => c.widthPref);
-    return fitColWidthsToContainer(pref, containerW);
+    const dataW = Math.max(0, containerW - CHECK_COL_W);
+    return fitColWidthsToContainer(pref, dataW);
   }, [leafCols, containerW]);
 
   const widthByKey = useMemo(() => {
@@ -501,11 +737,19 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
     void loadRows();
   }, [loadRows]);
 
+  /** 최근 연도는 칩, 그보다 이전은 목록에서 고른다 */
+  const YEAR_CHIP_LIMIT = 5;
+
   const years = useMemo(() => {
     return [...new Set(allRows.map((r) => r.year).filter((y): y is number => y != null))].sort(
       (a, b) => b - a
     );
   }, [allRows]);
+
+  const recentYears = useMemo(() => years.slice(0, YEAR_CHIP_LIMIT), [years]);
+  const olderYears = useMemo(() => years.slice(YEAR_CHIP_LIMIT), [years]);
+  const yearFilterIsOlder =
+    yearFilter !== "전체" && olderYears.includes(yearFilter);
 
   useEffect(() => {
     if (yearDefaultedRef.current) return;
@@ -544,54 +788,182 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
     return { areaSum, byRoad };
   }, [filtered]);
 
-  const commitEdit = (value: string) => {
+  const commitEdit = (value: string, navigate?: 1 | -1) => {
     if (!edit) return;
-    const field = edit.field;
+    const current = edit;
+    const field = current.field;
     if (field === "expAmt") {
-      updateRow(edit.id, { expAmt: parseUnpaidLandMoney(value) });
+      updateRow(current.id, { expAmt: parseUnpaidLandMoney(value) });
     } else if (field === "year") {
       const y = Number(value.replace(/\D/g, "").slice(0, 4));
-      updateRow(edit.id, { year: Number.isFinite(y) ? y : null });
+      updateRow(current.id, { year: Number.isFinite(y) ? y : null });
     } else {
-      updateRow(edit.id, { [field]: value } as Partial<Record<UnpaidLandEditField, string>>);
+      updateRow(current.id, { [field]: value } as Partial<Record<UnpaidLandEditField, string>>);
     }
-    setEdit(null);
+    if (navigate) {
+      setEdit(findNextUnpaidLandEdit(filtered, leafCols, current, navigate));
+    } else {
+      setEdit(null);
+    }
+  };
+
+  const moveAddrEdit = (rowId: string, direction: 1 | -1) => {
+    setEdit(
+      findNextUnpaidLandEdit(filtered, leafCols, { id: rowId, field: "addr" }, direction)
+    );
   };
 
   const handleRowClick = (row: UnpaidLandRow) => {
+    /** 부대비용 행은 위치가 없음 — 선택만 하고 찾기/안내 없음 */
+    if (row.isExpenseFee || unpaidLandIsExpenseFeeRow(row)) {
+      selectRow(row.id);
+      return;
+    }
     void locateRow(row);
   };
 
-  const handleAdd = () => {
-    const year = yearFilter === "전체" ? years[0] ?? new Date().getFullYear() : yearFilter;
-    const id = addRow(year);
-    selectRow(id);
+  const openRowMenu = (e: ReactMouseEvent, rowId: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    selectRow(rowId);
+    const pad = 8;
+    const menuW = 176;
+    const menuH = 160;
+    const x = Math.min(e.clientX, window.innerWidth - menuW - pad);
+    const y = Math.min(e.clientY, window.innerHeight - menuH - pad);
+    setRowMenu({ x: Math.max(pad, x), y: Math.max(pad, y), rowId });
   };
 
-  const handleDelete = async () => {
-    if (!selectedId) return;
+  const handleAddParcel = (afterId?: string | null) => {
+    const year = yearFilter === "전체" ? years[0] ?? new Date().getFullYear() : yearFilter;
+    const id = addRow(year, afterId ?? selectedId);
+    selectRow(id);
+    setRowMenu(null);
+  };
+
+  const handleAddOwner = (sourceId?: string | null) => {
+    const src = sourceId ?? selectedId;
+    if (!src) return;
+    const id = addOwnerFrom(src);
+    if (!id) return;
+    selectRow(id);
+    setRowMenu(null);
+  };
+
+  const isFeeRowId = (id: string | null | undefined) => {
+    if (!id) return false;
+    const row = allRows.find((r) => r.id === id);
+    return Boolean(row && (row.isExpenseFee || unpaidLandIsExpenseFeeRow(row)));
+  };
+
+  const handleAddExpense = (parcelIds?: string[]) => {
+    const rawIds =
+      parcelIds && parcelIds.length > 0
+        ? parcelIds
+        : checkedIds.length > 0
+          ? checkedIds
+          : selectedId
+            ? [selectedId]
+            : [];
+    const ids = rawIds.filter((id) => !isFeeRowId(id));
+    if (ids.length === 0) {
+      setExpenseError(
+        "부대비용 행에는 부대비용을 추가할 수 없습니다. 필지 행을 선택하세요."
+      );
+      setRowMenu(null);
+      return;
+    }
+    /** 화면에 보이는 순서의 맨 아래 묶음 바로 다음에 수수료 행을 붙인다 */
+    const res = applyExpenseBundle(ids, filtered.map((r) => r.id));
+    if (!res.ok) {
+      setExpenseError(res.error);
+      setRowMenu(null);
+      return;
+    }
+    setExpenseError(null);
+    setCheckedIds([]);
+    setExpensePickMode(false);
+    setRowMenu(null);
+    selectRow(res.feeRowId);
+    setEdit({ id: res.feeRowId, field: res.editField });
+  };
+
+  const exitExpensePick = () => {
+    setExpenseError(null);
+    setCheckedIds([]);
+    setExpensePickMode(false);
+  };
+
+  const filteredParcelIds = useMemo(
+    () =>
+      filtered
+        .filter((r) => !r.isExpenseFee && !unpaidLandIsExpenseFeeRow(r))
+        .map((r) => r.id),
+    [filtered]
+  );
+  const allFilteredChecked =
+    filteredParcelIds.length > 0 &&
+    filteredParcelIds.every((id) => checkedIds.includes(id));
+
+  const handleDelete = async (rowId?: string | null) => {
+    const id = rowId ?? selectedId;
+    if (!id) return;
     const ok = window.confirm("선택한 행을 삭제할까요?");
     if (!ok) return;
-    await deleteRow(selectedId);
-    clearLocate();
+    await deleteRow(id);
+    setCheckedIds((prev) => prev.filter((x) => x !== id));
+    setRowMenu(null);
+    if (selectedId === id) clearLocate();
   };
+
+  const handlePanelKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Delete" || !selectedId || edit) return;
+    const el = e.target as HTMLElement;
+    if (
+      el.tagName === "INPUT" ||
+      el.tagName === "TEXTAREA" ||
+      el.tagName === "SELECT" ||
+      el.isContentEditable
+    ) {
+      return;
+    }
+    e.preventDefault();
+    void handleDelete(selectedId);
+  };
+
+  const tableColSpan = leafCount + 1;
 
   const thStyle = (w: number) => ({ width: w, maxWidth: w, minWidth: w });
 
   const leafDisplay = (leaf: (typeof leafCols)[number], row: UnpaidLandRow) => {
     if (leaf.asSeq) {
+      if (row.isExpenseFee) {
+        return { raw: "부대비용", display: "부대비용", title: row.remark || "부대비용" };
+      }
       const seq = row.isNew ? "신규" : unpaidLandSeqFromId(row.mgbsId);
       return { raw: String(seq), display: String(seq), title: row.mgbsId || String(seq) };
     }
     if (!leaf.editField) return { raw: "", display: "", title: "" };
     const raw = unpaidLandCellRaw(row, leaf.editField);
+    if (row.isExpenseFee && leaf.editField === "addr") {
+      const text = raw || row.remark || "부대비용";
+      return { raw: text, display: text, title: text };
+    }
+    if (row.isExpenseFee && leaf.editField === "owner") {
+      const text = raw || row.expNm || "부대비용";
+      return { raw: text, display: text, title: row.remark || text };
+    }
     if (leaf.money) return { raw, display: formatUnpaidLandMoney(raw), title: raw };
     if (leaf.area) return { raw, display: formatUnpaidLandArea(raw), title: raw };
     return { raw, display: raw, title: raw };
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background text-foreground">
+    <div
+      className="flex h-full min-h-0 flex-col bg-background text-foreground outline-none"
+      tabIndex={-1}
+      onKeyDown={handlePanelKeyDown}
+    >
       <div className="flex shrink-0 items-center gap-2 border-b border-border px-2.5 py-2">
         <span className="standard-panel-title min-w-0 flex-1 truncate">미지급용지</span>
         {(loading || saving || locating) && (
@@ -599,19 +971,6 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
             {saving ? "저장 중…" : locating ? "이동 중…" : "불러오는 중…"}
           </span>
         )}
-        <button
-          type="button"
-          disabled={!dirty || saving}
-          onClick={() => void saveDirty()}
-          className={cn(
-            "inline-flex h-7 shrink-0 items-center rounded px-2.5 text-[11px] font-medium",
-            dirty
-              ? "bg-primary text-primary-foreground hover:bg-primary/90"
-              : "cursor-default text-muted-foreground opacity-40"
-          )}
-        >
-          저장
-        </button>
         <button
           type="button"
           onClick={() => {
@@ -635,65 +994,183 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
             className="h-8 w-full rounded border border-border pl-7 pr-2.5 text-xs outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
           />
         </div>
-        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="연도 필터">
-          <button
-            type="button"
-            onClick={() => setYearFilter("전체")}
-            className={cn(
-              "rounded border px-2 py-0.5 text-[10px]",
-              yearFilter === "전체"
-                ? "border-primary bg-primary/10 text-primary"
-                : "border-border text-muted-foreground hover:bg-muted/50"
-            )}
-          >
-            전체
-          </button>
-          {years.map((y) => (
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-1" role="group" aria-label="연도 필터">
             <button
-              key={y}
               type="button"
-              onClick={() => setYearFilter(y)}
+              onClick={() => setYearFilter("전체")}
               className={cn(
-                "rounded border px-2 py-0.5 text-[10px] tabular-nums",
-                yearFilter === y
+                "inline-flex h-7 items-center rounded border px-2 text-[10px]",
+                yearFilter === "전체"
                   ? "border-primary bg-primary/10 text-primary"
                   : "border-border text-muted-foreground hover:bg-muted/50"
               )}
             >
-              {y}
+              전체
             </button>
-          ))}
+            {recentYears.map((y) => (
+              <button
+                key={y}
+                type="button"
+                onClick={() => setYearFilter(y)}
+                className={cn(
+                  "inline-flex h-7 items-center rounded border px-2 text-[10px] tabular-nums",
+                  yearFilter === y
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-border text-muted-foreground hover:bg-muted/50"
+                )}
+              >
+                {y}
+              </button>
+            ))}
+            {olderYears.length > 0 ? (
+              <select
+                aria-label="이전 연도"
+                value={yearFilterIsOlder ? String(yearFilter) : ""}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (!v) return;
+                  setYearFilter(Number(v));
+                }}
+                className={cn(
+                  "h-7 max-w-[5.5rem] rounded border px-1 text-[10px] tabular-nums outline-none",
+                  yearFilterIsOlder
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-border text-muted-foreground hover:bg-muted/50"
+                )}
+              >
+                <option value="">이전</option>
+                {olderYears.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-1">
+            <button
+              type="button"
+              onClick={() => handleAddParcel(selectedId)}
+              className="inline-flex h-7 items-center gap-1 rounded border border-border px-2 text-[10px] hover:bg-muted/50"
+              title={
+                selectedId
+                  ? "선택한 행 바로 아래에 필지를 추가합니다"
+                  : "해당 연도 목록에 필지를 추가합니다"
+              }
+            >
+              <Plus className="h-3 w-3" />
+              필지 추가
+            </button>
+            <button
+              type="button"
+              disabled={!selectedId}
+              onClick={() => handleAddOwner(selectedId)}
+              className="inline-flex h-7 items-center gap-1 rounded border border-border px-2 text-[10px] hover:bg-muted/50 disabled:opacity-40"
+              title="선택한 행과 같은 필지에 소유자 행을 추가합니다"
+            >
+              <UserPlus className="h-3 w-3" />
+              소유자 추가
+            </button>
+            {!expensePickMode ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setExpenseError(null);
+                  setExpensePickMode(true);
+                }}
+                className="inline-flex h-7 items-center gap-1 rounded border border-border px-2 text-[10px] hover:bg-muted/50"
+                title="누르면 목록 체크박스가 켜집니다"
+              >
+                <Receipt className="h-3 w-3" />
+                부대비용 추가
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={checkedIds.length === 0 && !selectedId}
+                  onClick={() => handleAddExpense()}
+                  className={cn(
+                    "inline-flex h-7 items-center gap-1 rounded border px-2 text-[10px] font-medium",
+                    checkedIds.length > 0 || selectedId
+                      ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90"
+                      : "cursor-not-allowed border-border text-muted-foreground opacity-40"
+                  )}
+                  title={
+                    checkedIds.length === 0
+                      ? "묶을 행을 체크한 뒤 누르세요"
+                      : "체크한 행에 부대비용을 넣습니다"
+                  }
+                >
+                  <Receipt className="h-3 w-3" />
+                  {checkedIds.length > 0 ? `${checkedIds.length}건 묶기` : "묶기"}
+                </button>
+                <button
+                  type="button"
+                  onClick={exitExpensePick}
+                  className="inline-flex h-7 items-center rounded border border-border px-2 text-[10px] text-muted-foreground hover:bg-muted/50"
+                >
+                  취소
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              disabled={!selectedId || saving}
+              onClick={() => void handleDelete(selectedId)}
+              className="inline-flex h-7 items-center gap-1 rounded border border-border px-2 text-[10px] hover:bg-muted/50 disabled:opacity-40"
+            >
+              <Trash2 className="h-3 w-3" />
+              삭제
+            </button>
+            <button
+              type="button"
+              disabled={!dirty || saving}
+              onClick={() => {
+                exitExpensePick();
+                clearLocate();
+                setCheckedIds([]);
+                void revertDirty();
+              }}
+              className="inline-flex h-7 items-center gap-1 rounded border border-border px-2 text-[10px] hover:bg-muted/50 disabled:opacity-40"
+            >
+              <RotateCcw className="h-3 w-3" />
+              되돌리기
+            </button>
+            <button
+              type="button"
+              disabled={!dirty || saving}
+              onClick={() => void saveDirty()}
+              className="inline-flex h-7 items-center gap-1 rounded border border-border px-2 text-[10px] hover:bg-muted/50 disabled:opacity-40"
+              title={dirty ? "변경 내용을 저장합니다" : "저장할 변경이 없습니다"}
+            >
+              <Save className="h-3 w-3" />
+              {saving ? "저장 중…" : "저장"}
+            </button>
+          </div>
         </div>
-        <div className="flex flex-wrap gap-1">
-          <button
-            type="button"
-            onClick={handleAdd}
-            className="inline-flex h-7 items-center gap-1 rounded border border-border px-2 text-[10px] hover:bg-muted/50"
-          >
-            <Plus className="h-3 w-3" />
-            행 추가
-          </button>
-          <button
-            type="button"
-            disabled={!selectedId || saving}
-            onClick={() => void handleDelete()}
-            className="inline-flex h-7 items-center gap-1 rounded border border-border px-2 text-[10px] hover:bg-muted/50 disabled:opacity-40"
-          >
-            <Trash2 className="h-3 w-3" />
-            삭제
-          </button>
-          <button
-            type="button"
-            disabled={!dirty || saving}
-            onClick={() => void revertDirty()}
-            className="inline-flex h-7 items-center gap-1 rounded border border-border px-2 text-[10px] hover:bg-muted/50 disabled:opacity-40"
-          >
-            <RotateCcw className="h-3 w-3" />
-            되돌리기
-          </button>
+        <div className="flex items-start justify-between gap-3">
+          <p className="min-w-0 text-[11px] text-muted-foreground">
+            {filtered.length.toLocaleString()}건
+            {locating ? " · 필지 찾는 중…" : ""}
+          </p>
+          {expensePickMode ? (
+            <p className="shrink-0 whitespace-nowrap text-right text-[11px] font-medium text-rose-600">
+              {checkedIds.length > 0
+                ? `«${checkedIds.length}건 묶기»를 누르면 부대비용이 들어갑니다.`
+                : "묶을 행을 체크한 뒤 «묶기»를 누르세요."}
+            </p>
+          ) : (
+            <p className="min-w-0 shrink text-right text-[11px] text-muted-foreground">
+              행을 마우스 우클릭하면 추가·삭제 메뉴가 열리고, 칸을 더블클릭하면 수정할 수 있습니다.
+            </p>
+          )}
         </div>
-        {(error || locateError || fieldsError) && (
-          <p className="text-[11px] text-destructive">{error || locateError || fieldsError}</p>
+        {(error || locateError || fieldsError || expenseError) && (
+          <p className="text-[11px] text-destructive">
+            {expenseError || error || locateError || fieldsError}
+          </p>
         )}
       </div>
 
@@ -705,12 +1182,46 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
         ) : (
           <table className="w-full table-fixed border-collapse text-[11px]">
             <colgroup>
+              <col style={{ width: CHECK_COL_W }} />
               {leafCols.map((c) => (
                 <col key={c.key} style={{ width: widthByKey.get(c.key) }} />
               ))}
             </colgroup>
             <thead className="sticky top-0 z-10 bg-muted">
               <tr>
+                <th
+                  rowSpan={2}
+                  className="border border-border px-0.5 py-1.5"
+                  style={thStyle(CHECK_COL_W)}
+                  title="부대비용용 필지 선택"
+                >
+                  <input
+                    type="checkbox"
+                    className={cn(
+                      "mx-auto block h-3.5 w-3.5",
+                      !expensePickMode && "cursor-not-allowed opacity-40"
+                    )}
+                    checked={expensePickMode && allFilteredChecked}
+                    disabled={!expensePickMode}
+                    onChange={(e) => {
+                      if (!expensePickMode) return;
+                      if (e.target.checked) {
+                        setCheckedIds((prev) => [
+                          ...new Set([...prev, ...filteredParcelIds]),
+                        ]);
+                      } else {
+                        const drop = new Set(filteredParcelIds);
+                        setCheckedIds((prev) => prev.filter((id) => !drop.has(id)));
+                      }
+                    }}
+                    title={
+                      expensePickMode
+                        ? "표시 필지 전체 선택"
+                        : "부대비용 추가를 누르면 체크할 수 있습니다"
+                    }
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                </th>
                 {excelCols.map((c) => {
                   if (c.kind === "base") {
                     const w = widthByKey.get(c.defineName) ?? c.widthPref;
@@ -718,7 +1229,10 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
                       <th
                         key={c.defineName}
                         rowSpan={2}
-                        className="border border-border px-1.5 py-1.5 font-medium"
+                        className={cn(
+                          "border border-border px-1.5 py-1.5 font-medium",
+                          c.align
+                        )}
                         style={thStyle(w)}
                         title={c.label}
                       >
@@ -766,7 +1280,7 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
               {filtered.length === 0 && !loading ? (
                 <tr>
                   <td
-                    colSpan={Math.max(leafCount, 1)}
+                    colSpan={Math.max(tableColSpan, 1)}
                     className="border border-border px-3 py-8 text-center text-muted-foreground"
                   >
                     표시할 데이터가 없습니다.
@@ -776,20 +1290,149 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
                 filtered.map((row) => {
                   const selected = selectedId === row.id;
                   const changed = changedIds.has(row.id);
+                  const checked = checkedIds.includes(row.id);
+                  const groupTone =
+                    row.expenseGroupTone != null && Number.isFinite(row.expenseGroupTone)
+                      ? Math.abs(Math.trunc(row.expenseGroupTone)) % 4
+                      : null;
+                  const groupClass =
+                    groupTone != null
+                      ? row.isExpenseFee
+                        ? EXPENSE_FEE_ROW[groupTone]
+                        : EXPENSE_GROUP_ROW[groupTone]
+                      : null;
+                  const groupHoverClass =
+                    groupTone != null
+                      ? row.isExpenseFee
+                        ? EXPENSE_FEE_ROW_HOVER[groupTone]
+                        : EXPENSE_GROUP_ROW_HOVER[groupTone]
+                      : null;
                   return (
                     <tr
                       key={row.id}
                       className={cn(
-                        "cursor-pointer hover:bg-muted/40",
+                        "cursor-pointer",
+                        groupClass,
                         selected && "bg-primary/10",
-                        changed && "bg-amber-500/10"
+                        changed && !groupClass && "bg-amber-500/10",
+                        groupHoverClass
+                          ? groupHoverClass
+                          : selected
+                            ? "hover:bg-primary/15"
+                            : changed
+                              ? "hover:bg-amber-500/20"
+                              : "hover:bg-muted/40",
+                        row.isExpenseFee && "font-medium"
                       )}
+                      title={
+                        row.isExpenseFee
+                          ? row.remark || "부대비용 행"
+                          : row.expenseGroupKey
+                            ? "부대비용 묶음 필지"
+                            : undefined
+                      }
                       onClick={() => handleRowClick(row)}
+                      onContextMenu={(e) => openRowMenu(e, row.id)}
                     >
+                      <td
+                        className="border border-border px-0.5 py-1 text-center align-middle"
+                        style={thStyle(CHECK_COL_W)}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="checkbox"
+                          className={cn(
+                            "mx-auto block h-3.5 w-3.5",
+                            (!expensePickMode ||
+                              row.isExpenseFee ||
+                              unpaidLandIsExpenseFeeRow(row)) &&
+                              "cursor-not-allowed opacity-40"
+                          )}
+                          checked={
+                            expensePickMode &&
+                            checked &&
+                            !row.isExpenseFee &&
+                            !unpaidLandIsExpenseFeeRow(row)
+                          }
+                          disabled={
+                            !expensePickMode ||
+                            row.isExpenseFee ||
+                            unpaidLandIsExpenseFeeRow(row)
+                          }
+                          onChange={(e) => {
+                            if (!expensePickMode) return;
+                            if (row.isExpenseFee || unpaidLandIsExpenseFeeRow(row)) {
+                              return;
+                            }
+                            if (e.target.checked) {
+                              setCheckedIds((prev) =>
+                                prev.includes(row.id) ? prev : [...prev, row.id]
+                              );
+                            } else {
+                              setCheckedIds((prev) => prev.filter((id) => id !== row.id));
+                            }
+                          }}
+                          title={
+                            row.isExpenseFee || unpaidLandIsExpenseFeeRow(row)
+                              ? "부대비용 행은 묶을 수 없습니다"
+                              : expensePickMode
+                                ? "부대비용에 넣을 필지"
+                                : "부대비용 추가를 누르면 체크할 수 있습니다"
+                          }
+                        />
+                      </td>
                       {leafCols.map((leaf) => {
                         const w = widthByKey.get(leaf.key) ?? leaf.widthPref;
                         const { raw, display, title } = leafDisplay(leaf, row);
-                        const readOnly = !leaf.editField || !!leaf.asSeq;
+                        const readOnly = !isUnpaidLandLeafEditable(row, leaf);
+                        const editingAddr =
+                          !readOnly &&
+                          leaf.editField === "addr" &&
+                          edit?.id === row.id &&
+                          edit.field === "addr";
+                        if (editingAddr) {
+                          return (
+                            <td
+                              key={`${row.id}:${leaf.key}`}
+                              className="border border-border p-0 align-middle"
+                              style={{ width: w, maxWidth: w }}
+                              onClick={(e) => e.stopPropagation()}
+                              onKeyDownCapture={(e) => {
+                                if (e.key !== "Tab") return;
+                                e.preventDefault();
+                                e.stopPropagation();
+                                moveAddrEdit(row.id, e.shiftKey ? -1 : 1);
+                              }}
+                            >
+                              <AddressSearchPanel
+                                vworldApiKey={vworldApiKey}
+                                layout="field"
+                                compact
+                                fieldDropdown="wide"
+                                placeholder="주소 검색 (지번/도로명)"
+                                initialQuery={row.addr}
+                                onClear={() => {
+                                  patchRow(row.id, {
+                                    addr: "",
+                                    jimok: "",
+                                    area: "",
+                                    geometry3857: null,
+                                    extent3857: null,
+                                  });
+                                }}
+                                onQueryChange={(q) => updateRow(row.id, { addr: q })}
+                                onSelect={(item) => {
+                                  void applyAddressSearch(row.id, item);
+                                }}
+                              />
+                              {addrResolvingId === row.id && (
+                                <div className="px-1 pb-0.5 text-[10px] text-muted-foreground">
+                                  지목·면적 조회 중…
+                                </div>
+                              )}
+                            </td>
+                          );
+                        }
                         return (
                           <EditableCell
                             key={`${row.id}:${leaf.key}`}
@@ -803,11 +1446,13 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
                             widthPx={w}
                             display={display}
                             readOnly={readOnly}
+                            clearZeroOnEdit={leaf.money || leaf.editField === "expAmt"}
                             onStart={() => {
                               if (!leaf.editField) return;
                               setEdit({ id: row.id, field: leaf.editField });
                             }}
                             onCommit={commitEdit}
+                            onNavigate={(value, direction) => commitEdit(value, direction)}
                             onCancel={() => setEdit(null)}
                           />
                         );
@@ -817,22 +1462,50 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
                 })
               )}
             </tbody>
-            {filtered.length > 0 && (
+            {filtered.length > 0 && (() => {
+              const footerValueStart = leafCols.findIndex(
+                (c) =>
+                  c.editField === "area" ||
+                  c.defineName === "a1" ||
+                  c.defineName === "a2" ||
+                  c.defineName === "a3" ||
+                  c.defineName === "b1" ||
+                  c.defineName === "b2" ||
+                  c.defineName === "b3" ||
+                  c.defineName === "c1" ||
+                  c.defineName === "c2" ||
+                  c.defineName === "c3"
+              );
+              const labelSpan = footerValueStart > 0 ? footerValueStart : 1;
+              return (
               <tfoot>
                 <tr className="bg-muted/50 font-medium">
+                  <td
+                    className="border border-border px-0.5 py-1.5"
+                    style={thStyle(CHECK_COL_W)}
+                  />
                   {leafCols.map((leaf, idx) => {
                     const w = widthByKey.get(leaf.key) ?? leaf.widthPref;
                     if (idx === 0) {
+                      const spanW = leafCols
+                        .slice(0, labelSpan)
+                        .reduce(
+                          (sum, c) =>
+                            sum + (widthByKey.get(c.key) ?? c.widthPref),
+                          0
+                        );
                       return (
                         <td
                           key={leaf.key}
-                          className="border border-border px-1.5 py-1.5"
-                          style={thStyle(w)}
+                          colSpan={labelSpan}
+                          className="border border-border px-1.5 py-1.5 whitespace-nowrap text-[11px]"
+                          style={thStyle(spanW)}
                         >
                           합계 ({filtered.length}건)
                         </td>
                       );
                     }
+                    if (idx > 0 && idx < labelSpan) return null;
                     if (leaf.editField === "area") {
                       return (
                         <td
@@ -965,10 +1638,71 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
                   })}
                 </tr>
               </tfoot>
-            )}
+              );
+            })()}
           </table>
         )}
       </div>
+
+      {rowMenu ? (
+        <div
+          className="fixed z-[80] min-w-[11rem] rounded-md border border-border bg-background py-1 shadow-md"
+          style={{ left: rowMenu.x, top: rowMenu.y }}
+          onClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] hover:bg-muted"
+            onClick={() => handleAddParcel(rowMenu.rowId)}
+          >
+            <Plus className="h-3.5 w-3.5 shrink-0" />
+            필지 추가
+          </button>
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] hover:bg-muted"
+            onClick={() => handleAddOwner(rowMenu.rowId)}
+          >
+            <UserPlus className="h-3.5 w-3.5 shrink-0" />
+            소유자 추가
+          </button>
+          <button
+            type="button"
+            disabled={
+              checkedIds.length === 0 && isFeeRowId(rowMenu.rowId)
+            }
+            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
+            onClick={() =>
+              handleAddExpense(
+                checkedIds.length > 0 ? checkedIds : [rowMenu.rowId]
+              )
+            }
+            title={
+              checkedIds.length === 0 && isFeeRowId(rowMenu.rowId)
+                ? "부대비용 행에는 부대비용을 추가할 수 없습니다"
+                : checkedIds.length > 0
+                  ? `체크한 ${checkedIds.length}필지 묶음에 부대비용 추가`
+                  : "이 행에 부대비용 추가"
+            }
+          >
+            <Receipt className="h-3.5 w-3.5 shrink-0" />
+            {checkedIds.length > 0
+              ? `부대비용 추가 (${checkedIds.length})`
+              : "부대비용 추가"}
+          </button>
+          <div className="my-1 border-t border-border" />
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] text-rose-600 hover:bg-rose-50"
+            disabled={saving}
+            onClick={() => void handleDelete(rowMenu.rowId)}
+          >
+            <Trash2 className="h-3.5 w-3.5 shrink-0" />
+            행 삭제
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
