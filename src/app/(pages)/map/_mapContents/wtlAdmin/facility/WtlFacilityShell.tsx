@@ -87,6 +87,8 @@ export type WtlFacilityShellCatalog = {
   emptyNoQuery?: string
   /** 목록 위 값 거르기 칩(하수맨홀 계통 등) — 속성 칸 이름과 값 */
   valueFilter?: { field: string; label: string; options: readonly string[] }
+  /** 목록에 보일 칸 — 상세에는 전부 나옴 */
+  listFieldNames?: readonly string[]
 }
 
 type Props = {
@@ -1569,6 +1571,7 @@ export function WtlFacilityShell({
               </div>
               {tab && isTabEnabled(tab) && (selectedSource || groupsLoading || !visibleSyncReady) ? (
                 <WtlFacilityListView
+                  listFieldNames={catalog.listFieldNames}
                   rows={
                     visibleSyncReady && groupsReadyTabRef.current === tab
                       ? rows

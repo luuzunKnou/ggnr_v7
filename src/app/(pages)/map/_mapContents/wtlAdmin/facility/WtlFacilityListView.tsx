@@ -67,11 +67,17 @@ type Props = {
   excelBusy?: boolean
   /** 설비관리 — 관련 시설 레이어별 건수 (footer, 레이어 한글명) */
   relatedFacilityCounts?: Array<{ label: string; total: number }> | null
+  /** 목록에 보일 칸(속성 이름) — 정의 파일 없는 목업용, 상세에는 전부 나옴 */
+  listFieldNames?: readonly string[]
 }
 
-function fallbackListFields(record: Record<string, unknown> | null): DefineFieldLike[] {
+function fallbackListFields(
+  record: Record<string, unknown> | null,
+  only?: readonly string[]
+): DefineFieldLike[] {
   if (!record) return []
   return Object.keys(record)
+    .filter((k) => !only || only.includes(k))
     .filter((k) => {
       const lower = k.toLowerCase()
       return lower !== 'geom' && lower !== 'geometry' && lower !== 'the_geom'
@@ -110,6 +116,7 @@ export function WtlFacilityListView({
   shpBusy = false,
   relatedFacilityCounts = null,
   excelBusy = false,
+  listFieldNames,
 }: Props) {
   const fieldsTableName = String(fieldsTable ?? '').trim()
   const localizeKey = `${fieldsTableName}\0${String(fieldsTableFallback ?? '').trim()}`
@@ -203,8 +210,8 @@ export function WtlFacilityListView({
         })
         .slice(0, 6)
     }
-    return fallbackListFields(rows[0]?.record ?? null)
-  }, [bundle, rows, waitingLocalize])
+    return fallbackListFields(rows[0]?.record ?? null, listFieldNames)
+  }, [bundle, rows, waitingLocalize, listFieldNames])
 
   const codesByField = bundle?.codesByField ?? {}
   const colCount = Math.max(1, listFields.length)
