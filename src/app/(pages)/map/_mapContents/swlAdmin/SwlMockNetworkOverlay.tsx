@@ -43,7 +43,7 @@ const PLANTS = ['swl_dran_ps', 'swl_pump_ps']
 const ZONES = ['swl_aodp_as', 'swl_dodp_as', 'swl_aodr_as', 'swl_dodr_as']
 const MID_EXTRA = [
   'swl_conn_ls', 'swl_side_ls',
-  'swl_manh_ps_smu002', 'swl_manh_ps_smu005', 'swl_manh_ps_smu004', 'swl_manh_ps_smu001', 'swl_manh_ps_etc',
+  'swl_manh_ps_smu002', 'swl_manh_ps_smu005', 'swl_manh_ps_smu004', 'swl_manh_ps_smu001', 'swl_manh_ps_smu003', 'swl_manh_ps_etc',
   'swl_spew_ps', 'swl_rsph_ps', 'swl_vent_ps', 'swl_clay_ps',
   'swl_bssb_as', 'swl_task_as',
 ]
@@ -122,7 +122,7 @@ function styleOf(feature: FeatureLike, resolution: number): Style | Style[] {
   }
   if (key.startsWith('swl_manh_ps')) {
     const color =
-      code === 'SMU002' || code === 'SMU003' ? '#c2410c' : code === 'SMU001' ? '#2563eb' : code === 'SMU004' || code === 'SMU005' ? '#7c3aed' : '#6b7280'
+      code === 'SMU002' ? '#c2410c' : code === 'SMU003' ? '#0d9488' : code === 'SMU001' ? '#2563eb' : code === 'SMU004' || code === 'SMU005' ? '#7c3aed' : '#6b7280'
     return cached(`manh|${color}`, () =>
       new Style({
         image: new CircleStyle({ radius: 3.5, fill: new Fill({ color }), stroke: new Stroke({ color: '#ffffff', width: 1 }) }),

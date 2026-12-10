@@ -202,7 +202,7 @@ const SPECS: readonly Spec[] = [
   { key: 'swl_pipe_lm_etc', label: '하수관거(기타)', count: 13, kind: 'pipe', mix: [['SBA000', 13]] },
   { key: 'swl_conn_ls', label: '하수연결관', count: 3268, kind: 'conn' },
   { key: 'swl_side_ls', label: '측구', count: 1342, kind: 'side' },
-  { key: 'swl_manh_ps_smu002', label: '오수맨홀', count: 8768, kind: 'manh', mix: [['SMU002', 8747], ['SMU003', 21]] },
+  { key: 'swl_manh_ps_smu002', label: '오수맨홀', count: 8747, kind: 'manh', code: 'SMU002' },
   { key: 'swl_manh_ps_smu001', label: '우수맨홀', count: 3745, kind: 'manh', code: 'SMU001' },
   { key: 'swl_manh_ps_etc', label: '하수맨홀(기타)', count: 32, kind: 'manh', mix: [['SMU000', 30], ['SMU909', 2]] },
   { key: 'swl_spot_ps_sbd002', label: '오수받이', count: 4484, kind: 'spot', code: 'SBD002' },
@@ -227,6 +227,8 @@ const SPECS: readonly Spec[] = [
   { key: 'swl_pipe_lm_sba001', label: '합류관', count: 679, kind: 'pipe', code: 'SBA001' },
   { key: 'swl_manh_ps_smu005', label: '차집맨홀', count: 219, kind: 'manh', code: 'SMU005' },
   { key: 'swl_manh_ps_smu004', label: '합류맨홀', count: 589, kind: 'manh', code: 'SMU004' },
+  // #4117 집수맨홀은 오수·우수가 정해지지 않아 따로 뗌
+  { key: 'swl_manh_ps_smu003', label: '집수맨홀', count: 21, kind: 'manh', code: 'SMU003' },
 ];
 
 const SPEC_INDEX = new Map(SPECS.map((s, i) => [s.key, i]));
@@ -242,7 +244,7 @@ const SOURCE_ID = '하수';
 
 /** 현황 «시설 개수» — wtlNetworkService SWL_STATUS_FACILITY_LAYERS 와 같은 항목 */
 const STATUS_FACILITY_KEYS = [
-  'swl_manh_ps_smu002', 'swl_manh_ps_smu005', 'swl_manh_ps_smu004', 'swl_manh_ps_smu001', 'swl_manh_ps_etc',
+  'swl_manh_ps_smu002', 'swl_manh_ps_smu005', 'swl_manh_ps_smu004', 'swl_manh_ps_smu001', 'swl_manh_ps_smu003', 'swl_manh_ps_etc',
   'swl_spot_ps_sbd002', 'swl_spot_ps_sbd001', 'swl_spot_ps_etc',
   'swl_spew_ps', 'swl_rsph_ps', 'swl_vent_ps', 'swl_clay_ps',
   'swl_dran_ps', 'swl_pump_ps', 'swl_bssb_ps',
@@ -1942,7 +1944,7 @@ export const SWL_MOCK_NETWORK_LAYER_KEYS: readonly string[] = SWL_KEYS;
 /** 관망조회 패널이 닫혀 있을 때 지도에 기본으로 그리는 레이어 */
 export const SWL_MOCK_NETWORK_DEFAULT_KEYS: readonly string[] = [
   ...PIPE_KEYS,
-  'swl_manh_ps_smu002', 'swl_manh_ps_smu005', 'swl_manh_ps_smu004', 'swl_manh_ps_smu001', 'swl_manh_ps_etc',
+  'swl_manh_ps_smu002', 'swl_manh_ps_smu005', 'swl_manh_ps_smu004', 'swl_manh_ps_smu001', 'swl_manh_ps_smu003', 'swl_manh_ps_etc',
   'swl_spot_ps_sbd002', 'swl_spot_ps_sbd001', 'swl_spot_ps_etc',
   'swl_dran_ps', 'swl_pump_ps', 'swl_bssb_ps',
 ];

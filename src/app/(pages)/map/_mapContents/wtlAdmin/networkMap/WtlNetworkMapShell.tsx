@@ -291,6 +291,7 @@ const SWL_DISPLAY_GROUPS: { title: string; items: DisplayItem[] }[] = [
       { define_table_name: 'swl_manh_ps_smu005', define_table_kor_name: '차집맨홀' },
       { define_table_name: 'swl_manh_ps_smu004', define_table_kor_name: '합류맨홀' },
       { define_table_name: 'swl_manh_ps_smu001', define_table_kor_name: '우수맨홀' },
+      { define_table_name: 'swl_manh_ps_smu003', define_table_kor_name: '집수맨홀' },
       { define_table_name: 'swl_manh_ps_etc', define_table_kor_name: '하수맨홀(기타)' },
     ],
   },
@@ -341,7 +342,7 @@ const SWL_SYSTEM_PRESETS = {
     label: '오수계',
     keys: [
       'swl_pipe_lm_sba004', 'swl_pipe_lm_sba002', 'swl_pipe_lm_sba001', 'swl_conn_ls',
-      'swl_manh_ps_smu002', 'swl_manh_ps_smu005', 'swl_manh_ps_smu004',
+      'swl_manh_ps_smu002', 'swl_manh_ps_smu005', 'swl_manh_ps_smu004', 'swl_manh_ps_smu003',
       'swl_rsph_ps', 'swl_vent_ps', 'swl_pump_ps', 'swl_dran_ps',
       'swl_aodp_as', 'swl_dodp_as',
       'swl_bssb_ps', 'swl_bssb_as',
@@ -351,7 +352,7 @@ const SWL_SYSTEM_PRESETS = {
     label: '우수계',
     keys: [
       'swl_pipe_lm_sba003', 'swl_pipe_lm_sba001', 'swl_conn_ls', 'swl_side_ls',
-      'swl_manh_ps_smu001', 'swl_manh_ps_smu004',
+      'swl_manh_ps_smu001', 'swl_manh_ps_smu004', 'swl_manh_ps_smu003',
       'swl_spot_ps_sbd001',
       'swl_spew_ps', 'swl_clay_ps', 'swl_rsph_ps', 'swl_pump_ps',
       'swl_aodr_as', 'swl_dodr_as',
