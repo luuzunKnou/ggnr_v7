@@ -121,17 +121,19 @@ export function unpaidLandEditFieldFromDefine(name: string): UnpaidLandEditField
   return UNPAID_LAND_DEFINE_TO_EDIT[key] ?? null;
 }
 
-/** 목록 열 기본 폭(px) */
+/** 목록 열 기본 폭(px) — 말줄임 많은 글자 열은 넓게 */
 export function unpaidLandColWidthPx(defineFieldName: string): number {
   const n = String(defineFieldName ?? "").trim().toLowerCase();
-  if (n === "addr") return 140;
-  if (n === "owner") return 90;
+  if (n === "addr") return 220;
+  if (n === "owner") return 130;
+  if (n === "usr_cde") return 96;
   if (n === "year") return 48;
-  if (n === "jimok") return 40;
+  if (n === "jimok") return 44;
   if (n === "area" || n === "a2" || n === "b2" || n === "c2") return 56;
-  if (n === "a1" || n === "b1" || n === "c1") return 48;
-  if (n === "a3" || n === "b3" || n === "c3" || n === "exp_amt") return 72;
-  if (n === "reg_trans" || n === "exp_nm" || n === "remark") return 80;
+  if (n === "a1" || n === "b1" || n === "c1") return 52;
+  if (n === "a3" || n === "b3" || n === "c3" || n === "exp_amt") return 80;
+  if (n === "reg_trans" || n === "exp_nm" || n === "remark") return 120;
+  if (n === "exp_type") return 96;
   return 72;
 }
 
@@ -174,6 +176,12 @@ export type UnpaidLandRow = {
   extent3857?: [number, number, number, number] | null;
   /** 아직 DB에 없는 신규 행 */
   isNew?: boolean;
+  /** 화면용 부대비용 묶음 키 (저장 안 함) */
+  expenseGroupKey?: string | null;
+  /** 화면용 묶음 색 톤 (저장 안 함) */
+  expenseGroupTone?: number | null;
+  /** 수수료 입력 행 (저장 안 함) */
+  isExpenseFee?: boolean;
 };
 
 export function unpaidLandCellRaw(
@@ -243,7 +251,190 @@ export function emptyUnpaidLandRow(partial?: Partial<UnpaidLandRow>): UnpaidLand
     geometry3857: partial?.geometry3857 ?? null,
     extent3857: partial?.extent3857 ?? null,
     isNew: partial?.isNew ?? true,
+    expenseGroupKey: partial?.expenseGroupKey ?? null,
+    expenseGroupTone: partial?.expenseGroupTone ?? null,
+    isExpenseFee: partial?.isExpenseFee ?? false,
   };
+}
+
+/** 묶음 배경 톤 (0~3) */
+export function unpaidLandExpenseGroupTone(groupKey: string): number {
+  let h = 0;
+  for (let i = 0; i < groupKey.length; i++) {
+    h = (h * 31 + groupKey.charCodeAt(i)) >>> 0;
+  }
+  return h % 4;
+}
+
+/** 수수료(부대비용) 입력 행인지 */
+export function unpaidLandIsExpenseFeeRow(row: UnpaidLandRow): boolean {
+  if (row.isExpenseFee) return true;
+  const owner = row.owner.trim();
+  const expNm = row.expNm.trim();
+  const addr = row.addr.trim();
+  const looksFee =
+    owner.includes("수수료") ||
+    owner.includes("부대비용") ||
+    expNm.includes("수수료") ||
+    expNm.includes("부대비용") ||
+    addr.endsWith("의 부대비용");
+  if (!looksFee) return false;
+  const hasParcelBits =
+    Boolean(row.jimok.trim()) ||
+    Boolean(row.area.trim()) ||
+    Boolean(row.a1.trim()) ||
+    Boolean(row.b1.trim()) ||
+    Boolean(row.c1.trim());
+  return !hasParcelBits;
+}
+
+/** 비고에 묶인 필지 표기. 저장 후에도 자리를 찾기 위해 연번·임시 id를 남긴다 */
+export function unpaidLandFeeRemarkForMembers(members: UnpaidLandRow[]): string {
+  const labels = members.map((r) => {
+    if (r.isNew || !r.mgbsId) return `id:${r.id}`;
+    const seq = unpaidLandSeqFromId(r.mgbsId);
+    return seq > 0 ? String(seq) : r.mgbsId;
+  });
+  return `연번 ${labels.join(",")} 부대비용`;
+}
+
+/** 부대비용 행 기본 이름 */
+export const UNPAID_LAND_FEE_DEFAULT_NAME = "부대비용";
+
+/** 부대비용 행 소유자 칸 — 기본 «부대비용» */
+export function unpaidLandFeeOwnerLabel(
+  _road?: UnpaidLandRoadType,
+  _members?: UnpaidLandRow[]
+): string {
+  return UNPAID_LAND_FEE_DEFAULT_NAME;
+}
+
+/** 부대비용 행 주소 칸 — «344,345의 부대비용» */
+export function unpaidLandFeeAddrLabel(members: UnpaidLandRow[]): string {
+  const labels = members.map((r) => unpaidLandMemberSeqLabel(r));
+  return `${labels.join(",")}의 부대비용`;
+}
+
+/** 비고에서 묶인 필지 식별자(연번 숫자 또는 id:…) 추출 */
+export function unpaidLandParseFeeRemarkTokens(remark: string): string[] {
+  const m = String(remark ?? "").match(/연번\s*(.+?)\s*부대비용/);
+  if (!m?.[1]) return [];
+  return m[1]
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/** 주소 정규화 — 같은 필지·소유자 묶음 판별용 */
+export function unpaidLandNormalizeAddr(addr: string): string {
+  return String(addr ?? "")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+/**
+ * 연도(최신 우선) → 같은 주소끼리 → 연번 순.
+ * 주소가 비면 같은 연도 맨 뒤.
+ */
+export function unpaidLandSortParcelRowsByAddr(rows: UnpaidLandRow[]): UnpaidLandRow[] {
+  return [...rows].sort((a, b) => {
+    const ya = a.year ?? Number.NEGATIVE_INFINITY;
+    const yb = b.year ?? Number.NEGATIVE_INFINITY;
+    if (ya !== yb) return yb - ya;
+
+    const addrA = unpaidLandNormalizeAddr(a.addr);
+    const addrB = unpaidLandNormalizeAddr(b.addr);
+    if (addrA && addrB && addrA !== addrB) {
+      return addrA.localeCompare(addrB, "ko");
+    }
+    if (addrA !== addrB) return addrA ? -1 : 1;
+
+    const sa = unpaidLandSeqFromId(a.mgbsId);
+    const sb = unpaidLandSeqFromId(b.mgbsId);
+    if (sa !== sb) return sa - sb;
+    return a.id.localeCompare(b.id);
+  });
+}
+
+/**
+ * DB는 고유ID 순이라 수수료 행이 맨 아래로 간다.
+ * 필지는 주소끼리 모은 뒤, 비고의 연번·id로 수수료를 묶인 필지 바로 아래에 붙인다.
+ */
+export function unpaidLandPlaceExpenseFeeRows(rows: UnpaidLandRow[]): UnpaidLandRow[] {
+  const fees: UnpaidLandRow[] = [];
+  const rest: UnpaidLandRow[] = [];
+  for (const row of rows) {
+    if (unpaidLandIsExpenseFeeRow(row)) {
+      fees.push({ ...row, isExpenseFee: true });
+    } else {
+      rest.push(row);
+    }
+  }
+  const sortedRest = unpaidLandSortParcelRowsByAddr(rest);
+  if (fees.length === 0) return sortedRest;
+
+  const seqIndex = new Map<number, number>();
+  const idIndex = new Map<string, number>();
+  sortedRest.forEach((row, idx) => {
+    idIndex.set(row.id, idx);
+    if (row.mgbsId) idIndex.set(row.mgbsId, idx);
+    const seq = unpaidLandSeqFromId(row.mgbsId);
+    if (seq > 0) seqIndex.set(seq, idx);
+  });
+
+  type Place = { fee: UnpaidLandRow; afterIdx: number; memberIdxs: number[] };
+  const places: Place[] = fees.map((fee) => {
+    const tokens = unpaidLandParseFeeRemarkTokens(fee.remark);
+    const memberIdxs: number[] = [];
+    for (const token of tokens) {
+      if (token.startsWith("id:")) {
+        const idx = idIndex.get(token.slice(3));
+        if (idx != null) memberIdxs.push(idx);
+        continue;
+      }
+      const seq = Number(String(token).replace(/\D/g, ""));
+      if (Number.isFinite(seq) && seq > 0) {
+        const idx = seqIndex.get(seq);
+        if (idx != null) memberIdxs.push(idx);
+      }
+    }
+    let afterIdx = -1;
+    for (const idx of memberIdxs) afterIdx = Math.max(afterIdx, idx);
+    if (afterIdx < 0 && fee.year != null) {
+      for (let i = 0; i < sortedRest.length; i++) {
+        if (sortedRest[i]?.year === fee.year) afterIdx = i;
+      }
+    }
+    if (afterIdx < 0) afterIdx = sortedRest.length - 1;
+    return { fee, afterIdx, memberIdxs };
+  });
+
+  places.sort((a, b) => b.afterIdx - a.afterIdx);
+
+  const out = [...sortedRest];
+  for (const place of places) {
+    const groupKey =
+      place.fee.expenseGroupKey ||
+      `eg-fee-${place.fee.mgbsId || place.fee.id}`;
+    const groupTone =
+      place.fee.expenseGroupTone ?? unpaidLandExpenseGroupTone(groupKey);
+    for (const idx of place.memberIdxs) {
+      const cur = out[idx];
+      if (!cur) continue;
+      out[idx] = {
+        ...cur,
+        expenseGroupKey: groupKey,
+        expenseGroupTone: groupTone,
+      };
+    }
+    out.splice(place.afterIdx + 1, 0, {
+      ...place.fee,
+      expenseGroupKey: groupKey,
+      expenseGroupTone: groupTone,
+      isExpenseFee: true,
+    });
+  }
+  return out;
 }
 
 export function unpaidLandRowValueKey(row: UnpaidLandRow): string {
@@ -270,4 +461,120 @@ export function unpaidLandRowValueKey(row: UnpaidLandRow): string {
     expAmt: row.expAmt,
     match: row.match,
   });
+}
+
+/** 금액란에 값이 있는지 (빈칸만 제외. 0도 «값 있음») */
+export function unpaidLandHasAmountText(raw: string): boolean {
+  return Boolean(String(raw ?? "").replace(/,/g, "").trim());
+}
+
+/** 국도·지방도·시군도 칸 중 값이 있는 도로종류 (필지·면적·금액 아무거나) — 묶기 판별에는 쓰지 않음 */
+export function unpaidLandRowRoadType(row: UnpaidLandRow): UnpaidLandRoadType | null {
+  if (row.a1.trim() || row.a2.trim() || row.a3.trim()) return "국도";
+  if (row.b1.trim() || row.b2.trim() || row.b3.trim()) return "지방도";
+  if (row.c1.trim() || row.c2.trim() || row.c3.trim()) return "시군도";
+  return null;
+}
+
+/**
+ * 금액란(a3/b3/c3)만 본다. 필지·면적은 보지 않는다.
+ * 한 행에 금액란 값이 여러 분야에 있으면 그 분야들을 모두 반환한다.
+ */
+export function unpaidLandRowAmountRoadTypes(row: UnpaidLandRow): UnpaidLandRoadType[] {
+  const out: UnpaidLandRoadType[] = [];
+  if (unpaidLandHasAmountText(row.a3)) out.push("국도");
+  if (unpaidLandHasAmountText(row.b3)) out.push("지방도");
+  if (unpaidLandHasAmountText(row.c3)) out.push("시군도");
+  return out;
+}
+
+/**
+ * 부대비용 묶음용 도로종류 — 금액란만으로 구별한다.
+ * 필지·면적 칸은 절대 보지 않는다 (국도 필지 잔여값으로 묶기를 막지 않음).
+ * 선택 행들에 적힌 금액란 분야가 하나면 그걸로 묶고,
+ * 국도·지방도·시군도 금액란에 값이 둘 이상 섞이면 금액 크기와 상관없이 묶지 않는다.
+ */
+export function unpaidLandBundleRoadType(
+  rows: UnpaidLandRow[]
+): { road: UnpaidLandRoadType | null; error?: string } {
+  const amountRoads = [
+    ...new Set(rows.flatMap((r) => unpaidLandRowAmountRoadTypes(r))),
+  ];
+  if (amountRoads.length > 1) {
+    return {
+      road: null,
+      error:
+        "선택한 행의 금액란이 국도·지방도·시군도에 둘 이상 있습니다. 금액란이 한 분야만 있는 행끼리 묶으세요. (필지·면적 칸은 보지 않습니다)",
+    };
+  }
+  if (amountRoads.length === 1) {
+    return { road: amountRoads[0]! };
+  }
+  return {
+    road: null,
+    error:
+      "선택한 행의 금액란(국도·지방도·시군도)에 값이 없습니다. 금액란 기준으로만 묶습니다.",
+  };
+}
+
+export function unpaidLandFeeLabelForRoad(_road?: UnpaidLandRoadType): string {
+  return UNPAID_LAND_FEE_DEFAULT_NAME;
+}
+
+/** 화면용 연번 라벨 */
+export function unpaidLandMemberSeqLabel(row: UnpaidLandRow): string {
+  if (row.isNew || !row.mgbsId) return "신규";
+  const seq = unpaidLandSeqFromId(row.mgbsId);
+  return seq > 0 ? String(seq) : row.mgbsId;
+}
+
+/**
+ * 수수료 행을 지운 뒤, 같은 묶음의 필지 행에서 그룹 배경(매핑)을 해제한다.
+ * 묶음 표시는 화면용 매핑이므로 수수료가 없으면 색도 없어야 한다.
+ */
+export function unpaidLandRemoveFeeAndClearGroup(
+  rows: UnpaidLandRow[],
+  feeId: string
+): UnpaidLandRow[] {
+  const fee = rows.find((r) => r.id === feeId);
+  if (!fee) return rows;
+  if (!fee.isExpenseFee && !unpaidLandIsExpenseFeeRow(fee)) {
+    return rows.filter((r) => r.id !== feeId);
+  }
+
+  const groupKey = fee.expenseGroupKey ?? null;
+  const tokens = unpaidLandParseFeeRemarkTokens(fee.remark);
+  const tokenSeqs = new Set<number>();
+  const tokenIds = new Set<string>();
+  for (const token of tokens) {
+    if (token.startsWith("id:")) {
+      tokenIds.add(token.slice(3));
+      continue;
+    }
+    const seq = Number(String(token).replace(/\D/g, ""));
+    if (Number.isFinite(seq) && seq > 0) tokenSeqs.add(seq);
+  }
+
+  const clearMember = (row: UnpaidLandRow): boolean => {
+    if (groupKey && row.expenseGroupKey === groupKey) return true;
+    if (tokenIds.has(row.id) || (row.mgbsId && tokenIds.has(row.mgbsId))) {
+      return true;
+    }
+    if (tokenSeqs.size > 0) {
+      const seq = unpaidLandSeqFromId(row.mgbsId);
+      if (seq > 0 && tokenSeqs.has(seq)) return true;
+    }
+    return false;
+  };
+
+  return rows
+    .filter((r) => r.id !== feeId)
+    .map((row) => {
+      if (row.isExpenseFee || !clearMember(row)) return row;
+      return {
+        ...row,
+        expenseGroupKey: null,
+        expenseGroupTone: null,
+      };
+    });
 }

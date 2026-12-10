@@ -1,11 +1,17 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import Overlay from 'ol/Overlay';
 import { call } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useMapContext } from '../../../_mapComponents/MapContext';
+import { RoadLightingListPager } from '../roadLighting/RoadLightingListPager';
+import {
+  ROAD_LIGHTING_PAGE_SIZE,
+  ROAD_LIGHTING_SEARCH_DEBOUNCE_MS,
+  roadLightingPageMeta,
+} from '../roadLighting/roadLightingListPaging';
 import {
   type SecurityLightListItem,
   type SecurityLightSourceFilter,
@@ -41,45 +47,68 @@ export function SecurityLightListPanel({
   const map = mapContext?.mapInstanceRef?.current ?? null;
 
   const [items, setItems] = useState<SecurityLightListItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sourceFilter, setSourceFilter] = useState<SecurityLightSourceFilter>('all');
   const [keyword, setKeyword] = useState('');
+  const [debouncedKeyword, setDebouncedKeyword] = useState('');
   /** 지도 위 데이터 목록(Overlay) — FeatureIdentifyPopup과 동일 */
   const [mapHits, setMapHits] = useState<SecurityLightMapHit[]>([]);
   const overlayRef = useRef<Overlay | null>(null);
   const popupElRef = useRef<HTMLDivElement | null>(null);
   const [, setPopupReady] = useState(0);
 
-  const fetchList = useCallback(async (source: SecurityLightSourceFilter) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await call('', 'POST', {
-        service: 'securityLightService',
-        action: 'list',
-        params: {
-          keyword: '',
-          source: source === 'all' ? 'all' : source,
-          limit: 20000,
-        },
-      });
-      const data = res?.data ?? res;
-      const rows = Array.isArray(data?.items)
-        ? (data.items as SecurityLightListItem[])
-        : [];
-      setItems(rows);
-    } catch (e: unknown) {
-      setItems([]);
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setDebouncedKeyword(keyword.trim());
+      setPage(1);
+    }, ROAD_LIGHTING_SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(t);
+  }, [keyword]);
 
   useEffect(() => {
-    void fetchList(sourceFilter);
-  }, [sourceFilter, fetchList]);
+    const { pageCount } = roadLightingPageMeta(total, page);
+    if (total > 0 && page > pageCount) setPage(pageCount);
+  }, [total, page]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    void call('', 'POST', {
+      service: 'securityLightService',
+      action: 'list',
+      params: {
+        keyword: debouncedKeyword,
+        source: sourceFilter === 'all' ? 'all' : sourceFilter,
+        limit: ROAD_LIGHTING_PAGE_SIZE,
+        offset: (page - 1) * ROAD_LIGHTING_PAGE_SIZE,
+      },
+    })
+      .then((res) => {
+        if (cancelled) return;
+        const data = res?.data ?? res;
+        const rows = Array.isArray(data?.items)
+          ? (data.items as SecurityLightListItem[])
+          : [];
+        setItems(rows);
+        setTotal(Number(data?.total ?? rows.length) || 0);
+      })
+      .catch((e: unknown) => {
+        if (cancelled) return;
+        setItems([]);
+        setTotal(0);
+        setError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sourceFilter, debouncedKeyword, page]);
 
   const clearMapHitPopup = useCallback(() => {
     setMapHits([]);
@@ -88,7 +117,7 @@ export function SecurityLightListPanel({
 
   useEffect(() => {
     clearMapHitPopup();
-  }, [sourceFilter, keyword, clearMapHitPopup]);
+  }, [sourceFilter, debouncedKeyword, clearMapHitPopup]);
 
   useEffect(() => {
     if (!map) return;
@@ -110,20 +139,7 @@ export function SecurityLightListPanel({
     };
   }, [map]);
 
-  const filtered = useMemo(() => {
-    const q = keyword.trim().toLowerCase();
-    let rows =
-      sourceFilter === 'all' ? items : items.filter((r) => r.source === sourceFilter);
-    if (q) {
-      rows = rows.filter(
-        (r) =>
-          r.location.toLowerCase().includes(q) ||
-          r.manageNo.toLowerCase().includes(q) ||
-          r.sourceLabel.includes(q)
-      );
-    }
-    return rows;
-  }, [items, sourceFilter, keyword]);
+  const filtered = items;
 
   useEffect(() => {
     if (!selectedKey) return;
@@ -212,7 +228,10 @@ export function SecurityLightListPanel({
               <button
                 key={tab.key}
                 type="button"
-                onClick={() => setSourceFilter(tab.key)}
+                onClick={() => {
+                  setSourceFilter(tab.key);
+                  setPage(1);
+                }}
                 title={tab.label}
                 className={cn(
                   'flex-auto whitespace-nowrap rounded border px-1 py-1 text-center text-[10px] font-medium leading-tight transition-colors',
@@ -228,10 +247,6 @@ export function SecurityLightListPanel({
           })}
         </div>
 
-        <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-          <span>목록 {filtered.length.toLocaleString('ko-KR')}건</span>
-          {loading ? <span>조회 중…</span> : null}
-        </div>
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto scrollbar-thin">
@@ -315,6 +330,13 @@ export function SecurityLightListPanel({
           </table>
         )}
       </div>
+
+      <RoadLightingListPager
+        total={total}
+        page={page}
+        loading={loading}
+        onPageChange={setPage}
+      />
 
       {mapHits.length > 1 && popupElRef.current ? (
         <SecurityLightHitPopup
