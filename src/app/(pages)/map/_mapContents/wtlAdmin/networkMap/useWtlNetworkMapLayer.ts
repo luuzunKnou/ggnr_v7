@@ -42,7 +42,7 @@ import type { WtlNetworkRow } from './wtlNetworkTypes'
  * 좌·우 패널(view.padding)에 가려진 픽셀을 뺀 지도 범위.
  * calculateExtent(map size)는 캔버스 전체라 패널 뒤·화면 밖 시설까지 포함한다.
  */
-function extentOfVisibleMap(map: OLMap): [number, number, number, number] | null {
+export function extentOfVisibleMap(map: OLMap): [number, number, number, number] | null {
   const size = map.getSize()
   if (!size || size.length < 2) return null
   const padding = map.getView().padding ?? [0, 0, 0, 0]

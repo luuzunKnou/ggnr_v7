@@ -951,6 +951,17 @@ function listFacilityRows(params: Record<string, unknown>): {
   const feValue = str(fe?.value);
   if (feField && feValue) list = list.filter((r) => str(r.record[feField]) === feValue);
 
+  // 화면에 보이는 시설만 (EPSG:3857 범위, #4158)
+  const vb = Array.isArray(params.bbox3857) ? (params.bbox3857 as unknown[]).map(Number) : null;
+  if (vb && vb.length === 4 && vb.every((n) => Number.isFinite(n))) {
+    const [x1, y1, x2, y2] = vb;
+    list = list.filter((r) => {
+      const [lon, lat] = tm5181ToLonLat(r.pt[0], r.pt[1]);
+      const [x, y] = lonLatTo3857(lon, lat);
+      return x >= x1 && x <= x2 && y >= y1 && y <= y2;
+    });
+  }
+
   const keyword = str(params.keyword).toLowerCase();
   if (keyword) {
     list = list.filter((r) => {

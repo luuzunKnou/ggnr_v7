@@ -1,5 +1,8 @@
 'use client'
 
+import { extentOfVisibleMap } from '../networkMap/useWtlNetworkMapLayer'
+import { unByKey } from 'ol/Observable'
+
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pentagon, RefreshCw, X } from 'lucide-react'
 import { call } from '@/lib/api'
@@ -89,6 +92,8 @@ export type WtlFacilityShellCatalog = {
   valueFilter?: { field: string; label: string; options: readonly string[] }
   /** 목록에 보일 칸 — 상세에는 전부 나옴 */
   listFieldNames?: readonly string[]
+  /** '화면에 보이는 시설만 표시합니다' 체크 (관망조회와 같음) */
+  viewFilter?: boolean
 }
 
 type Props = {
@@ -177,6 +182,29 @@ export function WtlFacilityShell({
     () => (valueFilterField && valueFilter ? { field: valueFilterField, value: valueFilter } : null),
     [valueFilterField, valueFilter]
   )
+  const viewFilterOn = Boolean(catalog.viewFilter)
+  const [onlyInView, setOnlyInView] = useState(true)
+  /** 지도에 보이는 범위(EPSG:3857, 좌우 패널 뺌) */
+  const [viewBbox3857, setViewBbox3857] = useState<[number, number, number, number] | null>(null)
+  useEffect(() => {
+    if (!viewFilterOn) return
+    const map = mapContext?.mapInstanceRef?.current
+    if (!map) return
+    let lastKey = ''
+    const publish = () => {
+      const next = extentOfVisibleMap(map)
+      const key = next ? next.map((n) => Math.round(n)).join(',') : ''
+      if (key === lastKey) return
+      lastKey = key
+      setViewBbox3857(next)
+    }
+    const k = map.on('moveend', publish)
+    publish()
+    return () => {
+      unByKey(k)
+    }
+  }, [viewFilterOn, mapContext?.mapInstanceRef])
+  const inViewBbox = viewFilterOn && onlyInView ? viewBbox3857 : null
   const [emdSelected, setEmdSelected] = useState('')
   const [riSelected, setRiSelected] = useState('')
   const [supplyBlock, setSupplyBlock] = useState('')
@@ -1042,6 +1070,7 @@ export function WtlFacilityShell({
           schema: selectedSource.schema,
           keyword,
           fieldEquals,
+          bbox3857: inViewBbox,
           areaWkts5181:
             showLocationFilter && effectiveAreaWkts5181.length > 0
               ? effectiveAreaWkts5181
@@ -1085,7 +1114,7 @@ export function WtlFacilityShell({
     } finally {
       setLoading(false)
     }
-  }, [effectiveAreaWkts5181, fieldEquals, keyword, selectedSource, showLocationFilter, sorts])
+  }, [effectiveAreaWkts5181, fieldEquals, inViewBbox, keyword, selectedSource, showLocationFilter, sorts])
 
   const loadMoreRows = useCallback(() => {
     if (!selectedSource) return
@@ -1102,6 +1131,7 @@ export function WtlFacilityShell({
         schema: selectedSource.schema,
         keyword,
         fieldEquals,
+        bbox3857: inViewBbox,
         areaWkts5181:
           showLocationFilter && effectiveAreaWkts5181.length > 0
             ? effectiveAreaWkts5181
@@ -1147,6 +1177,7 @@ export function WtlFacilityShell({
   }, [
     effectiveAreaWkts5181,
     fieldEquals,
+    inViewBbox,
     keyword,
     loading,
     selectedSource,
@@ -1171,6 +1202,7 @@ export function WtlFacilityShell({
             schema: selectedSource.schema,
             keyword,
             fieldEquals,
+            bbox3857: inViewBbox,
             areaWkts5181:
               showLocationFilter && effectiveAreaWkts5181.length > 0
                 ? effectiveAreaWkts5181
@@ -1223,6 +1255,7 @@ export function WtlFacilityShell({
     selectedSource,
     keyword,
     fieldEquals,
+    inViewBbox,
     showLocationFilter,
     effectiveAreaWkts5181,
     sorts,
@@ -1562,6 +1595,17 @@ export function WtlFacilityShell({
                         초기화
                       </button>
                     </div>
+                    {viewFilterOn ? (
+                      <label className="-mx-3 flex cursor-pointer items-center gap-1 border-t border-border px-3 pt-2 text-[11px] text-red-600">
+                        <input
+                          type="checkbox"
+                          className="cursor-pointer"
+                          checked={onlyInView}
+                          onChange={(e) => setOnlyInView(e.target.checked)}
+                        />
+                        화면에 보이는 시설만 표시합니다
+                      </label>
+                    ) : null}
                   </div>
                 ) : groupsLoading || effectiveTabsLoading ? null : (
                   <p className="mt-2 px-0.5 text-[11px] text-muted-foreground">
@@ -1709,6 +1753,7 @@ export function WtlFacilityShell({
                 tableKorName: facilityKorName,
                 keyword,
                 fieldEquals,
+                bbox3857: inViewBbox,
                 areaWkts5181:
                   showLocationFilter && effectiveAreaWkts5181.length > 0
                     ? effectiveAreaWkts5181

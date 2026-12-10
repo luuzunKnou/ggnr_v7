@@ -278,7 +278,10 @@ export function WtlFacilityListView({
                     return (
                       <th
                         key={key || `h-${i}`}
-                        className="standard-table-th standard-table-th-left max-w-none"
+                        className={cn(
+                          'standard-table-th standard-table-th-left max-w-none',
+                          key === '계통' && 'w-[56px]'
+                        )}
                         title={label}
                       >
                         {sortEnabled && key ? (
