@@ -774,7 +774,7 @@ const ROAD_REWARD_DETAIL_DEFAULT_WIDTH = 480
 const ROAD_REWARD_DETAIL_MIN_WIDTH = 380
 const ROAD_REWARD_DETAIL_MAX_WIDTH = 720
 
-/** serviceList `ser_eng`: unpaidLandCompensation — 미지급용지(목업) */
+/** serviceList `ser_eng`: unpaidLandCompensation — 미지급용지(gsan_mgbs_as) */
 const UNPAID_LAND_COMPENSATION_OPENED_KEY = "unpaidLandCompensation"
 /** 표 전체 폭(1144px)+세로 스크롤바가 가로 스크롤 없이 보이도록 — 맨 끝 삭제 열이 가려지지 않게 */
 const UNPAID_LAND_COMPENSATION_PANEL_DEFAULT_WIDTH = 1180
