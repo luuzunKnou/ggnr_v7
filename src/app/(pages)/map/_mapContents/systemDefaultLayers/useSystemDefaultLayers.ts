@@ -30,6 +30,7 @@ export function useSystemDefaultLayers(opts: {
   setSystemDefaultLayersKind?: ((kind: SystemDefaultLayersKind | null) => void) | null;
   setRoadDefaultViewActive?: ((active: boolean) => void) | null;
   setRiverDefaultViewActive?: ((active: boolean) => void) | null;
+  setBuildDefaultViewActive?: ((active: boolean) => void) | null;
   layersOn?: boolean;
   setLayersOn?: ((on: boolean | ((prev: boolean) => boolean)) => void) | null;
 }): boolean {
@@ -40,6 +41,7 @@ export function useSystemDefaultLayers(opts: {
     setSystemDefaultLayersKind,
     setRoadDefaultViewActive,
     setRiverDefaultViewActive,
+    setBuildDefaultViewActive,
     layersOn = true,
     setLayersOn,
   } = opts;
@@ -67,6 +69,7 @@ export function useSystemDefaultLayers(opts: {
     const layersLive = active && layersOn;
     setRoadDefaultViewActive?.(layersLive && kind === "road");
     setRiverDefaultViewActive?.(layersLive && kind === "river");
+    setBuildDefaultViewActive?.(layersLive && kind === "build");
   }, [
     active,
     kind,
@@ -75,6 +78,7 @@ export function useSystemDefaultLayers(opts: {
     setSystemDefaultLayersKind,
     setRoadDefaultViewActive,
     setRiverDefaultViewActive,
+    setBuildDefaultViewActive,
   ]);
 
   useEffect(() => {

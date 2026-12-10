@@ -1,0 +1,19 @@
+<layer>
+  <name>hgdj_as</name>
+  <id>LayerInfoImpl-13ef30a3:1a258a741fd:-7ff1</id>
+  <type>VECTOR</type>
+  <defaultStyle>
+    <id>StyleInfoImpl-13ef30a3:1a258a741fd:-7ff0</id>
+  </defaultStyle>
+  <resource class="featureType">
+    <id>FeatureTypeInfoImpl-13ef30a3:1a258a741fd:-7ff2</id>
+  </resource>
+  <queryable>true</queryable>
+  <opaque>false</opaque>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-12-09 05:55:45.17 UTC</dateCreated>
+  <dateModified>2026-12-09 05:55:45.740 UTC</dateModified>
+</layer>

@@ -208,6 +208,41 @@ async function listPublic(
   });
 }
 
+/** 분전함 관리번호와 가로등 소속분전함 이름이 같은 도로과 가로등 */
+export async function listByPanelBox(
+  p: Params
+): Promise<{ items: StreetLightListItem[]; total: number }> {
+  const manageNo = tx(p.manageNo);
+  if (!manageNo || manageNo === '-') return { items: [], total: 0 };
+  if (!(await tableExists(SUPPLY_TABLE))) return { items: [], total: 0 };
+
+  const res = await pool.query<Record<string, unknown>>(
+    `SELECT t.id::text AS row_id, t.manage_no, t.hangdong, t.detail_area, t.addr, t.lon, t.lat
+     FROM layer.${SUPPLY_TABLE} t
+     WHERE btrim(t.panel_box) = $1
+       AND t.lon IS NOT NULL
+       AND t.lat IS NOT NULL
+     ORDER BY t.id ASC
+     LIMIT 5000`,
+    [manageNo]
+  );
+
+  const items = res.rows.map((row) => {
+    const id = tx(row.row_id);
+    return {
+      key: makeKey('supply', id),
+      source: 'supply' as const,
+      sourceLabel: '도로과',
+      id,
+      location: locationOfSupply(tx(row.hangdong), tx(row.detail_area), tx(row.addr)),
+      manageNo: tx(row.manage_no) || id,
+      lon: toNum(row.lon),
+      lat: toNum(row.lat),
+    };
+  });
+  return { items, total: items.length };
+}
+
 export async function list(
   p: Params
 ): Promise<{ items: StreetLightListItem[]; total: number }> {

@@ -124,7 +124,7 @@ export function useSteepSlopeSafetyMapHighlight() {
       }
       const lon = Number(card.lon);
       const lat = Number(card.lat);
-      if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
+      if (!Number.isFinite(lon) || !Number.isFinite(lat) || (lon === 0 && lat === 0)) {
         clearHighlight();
         return;
       }
