@@ -267,7 +267,10 @@ export function RoadNetworkListPanel({ onClose }: Props) {
     setServiceWmsCqlByLayer,
   ]);
 
-  /** 언마운트 시에만 — 버튼 ON이면 망도 레이어는 그대로 두고 필터 CQL만 해제 */
+  const roadDefaultViewActiveRef = useRef(mapContext?.roadDefaultViewActive);
+  roadDefaultViewActiveRef.current = mapContext?.roadDefaultViewActive;
+
+  /** 언마운트 시에만 — 기본 묶음/합쳐보기 ON이면 망도 레이어는 유지·필터 CQL만 해제 */
   useEffect(() => {
     return () => {
       const c = mapContextRef.current;
@@ -281,7 +284,8 @@ export function RoadNetworkListPanel({ onClose }: Props) {
       const keepDefaults =
         c?.systemDefaultLayersOn !== false &&
         c?.systemDefaultLayersKind === "road";
-      if (keepDefaults) return;
+      const keepRoadDefaultView = Boolean(roadDefaultViewActiveRef.current);
+      if (keepDefaults || keepRoadDefaultView) return;
       clearRoadNetworkWmsLayers(setVisible);
     };
   }, []);

@@ -1411,6 +1411,23 @@ export function getDisabledServiceEngSet(): Set<string> {
   return parseCsvEnvSet(getRuntimeEnvVars().DISABLED_SERVICES)
 }
 
+/**
+ * 도로 시스템 상단 «도로망도·도로대장 켜기» 대상.
+ * DISABLED_SERVICES 반영 — 영덕은 localRoadLedger(p_mroad), 표준은 roadLedger(a0020000).
+ */
+export function getRoadSystemDefaultLayerPrefs(_params?: unknown): {
+  roadLedger: boolean
+  localRoadLedger: boolean
+  roadNetwork: boolean
+} {
+  const avail = getProjectAvailableServiceEngSet()
+  return {
+    roadLedger: avail.has("roadLedger"),
+    localRoadLedger: avail.has("localRoadLedger"),
+    roadNetwork: avail.has("roadNetwork"),
+  }
+}
+
 /** getSystemList 적용 후 이 프로젝트에 노출 가능한 ser_eng (DISABLED_SERVICES 제외) */
 export function getProjectAvailableServiceEngSet(): Set<string> {
   const out = new Set<string>()

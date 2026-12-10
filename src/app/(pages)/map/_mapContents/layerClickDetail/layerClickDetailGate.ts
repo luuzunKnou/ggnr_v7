@@ -32,6 +32,7 @@ export const LAYER_CLICK_DETAIL_BLOCKED_OPENED = [
   // 도로·하천 — identify 가로채기 패널
   'riverBasicPlan',
   'roadLedger',
+  'localRoadLedger',
   'roadNetwork',
   'roadFrontageBuilding',
   'roadFrontageMarker',
@@ -93,6 +94,7 @@ export function isLayerClickDetailBlockedByPanelFlags(flags: {
   occupationLedgerPanelOpen?: boolean
   useFeePanelOpen?: boolean
   roadLedgerPanelOpen?: boolean
+  localRoadLedgerPanelOpen?: boolean
   /**
    * 도로·하천 기본보기는 전용 identify가 처리한 뒤 return 하므로
    * 여기에서는 막지 않는다 — 미처리(망도 표지점 등)는 왼쪽 고정 속성으로 연다.
@@ -113,6 +115,7 @@ export function isLayerClickDetailBlockedByPanelFlags(flags: {
       flags.occupationLedgerPanelOpen ||
       flags.useFeePanelOpen ||
       flags.roadLedgerPanelOpen ||
+      flags.localRoadLedgerPanelOpen ||
       flags.fmsLinkagePanelOpen
   )
 }

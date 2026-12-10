@@ -1,11 +1,15 @@
 import type { Dispatch, SetStateAction } from "react";
-import { ensureRoadLedgerSummaryLayer } from "@/lib/mapServiceMenuLayers";
+import {
+  ensureLocalRoadLedgerSummaryLayer,
+  ensureRoadLedgerSummaryLayer,
+} from "@/lib/mapServiceMenuLayers";
 import { getOccupationLedgerBinding } from "@/lib/occupationLedgerBinding";
 import {
   RIVER_BASIC_PLAN_INDEX_DEFINE_TABLE,
   riverBasicPlanAsDefineTable,
 } from "@/lib/riverBasicPlanMapAttachmentLayers";
 import { ROAD_LEDGER_SUMMARY_LAYER_ID } from "../road/roadLedger/roadLedgerDocLayerMap";
+import { LOCAL_ROAD_LEDGER_SUMMARY_LAYER_ID } from "../road/localRoadLedger/localRoadLedgerConfig";
 import {
   clearRoadNetworkWmsLayers,
   ensureRoadNetworkWmsLayers,
@@ -18,6 +22,7 @@ import {
   clearOccupationLedgerWmsLayers,
   ensureOccupationLedgerWmsLayers,
 } from "../occupationLedger/occupationLedgerMapSync";
+import type { RoadSystemDefaultLayerPrefs } from "./roadSystemDefaultLayerPrefs";
 
 export type SystemDefaultLayersKind = "road" | "river" | "build";
 
@@ -34,12 +39,21 @@ export function resolveSystemDefaultLayersKind(
   return null;
 }
 
+function roadDefaultLabel(prefs?: RoadSystemDefaultLayerPrefs | null): string {
+  const parts: string[] = [];
+  if (!prefs || prefs.roadNetwork) parts.push("도로망도");
+  if (!prefs || prefs.roadLedger || prefs.localRoadLedger) parts.push("도로대장");
+  return parts.length > 0 ? parts.join("·") : "도로대장";
+}
+
 export function systemDefaultLayersTitle(
   kind: SystemDefaultLayersKind,
-  on: boolean
+  on: boolean,
+  prefs?: RoadSystemDefaultLayerPrefs | null
 ): string {
   if (kind === "road") {
-    return on ? "도로망도·도로대장 끄기" : "도로망도·도로대장 켜기";
+    const label = roadDefaultLabel(prefs);
+    return on ? `${label} 끄기` : `${label} 켜기`;
   }
   if (kind === "river") {
     return on ? "하천기본계획·점용 끄기" : "하천기본계획·점용 켜기";
@@ -91,20 +105,36 @@ function occupationLedgerMainLayerId(serEng: string): string[] {
   return main ? [main] : [];
 }
 
+function resolveRoadSummaryIds(prefs?: RoadSystemDefaultLayerPrefs | null): string[] {
+  if (!prefs) return [ROAD_LEDGER_SUMMARY_LAYER_ID];
+  const ids: string[] = [];
+  if (prefs.roadLedger) ids.push(ROAD_LEDGER_SUMMARY_LAYER_ID);
+  if (prefs.localRoadLedger) ids.push(LOCAL_ROAD_LEDGER_SUMMARY_LAYER_ID);
+  return ids.length > 0 ? ids : [ROAD_LEDGER_SUMMARY_LAYER_ID];
+}
+
 /**
  * 부서업무 메뉴 전환 시 clear 해도 남길 기본 묶음 레이어 id.
  * (검색바 토글 ON일 때 clearServiceMenuLayerState preserve용)
  */
 export function systemDefaultLayerIdsToPreserve(
   kind: SystemDefaultLayersKind,
-  opts?: { roadNetworkSourceMode?: RoadNetworkSourceMode | null }
+  opts?: {
+    roadNetworkSourceMode?: RoadNetworkSourceMode | null;
+    roadPrefs?: RoadSystemDefaultLayerPrefs | null;
+  }
 ): string[] {
   if (kind === "road") {
     const mode = opts?.roadNetworkSourceMode ?? "legacy";
-    return [
-      ROAD_LEDGER_SUMMARY_LAYER_ID.toLowerCase(),
-      ...roadNetworkWmsLayerIdsForMode(mode).map((id) => id.toLowerCase()),
-    ];
+    const prefs = opts?.roadPrefs ?? null;
+    const ids: string[] = [];
+    if (!prefs || prefs.roadLedger) ids.push(ROAD_LEDGER_SUMMARY_LAYER_ID.toLowerCase());
+    if (prefs?.localRoadLedger) ids.push(LOCAL_ROAD_LEDGER_SUMMARY_LAYER_ID.toLowerCase());
+    if (!prefs || prefs.roadNetwork) {
+      ids.push(...roadNetworkWmsLayerIdsForMode(mode).map((id) => id.toLowerCase()));
+    }
+    if (ids.length === 0) ids.push(ROAD_LEDGER_SUMMARY_LAYER_ID.toLowerCase());
+    return ids;
   }
   if (kind === "river") {
     return [
@@ -126,16 +156,41 @@ export function systemDefaultLayerIdsToPreserve(
 export function applySystemDefaultLayers(
   kind: SystemDefaultLayersKind,
   setVisibleLayerNames: SetVisible,
-  opts?: { roadNetworkSourceMode?: RoadNetworkSourceMode | null }
+  opts?: {
+    roadNetworkSourceMode?: RoadNetworkSourceMode | null;
+    roadPrefs?: RoadSystemDefaultLayerPrefs | null;
+  }
 ): void {
   if (kind === "road") {
-    ensureRoadLedgerSummaryLayer({ setVisibleLayerNames });
+    const prefs = opts?.roadPrefs ?? null;
+    if (prefs) {
+      if (!prefs.roadLedger) {
+        patchVisibleIds(setVisibleLayerNames, [ROAD_LEDGER_SUMMARY_LAYER_ID], false);
+      }
+      if (!prefs.localRoadLedger) {
+        patchVisibleIds(setVisibleLayerNames, [LOCAL_ROAD_LEDGER_SUMMARY_LAYER_ID], false);
+      }
+      if (!prefs.roadNetwork) {
+        clearRoadNetworkWmsLayers(setVisibleLayerNames);
+      }
+    }
+    const summaryIds = resolveRoadSummaryIds(prefs);
+    for (const id of summaryIds) {
+      if (id.toLowerCase() === LOCAL_ROAD_LEDGER_SUMMARY_LAYER_ID.toLowerCase()) {
+        ensureLocalRoadLedgerSummaryLayer({ setVisibleLayerNames });
+      } else {
+        ensureRoadLedgerSummaryLayer({ setVisibleLayerNames });
+      }
+    }
+    const wantNetwork = !prefs || prefs.roadNetwork;
     const mode = opts?.roadNetworkSourceMode ?? "legacy";
-    ensureRoadNetworkWmsLayers(
-      setVisibleLayerNames,
-      { typeFilter: [], openStatusFilter: "전체", showSigns: true },
-      mode
-    );
+    if (wantNetwork) {
+      ensureRoadNetworkWmsLayers(
+        setVisibleLayerNames,
+        { typeFilter: [], openStatusFilter: "전체", showSigns: true },
+        mode
+      );
+    }
     return;
   }
   if (kind === "river") {
@@ -158,11 +213,19 @@ export function applySystemDefaultLayers(
 /** 시스템 기본 묶음 OFF (해당 시스템 소유 레이어만) */
 export function clearSystemDefaultLayers(
   kind: SystemDefaultLayersKind,
-  setVisibleLayerNames: SetVisible
+  setVisibleLayerNames: SetVisible,
+  opts?: { roadPrefs?: RoadSystemDefaultLayerPrefs | null }
 ): void {
   if (kind === "road") {
-    clearRoadNetworkWmsLayers(setVisibleLayerNames);
-    patchVisibleIds(setVisibleLayerNames, [ROAD_LEDGER_SUMMARY_LAYER_ID], false);
+    const prefs = opts?.roadPrefs ?? null;
+    if (!prefs || prefs.roadNetwork) {
+      clearRoadNetworkWmsLayers(setVisibleLayerNames);
+    }
+    patchVisibleIds(
+      setVisibleLayerNames,
+      [ROAD_LEDGER_SUMMARY_LAYER_ID, LOCAL_ROAD_LEDGER_SUMMARY_LAYER_ID],
+      false
+    );
     return;
   }
   if (kind === "river") {

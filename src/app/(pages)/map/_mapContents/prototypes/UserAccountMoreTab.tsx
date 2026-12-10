@@ -142,7 +142,7 @@ const ICON_LABEL =
  */
 const MENU_ICON_STROKE = 1
 /** 즐겨찾기·공통 아이콘 색 — 파일 마스크(더 진한 검정) 기준 */
-const MENU_ICON_COLOR = 'text-black dark_v2:text-foreground'
+const MENU_ICON_COLOR = 'text-foreground'
 const MENU_ICON_BOX = 'h-5 w-5 shrink-0'
 /**
  * public/image/serviceListIcon/*.svg 가 있는 ser_eng.
@@ -184,6 +184,7 @@ const SERVICE_FILE_SVG = new Set([
   'roadFrontageMarker',
   'roadInfra',
   'roadLedger',
+  'localRoadLedger',
   'roadNglFeeList',
   'roadOccupationLedger',
   'roadReward',
@@ -512,7 +513,7 @@ const COMMON_MENU_INLINE: Record<
 function MaskGlyph({ src }: { src: string }) {
   return (
     <span
-      className={`inline-block ${MENU_ICON_BOX} bg-black dark_v2:bg-foreground [mask-mode:alpha] [-webkit-mask-source-type:alpha]`}
+      className={`inline-block ${MENU_ICON_BOX} bg-foreground [mask-mode:alpha] [-webkit-mask-source-type:alpha]`}
       style={{
         WebkitMaskImage: `url(${src})`,
         maskImage: `url(${src})`,
@@ -918,9 +919,9 @@ export function UserAccountMoreTab({
           </button>
         </div>
       ) : null}
-      <div className="shrink-0 border-b border-[#e7e7e7] dark_v2:border-border px-2.5 pb-1.5 pt-1.5">
+      <div className="shrink-0 border-b border-border px-2.5 pb-1.5 pt-1.5">
         <div className="mb-1 flex items-center justify-between">
-          <p className="text-[11px] font-medium text-[#8a8a8a] dark_v2:text-muted-foreground">즐겨찾기</p>
+          <p className="text-[11px] font-medium text-muted-foreground">즐겨찾기</p>
           <button
             type="button"
             onClick={openSettings}
@@ -963,9 +964,9 @@ export function UserAccountMoreTab({
         )}
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-b border-[#e7e7e7] dark_v2:border-border">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-b border-border">
         <div className="shrink-0 px-2.5 pb-1.5 pt-1.5">
-          <p className="mb-1 text-[11px] font-medium text-[#8a8a8a] dark_v2:text-muted-foreground">공통</p>
+          <p className="mb-1 text-[11px] font-medium text-muted-foreground">공통</p>
           {basicItems.length === 0 ? (
             <p className={`${FAVORITE_ROW_H} flex items-center justify-center text-center text-xs text-muted-foreground`}>
               표시할 기능이 없습니다.

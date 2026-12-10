@@ -21,6 +21,12 @@ if defined GEOSERVER_URL (
   goto :resolve_geoserver_port_done
 )
 
+if defined GEOSERVER_PORT (
+  echo %GEOSERVER_PORT%| findstr /R "^[0-9][0-9]*$" >nul 2>&1
+  if not errorlevel 1 set "GEO_PORT=%GEOSERVER_PORT%"
+  goto :resolve_geoserver_port_done
+)
+
 set "GS_INI=%ROOT%\geoserver_modules\geoserver\start.ini"
 if exist "%GS_INI%" (
   for /f "usebackq tokens=2 delims==" %%P in (`findstr /B /I /C:"jetty.http.port=" "%GS_INI%" 2^>nul`) do set "GEO_PORT=%%P"

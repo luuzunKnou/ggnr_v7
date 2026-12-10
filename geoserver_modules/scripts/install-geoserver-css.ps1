@@ -21,8 +21,8 @@ if (-not (Test-Path $webappLib)) {
 
 Write-Host "Installing GeoServer CSS plugin..." -ForegroundColor Green
 
-$pluginZip = Join-Path $env:TEMP "geoserver-2.28.2-css-plugin.zip"
-$pluginUrl = "https://sourceforge.net/projects/geoserver/files/GeoServer/2.28.2/extensions/geoserver-2.28.2-css-plugin.zip/download"
+$pluginZip = Join-Path $env:TEMP "geoserver-2.28.6-css-plugin.zip"
+$pluginUrl = "https://sourceforge.net/projects/geoserver/files/GeoServer/2.28.6/extensions/geoserver-2.28.6-css-plugin.zip/download"
 
 try {
     Write-Host "Downloading..." -ForegroundColor Cyan

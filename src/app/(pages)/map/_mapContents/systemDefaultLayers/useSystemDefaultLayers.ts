@@ -1,7 +1,12 @@
 "use client";
 
-import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { call } from "@/lib/api";
 import { useRoadNetworkSourceMode } from "../road/roadNetwork/useRoadNetworkSourceMode";
+import {
+  fetchRoadSystemDefaultLayerPrefs,
+  type RoadSystemDefaultLayerPrefs,
+} from "./roadSystemDefaultLayerPrefs";
 import {
   applySystemDefaultLayers,
   clearSystemDefaultLayers,
@@ -45,7 +50,18 @@ export function useSystemDefaultLayers(opts: {
   /** 버튼 노출·기본보기 가능 여부 — 업무 메뉴와 무관 */
   const active = kind != null;
   const sourceMode = useRoadNetworkSourceMode();
+  const [roadPrefs, setRoadPrefs] = useState<RoadSystemDefaultLayerPrefs | null>(null);
   const prevKindRef = useRef<SystemDefaultLayersKind | null>(kind);
+
+  useEffect(() => {
+    let alive = true;
+    void fetchRoadSystemDefaultLayerPrefs().then((prefs) => {
+      if (alive) setRoadPrefs(prefs);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [systemKey]);
 
   useEffect(() => {
     setSystemDefaultLayersActive?.(active);
@@ -76,24 +92,34 @@ export function useSystemDefaultLayers(opts: {
     prevKindRef.current = kind;
     if (!setVisibleLayerNames) return;
     if (prev && prev !== kind) {
-      clearSystemDefaultLayers(prev, setVisibleLayerNames);
+      clearSystemDefaultLayers(prev, setVisibleLayerNames, { roadPrefs });
     }
     if (!kind) {
-      if (prev) clearSystemDefaultLayers(prev, setVisibleLayerNames);
+      if (prev) clearSystemDefaultLayers(prev, setVisibleLayerNames, { roadPrefs });
     }
-  }, [kind, setVisibleLayerNames]);
+  }, [kind, setVisibleLayerNames, roadPrefs]);
 
   useEffect(() => {
     if (!active || !kind || !setVisibleLayerNames) return;
+    /** 도로 시스템은 prefs 로드 전에는 잘못된 총괄(a0020000)을 켜지 않음 */
+    if (kind === "road" && !roadPrefs) return;
 
     const run = () => {
       if (!layersOn) {
-        clearSystemDefaultLayers(kind, setVisibleLayerNames);
+        clearSystemDefaultLayers(kind, setVisibleLayerNames, { roadPrefs });
         return;
       }
       applySystemDefaultLayers(kind, setVisibleLayerNames, {
         roadNetworkSourceMode: sourceMode ?? "legacy",
+        roadPrefs,
       });
+      if (kind === "road" && roadPrefs?.localRoadLedger) {
+        void call("", "POST", {
+          service: "localRoadLedgerService",
+          action: "ensureLocalRoadLedgerWmsLayers",
+          params: {},
+        }).catch(() => null);
+      }
     };
 
     run();
@@ -103,7 +129,7 @@ export function useSystemDefaultLayers(opts: {
       window.clearTimeout(t0);
       window.clearTimeout(t1);
     };
-  }, [active, kind, layersOn, sourceMode, setVisibleLayerNames, systemKey]);
+  }, [active, kind, layersOn, sourceMode, setVisibleLayerNames, systemKey, roadPrefs]);
 
   return active;
 }
