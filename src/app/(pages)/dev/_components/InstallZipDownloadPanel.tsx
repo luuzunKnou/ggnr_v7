@@ -195,9 +195,8 @@ function ProgressBar({
   if (!busy || pct == null) return null;
   return (
     <div className="mt-2 rounded border bg-muted/20 px-3 py-2">
-      <div className="mb-1 flex items-center justify-between gap-2 text-xs">
+      <div className="mb-1 text-xs">
         <span className="flex shrink-0 items-center gap-1">진행 중</span>
-        <span className="shrink-0 text-muted-foreground">{pct}%</span>
       </div>
       <div className="flex items-center gap-2">
         <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
