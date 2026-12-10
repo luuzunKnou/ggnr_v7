@@ -47,6 +47,9 @@ export function WtlAdminEmptyShell(props: Props) {
   if (props.serEng === 'swlEquipment') {
     return <SwlAdminTabShell {...base} tabKey="swlEquipment" title="설비관리" noun="설비" />
   }
+  if (props.serEng === 'swlManhole') {
+    return <SwlAdminTabShell {...base} tabKey="swlManhole" title="하수맨홀" noun="맨홀" />
+  }
   // 배수설비(상수 급수공사 자리)·원인자부담금 = 단계별 목업 화면
   if ((SWL_MOCK_SER_ENGS as string[]).includes(props.serEng)) {
     return <SwlAdminWorkspace {...base} serEng={props.serEng} />

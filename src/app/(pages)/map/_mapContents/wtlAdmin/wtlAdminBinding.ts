@@ -15,6 +15,7 @@ export const WTL_ADMIN_EMPTY_SER_ENGS = [
   'swlFacility',
   'swlEquipment',
   'swlSpatialAnalysis',
+  'swlManhole',
   'swlDrainage',
   'swlCharge',
 ] as const
@@ -80,6 +81,10 @@ const BINDINGS: Record<WtlAdminEmptySerEng, WtlAdminEmptyBinding> = {
   swlCharge: {
     serEng: 'swlCharge',
     title: '원인자부담금',
+  },
+  swlManhole: {
+    serEng: 'swlManhole',
+    title: '하수맨홀',
   },
   swlDrainage: {
     serEng: 'swlDrainage',

@@ -21,7 +21,7 @@ function swlTabLabel(name: string): string {
 }
 
 /** adminTabs.json 의 하수행정 탭 키 */
-export type SwlAdminTabKey = 'swlNetwork' | 'swlFacility' | 'swlEquipment' | 'swlDrainage'
+export type SwlAdminTabKey = 'swlNetwork' | 'swlFacility' | 'swlEquipment' | 'swlManhole' | 'swlDrainage'
 
 type Props = {
   leftOffsetPx: number

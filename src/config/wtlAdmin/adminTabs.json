@@ -39,10 +39,9 @@
     "swl_rsph_ps",
     "swl_vent_ps"
   ],
-  "swlEquipment": [
-    "swl_manh_ps",
-    "swl_spot_ps",
-    "swl_conn_ls"
+  "swlEquipment": [],
+  "swlManhole": [
+    "swl_manh_ps"
   ],
   "swlDrainage": [
     "swl_bssb_ps",

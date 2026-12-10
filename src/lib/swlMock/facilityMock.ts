@@ -45,8 +45,9 @@ const ADMIN_TABS: Record<string, string[]> = {
     'swl_dran_ps', 'swl_pump_ps', 'swl_spew_ps', 'swl_clay_ps',
     'swl_rsph_ps', 'swl_vent_ps',
   ],
-  // 관망 설비 3개 + 처리장 설비 26종(의성 자산등록양식). 변압기는 처리장 '발전및동력설비'로 들어감
-  swlEquipment: ['swl_manh_ps', 'swl_spot_ps', 'swl_conn_ls', ...SWL_EQUIP_TYPES.map((e) => swlEquipTable(e.code))],
+  // 처리장 설비 26종(의성 자산등록양식)만. 변압기는 처리장 '발전및동력설비'로 들어감 (#4152 연결관·물받이 뺌, 맨홀은 하수맨홀 메뉴로)
+  swlEquipment: SWL_EQUIP_TYPES.map((e) => swlEquipTable(e.code)),
+  swlManhole: ['swl_manh_ps'],
   swlDrainage: ['swl_bssb_ps', 'swl_bssb_as'],
 };
 
