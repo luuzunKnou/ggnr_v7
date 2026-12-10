@@ -37,15 +37,12 @@
     "swl_spew_ps",
     "swl_clay_ps",
     "swl_rsph_ps",
-    "swl_vent_ps",
-    "swl_drwl_ps",
-    "cus_cctv_ps"
+    "swl_vent_ps"
   ],
   "swlEquipment": [
     "swl_manh_ps",
     "swl_spot_ps",
-    "swl_conn_ls",
-    "ufl_btrs_ps"
+    "swl_conn_ls"
   ],
   "swlDrainage": [
     "swl_bssb_ps",

@@ -43,7 +43,7 @@ const ADMIN_TABS: Record<string, string[]> = {
   ],
   swlFacility: [
     'swl_dran_ps', 'swl_pump_ps', 'swl_spew_ps', 'swl_clay_ps',
-    'swl_rsph_ps', 'swl_vent_ps', 'swl_drwl_ps', 'cus_cctv_ps',
+    'swl_rsph_ps', 'swl_vent_ps',
   ],
   // 관망 설비 3개 + 처리장 설비 26종(의성 자산등록양식). 변압기는 처리장 '발전및동력설비'로 들어감
   swlEquipment: ['swl_manh_ps', 'swl_spot_ps', 'swl_conn_ls', ...SWL_EQUIP_TYPES.map((e) => swlEquipTable(e.code))],
@@ -54,7 +54,6 @@ const ADMIN_TABS: Record<string, string[]> = {
 const TABLE_META: Record<string, { group: string; kor: string }> = {
   swl_dran_ps: { group: '하수', kor: '하수처리장' },
   swl_pump_ps: { group: '하수', kor: '하수펌프장' },
-  swl_drwl_ps: { group: '하수', kor: '집수정' },
   swl_clay_ps: { group: '하수', kor: '우수토실' },
   swl_spew_ps: { group: '하수', kor: '토구' },
   swl_rsph_ps: { group: '하수', kor: '역사이펀' },
@@ -64,11 +63,9 @@ const TABLE_META: Record<string, { group: string; kor: string }> = {
   swl_aodr_as: { group: '하수', kor: '배수구역' },
   swl_bssb_ps: { group: '배수설비', kor: '배수설비' },
   swl_bssb_as: { group: '배수설비', kor: '배수설비구역' },
-  cus_cctv_ps: { group: '하수', kor: 'CCTV' },
   swl_manh_ps: { group: '하수', kor: '하수맨홀' },
   swl_spot_ps: { group: '하수', kor: '물받이' },
   swl_conn_ls: { group: '하수', kor: '하수연결관' },
-  ufl_btrs_ps: { group: '하수', kor: '변압기' },
   ...Object.fromEntries(
     SWL_EQUIP_TYPES.map((e) => [swlEquipTable(e.code), { group: '처리장 설비', kor: e.kor }])
   ),
@@ -413,7 +410,6 @@ const SPECS: Record<string, TableSpec> = {
         pt: plantPoint(i),
         record: {
           하수처리장명: p.name,
-          처리장종류: p.kind === '소규모' ? '소규모하수처리시설' : '공공하수처리시설',
           '행정읍/면/동': p.emd,
           소재지: site ? String(site) : `경상북도 의성군 ${p.emd}`,
           자산수: all.length,
@@ -433,7 +429,6 @@ const SPECS: Record<string, TableSpec> = {
           '차집관 연장(m)': Math.round(p.cap * 1.1 + rnd() * 3000),
           '설계유입수 수질(BOD mg/L)': intIn(rnd, 150, 220),
           '설계유출수 수질(BOD mg/L)': intIn(rnd, 5, 10),
-          운영방식: p.kind === '공공' ? '민간위탁' : '직영',
           관리기관: MGR,
         },
       };
@@ -468,8 +463,6 @@ const SPECS: Record<string, TableSpec> = {
           설치일자: ymd(rnd, relay ? 1999 : 2005, 2025),
           개통상태: pick(rnd, SOO),
           관리번호: ftr,
-          위치: `${emd} ${ri}`,
-          펌프대수: relay ? intIn(rnd, 2, 4) : drain ? intIn(rnd, 3, 6) : 2,
           '청천시 오수양수능력(㎥/분)': fmtNum(day / 1440 * 2.5, 2),
           '부지면적(㎡)': relay ? intIn(rnd, 80, 600) : drain ? intIn(rnd, 800, 2400) : intIn(rnd, 4, 20),
           관리기관: MGR,
@@ -478,35 +471,8 @@ const SPECS: Record<string, TableSpec> = {
     },
   },
 
-  swl_drwl_ps: {
-    total: 48,
-    make: (i, rnd) => {
-      const emd = pickEmd(rnd);
-      const ri = pick(rnd, RI_NAMES);
-      const round = rnd() < 0.6;
-      const ftr = String(5600 + i + 1);
-      return {
-        ftr,
-        name: `${emdShort(emd)} ${ri} 집수정`,
-        emd,
-        pt: pointNear(emd, rnd),
-        record: {
-          관리번호: ftr,
-          '행정읍/면/동': emd,
-          위치: `${emd} ${ri}`,
-          집수정형태: round ? '원형' : '사각형',
-          '규격(mm)': round ? `Φ${pick(rnd, [900, 1200, 1500])}` : `${pick(rnd, [1000, 1200, 1500])}×${pick(rnd, [1000, 1200])}`,
-          '깊이(m)': fmtNum(1.5 + rnd() * 3, 1),
-          설치일자: ymd(rnd, 2003, 2025),
-          뚜껑재질: pick(rnd, ['주철', '스테인레스', 'FRP']),
-          관리기관: MGR,
-        },
-      };
-    },
-  },
-
   swl_clay_ps: {
-    total: 23,
+    total: 4,
     make: (i, rnd) => {
       const emd = i < 14 ? '의성읍' : pickEmd(rnd);
       const ftr = String(6000 + i + 1);
@@ -530,7 +496,7 @@ const SPECS: Record<string, TableSpec> = {
   },
 
   swl_spew_ps: {
-    total: 67,
+    total: 234,
     make: (i, rnd) => {
       const emd = pickEmd(rnd);
       const round = rnd() < 0.7;
@@ -559,7 +525,7 @@ const SPECS: Record<string, TableSpec> = {
   },
 
   swl_rsph_ps: {
-    total: 14,
+    total: 4,
     make: (i, rnd) => {
       const emd = pickEmd(rnd);
       const ftr = String(5400 + i + 1);
@@ -585,7 +551,7 @@ const SPECS: Record<string, TableSpec> = {
   },
 
   swl_vent_ps: {
-    total: 38,
+    total: 14,
     make: (i, rnd) => {
       const emd = pickEmd(rnd);
       const ftr = String(5500 + i + 1);
@@ -705,14 +671,12 @@ const SPECS: Record<string, TableSpec> = {
     },
   },
 
-  /** 배수설비 — 건물 점 (소유자·주소·준공여부·설치일) */
+  /** 배수설비 — 건물 점 (의성 DB 칸: 관리번호·읍면동·지번주소·도로명주소·소유자) */
   swl_bssb_ps: {
     total: 13840,
     make: (i, rnd) => {
       const emd = pickEmd(rnd);
       const ri = pick(rnd, RI_NAMES);
-      const done = rnd() < 0.86;
-      const ist = ymd(rnd, 1995, 2026);
       const addr = jibunAddr(emd, ri, rnd);
       const ftr = `BS${String(i + 1).padStart(6, '0')}`;
       const own = owner(rnd);
@@ -724,25 +688,16 @@ const SPECS: Record<string, TableSpec> = {
         record: {
           소유자: own,
           지번주소: addr,
-          준공여부: done ? '준공' : '미준공',
-          설치일자: ist,
-          건물용도: pick(rnd, ['단독주택', '단독주택', '단독주택', '공동주택', '근린생활시설', '근린생활시설', '창고시설', '공장', '교육연구시설']),
-          배수방식: rnd() < 0.7 ? '분류식' : '합류식',
           관리번호: ftr,
           도로명주소: roadAddr(emd, rnd),
           '행정읍/면/동': emd,
-          리: ri,
-          준공일자: done ? ist : null,
-          '연결관경(mm)': pick(rnd, [100, 150, 150, 200]),
-          시공업체: pick(rnd, ['의성종합건설', '문소설비', '안계건설', '금성환경', '봉양토건']),
-          관리기관: MGR,
         },
       };
     },
   },
 
   swl_bssb_as: {
-    total: 386,
+    total: 89,
     make: (i, rnd) => {
       const emd = pickEmd(rnd);
       const ri = pick(rnd, RI_NAMES);
@@ -760,43 +715,12 @@ const SPECS: Record<string, TableSpec> = {
         ring: rectPolygon(c, w, h),
         record: {
           공사명: name,
-          '행정읍/면/동': emd,
-          시공업체: pick(rnd, ['의성종합건설', '문소설비', '안계건설', '금성환경', '봉양토건']),
-          '면적(㎡)': Math.round(w * h),
-          준공일자: `${year}-${pad2(intIn(rnd, 1, 12))}-${pad2(intIn(rnd, 1, 28))}`,
           비고: rnd() < 0.2 ? '분류식화 사업' : '',
           관리번호: ftr,
         },
       };
     },
   },
-  /** CCTV — 처리장·펌프장·주요 토구 감시 카메라 */
-  cus_cctv_ps: {
-    total: 46,
-    make: (i, rnd) => {
-      const atPlant = i < PLANTS.length;
-      const emd = atPlant ? PLANTS[i].emd : pickEmd(rnd);
-      const ftr = String(5800 + i + 1);
-      const place = atPlant ? PLANTS[i].name : `${emdShort(emd)} ${pick(rnd, ['중계펌프장', '배수펌프장', '우수토구', '하천 방류구'])}`;
-      return {
-        ftr,
-        name: `${place} CCTV`,
-        emd,
-        pt: atPlant ? plantPoint(i) : pointNear(emd, rnd),
-        record: {
-          관리번호: ftr,
-          설치장소: place,
-          '행정읍/면/동': emd,
-          카메라형식: pick(rnd, ['고정형', 'PTZ(회전형)', '열화상']),
-          통신방식: pick(rnd, ['광케이블', 'LTE', '무선']),
-          설치일자: ymd(rnd, 2012, 2025),
-          상태: rnd() < 0.9 ? '정상' : '점검필요',
-          관리기관: MGR,
-        },
-      };
-    },
-  },
-
   /** 하수맨홀 — 계통(오수·우수·합류·차집)은 연결 관 기준 */
   swl_manh_ps: {
     total: 13353,
@@ -818,7 +742,6 @@ const SPECS: Record<string, TableSpec> = {
           계통: v < 0.55 ? '오수' : v < 0.85 ? '우수' : v < 0.95 ? '합류' : '차집',
           '지반고(m)': top,
           '관저고(m)': fmtNum(top - depth, 2),
-          '깊이(m)': depth,
           뚜껑재질: pick(rnd, ['주철', '주철', '덕타일주철', '콘크리트']),
           설치일자: ymd(rnd, 1990, 2025),
           상태: rnd() < 0.9 ? '양호' : pick(rnd, ['파손', '침하', '뚜껑 소음']),
@@ -844,11 +767,9 @@ const SPECS: Record<string, TableSpec> = {
           관리번호: ftr,
           '행정읍/면/동': emd,
           물받이종류: rain ? '빗물받이' : '오수받이',
-          계통: rain ? '우수' : '오수',
           뚜껑형식: rain ? pick(rnd, ['격자형', '측구형']) : pick(rnd, ['밀폐형', '원형']),
           '규격(mm)': rain ? pick(rnd, ['400×500', '500×600']) : pick(rnd, ['Φ300', 'Φ400']),
           설치일자: ymd(rnd, 1995, 2025),
-          상태: rnd() < 0.88 ? '양호' : pick(rnd, ['막힘', '뚜껑 파손']),
           관리기관: MGR,
         },
       };
@@ -857,7 +778,7 @@ const SPECS: Record<string, TableSpec> = {
 
   /** 하수연결관 — 건물 배수설비와 본관을 잇는 관 */
   swl_conn_ls: {
-    total: 3268,
+    total: 6102,
     make: (i, rnd) => {
       const emd = pickEmd(rnd);
       const ftr = String(400000 + i + 1);
@@ -880,32 +801,6 @@ const SPECS: Record<string, TableSpec> = {
     },
   },
 
-  /** 변압기 — 처리장·펌프장 수전 설비 */
-  ufl_btrs_ps: {
-    total: 52,
-    make: (i, rnd) => {
-      const atPlant = i < PLANTS.length;
-      const emd = atPlant ? PLANTS[i].emd : pickEmd(rnd);
-      const ftr = String(5900 + i + 1);
-      const place = atPlant ? PLANTS[i].name : `${emdShort(emd)} ${pick(rnd, ['중계펌프장', '맨홀펌프장', '배수펌프장'])}`;
-      return {
-        ftr,
-        name: `${place} 변압기`,
-        emd,
-        pt: atPlant ? plantPoint(i) : pointNear(emd, rnd),
-        record: {
-          관리번호: ftr,
-          설치장소: place,
-          '행정읍/면/동': emd,
-          '용량(kVA)': atPlant ? pick(rnd, [300, 500, 750, 1000]) : pick(rnd, [30, 50, 75, 100]),
-          형식: pick(rnd, ['몰드', '유입', '아몰퍼스']),
-          설치일자: ymd(rnd, 2000, 2025),
-          상태: rnd() < 0.92 ? '정상' : '점검필요',
-          관리기관: MGR,
-        },
-      };
-    },
-  },
 };
 
 // 처리장 설비 26종 — 자산등록양식 행 그대로 (getter가 살아 있게 펼치지 않고 넣는다)
@@ -1340,12 +1235,11 @@ const CARD_CONTENTS: Record<string, string[]> = {
 CARD_CONTENTS.swl_manh_ps = [
   '정기점검 — 뚜껑·사다리 상태 양호',
   '준설 — 토사 0.4㎥ 제거',
-  'CCTV 조사 — 상태등급 B, 이음부 미세 균열',
   '뚜껑 소음 민원 — 패킹 교체',
   '침하 보수 — 주변 포장 재시공',
 ];
 CARD_CONTENTS.swl_spot_ps = ['정기점검 — 이상 없음', '막힘 — 고압 세척', '뚜껑 교체', '오접 점검 — 우수 유입 없음'];
-CARD_CONTENTS.swl_conn_ls = ['CCTV 조사 — 연결부 양호', '막힘 — 흡입 준설', '오접 확인 — 우수 연결 시정 요청'];
+CARD_CONTENTS.swl_conn_ls = ['막힘 — 흡입 준설', '오접 확인 — 우수 연결 시정 요청'];
 const CARD_DEFAULT = ['정기점검 — 이상 없음', '내부 퇴적물 준설', '뚜껑 파손 보수', '현장 사진 갱신'];
 const CARD_AGENCIES = ['(주)의성환경', '문소설비', '경북환경기술', '안계건설', '의성군 환경사업소'];
 
