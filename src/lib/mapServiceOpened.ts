@@ -20,7 +20,10 @@ export const SER_ENG_TO_OPENED: Record<string, string> = {
   // occupationLedger* · *NglFeeList 는 ser_eng 그대로 opened 토큰으로 사용 (접두사로 패널 분기)
   // roadFMS 는 ser_eng 그대로 opened (안전점검 공통 화면)
   roadWorkHandbook: 'roadDoc',
-  securityLight: 'securityLight',
+  roadLighting: 'roadLighting',
+  securityLight: 'roadLighting',
+  streetLight: 'roadLighting',
+  panelBox: 'roadLighting',
 };
 
 export function getOpenedKeyForSerEng(serEng: string): string {
@@ -31,6 +34,9 @@ export function getOpenedKeyForSerEng(serEng: string): string {
 export function normalizeOpenedToken(token: string): string {
   if (token === 'dataQuery') return 'standardList';
   if (token === 'roadWorkHandbook') return 'roadDoc';
+  if (token === 'securityLight' || token === 'streetLight' || token === 'panelBox') {
+    return 'roadLighting';
+  }
   return token;
 }
 

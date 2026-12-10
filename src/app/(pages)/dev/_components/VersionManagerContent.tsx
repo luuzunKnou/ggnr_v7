@@ -911,9 +911,10 @@ export function VersionManagerContent() {
 
   return (
     <div className="flex h-full min-h-0 flex-col p-2">
-      <div className="grid min-h-0 flex-1 grid-cols-[2fr_3fr] grid-rows-2 gap-2 overflow-hidden rounded border p-3">
-        {/* 조건 | 실시간 로그 */}
-        <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded border">
+      {/* 좌: 조건3·단계2 / 우: 로그3·적용결과2 */}
+      <div className="grid min-h-0 flex-1 grid-cols-[2fr_3fr] gap-2 overflow-hidden rounded border p-3">
+        <div className="flex min-h-0 min-w-0 flex-col gap-2">
+        <section className="flex min-h-0 min-w-0 flex-[3] basis-0 flex-col overflow-hidden rounded border">
           <div className="shrink-0 border-b px-3 py-1.5 text-xs font-medium text-muted-foreground">
             조건
           </div>
@@ -1077,12 +1078,7 @@ export function VersionManagerContent() {
           </div>
         </section>
 
-        <section className="flex min-h-0 min-w-0 flex-col overflow-hidden">
-          <LiveLogsPanel logs={progress.logs} />
-        </section>
-
-        {/* 단계 | 적용결과 */}
-        <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded border">
+        <section className="flex min-h-0 min-w-0 flex-[2] basis-0 flex-col overflow-hidden rounded border">
           <div className="shrink-0 border-b px-3 py-1.5 text-xs font-medium text-muted-foreground">
             단계
           </div>
@@ -1091,8 +1087,14 @@ export function VersionManagerContent() {
             className="min-h-0 flex-1 overflow-y-auto px-3 py-2 text-xs"
           />
         </section>
+        </div>
 
-        <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded border bg-muted/10">
+        <div className="flex min-h-0 min-w-0 flex-col gap-2">
+        <section className="flex min-h-0 min-w-0 flex-[3] basis-0 flex-col overflow-hidden">
+          <LiveLogsPanel logs={progress.logs} />
+        </section>
+
+        <section className="flex min-h-0 min-w-0 flex-[2] basis-0 flex-col overflow-hidden rounded border bg-muted/10">
           <div className="shrink-0 border-b px-3 py-1.5 text-xs font-medium text-muted-foreground">
             적용 결과
           </div>
@@ -1116,6 +1118,7 @@ export function VersionManagerContent() {
             )}
           </div>
         </section>
+        </div>
       </div>
       <SchemaSyncPreviewModal
         open={schemaModalOpen}

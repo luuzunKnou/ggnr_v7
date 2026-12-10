@@ -1299,8 +1299,9 @@ export function LayerManagerListTab() {
             <DialogTitle>팀장 승인 부서 선택</DialogTitle>
           </DialogHeader>
           <p className="text-xs text-muted-foreground">
-            선택한 부서의 팀장만 해당 레이어 다운로드를 승인할 수 있습니다. (여러 부서 선택 가능)
-            관리자·개발자·슈퍼관리자는 부서 지정과 관계없이 승인할 수 있어 목록에 나오지 않습니다.
+            <span className="text-foreground">선택한 부서</span>의{" "}
+            <span className="text-foreground">팀장</span>만 해당 레이어
+            다운로드를 승인할 수 있습니다. (여러 부서 선택 가능)
           </p>
           <div className="max-h-64 overflow-y-auto rounded border px-2 py-1">
             {ugNameOptions.length === 0 ? (

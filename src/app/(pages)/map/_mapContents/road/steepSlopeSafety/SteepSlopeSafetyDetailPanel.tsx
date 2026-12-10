@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronRight,
@@ -19,13 +19,20 @@ import {
   type ServiceFilePreviewItem,
 } from "../../../_mapComponents/standard/ServiceFileImagePreview";
 import {
+  requestServiceFileDataDelete,
+  serviceFileDataDownloadUrl,
+  useServiceFileChunkedUpload,
+  useServiceFileData,
+} from "../../../_mapComponents/standard/useServiceFileData";
+import {
   STEEP_SLOPE_ATTACHMENT_MAX,
-  STEEP_SLOPE_CHECK_GROUPS,
   STEEP_SLOPE_CHECK_VALUE_LABEL,
+  steepSlopeCheckLayout,
   type SteepSlopeCheckValue,
 } from "./steepSlopeSafetyConfig";
 import {
   createEmptySteepSlopeSafetyCard,
+  defaultPhotoSlots,
   formatSteepSlopeSpec,
   isNewSteepSlopeSafetyId,
   steepSlopeAttachmentCaption,
@@ -43,6 +50,13 @@ import {
   downloadSteepSlopeSafetyCardPdf,
   printSteepSlopeSafetyCard,
 } from "./steepSlopeSafetyPrint";
+import {
+  STEEP_SLOPE_FILE_LAYER,
+  STEEP_SLOPE_FILE_SER,
+  splitSteepSlopeSafetyFiles,
+  steepSlopeSlotSaveName,
+  type SteepSlopePhotoSlotKey,
+} from "./steepSlopeSafetyFiles";
 
 const actionBtn =
   "inline-flex h-7 items-center gap-1 rounded border border-border bg-background px-2 text-[11px] font-medium text-foreground hover:bg-muted disabled:opacity-50";
@@ -82,6 +96,16 @@ export function SteepSlopeSafetyDetailPanel({
   );
   const photoSlotInputRef = useRef<HTMLInputElement>(null);
   const attachInputRef = useRef<HTMLInputElement>(null);
+  const [fileNonce, setFileNonce] = useState(0);
+  const { upload } = useServiceFileChunkedUpload();
+  const { files: storedFiles } = useServiceFileData({
+    serEng: STEEP_SLOPE_FILE_SER,
+    enabled: !isCreate,
+    layerSegment: STEEP_SLOPE_FILE_LAYER,
+    keyValue: isCreate ? null : cardId,
+    refreshNonce: fileNonce,
+    includeMeta: false,
+  });
 
   useEffect(() => {
     const next = getSteepSlopeSafetyCard(cardId) ?? createEmptySteepSlopeSafetyCard();
@@ -90,6 +114,46 @@ export function SteepSlopeSafetyDetailPanel({
   }, [cardId]);
 
   const display = isEditing ? draft : (stored ?? draft);
+
+  const fileSplit = useMemo(
+    () => splitSteepSlopeSafetyFiles(storedFiles.map((f) => f.name)),
+    [storedFiles]
+  );
+
+  const filePhotos = useMemo(() => {
+    return defaultPhotoSlots().map((slot) => {
+      const fileName = fileSplit.slotFile[slot.key as SteepSlopePhotoSlotKey] ?? "";
+      return {
+        ...slot,
+        url: fileName
+          ? serviceFileDataDownloadUrl(
+              STEEP_SLOPE_FILE_SER,
+              STEEP_SLOPE_FILE_LAYER,
+              cardId,
+              fileName
+            )
+          : "",
+      };
+    });
+  }, [fileSplit, cardId]);
+
+  const fileAttachments = useMemo((): SteepSlopeAttachment[] => {
+    return fileSplit.attachments.map((fileName) => ({
+      id: fileName,
+      fileName,
+      label: steepSlopeAttachmentLabelFromFileName(fileName),
+      url: serviceFileDataDownloadUrl(
+        STEEP_SLOPE_FILE_SER,
+        STEEP_SLOPE_FILE_LAYER,
+        cardId,
+        fileName
+      ),
+    }));
+  }, [fileSplit, cardId]);
+
+  const shownPhotos = isCreate ? display.photos : filePhotos;
+  const shownAttachments = isCreate ? (display.attachments ?? []) : fileAttachments;
+  const printCard = { ...display, photos: shownPhotos, attachments: shownAttachments };
 
   const setField = <K extends keyof SteepSlopeSafetyCard>(
     key: K,
@@ -142,85 +206,174 @@ export function SteepSlopeSafetyDetailPanel({
   };
 
   const attachItems = useMemo((): ServiceFilePreviewItem[] => {
-    return (display.attachments ?? []).map((a) => ({
+    return shownAttachments.map((a) => ({
       url: a.url,
       fileName: a.fileName,
       kind: "image" as const,
     }));
-  }, [display.attachments]);
+  }, [shownAttachments]);
+
+  const openPhotoPreview = (slotIndex: number) => {
+    const withUrl = shownPhotos
+      .map((photo, index) => ({ photo, index }))
+      .filter(({ photo }) => Boolean(photo.url));
+    const index = withUrl.findIndex((row) => row.index === slotIndex);
+    if (index < 0) return;
+    setAttachPreview({
+      items: withUrl.map(({ photo }) => ({
+        url: photo.url,
+        fileName: photo.label || "사진",
+        kind: "image" as const,
+      })),
+      index,
+    });
+  };
+
+  const reloadFiles = () => setFileNonce((n) => n + 1);
+
+  const uploadNamedFile = async (file: File) => {
+    const res = await upload({
+      file,
+      serEng: STEEP_SLOPE_FILE_SER,
+      layerSegment: STEEP_SLOPE_FILE_LAYER,
+      keyValue: cardId,
+    });
+    if (res && "error" in res && res.error) {
+      window.alert(res.error);
+      return false;
+    }
+    return true;
+  };
+
+  const deleteStoredFile = async (fileName: string) => {
+    const res = await requestServiceFileDataDelete({
+      serEng: STEEP_SLOPE_FILE_SER,
+      layerSegment: STEEP_SLOPE_FILE_LAYER,
+      keyValue: cardId,
+      fileName,
+    });
+    if (!res.ok) {
+      window.alert(res.error);
+      return false;
+    }
+    return true;
+  };
 
   const pickPhotoSlot = (index: number) => {
     setPhotoSlotPickIndex(index);
     photoSlotInputRef.current?.click();
   };
 
-  const handlePhotoSlotFiles = (files: FileList | null) => {
+  const handlePhotoSlotFiles = (list: FileList | null) => {
     const index = photoSlotPickIndex;
     setPhotoSlotPickIndex(null);
-    const file = files?.[0];
+    const file = list?.[0];
     if (index == null || !file || !file.type.startsWith("image/")) return;
-    const url = URL.createObjectURL(file);
-    setDraft((prev) => {
-      const photos = prev.photos.slice();
-      const cur = photos[index];
-      if (!cur) return prev;
-      photos[index] = { ...cur, url };
-      return { ...prev, photos };
-    });
+    const slot = defaultPhotoSlots()[index];
+    if (!slot) return;
+    if (isCreate) {
+      const url = URL.createObjectURL(file);
+      setDraft((prev) => {
+        const photos = prev.photos.slice();
+        const cur = photos[index];
+        if (!cur) return prev;
+        photos[index] = { ...cur, url };
+        return { ...prev, photos };
+      });
+      return;
+    }
+    const saveName = steepSlopeSlotSaveName(slot.label, file.name);
+    const named = new File([file], saveName, { type: file.type });
+    const prevName = fileSplit.slotFile[slot.key as SteepSlopePhotoSlotKey] ?? "";
+    setBusy(true);
+    void (async () => {
+      const ok = await uploadNamedFile(named);
+      if (ok && prevName && prevName !== saveName) {
+        await deleteStoredFile(prevName);
+      }
+      reloadFiles();
+      setBusy(false);
+    })();
   };
 
   const clearPhotoSlot = (index: number) => {
-    setDraft((prev) => {
-      const photos = prev.photos.slice();
-      const cur = photos[index];
-      if (!cur) return prev;
-      photos[index] = { ...cur, url: "" };
-      return { ...prev, photos };
+    if (isCreate) {
+      setDraft((prev) => {
+        const photos = prev.photos.slice();
+        const cur = photos[index];
+        if (!cur) return prev;
+        photos[index] = { ...cur, url: "" };
+        return { ...prev, photos };
+      });
+      return;
+    }
+    const slot = defaultPhotoSlots()[index];
+    const fileName = slot
+      ? fileSplit.slotFile[slot.key as SteepSlopePhotoSlotKey] ?? ""
+      : "";
+    if (!fileName) return;
+    setBusy(true);
+    void deleteStoredFile(fileName).then((ok) => {
+      if (ok) reloadFiles();
+      setBusy(false);
     });
   };
 
-  const handlePickAttachments = (files: FileList | null) => {
-    if (!files?.length) return;
-    setDraft((prev) => {
-      const cur = prev.attachments ?? [];
-      const room = Math.max(0, STEEP_SLOPE_ATTACHMENT_MAX - cur.length);
-      if (room <= 0) return prev;
-      const next: SteepSlopeAttachment[] = [];
-      for (const file of Array.from(files)) {
-        if (next.length >= room) break;
-        if (!file.type.startsWith("image/")) continue;
-        const fileName = file.name || "첨부.jpg";
-        next.push({
-          id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          fileName,
-          label: steepSlopeAttachmentLabelFromFileName(fileName),
-          url: URL.createObjectURL(file),
-        });
+  const handlePickAttachments = (list: FileList | null) => {
+    if (!list?.length) return;
+    if (isCreate) {
+      setDraft((prev) => {
+        const cur = prev.attachments ?? [];
+        const room = Math.max(0, STEEP_SLOPE_ATTACHMENT_MAX - cur.length);
+        if (room <= 0) return prev;
+        const next: SteepSlopeAttachment[] = [];
+        for (const file of Array.from(list)) {
+          if (next.length >= room) break;
+          if (!file.type.startsWith("image/")) continue;
+          const fileName = file.name || "첨부.jpg";
+          next.push({
+            id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            fileName,
+            label: steepSlopeAttachmentLabelFromFileName(fileName),
+            url: URL.createObjectURL(file),
+          });
+        }
+        if (!next.length) return prev;
+        return { ...prev, attachments: [...cur, ...next] };
+      });
+      return;
+    }
+    const picked = Array.from(list).filter((file) => file.type.startsWith("image/"));
+    if (!picked.length) return;
+    setBusy(true);
+    void (async () => {
+      for (const file of picked) {
+        const ok = await uploadNamedFile(file);
+        if (!ok) break;
       }
-      if (!next.length) return prev;
-      return { ...prev, attachments: [...cur, ...next] };
-    });
+      reloadFiles();
+      setBusy(false);
+    })();
   };
 
   const removeAttachment = (id: string) => {
-    setDraft((prev) => ({
-      ...prev,
-      attachments: (prev.attachments ?? []).filter((a) => a.id !== id),
-    }));
+    if (isCreate) {
+      setDraft((prev) => ({
+        ...prev,
+        attachments: (prev.attachments ?? []).filter((a) => a.id !== id),
+      }));
+      return;
+    }
+    setBusy(true);
+    void deleteStoredFile(id).then((ok) => {
+      if (ok) reloadFiles();
+      setBusy(false);
+    });
   };
 
-  const setAttachmentLabel = (id: string, label: string) => {
-    setDraft((prev) => ({
-      ...prev,
-      attachments: (prev.attachments ?? []).map((a) =>
-        a.id === id ? { ...a, label } : a
-      ),
-    }));
-  };
-
-  const attachmentCount = (display.attachments ?? []).length;
+  const attachmentCount = shownAttachments.length;
   const canAddAttachment =
-    isEditing && attachmentCount < STEEP_SLOPE_ATTACHMENT_MAX;
+    isEditing && (isCreate ? attachmentCount < STEEP_SLOPE_ATTACHMENT_MAX : true);
 
   return (
     <div className="standard-panel-root relative bg-muted">
@@ -237,7 +390,7 @@ export function SteepSlopeSafetyDetailPanel({
                 disabled={busy}
                 onClick={() => {
                   setBusy(true);
-                  void printSteepSlopeSafetyCard(display).finally(() =>
+                  void printSteepSlopeSafetyCard(printCard).finally(() =>
                     setBusy(false)
                   );
                 }}
@@ -252,7 +405,7 @@ export function SteepSlopeSafetyDetailPanel({
                 title="인쇄 창에서 PDF로 저장"
                 onClick={() => {
                   setBusy(true);
-                  void downloadSteepSlopeSafetyCardPdf(display).finally(() =>
+                  void downloadSteepSlopeSafetyCardPdf(printCard).finally(() =>
                     setBusy(false)
                   );
                 }}
@@ -295,6 +448,12 @@ export function SteepSlopeSafetyDetailPanel({
       <div className="min-h-0 flex-1 overflow-auto p-2">
         <div className="rounded border border-border bg-background p-2 shadow-sm">
           <h2 className="mb-2 text-center text-sm font-bold tracking-tight">
+            {display.serialNo ? (
+              <span className="mr-1.5 inline-block rounded bg-[#02405B] px-1.5 py-0.5 text-[11px] font-bold text-white">
+                {display.serialNo}
+              </span>
+            ) : null}
+            {display.siteName ? `${display.siteName} ` : ""}
             급경사지 안전점검표
           </h2>
 
@@ -328,7 +487,7 @@ export function SteepSlopeSafetyDetailPanel({
                 </Td>
               </tr>
               <tr>
-                <Th>분류</Th>
+                <Th>분 류</Th>
                 <Td>
                   {isEditing ? (
                     <input
@@ -340,7 +499,7 @@ export function SteepSlopeSafetyDetailPanel({
                     display.category || "—"
                   )}
                 </Td>
-                <Th>제원</Th>
+                <Th>제 원</Th>
                 <Td>
                   {isEditing ? (
                     <div className="flex flex-wrap gap-1">
@@ -446,14 +605,32 @@ export function SteepSlopeSafetyDetailPanel({
             </tbody>
           </table>
 
-          <div className="mb-1 text-[11px] font-semibold">세부점검사항</div>
           <div className="overflow-x-auto">
             <table className="mb-2 w-full min-w-[28rem] border-collapse text-[10px]">
               <thead>
                 <tr className="bg-muted/80">
-                  <th className="border border-border px-1 py-1 text-left font-medium" colSpan={2}>
-                    점검사항
+                  <th
+                    className="border border-border px-1 py-1 text-center font-semibold"
+                    colSpan={2}
+                    rowSpan={2}
+                  >
+                    세부 점검사항
                   </th>
+                  <th
+                    className="border border-border px-0.5 py-1 text-center font-semibold"
+                    colSpan={3}
+                  >
+                    점검 결과
+                    <span className="block font-medium">(해당란에 ✔체크)</span>
+                  </th>
+                  <th
+                    className="border border-border px-1 py-1 text-center font-semibold"
+                    rowSpan={2}
+                  >
+                    세부내용 (위치, 상태 등) 및 조치계획
+                  </th>
+                </tr>
+                <tr className="bg-muted/80">
                   {(["yes", "no", "na"] as const).map((k) => (
                     <th
                       key={k}
@@ -462,38 +639,55 @@ export function SteepSlopeSafetyDetailPanel({
                       {STEEP_SLOPE_CHECK_VALUE_LABEL[k]}
                     </th>
                   ))}
-                  <th className="border border-border px-1 py-1 text-left font-medium">
-                    세부내용 및 조치계획
-                  </th>
                 </tr>
               </thead>
               <tbody>
-                {STEEP_SLOPE_CHECK_GROUPS.map((g) => (
-                  <GroupRows
-                    key={g.key}
-                    title={g.title}
-                    items={g.items}
-                    card={display}
-                    editing={isEditing}
-                    onCheck={setCheck}
-                  />
+                {steepSlopeCheckLayout(display.checkType).bands.map((band) => (
+                  <Fragment key={band.key}>
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="border border-border bg-[#FAF3DB] px-1.5 py-1 text-center font-bold tracking-wide text-foreground"
+                      >
+                        {band.title}
+                      </td>
+                    </tr>
+                    {band.groupKeys.map((gk) => {
+                      const g = steepSlopeCheckLayout(display.checkType).groups.find((x) => x.key === gk);
+                      if (!g) return null;
+                      return (
+                        <GroupRows
+                          key={g.key}
+                          title={g.title}
+                          showTitle={band.showGroupTitle}
+                          items={g.items}
+                          card={display}
+                          editing={isEditing}
+                          onCheck={setCheck}
+                        />
+                      );
+                    })}
+                  </Fragment>
                 ))}
+                <tr>
+                  <td colSpan={6} className="border border-border px-1.5 py-1.5 align-top">
+                    <div className="mb-1 font-bold">【 기타 의견 】</div>
+                    {isEditing ? (
+                      <textarea
+                        className="min-h-[4rem] w-full rounded border border-border bg-background p-1.5 text-xs outline-none focus:ring-1 focus:ring-ring"
+                        value={draft.otherOpinion}
+                        onChange={(e) => setField("otherOpinion", e.target.value)}
+                      />
+                    ) : (
+                      <div className="min-h-[2rem] whitespace-pre-wrap text-xs text-foreground">
+                        {display.otherOpinion || "—"}
+                      </div>
+                    )}
+                  </td>
+                </tr>
               </tbody>
             </table>
           </div>
-
-          <div className="mb-1 text-[11px] font-semibold">【 기타 의견 】</div>
-          {isEditing ? (
-            <textarea
-              className="mb-2 min-h-[4rem] w-full rounded border border-border bg-background p-1.5 text-xs outline-none focus:ring-1 focus:ring-ring"
-              value={draft.otherOpinion}
-              onChange={(e) => setField("otherOpinion", e.target.value)}
-            />
-          ) : (
-            <div className="mb-2 min-h-[2.5rem] rounded border border-dashed border-border px-2 py-1.5 text-xs text-foreground">
-              {display.otherOpinion || "—"}
-            </div>
-          )}
 
           <label className="mb-3 flex items-start gap-1.5 text-[10px] text-muted-foreground">
             <input
@@ -510,26 +704,28 @@ export function SteepSlopeSafetyDetailPanel({
           </label>
 
           <div className="mb-1 text-[11px] font-semibold">□ 점검 결과 (사진)</div>
-          {/* 원본: 시설물 전경 위·아래, 시점·종점 좌·우 */}
+          {/* 위 위치도, 아래 시설물 전경, 시점·종점 좌·우 */}
           <div className="flex flex-col gap-1.5">
             {[0, 1].map((i) => {
-              const p = display.photos[i];
+              const p = shownPhotos[i];
               if (!p) return null;
               return (
                 <PhotoSlotCard
                   key={p.key}
-                  label={p.label}
+                  label={i === 0 ? "위치도" : p.label || "시설물 전경"}
                   url={p.url}
                   tall
                   isEditing={isEditing}
+                  disabled={busy}
                   onPick={() => pickPhotoSlot(i)}
                   onClear={() => clearPhotoSlot(i)}
+                  onPreview={() => openPhotoPreview(i)}
                 />
               );
             })}
             <div className="grid grid-cols-2 gap-1.5">
               {[2, 3].map((i) => {
-                const p = display.photos[i];
+                const p = shownPhotos[i];
                 if (!p) return null;
                 return (
                   <PhotoSlotCard
@@ -537,8 +733,10 @@ export function SteepSlopeSafetyDetailPanel({
                     label={p.label}
                     url={p.url}
                     isEditing={isEditing}
+                    disabled={busy}
                     onPick={() => pickPhotoSlot(i)}
                     onClear={() => clearPhotoSlot(i)}
+                    onPreview={() => openPhotoPreview(i)}
                   />
                 );
               })}
@@ -561,7 +759,9 @@ export function SteepSlopeSafetyDetailPanel({
                 <span className="standard-detail-section-toggle-label inline-flex items-center gap-1">
                   <Paperclip className="h-3.5 w-3.5" />
                   첨부파일
-                  {` (${attachmentCount.toLocaleString()}/${STEEP_SLOPE_ATTACHMENT_MAX})`}
+                  {isCreate
+                    ? ` (${attachmentCount.toLocaleString()}/${STEEP_SLOPE_ATTACHMENT_MAX})`
+                    : ` (${attachmentCount.toLocaleString()})`}
                 </span>
               </button>
               {attachOpen && canAddAttachment ? (
@@ -569,6 +769,7 @@ export function SteepSlopeSafetyDetailPanel({
                   <button
                     type="button"
                     className={actionBtn}
+                    disabled={busy}
                     onClick={() => attachInputRef.current?.click()}
                     title="등록"
                   >
@@ -582,12 +783,12 @@ export function SteepSlopeSafetyDetailPanel({
               attachItems.length === 0 ? (
                 <p className="standard-detail-empty-dashed-compact py-2 text-[10px] leading-snug">
                   {isEditing
-                    ? "등록을 눌러 세부·기타 사진을 넣으세요. (최대 6장, 인쇄에 포함)"
+                    ? "등록을 눌러 사진을 넣으세요. 올린 파일명 그대로 저장됩니다."
                     : "등록된 첨부파일이 없습니다."}
                 </p>
               ) : (
                 <div className="grid grid-cols-2 gap-1">
-                  {(display.attachments ?? []).map((item, index) => (
+                  {shownAttachments.map((item, index) => (
                     <div
                       key={item.id}
                       className="overflow-hidden rounded border border-border bg-background"
@@ -626,21 +827,8 @@ export function SteepSlopeSafetyDetailPanel({
                           </div>
                         ) : null}
                       </div>
-                      <div className="border-t border-border px-1 py-0.5">
-                        {isEditing ? (
-                          <input
-                            className={cn(fieldClass, "h-6 text-center text-[10px]")}
-                            value={item.label ?? ""}
-                            placeholder="인쇄 캡션"
-                            onChange={(e) =>
-                              setAttachmentLabel(item.id, e.target.value)
-                            }
-                          />
-                        ) : (
-                          <div className="truncate text-center text-[10px] text-muted-foreground">
-                            {steepSlopeAttachmentCaption(item)}
-                          </div>
-                        )}
+                      <div className="truncate border-t border-border px-1 py-0.5 text-center text-[10px]">
+                        {item.fileName || steepSlopeAttachmentCaption(item)}
                       </div>
                     </div>
                   ))}
@@ -671,9 +859,6 @@ export function SteepSlopeSafetyDetailPanel({
             }}
           />
 
-          <p className="mt-2 text-[10px] text-muted-foreground">
-            프로토타입 — 세션 중 저장만 유지됩니다.
-          </p>
         </div>
       </div>
       {attachPreview ? (
@@ -692,15 +877,19 @@ function PhotoSlotCard({
   url,
   tall,
   isEditing,
+  disabled,
   onPick,
   onClear,
+  onPreview,
 }: {
   label: string;
   url: string;
   tall?: boolean;
   isEditing: boolean;
+  disabled?: boolean;
   onPick: () => void;
   onClear: () => void;
+  onPreview: () => void;
 }) {
   return (
     <div className="overflow-hidden rounded border border-border bg-muted/30">
@@ -711,8 +900,16 @@ function PhotoSlotCard({
         )}
       >
         {url ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={url} alt="" className="h-full w-full object-contain" />
+          <button
+            type="button"
+            title={`${label} 미리보기`}
+            aria-label={`${label} 미리보기`}
+            onClick={onPreview}
+            className="block h-full w-full"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={url} alt="" className="h-full w-full object-contain" />
+          </button>
         ) : (
           "사진 없음"
         )}
@@ -721,6 +918,7 @@ function PhotoSlotCard({
             <button
               type="button"
               className={cn(actionBtn, "h-6 px-1.5")}
+              disabled={disabled}
               onClick={onPick}
             >
               {url ? "바꾸기" : "등록"}
@@ -729,6 +927,7 @@ function PhotoSlotCard({
               <button
                 type="button"
                 className={cn(actionBtn, "h-6 px-1.5")}
+                disabled={disabled}
                 onClick={onClear}
               >
                 삭제
@@ -771,13 +970,15 @@ function Td({
 
 function GroupRows({
   title,
+  showTitle,
   items,
   card,
   editing,
   onCheck,
 }: {
   title: string;
-  items: readonly { key: string; label: string }[];
+  showTitle: boolean;
+  items: readonly { key: string; no: number; label: string }[];
   card: SteepSlopeSafetyCard;
   editing: boolean;
   onCheck: (
@@ -787,20 +988,22 @@ function GroupRows({
 }) {
   return (
     <>
-      <tr>
-        <td
-          colSpan={6}
-          className="border border-border bg-muted/40 px-1.5 py-1 font-semibold text-foreground"
-        >
-          ○ {title}
-        </td>
-      </tr>
-      {items.map((it, idx) => {
+      {showTitle ? (
+        <tr>
+          <td
+            colSpan={6}
+            className="border border-border bg-background px-1.5 py-1 font-semibold text-foreground"
+          >
+            ○ {title}
+          </td>
+        </tr>
+      ) : null}
+      {items.map((it) => {
         const row = card.checks[it.key] ?? { value: "" as const, note: "" };
         return (
           <tr key={it.key}>
             <td className="w-6 border border-border px-0.5 py-1 text-center text-muted-foreground">
-              {idx + 1}
+              {it.no}
             </td>
             <td className="border border-border px-1 py-1 text-left leading-snug">
               {it.label}

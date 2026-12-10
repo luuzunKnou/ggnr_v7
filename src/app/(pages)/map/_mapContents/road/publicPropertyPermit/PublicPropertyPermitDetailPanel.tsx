@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Pencil, Save, Trash2, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   createEmptyPublicPropertyPermit,
@@ -10,19 +10,18 @@ import {
   type PublicPropertyOwnership,
   type PublicPropertyParcel,
   type PublicPropertyPermit,
+  type PublicPropertySolo,
   type PublicPropertyDurationKind,
 } from './publicPropertyPermitMock';
+import { PublicPropertyMarkedText } from './PublicPropertyMarkedText';
+import { stripHashMarks } from './publicPropertyPermitMarks';
 import {
   getPublicPropertyPermit,
-  removePublicPropertyPermit,
-  upsertPublicPropertyPermit,
   usePublicPropertyPermits,
 } from './publicPropertyPermitStore';
 
 const fieldClass =
   'w-full rounded border border-border bg-background px-1.5 py-1 text-[11px] outline-none focus:ring-1 focus:ring-ring';
-const actionBtn =
-  'inline-flex items-center gap-1 rounded border border-border bg-background px-2 py-1 text-[11px] font-medium text-foreground hover:bg-muted disabled:opacity-50';
 
 function Th({ children }: { children: ReactNode }) {
   return (
@@ -43,16 +42,60 @@ function Td({ children, colSpan }: { children: ReactNode; colSpan?: number }) {
 function Section({
   title,
   children,
+  className,
 }: {
   title: string;
   children: ReactNode;
+  className?: string;
 }) {
   return (
-    <section className="mb-2 rounded border border-border bg-background p-2 shadow-sm">
+    <section className={cn('mb-2 rounded border border-border bg-background p-2 shadow-sm', className)}>
       <h3 className="mb-1.5 text-[11px] font-semibold text-foreground">{title}</h3>
       {children}
     </section>
   );
+}
+
+function permitWithSolo(base: PublicPropertyPermit, solo: PublicPropertySolo | undefined): PublicPropertyPermit {
+  if (!solo) return base;
+  return {
+    ...base,
+    purpose: solo.purpose ?? '',
+    useArea: solo.useArea ?? '',
+    rate: solo.rate ?? '',
+    firstPermitYmd: solo.firstPermitYmd ?? '',
+    periodStart: solo.periodStart ?? '',
+    periodEnd: solo.periodEnd ?? '',
+    renewStart: solo.renewStart ?? '',
+    renewEnd: solo.renewEnd ?? '',
+    userName: solo.userName ?? '',
+    userPhone: solo.userPhone ?? '',
+    userAddr: solo.userAddr ?? '',
+    remark: solo.remark ?? '',
+    parcel: {
+      ...base.parcel,
+      emd: solo.addr,
+      cadastralArea: solo.landArea,
+    },
+    fee: {
+      chargeStart: solo.chargeStart ?? '',
+      chargeEnd: solo.chargeEnd ?? '',
+      days: solo.days ?? '',
+      adjLand: solo.adjLand ?? '',
+      adjJibun: solo.adjJibun ?? '',
+      officialPrice: solo.officialPrice ?? '',
+      prevYearFee: solo.prevYearFee ?? '',
+      assessedAmount: solo.assessedAmount ?? '',
+      changeRate: solo.changeRate ?? '',
+      adjustFactor: solo.adjustFactor ?? '',
+      totalCharge: solo.totalCharge ?? '',
+      useFee: solo.useFee ?? '',
+      vat: solo.vat ?? '',
+      nationalShare: solo.nationalShare ?? '',
+      cityShare: solo.cityShare ?? '',
+      noticeIssued: solo.noticeIssued ?? '',
+    },
+  };
 }
 
 type Props = {
@@ -63,10 +106,9 @@ type Props = {
 
 export function PublicPropertyPermitDetailPanel({
   permitId,
-  onSelectId,
   onClose,
 }: Props) {
-  const all = usePublicPropertyPermits();
+  const { rows: all, loading } = usePublicPropertyPermits();
   const stored = useMemo(
     () => getPublicPropertyPermit(permitId),
     [permitId, all]
@@ -76,14 +118,36 @@ export function PublicPropertyPermitDetailPanel({
   const [draft, setDraft] = useState<PublicPropertyPermit>(
     () => stored ?? createEmptyPublicPropertyPermit()
   );
+  const [selectedSoloId, setSelectedSoloId] = useState('');
 
   useEffect(() => {
     const next = getPublicPropertyPermit(permitId) ?? createEmptyPublicPropertyPermit();
     setDraft(structuredClone(next));
     setIsEditing(isNewPublicPropertyPermitId(permitId));
+    setSelectedSoloId('');
   }, [permitId]);
 
   const display = isEditing ? draft : (stored ?? draft);
+  const solos = display.solos ?? [];
+  const multi = solos.length > 1 && !isEditing;
+  const selectedSolo = solos.find((s) => s.soloId === selectedSoloId) ?? solos[0];
+  const shown = permitWithSolo(display, selectedSolo);
+  const showSplitParcel =
+    isEditing ||
+    Boolean(display.parcel.ri || display.parcel.bun || display.parcel.ji);
+  const parcelRows =
+    (display.solos?.length ?? 0) > 0
+      ? display.solos!
+      : [
+          {
+            soloId: display.id,
+            addr: display.parcel.emd,
+            purpose: '',
+            landArea: display.parcel.cadastralArea,
+            useArea: '',
+            struck: display.struck,
+          },
+        ];
 
   const setField = <K extends keyof PublicPropertyPermit>(
     key: K,
@@ -103,36 +167,6 @@ export function PublicPropertyPermitDetailPanel({
     setDraft((prev) => ({ ...prev, fee: { ...prev.fee, [key]: value } }));
   };
 
-  const beginEdit = () => {
-    setDraft(structuredClone(stored ?? createEmptyPublicPropertyPermit()));
-    setIsEditing(true);
-  };
-
-  const cancelEdit = () => {
-    if (isCreate) {
-      onSelectId(null);
-      return;
-    }
-    setDraft(structuredClone(stored!));
-    setIsEditing(false);
-  };
-
-  const save = () => {
-    const saved = upsertPublicPropertyPermit(draft);
-    setIsEditing(false);
-    onSelectId(saved.id);
-  };
-
-  const remove = () => {
-    if (isCreate) {
-      onSelectId(null);
-      return;
-    }
-    if (!window.confirm('이 허가 건을 삭제할까요? (프로토타입)')) return;
-    removePublicPropertyPermit(permitId);
-    onSelectId(null);
-  };
-
   return (
     <div className="flex h-full min-h-0 flex-col bg-muted">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-3 py-1.5">
@@ -140,28 +174,6 @@ export function PublicPropertyPermitDetailPanel({
           {isCreate ? '사용허가 등록' : '사용허가 상세'}
         </span>
         <div className="flex items-center gap-1">
-          {!isEditing ? (
-            <>
-              <button type="button" className={actionBtn} onClick={beginEdit}>
-                <Pencil className="h-3 w-3" />
-                수정
-              </button>
-              <button type="button" className={actionBtn} onClick={remove}>
-                <Trash2 className="h-3 w-3" />
-                삭제
-              </button>
-            </>
-          ) : (
-            <>
-              <button type="button" className={actionBtn} onClick={save}>
-                <Save className="h-3 w-3" />
-                저장
-              </button>
-              <button type="button" className={actionBtn} onClick={cancelEdit}>
-                취소
-              </button>
-            </>
-          )}
           <button
             type="button"
             className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -174,8 +186,20 @@ export function PublicPropertyPermitDetailPanel({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto p-2">
-        <Section title="허가정보">
+      <div
+        className={cn(
+          'flex min-h-0 flex-1 flex-col overflow-auto p-2',
+          display.struck &&
+            '[&_td]:line-through [&_td]:decoration-red-600 [&_li]:line-through [&_li]:decoration-red-600'
+        )}
+      >
+        {loading && !stored ? (
+          <p className="px-1 py-2 text-[11px] text-muted-foreground">불러오는 중</p>
+        ) : null}
+        <Section
+          title="허가정보"
+          className={cn(multi && 'order-2', !display.struck && selectedSolo?.struck && '[&_td]:line-through [&_td]:decoration-red-600')}
+        >
           <table className="w-full border-collapse">
             <tbody>
               <tr>
@@ -188,7 +212,7 @@ export function PublicPropertyPermitDetailPanel({
                       onChange={(e) => setField('permitNo', e.target.value)}
                     />
                   ) : (
-                    display.permitNo || '—'
+                    <PublicPropertyMarkedText value={display.permitNo} />
                   )}
                 </Td>
                 <Th>국유/공유</Th>
@@ -205,7 +229,7 @@ export function PublicPropertyPermitDetailPanel({
                       <option value="공유">공유</option>
                     </select>
                   ) : (
-                    display.ownership
+                    <PublicPropertyMarkedText value={display.ownership} />
                   )}
                 </Td>
               </tr>
@@ -224,7 +248,7 @@ export function PublicPropertyPermitDetailPanel({
                       <option value="영구">영구</option>
                     </select>
                   ) : (
-                    display.durationKind
+                    <PublicPropertyMarkedText value={display.durationKind} />
                   )}
                 </Td>
                 <Th>용도</Th>
@@ -236,7 +260,7 @@ export function PublicPropertyPermitDetailPanel({
                       onChange={(e) => setField('purpose', e.target.value)}
                     />
                   ) : (
-                    display.purpose || '—'
+                    <PublicPropertyMarkedText value={shown.purpose} />
                   )}
                 </Td>
               </tr>
@@ -250,7 +274,7 @@ export function PublicPropertyPermitDetailPanel({
                       onChange={(e) => setField('useArea', e.target.value)}
                     />
                   ) : (
-                    display.useArea ? `${display.useArea} ㎡` : '—'
+                    <PublicPropertyMarkedText value={shown.useArea} suffix=" ㎡" />
                   )}
                 </Td>
                 <Th>사용요율</Th>
@@ -262,7 +286,7 @@ export function PublicPropertyPermitDetailPanel({
                       onChange={(e) => setField('rate', e.target.value)}
                     />
                   ) : (
-                    display.rate || '—'
+                    <PublicPropertyMarkedText value={shown.rate} />
                   )}
                 </Td>
               </tr>
@@ -277,7 +301,7 @@ export function PublicPropertyPermitDetailPanel({
                       onChange={(e) => setField('firstPermitYmd', e.target.value)}
                     />
                   ) : (
-                    display.firstPermitYmd || '—'
+                    <PublicPropertyMarkedText value={shown.firstPermitYmd} />
                   )}
                 </Td>
                 <Th>당초기간</Th>
@@ -298,7 +322,11 @@ export function PublicPropertyPermitDetailPanel({
                       />
                     </div>
                   ) : (
-                    `${display.periodStart || '—'} ~ ${display.periodEnd || '—'}`
+                    <>
+                      <PublicPropertyMarkedText value={shown.periodStart} />
+                      {' ~ '}
+                      <PublicPropertyMarkedText value={shown.periodEnd} />
+                    </>
                   )}
                 </Td>
               </tr>
@@ -321,7 +349,11 @@ export function PublicPropertyPermitDetailPanel({
                       />
                     </div>
                   ) : (
-                    `${display.renewStart || '—'} ~ ${display.renewEnd || '—'}`
+                    <>
+                      <PublicPropertyMarkedText value={shown.renewStart} />
+                      {' ~ '}
+                      <PublicPropertyMarkedText value={shown.renewEnd} />
+                    </>
                   )}
                 </Td>
               </tr>
@@ -335,7 +367,7 @@ export function PublicPropertyPermitDetailPanel({
                       onChange={(e) => setField('userName', e.target.value)}
                     />
                   ) : (
-                    display.userName || '—'
+                    <PublicPropertyMarkedText value={shown.userName} />
                   )}
                 </Td>
                 <Th>연락처</Th>
@@ -347,7 +379,7 @@ export function PublicPropertyPermitDetailPanel({
                       onChange={(e) => setField('userPhone', e.target.value)}
                     />
                   ) : (
-                    display.userPhone || '—'
+                    <PublicPropertyMarkedText value={shown.userPhone} />
                   )}
                 </Td>
               </tr>
@@ -361,7 +393,7 @@ export function PublicPropertyPermitDetailPanel({
                       onChange={(e) => setField('userAddr', e.target.value)}
                     />
                   ) : (
-                    display.userAddr || '—'
+                    <PublicPropertyMarkedText value={shown.userAddr} />
                   )}
                 </Td>
               </tr>
@@ -375,7 +407,7 @@ export function PublicPropertyPermitDetailPanel({
                       onChange={(e) => setField('remark', e.target.value)}
                     />
                   ) : (
-                    display.remark || '—'
+                    <PublicPropertyMarkedText value={shown.remark} />
                   )}
                 </Td>
               </tr>
@@ -383,85 +415,109 @@ export function PublicPropertyPermitDetailPanel({
           </table>
         </Section>
 
-        <Section title="소재지(필지)">
-          <table className="w-full border-collapse">
-            <tbody>
-              <tr>
-                <Th>읍면동</Th>
-                <Td>
-                  {isEditing ? (
+        <Section title={multi ? '소재지' : '소재지(필지)'} className={multi ? 'order-1' : undefined}>
+          {isEditing ? (
+            <table className="w-full border-collapse">
+              <tbody>
+                <tr>
+                  <Th>소재지</Th>
+                  <Td colSpan={showSplitParcel ? undefined : 3}>
                     <input
                       className={fieldClass}
                       value={draft.parcel.emd}
                       onChange={(e) => setParcel('emd', e.target.value)}
                     />
-                  ) : (
-                    display.parcel.emd || '—'
-                  )}
-                </Td>
-                <Th>리</Th>
-                <Td>
-                  {isEditing ? (
-                    <input
-                      className={fieldClass}
-                      value={draft.parcel.ri}
-                      onChange={(e) => setParcel('ri', e.target.value)}
-                    />
-                  ) : (
-                    display.parcel.ri || '—'
-                  )}
-                </Td>
-              </tr>
-              <tr>
-                <Th>본번</Th>
-                <Td>
-                  {isEditing ? (
-                    <input
-                      className={fieldClass}
-                      value={draft.parcel.bun}
-                      onChange={(e) => setParcel('bun', e.target.value)}
-                    />
-                  ) : (
-                    display.parcel.bun || '—'
-                  )}
-                </Td>
-                <Th>부번</Th>
-                <Td>
-                  {isEditing ? (
-                    <input
-                      className={fieldClass}
-                      value={draft.parcel.ji}
-                      onChange={(e) => setParcel('ji', e.target.value)}
-                    />
-                  ) : (
-                    display.parcel.ji || '—'
-                  )}
-                </Td>
-              </tr>
-              <tr>
-                <Th>지적면적</Th>
-                <Td colSpan={3}>
-                  {isEditing ? (
+                  </Td>
+                  {showSplitParcel ? (
+                    <>
+                      <Th>리</Th>
+                      <Td>
+                        <input
+                          className={fieldClass}
+                          value={draft.parcel.ri}
+                          onChange={(e) => setParcel('ri', e.target.value)}
+                        />
+                      </Td>
+                    </>
+                  ) : null}
+                </tr>
+                {showSplitParcel ? (
+                  <tr>
+                    <Th>본번</Th>
+                    <Td>
+                      <input
+                        className={fieldClass}
+                        value={draft.parcel.bun}
+                        onChange={(e) => setParcel('bun', e.target.value)}
+                      />
+                    </Td>
+                    <Th>부번</Th>
+                    <Td>
+                      <input
+                        className={fieldClass}
+                        value={draft.parcel.ji}
+                        onChange={(e) => setParcel('ji', e.target.value)}
+                      />
+                    </Td>
+                  </tr>
+                ) : null}
+                <tr>
+                  <Th>지적면적</Th>
+                  <Td colSpan={3}>
                     <input
                       className={fieldClass}
                       value={draft.parcel.cadastralArea}
                       onChange={(e) => setParcel('cadastralArea', e.target.value)}
                     />
-                  ) : (
-                    display.parcel.cadastralArea
-                      ? `${display.parcel.cadastralArea} ㎡`
-                      : '—'
-                  )}
-                </Td>
-              </tr>
-            </tbody>
-          </table>
-          <p className="mt-1 text-[10px] text-muted-foreground">
-            프로토타입 — 필지 도형·지적 연동은 후속
-          </p>
+                  </Td>
+                </tr>
+              </tbody>
+            </table>
+          ) : (
+            <table className="w-full border-collapse">
+              <thead>
+                <tr>
+                  <th className="border border-border bg-muted/60 px-1.5 py-1 text-left text-[10px] font-semibold text-muted-foreground">
+                    소재지
+                  </th>
+                  <th className="w-[88px] border border-border bg-muted/60 px-1.5 py-1 text-left text-[10px] font-semibold text-muted-foreground">
+                    지적면적
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {parcelRows.map((s) => {
+                  const picked = multi && (selectedSolo?.soloId ?? '') === s.soloId;
+                  return (
+                  <tr
+                    key={s.soloId || stripHashMarks(s.addr)}
+                    onClick={multi ? () => setSelectedSoloId(s.soloId) : undefined}
+                    className={cn(
+                      multi && 'cursor-pointer',
+                      picked ? 'bg-primary/10' : multi && 'hover:bg-muted/50',
+                      !display.struck &&
+                        s.struck &&
+                        '[&_td]:line-through [&_td]:decoration-red-600'
+                    )}
+                  >
+                    <Td>
+                      <PublicPropertyMarkedText value={s.addr} />
+                    </Td>
+                    <Td>
+                      <PublicPropertyMarkedText value={s.landArea} suffix=" ㎡" />
+                    </Td>
+                  </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
         </Section>
 
-        <Section title="사용료(당해)">
+        <Section
+          title="사용료(당해)"
+          className={cn(multi && 'order-3', !display.struck && selectedSolo?.struck && '[&_td]:line-through [&_td]:decoration-red-600')}
+        >
           <table className="w-full border-collapse">
             <tbody>
               <tr>
@@ -489,7 +545,14 @@ export function PublicPropertyPermitDetailPanel({
                       />
                     </div>
                   ) : (
-                    `${display.fee.chargeStart || '—'} ~ ${display.fee.chargeEnd || '—'} (${display.fee.days || '—'}일)`
+                    <>
+                      <PublicPropertyMarkedText value={shown.fee.chargeStart} />
+                      {' ~ '}
+                      <PublicPropertyMarkedText value={shown.fee.chargeEnd} />
+                      {' ('}
+                      <PublicPropertyMarkedText value={shown.fee.days} />
+                      {'일)'}
+                    </>
                   )}
                 </Td>
               </tr>
@@ -512,8 +575,16 @@ export function PublicPropertyPermitDetailPanel({
                       />
                     </div>
                   ) : (
-                    [display.fee.adjLand, display.fee.adjJibun].filter(Boolean).join(' ') ||
-                    '—'
+                    <>
+                      <PublicPropertyMarkedText value={shown.fee.adjLand} empty="" />
+                      {stripHashMarks(shown.fee.adjLand) && stripHashMarks(shown.fee.adjJibun)
+                        ? ' '
+                        : null}
+                      <PublicPropertyMarkedText value={shown.fee.adjJibun} empty="" />
+                      {!stripHashMarks(shown.fee.adjLand) && !stripHashMarks(shown.fee.adjJibun)
+                        ? '—'
+                        : null}
+                    </>
                   )}
                 </Td>
                 <Th>공시지가</Th>
@@ -525,7 +596,7 @@ export function PublicPropertyPermitDetailPanel({
                       onChange={(e) => setFee('officialPrice', e.target.value)}
                     />
                   ) : (
-                    display.fee.officialPrice || '—'
+                    <PublicPropertyMarkedText value={shown.fee.officialPrice} />
                   )}
                 </Td>
               </tr>
@@ -539,7 +610,7 @@ export function PublicPropertyPermitDetailPanel({
                       onChange={(e) => setFee('prevYearFee', e.target.value)}
                     />
                   ) : (
-                    display.fee.prevYearFee || '—'
+                    <PublicPropertyMarkedText value={shown.fee.prevYearFee} />
                   )}
                 </Td>
                 <Th>산정금액</Th>
@@ -551,7 +622,7 @@ export function PublicPropertyPermitDetailPanel({
                       onChange={(e) => setFee('assessedAmount', e.target.value)}
                     />
                   ) : (
-                    display.fee.assessedAmount || '—'
+                    <PublicPropertyMarkedText value={shown.fee.assessedAmount} />
                   )}
                 </Td>
               </tr>
@@ -574,7 +645,12 @@ export function PublicPropertyPermitDetailPanel({
                       />
                     </div>
                   ) : (
-                    `증감 ${display.fee.changeRate || '—'} / 조정 ${display.fee.adjustFactor || '—'}`
+                    <>
+                      {'증감 '}
+                      <PublicPropertyMarkedText value={shown.fee.changeRate} />
+                      {' / 조정 '}
+                      <PublicPropertyMarkedText value={shown.fee.adjustFactor} />
+                    </>
                   )}
                 </Td>
                 <Th>부과(계)</Th>
@@ -586,7 +662,7 @@ export function PublicPropertyPermitDetailPanel({
                       onChange={(e) => setFee('totalCharge', e.target.value)}
                     />
                   ) : (
-                    display.fee.totalCharge || '—'
+                    <PublicPropertyMarkedText value={shown.fee.totalCharge} />
                   )}
                 </Td>
               </tr>
@@ -609,7 +685,11 @@ export function PublicPropertyPermitDetailPanel({
                       />
                     </div>
                   ) : (
-                    `${display.fee.useFee || '—'} / ${display.fee.vat || '—'}`
+                    <>
+                      <PublicPropertyMarkedText value={shown.fee.useFee} />
+                      {' / '}
+                      <PublicPropertyMarkedText value={shown.fee.vat} />
+                    </>
                   )}
                 </Td>
                 <Th>국고·시</Th>
@@ -630,7 +710,11 @@ export function PublicPropertyPermitDetailPanel({
                       />
                     </div>
                   ) : (
-                    `${display.fee.nationalShare || '—'} / ${display.fee.cityShare || '—'}`
+                    <>
+                      <PublicPropertyMarkedText value={shown.fee.nationalShare} />
+                      {' / '}
+                      <PublicPropertyMarkedText value={shown.fee.cityShare} />
+                    </>
                   )}
                 </Td>
               </tr>
@@ -644,15 +728,12 @@ export function PublicPropertyPermitDetailPanel({
                       onChange={(e) => setFee('noticeIssued', e.target.value)}
                     />
                   ) : (
-                    display.fee.noticeIssued || '—'
+                    <PublicPropertyMarkedText value={shown.fee.noticeIssued} />
                   )}
                 </Td>
               </tr>
             </tbody>
           </table>
-          <p className="mt-1 text-[10px] text-muted-foreground">
-            프로토타입 — 연도별 부과 이력·점사용료 연계는 후속
-          </p>
         </Section>
       </div>
     </div>
