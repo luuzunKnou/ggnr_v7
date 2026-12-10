@@ -26,6 +26,7 @@ export * from './fms_identifier_header';
 export * from './fms_inspection';
 export * from './fms_query_table';
 export * from './gp_map';
+export * from './gsan_jjg_excel';
 export * from './integration_job_log';
 export * from './kras_pii_perm';
 export * from './land_linkage_query_log';

@@ -11,6 +11,8 @@ import {
 } from "./bikeRoadFormUi";
 import { BikeRoadDirectionPathField } from "./BikeRoadDirectionPathField";
 import { BIKE_ROAD_KIND_OPTIONS } from "./bikeRoadMock";
+import { BikeRoadDisplayText } from "./BikeRoadDisplayText";
+import { BikeRoadMarkedInput } from "./BikeRoadMarkedInput";
 
 export type BikeRoadAttrDraft = {
   title: string;
@@ -56,24 +58,22 @@ function Td({
   colSpan?: number;
 }) {
   return (
-    <td colSpan={colSpan} className={cn(bikeFormTdClass, className)}>
+    <td colSpan={colSpan} className={cn(bikeFormTdClass, "h-[30px]", className)}>
       {children}
     </td>
   );
 }
 
 function ViewText({ value, multiline }: { value: string; multiline?: boolean }) {
-  const t = value.trim() || "—";
   return (
-    <span
+    <BikeRoadDisplayText
+      value={value}
+      empty={"\u00a0"}
       className={cn(
         "block w-full min-w-0 text-[11px] leading-snug text-foreground",
-        multiline ? "whitespace-normal break-words" : "truncate whitespace-nowrap"
+        multiline ? "break-words" : "break-words"
       )}
-      title={t === "—" ? undefined : t}
-    >
-      {t}
-    </span>
+    />
   );
 }
 
@@ -87,11 +87,10 @@ function CellInput({
   placeholder?: string;
 }) {
   return (
-    <input
-      className={bikeFormFieldClass}
+    <BikeRoadMarkedInput
       value={value}
       placeholder={placeholder}
-      onChange={(e) => onChange(e.target.value)}
+      onChange={onChange}
     />
   );
 }
@@ -144,7 +143,7 @@ export function BikeRoadAttrTable({ editing, values, onChange }: Props) {
         </tr>
         <tr>
           <Th>진행방향</Th>
-          <Td colSpan={3} className={editing ? "h-auto min-h-[30px] py-0.5" : undefined}>
+          <Td colSpan={3} className={editing ? "h-[30px] py-0.5" : undefined}>
             <BikeRoadDirectionPathField
               editing={editing}
               value={values.direction}
@@ -174,25 +173,17 @@ export function BikeRoadAttrTable({ editing, values, onChange }: Props) {
           </Td>
         </tr>
         <tr>
-          <Th>교량</Th>
-          <Td>
+          <Th>비고1</Th>
+          <Td colSpan={3}>
             {editing ? (
               <CellInput value={values.bridges} onChange={(v) => set("bridges", v)} />
             ) : (
-              <ViewText value={values.bridges} />
-            )}
-          </Td>
-          <Th>지하철역</Th>
-          <Td>
-            {editing ? (
-              <CellInput value={values.subway} onChange={(v) => set("subway", v)} />
-            ) : (
-              <ViewText value={values.subway} />
+              <ViewText value={values.bridges} multiline />
             )}
           </Td>
         </tr>
         <tr>
-          <Th>비고</Th>
+          <Th>비고2</Th>
           <Td colSpan={3}>
             {editing ? (
               <CellInput value={values.remark} onChange={(v) => set("remark", v)} />

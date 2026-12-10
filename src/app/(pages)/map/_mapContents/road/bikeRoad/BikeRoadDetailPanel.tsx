@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import {
+  Download,
   FileText,
   Plus,
   Trash2,
@@ -18,6 +19,7 @@ import { BikeRoadLocationMap } from "./BikeRoadLocationMap";
 import { captureBikeRoadLocationMap } from "./bikeRoadLocationCapture";
 import { BikeRoadSegmentDrawModal } from "./BikeRoadSegmentDrawModal";
 import { BikeRoadSegmentListSection } from "./BikeRoadSegmentListSection";
+import { exportBikeRoadStatusExcel } from "./exportBikeRoadStatusExcel";
 import { titleFromDirection } from "./bikeRoadDirection";
 import { fromLonLat } from "ol/proj";
 import { call } from "@/lib/api";
@@ -50,7 +52,8 @@ function isBikeRoadImageAttachment(att: BikeRoadAttachment): boolean {
   return (
     /\.(png|jpe?g|webp|gif)$/i.test(att.name) ||
     /\.(png|jpe?g|webp|gif)$/i.test(att.url) ||
-    att.url.startsWith("blob:")
+    att.url.startsWith("blob:") ||
+    att.url.includes("/api/service-files/download")
   );
 }
 
@@ -695,7 +698,7 @@ export function BikeRoadDetailPanel({
   const title = (() => {
     const label = routeLabel.trim() || "새 구간현황";
     if (label.startsWith("구간별 현황")) return label;
-    return `구간별 현황 . ${label}`;
+    return `구간별 현황 · ${label.replace(/@/g, " ")}`;
   })();
 
   return (
@@ -704,15 +707,43 @@ export function BikeRoadDetailPanel({
         <span className="standard-panel-title min-w-0 truncate" title={title}>
           {title}
         </span>
-        <button
-          type="button"
-          onClick={handleClose}
-          className="standard-panel-close"
-          title="닫기"
-          aria-label="닫기"
-        >
-          <X className="h-4 w-4" />
-        </button>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded border border-border bg-background px-2 text-[11px] text-foreground hover:bg-muted"
+            title="현재 현황을 구간별 현황표 엑셀로 내려받기"
+            onClick={() => {
+              void exportBikeRoadStatusExcel({
+                id: route.id,
+                title: attrEditing
+                  ? titleFromDirection(draft.direction) || draft.title || route.title
+                  : route.title,
+                kind: attrValues.kind,
+                totalLength: attrValues.totalLength,
+                direction: attrValues.direction,
+                startPoint: attrValues.startPoint,
+                endPoint: attrValues.endPoint,
+                bridges: attrValues.bridges,
+                remark: attrValues.remark,
+                locationMapUrl: route.locationMapUrl,
+                attachments: route.attachments,
+                segments: displaySegments,
+              });
+            }}
+          >
+            <Download className="h-3 w-3" />
+            엑셀 다운로드
+          </button>
+          <button
+            type="button"
+            onClick={handleClose}
+            className="standard-panel-close"
+            title="닫기"
+            aria-label="닫기"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -819,8 +850,13 @@ export function BikeRoadDetailPanel({
         </div>
 
         <section className="shrink-0 border-t border-border bg-background">
-          <div className="flex shrink-0 items-center px-3 py-1.5">
+          <div className="flex shrink-0 items-center gap-2 px-3 py-1.5">
             <span className="text-xs font-semibold text-foreground/90">속성정보</span>
+            {attrEditing ? (
+              <span className="min-w-0 truncate text-[11px] text-muted-foreground">
+                Enter는 줄바꿈, 빨간 글씨는 #내용#처럼 앞뒤에 #을 붙입니다.
+              </span>
+            ) : null}
           </div>
           <div className="max-h-[28vh] overflow-y-auto px-3 pb-2.5 scrollbar-hide">
             <BikeRoadAttrTable

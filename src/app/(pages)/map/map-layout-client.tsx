@@ -1,4 +1,4 @@
-﻿// src/app/(pages)/map/map-layout-client.tsx
+// src/app/(pages)/map/map-layout-client.tsx
 "use client"
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, Suspense } from "react"
@@ -51,7 +51,6 @@ import { BikeRoadMaintenancePanel } from "./_mapContents/road/bikeRoad/BikeRoadM
 import { BikeRoadMapOverlay } from "./_mapContents/road/bikeRoad/BikeRoadMapOverlay"
 import { patchBikeRoadSegmentMaintenance } from "./_mapContents/road/bikeRoad/bikeRoadMaintenance"
 import {
-  BIKE_ROAD_MOCK_ROUTES,
   createEmptyBikeRoadRoute,
   isNewBikeRoadRouteId,
   nextBikeRoadSerialPrefix,
@@ -1400,9 +1399,7 @@ function MapLayoutContent({
   const roadLightingDetailOpen =
     securityLightDetailOpen || streetLightDetailOpen || panelBoxDetailOpen
   const [bikeRoadSelectedId, setBikeRoadSelectedId] = useState<string | null>(null)
-  const [bikeRoadRoutes, setBikeRoadRoutes] = useState<BikeRoadRoute[]>(() => [
-    ...BIKE_ROAD_MOCK_ROUTES,
-  ])
+  const [bikeRoadRoutes, setBikeRoadRoutes] = useState<BikeRoadRoute[]>([])
   const bikeRoadSelectedRoute =
     bikeRoadRoutes.find((r) => r.id === bikeRoadSelectedId) ?? null
   /** 정비내역 표는 왼쪽 패널. 상세는 화면 위 오버레이(레이아웃 폭에 안 넣음) */
@@ -2619,6 +2616,20 @@ function MapLayoutContent({
     if (!bikeRoadOpen) {
       setBikeRoadRoutes((prev) => prev.filter((r) => !isNewBikeRoadRouteId(r.id)))
       setBikeRoadSelectedId(null)
+      return
+    }
+    let cancelled = false
+    void call("", "POST", { service: "bikeRoadService", action: "listRoutes", params: {} })
+      .then((res) => {
+        if (cancelled) return
+        const routes = (res?.data?.routes ?? []) as BikeRoadRoute[]
+        setBikeRoadRoutes(Array.isArray(routes) ? routes : [])
+      })
+      .catch(() => {
+        if (!cancelled) setBikeRoadRoutes([])
+      })
+    return () => {
+      cancelled = true
     }
   }, [bikeRoadOpen])
 
@@ -2632,6 +2643,13 @@ function MapLayoutContent({
     setBikeRoadRoutes((prev) =>
       patchBikeRoadSegmentMaintenance(prev, routeId, segmentId, key, value)
     )
+    void call("", "POST", {
+      service: "bikeRoadService",
+      action: "saveMaintenance",
+      params: { routeId, segmentId, key, value },
+    }).catch(() => {
+      /* 입력값은 화면에 두고, 다음 조회에서 저장된 값으로 맞춘다 */
+    })
   }
   const handleCloseRoadLighting = () => {
     setSecurityLightSelectedKey(null)
@@ -2715,29 +2733,38 @@ function MapLayoutContent({
   }
 
   const handleSaveBikeRoad = (next: BikeRoadRoute) => {
-    setBikeRoadRoutes((prev) => {
-      // 목록 순서 유지 — 맨 앞으로 끌어오지 않음
-      const byId = prev.findIndex((r) => r.id === next.id)
-      if (byId >= 0) {
-        const copy = [...prev]
-        copy[byId] = next
-        return copy
-      }
-      // 신규 저장: 임시 id 자리를 정식 id로 교체
-      const draftIdx = prev.findIndex((r) => isNewBikeRoadRouteId(r.id))
-      if (draftIdx >= 0) {
-        const copy = [...prev]
-        copy[draftIdx] = next
-        return copy.filter((r, i) => i === draftIdx || !isNewBikeRoadRouteId(r.id))
-      }
-      return [...prev, next]
+    void call("", "POST", {
+      service: "bikeRoadService",
+      action: "saveRoute",
+      params: { route: next },
     })
-    setBikeRoadSelectedId(next.id)
+      .then((res) => {
+        const routes = (res?.data?.routes ?? []) as BikeRoadRoute[]
+        const id = String(res?.data?.id ?? next.id)
+        if (Array.isArray(routes)) setBikeRoadRoutes(routes)
+        setBikeRoadSelectedId(id)
+      })
+      .catch(() => {
+        /* 저장 실패 시 입력 중인 화면을 유지한다 */
+      })
   }
 
   const handleDeleteBikeRoad = (id: string) => {
     setBikeRoadRoutes((prev) => prev.filter((r) => r.id !== id))
     setBikeRoadSelectedId((cur) => (cur === id ? null : cur))
+    if (isNewBikeRoadRouteId(id)) return
+    void call("", "POST", {
+      service: "bikeRoadService",
+      action: "deleteRoute",
+      params: { id },
+    }).catch(() => {
+      void call("", "POST", { service: "bikeRoadService", action: "listRoutes", params: {} }).then(
+        (res) => {
+          const routes = (res?.data?.routes ?? []) as BikeRoadRoute[]
+          if (Array.isArray(routes)) setBikeRoadRoutes(routes)
+        }
+      )
+    })
   }
 
   const handleCloseRoadUseLedger = () => {

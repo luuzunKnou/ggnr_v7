@@ -7,10 +7,8 @@ import { cn } from "@/lib/utils";
 import { BikeRoadDetailPanel } from "./BikeRoadDetailPanel";
 import { isNewBikeRoadRouteId, type BikeRoadRoute } from "./bikeRoadMock";
 
-/** 상세 모달 기본 너비 — 예전 상세 패널과 동일 */
-const DETAIL_SHEET_WIDTH = 980;
-/** 왼쪽에 남겨 목록이 비치게 할 최소 폭 */
-const LIST_PEEK_MIN = 260;
+/** 왼쪽 목록의 노선명 칸까지 보이도록 남길 폭 */
+const LIST_PEEK_MIN = 208;
 
 type Props = {
   route: BikeRoadRoute;
@@ -51,9 +49,9 @@ export function BikeRoadDetailOverlay({
   const sheet = useMemo(() => {
     const peek = Math.min(
       LIST_PEEK_MIN,
-      Math.max(48, overlayWidthPx - DETAIL_SHEET_WIDTH)
+      Math.max(48, overlayWidthPx - 640)
     );
-    const width = Math.max(640, Math.min(DETAIL_SHEET_WIDTH, overlayWidthPx - peek));
+    const width = Math.max(640, overlayWidthPx - peek);
     const left = overlayLeftPx + (overlayWidthPx - width);
     return { left, width, peekWidth: left - overlayLeftPx };
   }, [overlayLeftPx, overlayWidthPx]);

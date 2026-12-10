@@ -14,6 +14,8 @@ import {
   normalizeBikeRoadPathType,
   type BikeRoadSegment,
 } from "./bikeRoadMock";
+import { BikeRoadDisplayText } from "./BikeRoadDisplayText";
+import { BikeRoadMarkedInput } from "./BikeRoadMarkedInput";
 
 const actionBtn =
   "standard-detail-action-btn inline-flex h-6 items-center gap-1 px-1.5 text-[11px] leading-none";
@@ -28,11 +30,6 @@ type Props = {
   onChange?: (segmentId: string, key: EditableKey, value: string) => void;
   drawActive?: boolean;
 };
-
-function cellText(v: string | undefined | null): string {
-  const t = String(v ?? "").trim();
-  return t || "—";
-}
 
 function pathTypeLabel(pathType: string): string {
   return normalizeBikeRoadPathType(pathType) || pathType.trim() || "—";
@@ -71,7 +68,7 @@ function Td({
 }) {
   return (
     <td
-      className={cn(bikeFormTdClass, "overflow-hidden pl-[5px] pr-0.5", className)}
+      className={cn(bikeFormTdClass, "h-auto min-h-[30px] overflow-hidden pl-[5px] pr-0.5", className)}
       title={title}
     >
       {children}
@@ -91,10 +88,11 @@ function CellInput({
   center?: boolean;
 }) {
   return (
-    <input
-      className={cn(bikeFormFieldClass, center && "text-center", className)}
+    <BikeRoadMarkedInput
       value={value}
-      onChange={(e) => onChange(e.target.value)}
+      onChange={onChange}
+      center={center}
+      className={className}
     />
   );
 }
@@ -106,7 +104,13 @@ function ViewSpan({
   value: string;
   className?: string;
 }) {
-  return <span className={cn("block truncate", className)}>{cellText(value)}</span>;
+  return (
+    <BikeRoadDisplayText
+      value={value}
+      empty="—"
+      className={cn("block", className)}
+    />
+  );
 }
 
 /**
@@ -135,6 +139,11 @@ export function BikeRoadSegmentListSection({
             ({segments.length})
           </span>
         </div>
+        {isEditing ? (
+          <span className="min-w-0 truncate text-[11px] font-normal text-muted-foreground">
+            Enter는 줄바꿈, 빨간 글씨는 #내용#처럼 앞뒤에 #을 붙입니다.
+          </span>
+        ) : null}
         {isEditing && onAdd ? (
           <button
             type="button"
@@ -148,7 +157,7 @@ export function BikeRoadSegmentListSection({
         ) : null}
       </div>
       <div className="px-3 pb-2.5">
-        <div className="map-side-detail-scroll h-[calc(3.5rem+8*1.875rem)] overflow-x-hidden overflow-y-auto overscroll-contain scrollbar-thin !mr-0">
+        <div className="map-side-detail-scroll h-[calc(3.5rem+8*1.875rem)] overflow-x-auto overflow-y-auto overscroll-contain scrollbar-thin !mr-0">
           {segments.length === 0 ? (
             <p className="flex h-full items-center justify-center text-center text-[11px] text-muted-foreground">
               {isEditing
@@ -168,7 +177,7 @@ export function BikeRoadSegmentListSection({
                   {/* 삭제 24 · 일련번호 40 · 노선명 68 · 보도 90 · 유효폭원 80 */}
                   <col style={{ width: "24px" }} />
                   <col style={{ width: "40px" }} />
-                  <col style={{ width: "68px" }} />
+                  <col style={{ width: "108px" }} />
                   <col style={{ width: "9%" }} />
                   <col style={{ width: "9%" }} />
                   <col style={{ width: "3.5%" }} />
@@ -193,7 +202,7 @@ export function BikeRoadSegmentListSection({
                       <br />
                       번호
                     </Th>
-                    <Th rowSpan={2} className="w-[68px]">
+                    <Th rowSpan={2} className="w-[108px]">
                       노선명
                     </Th>
                     <Th rowSpan={2}>기점</Th>
@@ -275,9 +284,11 @@ export function BikeRoadSegmentListSection({
                               className="px-0 tabular-nums tracking-tight"
                             />
                           ) : (
-                            <span className="block overflow-visible whitespace-nowrap tabular-nums tracking-tight">
-                              {cellText(s.serialNo)}
-                            </span>
+                            <BikeRoadDisplayText
+                              value={s.serialNo}
+                              empty="—"
+                              className="block overflow-visible whitespace-nowrap tabular-nums tracking-tight"
+                            />
                           )}
                         </Td>
                         <Td title={s.routeName}>
@@ -344,9 +355,11 @@ export function BikeRoadSegmentListSection({
                               ))}
                             </select>
                           ) : (
-                            <span className="block whitespace-nowrap">
-                              {cellText(typeLabel)}
-                            </span>
+                            <BikeRoadDisplayText
+                              value={typeLabel === "—" ? "" : typeLabel}
+                              empty="—"
+                              className="block whitespace-nowrap"
+                            />
                           )}
                         </Td>
                         <Td

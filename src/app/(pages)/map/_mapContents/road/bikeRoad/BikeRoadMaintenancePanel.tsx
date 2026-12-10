@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import { Download, Plus, Search, X } from "lucide-react";
 import { unByKey } from "ol/Observable";
 import type { EventsKey } from "ol/events";
@@ -22,6 +28,8 @@ import {
   bikeFormThClass,
 } from "./bikeRoadFormUi";
 import type { BikeRoadMaintenanceKey, BikeRoadRoute } from "./bikeRoadMock";
+import { BikeRoadDisplayText } from "./BikeRoadDisplayText";
+import { bikeRoadStoredText } from "./BikeRoadMarkedInput";
 import { warmBikeRoadNetByBbox } from "./loadBikeRoadNet";
 
 type Props = {
@@ -162,7 +170,7 @@ export function BikeRoadMaintenancePanel({
     !dirty || window.confirm("저장하지 않은 입력이 있습니다. 버리고 이동할까요?");
 
   const focusCell = (rowIdx: number, colId: string): boolean => {
-    const el = scrollRef.current?.querySelector<HTMLInputElement | HTMLSelectElement>(
+    const el = scrollRef.current?.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
       `[data-bm-row="${rowIdx}"][data-bm-col="${colId}"]`
     );
     if (!el) return false;
@@ -172,13 +180,14 @@ export function BikeRoadMaintenancePanel({
   };
 
   const handleCellKeyDown = (
-    e: KeyboardEvent<HTMLInputElement | HTMLSelectElement>,
+    e: KeyboardEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>,
     rowIdx: number,
     colId: string,
     rowKey: string,
     editKey: BikeRoadMaintenanceKey
   ) => {
     if (e.nativeEvent.isComposing) return;
+    if (e.key === "Enter" && e.shiftKey) return;
     if (e.key === "Enter" || e.key === "ArrowDown") {
       e.preventDefault();
       if (!focusCell(rowIdx + 1, colId)) e.currentTarget.blur();
@@ -247,8 +256,8 @@ export function BikeRoadMaintenancePanel({
 
       <div
         ref={scrollRef}
-        className="min-h-0 flex-1 overflow-auto bg-background scrollbar-thin"
-        style={{ padding: "10px 0 10px 10px" }}
+        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto bg-background scrollbar-thin"
+        style={{ padding: "0 0 10px 10px" }}
       >
         {rows.length === 0 ? (
           <p className="px-4 py-8 text-center text-xs text-muted-foreground">
@@ -257,23 +266,27 @@ export function BikeRoadMaintenancePanel({
               : "구간이 없습니다. «추가»로 노선을 등록하면 이곳에 나타납니다."}
           </p>
         ) : (
+          <div className="pt-[10px]">
           <table
             className={cn(bikeFormTableClass, "border-t-0")}
-            style={{ minWidth: tableMinWidth }}
+            style={{ width: "100%" }}
           >
             <colgroup>
               {BIKE_ROAD_MAINTENANCE_COLUMNS.map((c) => (
-                <col key={c.id} style={{ width: c.widthPx }} />
+                <col
+                  key={c.id}
+                  style={{ width: `${(c.widthPx / tableMinWidth) * 100}%` }}
+                />
               ))}
             </colgroup>
-            <thead className="sticky top-0 z-[2] shadow-[0_1px_0_0_var(--border)]">
+            <thead className="sticky top-0 z-[5] bg-muted shadow-[0_1px_0_0_var(--border)]">
               <tr>
                 {BIKE_ROAD_MAINTENANCE_COLUMNS.map((c) => (
                   <th
                     key={c.id}
                     className={cn(
                       bikeFormThClass,
-                      "whitespace-nowrap border-t border-border py-2.5",
+                      "h-[36px] whitespace-nowrap border-t border-border px-[10px] py-0 leading-none",
                       c.editKey && "font-semibold text-primary"
                     )}
                     title={c.editKey ? "직접 입력" : "노선·구간 정보"}
@@ -301,7 +314,7 @@ export function BikeRoadMaintenancePanel({
                             key={c.id}
                             className={cn(
                               bikeFormTdClass,
-                              "p-0",
+                              "h-[36px] overflow-hidden p-0",
                               rowSelected ? "bg-primary/10" : "bg-muted/40",
                               centered && "text-center"
                             )}
@@ -309,7 +322,7 @@ export function BikeRoadMaintenancePanel({
                             <button
                               type="button"
                               className={cn(
-                                "block w-full truncate px-1.5 py-1 text-center font-medium underline-offset-2 hover:underline",
+                                "block w-full truncate whitespace-nowrap px-[10px] py-1 text-center font-medium underline-offset-2 hover:underline",
                                 rowSelected ? "text-primary" : "text-primary"
                               )}
                               title={`${value} 상세 보기`}
@@ -327,13 +340,17 @@ export function BikeRoadMaintenancePanel({
                           key={c.id}
                           className={cn(
                             bikeFormTdClass,
-                            "bg-muted/40 text-muted-foreground",
+                            "h-[36px] overflow-hidden whitespace-nowrap bg-muted/40 px-[10px] py-1 text-muted-foreground",
                             centered && "text-center",
                             c.id === "lengthKm" && "tabular-nums"
                           )}
                           title={value}
                         >
-                          <span className="block truncate">{value || "—"}</span>
+                          <BikeRoadDisplayText
+                            value={value.replace(/@/g, " ").replace(/\n/g, " ")}
+                            empty="—"
+                            className="block truncate whitespace-nowrap"
+                          />
                         </td>
                       );
                     }
@@ -344,7 +361,11 @@ export function BikeRoadMaintenancePanel({
                     return (
                       <td
                         key={c.id}
-                        className={cn(bikeFormTdClass, "p-0", changed && "bg-primary/10")}
+                        className={cn(
+                          bikeFormTdClass,
+                          "h-[36px] overflow-hidden px-[10px] py-1",
+                          changed && "bg-primary/10"
+                        )}
                       >
                         {SELECT_OPTIONS[editKey] ? (
                           <select
@@ -352,7 +373,10 @@ export function BikeRoadMaintenancePanel({
                             data-bm-row={rowIdx}
                             data-bm-col={c.id}
                             title={value || "선택"}
-                            className={cn(bikeFormFieldClass, "h-[29px] bg-transparent px-1 text-center")}
+                            className={cn(
+                              bikeFormFieldClass,
+                              "relative z-0 h-[22px] bg-transparent px-0 text-center"
+                            )}
                             onChange={(e) => setEdit(row.key, editKey, e.target.value)}
                             onKeyDown={(e) =>
                               handleCellKeyDown(e, rowIdx, c.id, row.key, editKey)
@@ -375,10 +399,12 @@ export function BikeRoadMaintenancePanel({
                             title={value}
                             className={cn(
                               bikeFormFieldClass,
-                              "h-[29px] bg-transparent px-1.5",
+                              "h-[22px] truncate bg-transparent px-0",
                               centered && "text-center"
                             )}
-                            onChange={(e) => setEdit(row.key, editKey, e.target.value)}
+                            onChange={(e) =>
+                              setEdit(row.key, editKey, bikeRoadStoredText(e.target.value))
+                            }
                             onKeyDown={(e) =>
                               handleCellKeyDown(e, rowIdx, c.id, row.key, editKey)
                             }
@@ -392,6 +418,7 @@ export function BikeRoadMaintenancePanel({
               })}
             </tbody>
           </table>
+          </div>
         )}
       </div>
 

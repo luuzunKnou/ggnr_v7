@@ -9,6 +9,7 @@ import {
   parseDirectionParts,
   titleFromDirection,
 } from "./bikeRoadDirection";
+import { BikeRoadDisplayText } from "./BikeRoadDisplayText";
 
 type Props = {
   editing: boolean;
@@ -41,14 +42,12 @@ export function BikeRoadDirectionPathField({ editing, value, onChange }: Props) 
   };
 
   if (!editing) {
-    const text = value.trim() || "—";
     return (
-      <span
-        className="block w-full min-w-0 whitespace-normal break-words text-[11px] leading-snug text-foreground"
-        title={text === "—" ? undefined : text}
-      >
-        {text}
-      </span>
+      <BikeRoadDisplayText
+        value={value}
+        empty={"\u00a0"}
+        className="block w-full min-w-0 break-words text-[11px] leading-snug text-foreground"
+      />
     );
   }
 

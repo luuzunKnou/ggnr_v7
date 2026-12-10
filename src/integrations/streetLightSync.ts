@@ -8,6 +8,7 @@
 import type { PoolClient } from 'pg';
 import { pool } from '@/database/db';
 import { sleep, withAdvisoryLock } from '@/integrations/core';
+import { readProjectRuntimeEnvVars } from '@/lib/runtimeEnvFile';
 import {
   STREET_LIGHT_SYNC_API_URL,
   STREET_LIGHT_SYNC_DAILY_PAGE_BUDGET,
@@ -254,7 +255,7 @@ async function ensureTables(client: PoolClient): Promise<void> {
     `CREATE INDEX IF NOT EXISTS ${STREET_LIGHT_SYNC_TABLE}_geom_gix ON layer.${STREET_LIGHT_SYNC_TABLE} USING GIST (geom)`
   );
   await client.query(
-    `CREATE INDEX IF NOT EXISTS ${STREET_LIGHT_SYNC_TABLE}_fclt_cd_idx ON layer.${STREET_LIGHT_SYNC_TABLE} (fclt_cd)`
+    `CREATE INDEX IF NOT EXISTS ${STREET_LIGHT_SYNC_TABLE}_sn_idx ON layer.${STREET_LIGHT_SYNC_TABLE} (sn)`
   );
   await client.query(`
     CREATE TABLE IF NOT EXISTS layer.${STREET_LIGHT_SYNC_STATE_TABLE} (
@@ -319,18 +320,21 @@ async function writeState(
   );
 }
 
-/** 시설코드 있으면 같은 코드 행 삭제 후 insert (=upsert). 코드 없으면 insert 만. */
+/** 경산 매칭 행만 추가. 기존 행은 지우지 않고, 같은 일련번호가 있으면 건너뛴다. */
 async function upsertFinalRows(client: PoolClient, rows: SyncRow[]): Promise<number> {
   if (rows.length === 0) return 0;
-  const codes = [
-    ...new Set(rows.map((r) => r.fclt_cd).filter((c): c is string => Boolean(c))),
-  ];
-  if (codes.length) {
-    await client.query(
-      `DELETE FROM layer.${STREET_LIGHT_SYNC_TABLE} WHERE fclt_cd = ANY($1::text[])`,
-      [codes]
+  const sns = [...new Set(rows.map((r) => r.sn).filter((c): c is string => Boolean(c)))];
+  let existing = new Set<string>();
+  if (sns.length) {
+    const found = await client.query<{ sn: string }>(
+      `SELECT sn FROM layer.${STREET_LIGHT_SYNC_TABLE} WHERE sn = ANY($1::text[])`,
+      [sns]
     );
+    existing = new Set(found.rows.map((r) => r.sn));
   }
+  const fresh = rows.filter((r) => !r.sn || !existing.has(r.sn));
+  if (fresh.length === 0) return 0;
+  rows = fresh;
 
   let inserted = 0;
   for (let i = 0; i < rows.length; i += INSERT_BATCH) {
@@ -437,7 +441,6 @@ export async function runStreetLightSync(
       await ensureTables(client);
 
       if (options.reset) {
-        await client.query(`TRUNCATE layer.${STREET_LIGHT_SYNC_TABLE} RESTART IDENTITY`);
         await writeState(client, {
           status: 'in_progress',
           nextPage: 1,
@@ -450,7 +453,19 @@ export async function runStreetLightSync(
       }
 
       let state = await readState(client);
-      const startPage = Math.max(1, Number(options.startPage ?? state.nextPage) || 1);
+      const fileVars = readProjectRuntimeEnvVars();
+      const envText = (name: string) =>
+        (process.env[name] ?? '').trim() || (fileVars[name] ?? '').trim();
+      const envFrom = Number(envText('STREET_LIGHT_SYNC_FROM_PAGE'));
+      const envTo = Number(envText('STREET_LIGHT_SYNC_TO_PAGE'));
+      const stopOnOtherSgg = ['1', 'true', 'yes', 'on'].includes(
+        envText('STREET_LIGHT_SYNC_STOP_OTHER_SGG').toLowerCase()
+      );
+      const rangeStart =
+        options.startPage ??
+        (Number.isInteger(envFrom) && envFrom >= 1 && state.nextPage < envFrom ? envFrom : state.nextPage);
+      const startPage = Math.max(1, Number(rangeStart) || 1);
+      const endPageLimit = Number.isInteger(envTo) && envTo >= startPage ? envTo : null;
       if (options.startPage != null && options.startPage !== state.nextPage) {
         await writeState(client, {
           ...state,
@@ -474,6 +489,7 @@ export async function runStreetLightSync(
       let nextPage = startPage;
       let stoppedReason: StreetLightSyncResult['stoppedReason'] = 'budget';
       let completed = false;
+      let seenTargetSgg = false;
 
       try {
         for (let i = 0; i < pageBudget; i += 1) {
@@ -485,10 +501,14 @@ export async function runStreetLightSync(
           scannedThisRun += data.items.length;
 
           const pageMatched: SyncRow[] = [];
+          let pageHasOtherSgg = false;
           for (const item of data.items) {
             const row = toSyncRow(item);
             if (matchesRegion(row, settings.sggCode, settings.ctpvCode)) pageMatched.push(row);
+            const sgg = (row.stdg_sgg_cd ?? '').replace(/\D/g, '');
+            if (sgg && sgg !== settings.sggCode) pageHasOtherSgg = true;
           }
+          if (pageMatched.length) seenTargetSgg = true;
           matchedThisRun += pageMatched.length;
           if (!dryRun && pageMatched.length) {
             upserted += await upsertFinalRows(client, pageMatched);
@@ -502,6 +522,18 @@ export async function runStreetLightSync(
             );
           }
 
+          if (endPageLimit != null && page >= endPageLimit) {
+            completed = true;
+            stoppedReason = 'complete';
+            console.info(`${LOG} stop at end page ${endPageLimit}`);
+            break;
+          }
+          if (stopOnOtherSgg && seenTargetSgg && pageHasOtherSgg) {
+            completed = true;
+            stoppedReason = 'complete';
+            console.info(`${LOG} stop after page ${page} — other sgg appeared`);
+            break;
+          }
           if (maxPage != null && page >= maxPage) {
             completed = true;
             stoppedReason = 'complete';

@@ -302,8 +302,8 @@ async function clearSyncedSafemapRows(client: PoolClient, cols: Map<string, ColI
 }
 
 /**
- * 시설코드 기준 upsert.
- * 같은 코드이면서 수동등록(Y)인 행은 건드리지 않음.
+ * 일련번호(sn) 기준 upsert. fclt_cd 는 시설 종류 코드라 구분에 쓰지 않음.
+ * 같은 sn 의 수동등록(Y) 행은 유지하고 연계 행만 교체.
  */
 async function upsertFinalRows(
   client: PoolClient,
@@ -318,36 +318,33 @@ async function upsertFinalRows(
   const fillCreateTime = cols.has('create_time') && !cols.get('create_time')!.hasDefault;
   const hasUserInsert = cols.has('user_insert');
 
-  const codes = [
-    ...new Set(rows.map((r) => r.fclt_cd).filter((c): c is string => Boolean(c))),
-  ];
-  if (codes.length) {
+  const sns = [...new Set(rows.map((r) => r.sn).filter((c): c is string => Boolean(c)))];
+  if (sns.length) {
     if (hasUserInsert) {
       await client.query(
         `DELETE FROM layer."${SECURITY_LIGHT_SYNC_TABLE}"
-          WHERE fclt_cd = ANY($1::text[])
+          WHERE sn = ANY($1::text[])
             AND (user_insert IS NULL OR user_insert <> 'Y')`,
-        [codes]
+        [sns]
       );
-    } else {
+    } else if (cols.has('sn')) {
       await client.query(
-        `DELETE FROM layer."${SECURITY_LIGHT_SYNC_TABLE}" WHERE fclt_cd = ANY($1::text[])`,
-        [codes]
+        `DELETE FROM layer."${SECURITY_LIGHT_SYNC_TABLE}" WHERE sn = ANY($1::text[])`,
+        [sns]
       );
     }
   }
 
-  // 수동등록과 같은 시설코드는 스킵
   let toInsert = rows;
-  if (hasUserInsert && codes.length) {
-    const keep = await client.query<{ fclt_cd: string }>(
-      `SELECT fclt_cd FROM layer."${SECURITY_LIGHT_SYNC_TABLE}"
-        WHERE fclt_cd = ANY($1::text[]) AND user_insert = 'Y'`,
-      [codes]
+  if (hasUserInsert && sns.length) {
+    const keep = await client.query<{ sn: string }>(
+      `SELECT sn FROM layer."${SECURITY_LIGHT_SYNC_TABLE}"
+        WHERE sn = ANY($1::text[]) AND user_insert = 'Y'`,
+      [sns]
     );
-    const protectedCodes = new Set(keep.rows.map((r) => r.fclt_cd));
-    if (protectedCodes.size) {
-      toInsert = rows.filter((r) => !r.fclt_cd || !protectedCodes.has(r.fclt_cd));
+    const protectedSns = new Set(keep.rows.map((r) => r.sn));
+    if (protectedSns.size) {
+      toInsert = rows.filter((r) => !r.sn || !protectedSns.has(r.sn));
     }
   }
   if (toInsert.length === 0) return 0;

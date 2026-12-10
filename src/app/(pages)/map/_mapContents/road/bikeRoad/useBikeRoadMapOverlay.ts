@@ -14,7 +14,6 @@ import { scheduleFitMapToExtent3857 } from "../../../_mapComponents/config/mapAu
 import { MAP_AUTO_NAV_MAX_ZOOM } from "../../../_mapComponents/config/mapDefaults";
 import { useMapContext } from "../../../_mapComponents/MapContext";
 import {
-  BIKE_ROAD_MOCK_ROUTES,
   bikeRoadStrokeColor,
   pathStyleFromPathType,
   type BikeRoadRoute,
