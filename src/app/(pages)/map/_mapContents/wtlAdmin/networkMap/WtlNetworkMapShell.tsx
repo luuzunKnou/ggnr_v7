@@ -298,7 +298,8 @@ const SWL_DISPLAY_GROUPS: { title: string; items: DisplayItem[] }[] = [
   {
     title: '물받이',
     items: [
-      { define_table_name: 'swl_spot_ps_sbd002', define_table_kor_name: '오수받이' },
+      { define_table_name: 'swl_bssb_ps', define_table_kor_name: '배수설비' },
+      { define_table_name: 'swl_bssb_as', define_table_kor_name: '배수설비구역' },
       { define_table_name: 'swl_spot_ps_sbd001', define_table_kor_name: '우수받이' },
       { define_table_name: 'swl_spot_ps_etc', define_table_kor_name: '물받이(기타)' },
     ],
@@ -324,13 +325,6 @@ const SWL_DISPLAY_GROUPS: { title: string; items: DisplayItem[] }[] = [
     ],
   },
   {
-    title: '배수설비',
-    items: [
-      { define_table_name: 'swl_bssb_ps', define_table_kor_name: '배수설비' },
-      { define_table_name: 'swl_bssb_as', define_table_kor_name: '배수설비구역' },
-    ],
-  },
-  {
     title: '기타',
     items: [
       { define_table_name: 'swl_dept_ps', define_table_kor_name: '하수관거심도' },
@@ -349,7 +343,6 @@ const SWL_SYSTEM_PRESETS = {
     keys: [
       'swl_pipe_lm_sba004', 'swl_pipe_lm_sba002', 'swl_pipe_lm_sba001', 'swl_conn_ls',
       'swl_manh_ps_smu002', 'swl_manh_ps_smu005', 'swl_manh_ps_smu004',
-      'swl_spot_ps_sbd002',
       'swl_rsph_ps', 'swl_vent_ps', 'swl_pump_ps', 'swl_dran_ps',
       'swl_aodp_as', 'swl_dodp_as',
       'swl_bssb_ps', 'swl_bssb_as',
