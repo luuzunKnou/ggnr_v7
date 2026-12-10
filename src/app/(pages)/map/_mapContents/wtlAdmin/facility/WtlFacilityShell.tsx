@@ -94,6 +94,8 @@ export type WtlFacilityShellCatalog = {
   listFieldNames?: readonly string[]
   /** '화면에 보이는 시설만 표시합니다' 체크 (관망조회와 같음) */
   viewFilter?: boolean
+  /** 레이어 그룹 선택 칸 숨김 (하수, #4160) */
+  hideGroupSelect?: boolean
 }
 
 type Props = {
@@ -1425,6 +1427,7 @@ export function WtlFacilityShell({
                 ) : null}
                 {tab && isTabEnabled(tab) && groupOptions.length > 0 ? (
                   <div className="space-y-1.5">
+                    {catalog.hideGroupSelect ? null : (
                     <div className="flex items-center gap-1">
                       <span className="standard-detail-hit-label w-16 text-foreground!">
                         레이어 그룹
@@ -1457,6 +1460,7 @@ export function WtlFacilityShell({
                         ))}
                       </select>
                     </div>
+                    )}
                     {relatedLayerGroupsForUi.length > 0 ? (
                       <div className="space-y-1.5" aria-label="연관 레이어">
                         {relatedLayerGroupsForUi.map((group) => (

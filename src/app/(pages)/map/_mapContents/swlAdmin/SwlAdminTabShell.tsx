@@ -96,6 +96,7 @@ export function SwlAdminTabShell({ tabKey, title, noun, ...props }: Props) {
       valueFilter: tabKey === 'swlManhole' ? MANHOLE_FILTER : undefined,
       listFieldNames: tabKey === 'swlManhole' ? MANHOLE_LIST_FIELDS : undefined,
       viewFilter: tabKey === 'swlManhole' || tabKey === 'swlDrainage',
+      hideGroupSelect: true,
     }),
     [enabledSet, tabs, tabsLoading, noun, tabKey]
   )
