@@ -40,6 +40,8 @@ export type StyleProps = {
   size?: number; // 라벨 글자크기 (font-size)
   /** 점·심볼 표시 크기. CSS mark-size 상한(줌인 시 최대 픽셀) */
   markSize?: number;
+  /** POINT WellKnownName — circle·square·triangle·cross·star 등 */
+  markName?: string;
   /** POINT + 외부 심볼: 아이콘 URL (있으면 심볼 있는 버전 CSS 생성) */
   symbolUrl?: string;
 };
@@ -53,7 +55,15 @@ const DEFAULT_PROPS: StyleProps = {
   labelField: '',
   size: 14,
   markSize: 18,
+  markName: 'circle',
 };
+
+const MARK_NAMES = new Set(['circle', 'square', 'triangle', 'cross', 'star', 'x']);
+
+function resolveMarkName(raw?: string): string {
+  const n = String(raw ?? '').trim().toLowerCase();
+  return MARK_NAMES.has(n) ? n : 'circle';
+}
 
 const MARK_SIZE_SCALE_SYMBOL = 4.0;
 const MARK_SIZE_SCALE_POINT = 1.5;
@@ -227,7 +237,12 @@ export function parseSimpleStyleFromCss(cssText: string): {
     }
     else if (key === 'mark') {
       const urlMatch = v.match(/url\s*\(\s*["']?([^"')]+)["']?\s*\)/i);
-      if (urlMatch) target.symbolUrl = normalizeGeoServerSymbolUrl(urlMatch[1].trim());
+      if (urlMatch) {
+        target.symbolUrl = normalizeGeoServerSymbolUrl(urlMatch[1].trim());
+        return;
+      }
+      const symbolMatch = v.match(/symbol\s*\(\s*([a-zA-Z0-9_-]+)\s*\)/i);
+      if (symbolMatch) target.markName = resolveMarkName(symbolMatch[1]);
     }
   };
 
@@ -253,13 +268,16 @@ export function parseSimpleStyleFromCss(cssText: string): {
   const hasFill = /\bfill\s*:/i.test(block);
   const hasStroke = /\bstroke\s*:/i.test(block);
 
+  // 범례 아이콘: 원(점) · 사선(선) · 네모(면)
   let geometryType: GeometryType = 'POLYGON';
   if (hasMark || (hasFill && hasStroke && block.includes('mark'))) {
     geometryType = 'POINT';
   } else if (hasStroke && !hasFill) {
     geometryType = 'LINE';
-  } else if (hasFill || hasStroke) {
+  } else if (hasFill) {
     geometryType = 'POLYGON';
+  } else if (hasStroke) {
+    geometryType = 'LINE';
   }
 
   return { styleProps, geometryType };
@@ -288,14 +306,26 @@ export function buildCssFromSimpleStyle(
     const symbolUrl = symbolUrlRaw ? normalizeGeoServerSymbolUrl(symbolUrlRaw) : '';
     if (symbolUrl) {
       // Point - 심볼이 있을 때 (호스트 없는 /www/symbol/… 만 기록)
-      const mime = symbolUrl.toLowerCase().endsWith('.svg') ? 'image/svg+xml' : 'image/png';
+      const lower = symbolUrl.toLowerCase()
+      const mime = lower.endsWith('.svg')
+        ? 'image/svg+xml'
+        : lower.endsWith('.jpg') || lower.endsWith('.jpeg')
+          ? 'image/jpeg'
+          : lower.endsWith('.gif')
+            ? 'image/gif'
+            : lower.endsWith('.webp')
+              ? 'image/webp'
+              : lower.endsWith('.bmp')
+                ? 'image/bmp'
+                : 'image/png'
       geomLines.push(`  mark: url("${symbolUrl}");`);
       geomLines.push(`  mark-mime: "${mime}";`);
       const markSize = styleProps.markSize ?? DEFAULT_PROPS.markSize ?? 18;
       geomLines.push(markSizeCssLine(markSize, MARK_SIZE_SCALE_SYMBOL));
     } else {
       // Point - 심볼이 없을 때
-      geomLines.push(`  mark: symbol(circle);`);
+      const markName = resolveMarkName(styleProps.markName);
+      geomLines.push(`  mark: symbol(${markName});`);
       const markSize = styleProps.markSize ?? DEFAULT_PROPS.markSize ?? 18;
       geomLines.push(markSizeCssLine(markSize, MARK_SIZE_SCALE_POINT));
       geomLines.push(`  :mark {`);
@@ -419,9 +449,10 @@ export function buildSldFromSimpleStyle(
   if (geometryType === 'POINT') {
     const symbolUrlRaw = styleProps.symbolUrl?.trim();
     const symbolUrl = symbolUrlRaw ? normalizeGeoServerSymbolUrl(symbolUrlRaw) : '';
+    const markName = resolveMarkName(styleProps.markName);
     const graphic = symbolUrl
       ? `<ExternalGraphic><OnlineResource xlink:type="simple" xlink:href="${xmlText(symbolUrl)}"/><Format>${symbolUrl.toLowerCase().endsWith('.svg') ? 'image/svg+xml' : 'image/png'}</Format></ExternalGraphic>`
-      : `<Mark><WellKnownName>circle</WellKnownName><Fill>${sldCssParam('fill', f)}${sldCssParam('fill-opacity', op)}</Fill><Stroke>${sldCssParam('stroke', s)}${sldCssParam('stroke-width', sw)}${sldCssParam('stroke-opacity', strokeOp)}</Stroke></Mark>`;
+      : `<Mark><WellKnownName>${markName}</WellKnownName><Fill>${sldCssParam('fill', f)}${sldCssParam('fill-opacity', op)}</Fill><Stroke>${sldCssParam('stroke', s)}${sldCssParam('stroke-width', sw)}${sldCssParam('stroke-opacity', strokeOp)}</Stroke></Mark>`;
     symbolizer = `<PointSymbolizer><Graphic>${graphic}<Size>${markSize}</Size></Graphic></PointSymbolizer>`;
   } else if (geometryType === 'LINE') {
     symbolizer = [

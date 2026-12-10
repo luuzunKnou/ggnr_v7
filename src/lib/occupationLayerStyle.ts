@@ -75,13 +75,16 @@ export function occupationLayerToggleActiveFromFill(
 }
 
 /**
- * 레이어 토글 버튼 활성 스타일 (WMS fill·stroke 기준).
+ * 레이어 토글 버튼 활성 스타일 — #1B97B6 통일 (지도 WMS 색과 분리).
  */
 export function occupationLayerToggleActiveStyle(
-  key: OccupationLayerToggleStyleKey
+  _key: OccupationLayerToggleStyleKey
 ): { backgroundColor: string; borderColor: string; color: string } {
-  const s = OCCUPATION_LAYER_STYLE[key];
-  return occupationLayerToggleActiveFromFill(s.fill, s.stroke);
+  return {
+    backgroundColor: "#1B97B6",
+    borderColor: "#1B97B6",
+    color: "#ffffff",
+  };
 }
 
 export function occupationFillRgba(

@@ -193,7 +193,7 @@ function InfoSection({
         onClick={() => setIsOpen(!isOpen)}
       >
         {isOpen ? <ChevronDown className="standard-detail-section-chevron text-foreground/90" /> : <ChevronRight className="standard-detail-section-chevron text-foreground/90" />}
-        <span className="text-[11px] font-semibold tracking-wide text-slate-600 dark:text-muted-foreground">{title}</span>
+        <span className="text-[11px] font-semibold tracking-wide text-[#1a1a1a] dark:text-foreground">{title}</span>
       </button>
       {isOpen && (
         <div className="px-3 pb-2">
@@ -208,7 +208,7 @@ function InfoSection({
                 }}
               >
                 <dt
-                  className="flex h-full min-w-0 shrink-0 items-center bg-slate-100 px-2 text-[11px] font-medium leading-none text-slate-500 dark:bg-muted dark:text-muted-foreground"
+                  className="flex h-full min-w-0 shrink-0 items-center bg-[#F1F5F9] px-2 text-[11px] font-medium leading-none text-[#62748e] dark:bg-muted dark:text-muted-foreground"
                   title={field.label}
                 >
                   <span className="block min-w-0 truncate">{field.label}</span>
@@ -216,7 +216,7 @@ function InfoSection({
                 <dd className="flex h-full min-w-0 items-center bg-background px-2 text-[11px] leading-none text-slate-900 dark:text-foreground">
                   {editing && !field.readOnly ? (
                     <input
-                      className="h-6 w-full min-w-0 rounded border border-border bg-background px-1.5 text-[11px] outline-none focus:border-primary focus:ring-1 focus:ring-primary/25"
+                      className="h-6 w-full min-w-0 rounded border border-border bg-background px-1.5 text-[11px] outline-none focus:border-primary focus:ring-0"
                       value={editValues?.[field.fieldKey] ?? ''}
                       onChange={(e) => onFieldChange?.(field.fieldKey, e.target.value)}
                     />
@@ -2397,7 +2397,7 @@ export function LayerDataPanel({
                   );
                 })}
               </colgroup>
-              <thead className="bg-slate-100 dark:bg-muted">
+              <thead className="bg-[#F1F5F9] dark:bg-muted">
                 <tr>
                   {listFields.map((f, colIndex) => {
                     const fieldName = String(f.define_field_name ?? '');
@@ -2410,7 +2410,7 @@ export function LayerDataPanel({
                       <th
                         key={fieldName}
                         className={cn(
-                          'overflow-hidden truncate whitespace-nowrap border-b border-border px-2 py-1.5 first:pl-4 last:pr-4 align-middle text-[12px] font-medium text-slate-500 dark:text-muted-foreground',
+                          'overflow-hidden truncate whitespace-nowrap border-b border-border px-2 py-1.5 first:pl-4 last:pr-4 align-middle text-[12px] font-medium text-[#62748e] dark:text-muted-foreground',
                           isNumberCol ? 'text-center' : 'text-left'
                         )}
                         style={{ width: colPx, maxWidth: colPx }}
@@ -2500,8 +2500,10 @@ export function LayerDataPanel({
                             <td
                               key={fieldName}
                               className={cn(
-                                'overflow-hidden truncate whitespace-nowrap px-2 first:pl-4 last:pr-4 text-slate-900 dark:text-foreground',
-                                isNumberCol && 'text-center'
+                                'overflow-hidden truncate whitespace-nowrap px-2 first:pl-4 last:pr-4 dark:text-foreground',
+                                isNumberCol
+                                  ? 'text-center text-[#62748e]'
+                                  : 'text-slate-900'
                               )}
                               style={{ width: colPx, maxWidth: colPx }}
                               title={cellText}
@@ -2583,7 +2585,7 @@ export function LayerDataPanel({
 
       {/* Detail section - 2/3 */}
       {hasDetail && selectedRow && (
-        <div className="flex-[7] min-h-0 flex flex-col border-t-2 border-primary/30 bg-background overflow-hidden">
+        <div className="flex-[7] min-h-0 flex flex-col border-t border-border bg-background overflow-hidden">
           {/* Detail tabs */}
           <div className="flex border-b border-border shrink-0">
             {detailTabs.map(({ id, label, icon: TabIcon }) => (
@@ -2594,7 +2596,7 @@ export function LayerDataPanel({
                 className={cn(
                   'flex flex-1 items-center justify-center gap-1 py-2 text-[11px] font-medium transition-colors',
                   activeTab === id
-                    ? 'border-b-2 border-primary text-primary bg-primary/5'
+                    ? 'border-b-2 border-primary text-primary'
                     : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
                 )}
               >
@@ -2912,7 +2914,7 @@ export function LayerDataPanel({
           <div className="shrink-0 border-t border-border bg-muted/30 px-3 py-2">
             {activeTab === 'basic' && (
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] text-muted-foreground">기본정보</span>
+                <span className="text-[10px] text-[#1a1a1a] dark:text-foreground">기본정보</span>
                 <div className="flex gap-1.5">
                   {editingBasic ? (
                     <>

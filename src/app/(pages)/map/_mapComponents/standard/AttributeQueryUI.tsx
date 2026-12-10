@@ -13,11 +13,15 @@ import {
   RefreshCw,
   Search,
   Database,
-  SlidersHorizontal,
-  Palette,
+  Settings,
   X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Switch } from '@/app/shadcnComponents/ui/switch';
+import {
+  LayerRowPanelButton,
+  LAYER_ROW_PANEL_BUTTON_ACTIVE_CLASS,
+} from '../layerRowEdit';
 import { useMapContext } from '../MapContext';
 import { scheduleAnimateMapToCenter3857 } from '../config/mapAutoNavigation';
 import { canStartMapDrawInteraction } from '../mapDrawInteraction';
@@ -30,6 +34,7 @@ import {
 } from '../../_mapContents/aerialView/orthoDataQueryLayerId';
 import { MapHitOverlapSelect } from '../MapHitOverlapSelect';
 import { useSearchParams } from 'next/navigation';
+import { resolveDataQueryLayerDisplayName } from '@/lib/dataQueryLayerDisplayName';
 
 /** layer 스키마 테이블 목록 (DB 기준) */
 type LayerSchemaTable = { schema: string; table: string };
@@ -159,10 +164,19 @@ function savePersistedSearchForm(state: PersistedSearchForm) {
   }
 }
 
+export type DataQueryLayerStyleTarget = {
+  tableName: string;
+  layerLabel: string;
+  physicalTableName: string;
+};
+
 type AttributeQueryUIProps = {
   activeTableName?: string;
   onOpenDataPanel?: (tableName: string) => void;
   onClearDataSelection?: () => void;
+  /** 레이아웃에서 옆 패널로 띄울 때 — 열린 레이어 키 */
+  stylePanelTableName?: string | null;
+  onStylePanelChange?: (target: DataQueryLayerStyleTarget | null) => void;
 };
 
 function totalFeatureHits(results: IdentifyLayerResult[]): number {
@@ -177,7 +191,13 @@ function firstDefineTableFromResults(results: IdentifyLayerResult[]): string | n
   return null;
 }
 
-export function AttributeQueryUI({ activeTableName, onOpenDataPanel, onClearDataSelection }: AttributeQueryUIProps) {
+export function AttributeQueryUI({
+  activeTableName,
+  onOpenDataPanel,
+  onClearDataSelection,
+  stylePanelTableName: stylePanelTableNameProp,
+  onStylePanelChange,
+}: AttributeQueryUIProps) {
   const searchParams = useSearchParams();
   const systemKeyFromUrl = (searchParams.get('system') ?? '').trim();
   const [searchTab, setSearchTab] = useState<AttributeQuerySearchTab>(() => {
@@ -216,6 +236,27 @@ export function AttributeQueryUI({ activeTableName, onOpenDataPanel, onClearData
   const [expandedGroups, setExpandedGroups] = useState<string[]>([]);
   const [layerTotals, setLayerTotals] = useState<Record<string, number>>({});
   const [failedLegendLayers, setFailedLegendLayers] = useState<Set<string>>(new Set());
+  /** 스타일 적용 후 범례 캐시 갱신 */
+  const [legendBust, setLegendBust] = useState(0);
+  const [stylePanelTableNameInner, setStylePanelTableNameInner] = useState<string | null>(null);
+  const stylePanelControlled = onStylePanelChange != null;
+  const stylePanelTableName = stylePanelControlled
+    ? (stylePanelTableNameProp ?? null)
+    : stylePanelTableNameInner;
+  const setStylePanelTarget = useCallback(
+    (target: DataQueryLayerStyleTarget | null) => {
+      if (stylePanelControlled) {
+        onStylePanelChange?.(target);
+        return;
+      }
+      setStylePanelTableNameInner(target?.tableName ?? null);
+    },
+    [stylePanelControlled, onStylePanelChange]
+  );
+  /** 원=점 · 사선=선 · 네모=면 — DB geometry_columns 기준 힌트 */
+  const [layerGeometryTypes, setLayerGeometryTypes] = useState<
+    Record<string, 'POINT' | 'LINE' | 'POLYGON'>
+  >({});
   /** 도형검색 API(searchDefineLayersByGeometry) 진행 중 — 시설관리 도형검색과 동일 UX */
   const [geometrySearchLoading, setGeometrySearchLoading] = useState(false);
   const onLegendError = useCallback((tableName: string) => {
@@ -259,6 +300,11 @@ export function AttributeQueryUI({ activeTableName, onOpenDataPanel, onClearData
     const urlActive = activeTableName ?? '';
     if (pending === urlActive) pendingActiveTableRef.current = null;
   }, [activeTableName]);
+
+  useEffect(() => {
+    if (!activeTableName && !stylePanelControlled) setStylePanelTableNameInner(null);
+  }, [activeTableName, stylePanelControlled]);
+
   /** 도형 검색 중(그리기 대기/진행)이거나 검색결과가 표시된 상태일 때만 도형 버튼 on */
   const isSpatialSearchActive = !!(spatialFilterWkt || spatialDrawRequest);
 
@@ -433,7 +479,10 @@ export function AttributeQueryUI({ activeTableName, onOpenDataPanel, onClearData
           const groupName = meta?.define_table_group?.trim() || '기타';
           if (!isGroupVisible(groupName)) continue;
           if (groupName === '기타' && DATA_QUERY_ETC_BLOCKLIST.has(tblName)) continue;
-          const korName = meta?.define_table_kor_name?.trim() || tblName;
+          const korName = resolveDataQueryLayerDisplayName(
+            tblName,
+            meta?.define_table_kor_name
+          );
           if (!groupMap.has(groupName)) {
             groupMap.set(groupName, []);
             groupOrder.push(groupName);
@@ -464,7 +513,7 @@ export function AttributeQueryUI({ activeTableName, onOpenDataPanel, onClearData
           const groupName = String(m.define_table_group ?? '').trim() || '기타';
           if (!isGroupVisible(groupName)) continue;
           if (groupName === '기타' && DATA_QUERY_ETC_BLOCKLIST.has(engLower)) continue;
-          const korName = String(m.define_table_kor_name ?? '').trim() || eng;
+          const korName = resolveDataQueryLayerDisplayName(eng, m.define_table_kor_name);
           if (!groupMap.has(groupName)) {
             groupMap.set(groupName, []);
             groupOrder.push(groupName);
@@ -529,6 +578,36 @@ export function AttributeQueryUI({ activeTableName, onOpenDataPanel, onClearData
     if (layerGroups.length === 0) return;
     setExpandedGroups([]);
   }, [layerGroups]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all([
+      call('', 'POST', {
+        service: 'devTestService',
+        action: 'getLayerTableGeometryTypes',
+        params: { schema: 'layer' },
+      }),
+      call('', 'POST', {
+        service: 'devTestService',
+        action: 'getLayerTableGeometryTypes',
+        params: { schema: 'public_layer' },
+      }),
+    ])
+      .then(([a, b]) => {
+        if (cancelled) return;
+        const types: Record<string, 'POINT' | 'LINE' | 'POLYGON'> = {
+          ...((a?.data ?? a)?.types ?? {}),
+          ...((b?.data ?? b)?.types ?? {}),
+        };
+        setLayerGeometryTypes(types);
+      })
+      .catch(() => {
+        if (!cancelled) setLayerGeometryTypes({});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const layerSchemaMap = useMemo(() => {
     const m = new Map<string, string>();
@@ -1205,46 +1284,59 @@ export function AttributeQueryUI({ activeTableName, onOpenDataPanel, onClearData
       )}
       {/* 공간검색 */}
       <div className="border-b border-border px-4 py-3 shrink-0">
-        <div className="mb-2 flex rounded-md border border-border bg-muted/30 p-0.5">
-          <button
+        <div className="mb-2 flex gap-1" role="tablist" aria-label="검색 방식">
+          <LayerRowPanelButton
             type="button"
+            role="tab"
+            aria-selected={searchTab === 'keyword'}
             onClick={() => setSearchTab('keyword')}
             className={cn(
-              'flex-1 rounded py-1.5 text-[11px] font-medium transition-colors',
-              searchTab === 'keyword' ? 'bg-background text-primary shadow-sm' : 'text-muted-foreground hover:text-foreground'
+              'h-8 min-w-0 flex-1 justify-center px-1 py-0',
+              searchTab === 'keyword'
+                ? LAYER_ROW_PANEL_BUTTON_ACTIVE_CLASS
+                : 'text-muted-foreground'
             )}
           >
             통합검색
-          </button>
-          <button
+          </LayerRowPanelButton>
+          <LayerRowPanelButton
             type="button"
+            role="tab"
+            aria-selected={searchTab === 'shape'}
             onClick={() => {
               setSearchTab('shape');
               setActiveTool((prev) => (prev === 'emdRi' ? 'rectangle' : prev));
             }}
             className={cn(
-              'flex-1 rounded py-1.5 text-[11px] font-medium transition-colors',
-              searchTab === 'shape' ? 'bg-background text-primary shadow-sm' : 'text-muted-foreground hover:text-foreground'
+              'h-8 min-w-0 flex-1 justify-center px-1 py-0',
+              searchTab === 'shape'
+                ? LAYER_ROW_PANEL_BUTTON_ACTIVE_CLASS
+                : 'text-muted-foreground'
             )}
           >
             도형검색
-          </button>
-          <button
+          </LayerRowPanelButton>
+          <LayerRowPanelButton
             type="button"
+            role="tab"
+            aria-selected={searchTab === 'boundary'}
             onClick={() => {
               setSearchTab('boundary');
               setActiveTool('emdRi');
             }}
             className={cn(
-              'flex-1 rounded px-0.5 py-1.5 text-[10px] font-medium leading-tight transition-colors',
-              searchTab === 'boundary' ? 'bg-background text-primary shadow-sm' : 'text-muted-foreground hover:text-foreground'
+              'h-8 min-w-0 flex-1 justify-center px-1 py-0',
+              searchTab === 'boundary'
+                ? LAYER_ROW_PANEL_BUTTON_ACTIVE_CLASS
+                : 'text-muted-foreground'
             )}
           >
             행정경계 검색
-          </button>
+          </LayerRowPanelButton>
         </div>
         {searchTab === 'keyword' && (
-          <div className="flex items-stretch gap-2">
+          <div className="standard-search-wrap">
+            <Search className="standard-search-icon" aria-hidden />
             <input
               type="search"
               value={keywordInput}
@@ -1253,17 +1345,10 @@ export function AttributeQueryUI({ activeTableName, onOpenDataPanel, onClearData
                 if (e.key === 'Enter') runKeywordSearch();
               }}
               placeholder="레이어 속성 검색"
-              className="min-w-0 flex-1 rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/25"
-            />
-            <button
-              type="button"
-              onClick={runKeywordSearch}
               disabled={geometrySearchLoading}
-              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-primary bg-primary px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-primary/90 disabled:opacity-50"
-            >
-              <Search className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-              검색
-            </button>
+              className="standard-search-input"
+              aria-label="레이어 속성 검색"
+            />
           </div>
         )}
         {searchTab === 'shape' && (
@@ -1294,8 +1379,8 @@ export function AttributeQueryUI({ activeTableName, onOpenDataPanel, onClearData
                     className={cn(
                       'flex flex-1 min-w-0 flex-col items-center justify-center gap-1 rounded border bg-background py-2 transition-colors disabled:opacity-50',
                       isActive
-                        ? 'border-primary text-primary'
-                        : 'border-border text-muted-foreground hover:border-border hover:text-foreground'
+                        ? 'border-primary/40 bg-primary/10 text-primary'
+                        : 'border-border text-muted-foreground hover:border-border'
                     )}
                     title={
                       tool.id === 'rectangle' || tool.id === 'polygon' || tool.id === 'circle'
@@ -1526,12 +1611,10 @@ export function AttributeQueryUI({ activeTableName, onOpenDataPanel, onClearData
                     ({groupCount}개)
                   </span>
                 </button>
-                <input
-                  type="checkbox"
+                <Switch
                   checked={groupCount > 0 && groupVisibleCount === groupCount}
-                  ref={(el) => { if (el) el.indeterminate = groupVisibleCount > 0 && groupVisibleCount < groupCount; }}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
+                  indeterminate={groupVisibleCount > 0 && groupVisibleCount < groupCount}
+                  onCheckedChange={(checked) => {
                     const hasOrtho = filteredLayers.some((l) => isOrthoDataQueryLayerId(l.tableName));
                     if (hasOrtho) {
                       setOrthoDataQueryBboxOn?.(checked);
@@ -1551,14 +1634,13 @@ export function AttributeQueryUI({ activeTableName, onOpenDataPanel, onClearData
                       return next;
                     });
                   }}
-                  onClick={(e) => e.stopPropagation()}
-                  className="w-3.5 h-3.5 rounded border-border text-primary focus:ring-primary/30 shrink-0 cursor-pointer"
                   title="그룹 전체 켜기/끄기"
+                  aria-label="그룹 전체 켜기/끄기"
                 />
               </div>
 
               {isGroupOpen && (
-                <div className={cn(hasActiveLayer ? 'bg-primary/[0.03]' : 'bg-muted/30')}>
+                <div className="bg-background">
                   {filteredLayers.map((layer) => {
                     const isOrtho = isOrthoDataQueryLayerId(layer.tableName);
                     const isActive = activeTableName === layer.tableName;
@@ -1567,93 +1649,119 @@ export function AttributeQueryUI({ activeTableName, onOpenDataPanel, onClearData
                       : visibleLayerNames.has(layer.tableName);
                     const totalCount = isOrtho ? null : layerTotals[layer.tableName];
 
+                    const styleOpen = stylePanelTableName === layer.tableName;
+                    const legendSrc = `${getLegendGraphicUrl(layer.tableName, layer.tableName)}${
+                      legendBust ? `&t=${legendBust}` : ''
+                    }`;
+
                     return (
                       <div
                         key={layer.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => handleLayerClick(layer)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            handleLayerClick(layer);
-                          }
-                        }}
                         className={cn(
-                          'flex w-full items-center gap-1 py-1 pl-4 pr-2 transition-colors hover:bg-muted/50 cursor-pointer',
-                          isActive && 'bg-primary/5'
+                          (isActive || styleOpen) && 'bg-primary/10'
                         )}
                       >
-                        {failedLegendLayers.has(layer.tableName) ? (
-                          <span
-                            className="shrink-0 w-5 h-5 rounded border border-border bg-muted"
-                            aria-hidden
-                          />
-                        ) : (
-                          <img
-                            src={getLegendGraphicUrl(layer.tableName, layer.tableName)}
-                            alt=""
-                            className="shrink-0 w-5 h-5 object-contain border border-border rounded"
-                            onError={() => onLegendError(layer.tableName)}
-                          />
-                        )}
-                        <div className="flex items-center gap-1 min-w-0 flex-1 text-left min-h-[1.0rem]">
-                          <span className={cn('text-[11px] truncate', isActive ? 'font-normal text-primary' : 'font-normal text-foreground')}>
-                            {layer.name}
-                          </span>
-                          <span className={cn('text-[11px] shrink-0', isActive ? 'text-primary/60' : 'text-muted-foreground')}>
-                            {isOrtho
-                              ? '(범위)'
-                              : `(${totalCount != null ? `${totalCount.toLocaleString()}건` : '...'})`}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-                          {!isOrtho && (
-                            <>
-                              <button
-                                type="button"
-                                className="p-0.5 rounded text-muted-foreground hover:text-primary hover:bg-muted/60 transition-colors"
-                                title="필터 추가"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                <SlidersHorizontal className="w-3.5 h-3.5" strokeWidth={1.5} />
-                              </button>
-                              <button
-                                type="button"
-                                className="p-0.5 rounded text-muted-foreground hover:text-primary hover:bg-muted/60 transition-colors"
-                                title="스타일 설정"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                <Palette className="w-3.5 h-3.5" strokeWidth={1.5} />
-                              </button>
-                            </>
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => handleLayerClick(layer)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              handleLayerClick(layer);
+                            }
+                          }}
+                          className={cn(
+                            'flex w-full cursor-pointer items-center gap-1 py-1 pl-4 pr-2 transition-colors',
+                            !(isActive || styleOpen) && 'hover:bg-muted/50'
                           )}
-                          <input
-                            type="checkbox"
-                            checked={isVisible}
-                            onChange={(e) => {
-                              e.stopPropagation();
-                              const checked = e.target.checked;
-                              if (isOrtho) {
-                                setOrthoDataQueryBboxOn?.(checked);
-                                if (!checked) {
-                                  setOrthoDataQueryTuKeys?.([]);
-                                  setOrthoDataQueryHitOptions?.([]);
-                                }
-                                return;
-                              }
-                              if (!setVisibleLayerNames) return;
-                              setVisibleLayerNames((prev) => {
-                                const next = new Set(prev);
-                                if (checked) next.add(layer.tableName);
-                                else next.delete(layer.tableName);
-                                return next;
-                              });
-                            }}
+                        >
+                          {failedLegendLayers.has(layer.tableName) ? (
+                            <span
+                              className="h-5 w-5 shrink-0 rounded border border-border bg-muted"
+                              aria-hidden
+                            />
+                          ) : (
+                            <img
+                              src={legendSrc}
+                              alt=""
+                              className="h-5 w-5 shrink-0 rounded border border-border object-contain"
+                              onError={() => onLegendError(layer.tableName)}
+                            />
+                          )}
+                          <div className="flex min-h-[1.0rem] min-w-0 flex-1 items-center gap-1 text-left">
+                            <span
+                              className={cn(
+                                'truncate text-[11px]',
+                                isActive ? 'font-normal text-primary' : 'font-normal text-foreground'
+                              )}
+                            >
+                              {layer.name}
+                            </span>
+                            <span
+                              className={cn(
+                                'shrink-0 text-[11px]',
+                                isActive ? 'text-primary/60' : 'text-muted-foreground'
+                              )}
+                            >
+                              {isOrtho
+                                ? '(범위)'
+                                : `(${totalCount != null ? `${totalCount.toLocaleString()}건` : '...'})`}
+                            </span>
+                          </div>
+                          <div
+                            className="flex shrink-0 items-center gap-1.5"
                             onClick={(e) => e.stopPropagation()}
-                            className="w-3.5 h-3.5 rounded border-border text-primary focus:ring-primary/30 shrink-0 cursor-pointer"
-                            title="레이어 켜기/끄기"
-                          />
+                          >
+                            {!isOrtho ? (
+                              <button
+                                type="button"
+                                title="스타일 설정"
+                                aria-label="스타일 설정"
+                                aria-pressed={styleOpen}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (styleOpen) {
+                                    setStylePanelTarget(null);
+                                    return;
+                                  }
+                                  setStylePanelTarget({
+                                    tableName: layer.tableName,
+                                    layerLabel: layer.name,
+                                    physicalTableName: layer.physicalTableName,
+                                  });
+                                }}
+                                className={cn(
+                                  'inline-flex size-6 items-center justify-center text-muted-foreground transition-colors hover:text-foreground',
+                                  styleOpen && 'text-primary'
+                                )}
+                              >
+                                <Settings className="h-3.5 w-3.5" strokeWidth={1.75} />
+                              </button>
+                            ) : null}
+                            <Switch
+                              checked={isVisible}
+                              onCheckedChange={(checked) => {
+                                if (isOrtho) {
+                                  setOrthoDataQueryBboxOn?.(checked);
+                                  if (!checked) {
+                                    setOrthoDataQueryTuKeys?.([]);
+                                    setOrthoDataQueryHitOptions?.([]);
+                                  }
+                                  return;
+                                }
+                                if (!setVisibleLayerNames) return;
+                                setVisibleLayerNames((prev) => {
+                                  const next = new Set(prev);
+                                  if (checked) next.add(layer.tableName);
+                                  else next.delete(layer.tableName);
+                                  return next;
+                                });
+                              }}
+                              title="지도에 표시"
+                              aria-label={`${layer.name} 지도에 표시`}
+                            />
+                          </div>
                         </div>
                       </div>
                     );
@@ -1664,6 +1772,7 @@ export function AttributeQueryUI({ activeTableName, onOpenDataPanel, onClearData
           );
         })}
       </div>
+
     </div>
   );
 }

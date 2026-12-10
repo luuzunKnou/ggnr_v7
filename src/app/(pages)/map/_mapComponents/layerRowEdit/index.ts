@@ -4,7 +4,10 @@ export { LAYER_ROW_EDIT_PRESETS, type LayerRowEditPresetKey } from "./layerRowEd
 export { buildFormAttributesFromDefineFields, fetchFormAttributesForPreset } from "./buildFormAttributes";
 export { LayerRowAddButton } from "./LayerRowAddButton";
 export { LayerRowPanelButton } from "./LayerRowPanelButton";
-export { layerRowPanelButtonClass } from "./layerRowPanelButtonStyles";
+export {
+  layerRowPanelButtonClass,
+  LAYER_ROW_PANEL_BUTTON_ACTIVE_CLASS,
+} from "./layerRowPanelButtonStyles";
 export { LayerRowEditHeader, LayerRowEditFooter, LayerRowEditToolbar } from "./LayerRowEditHeader";
 export { LayerRowAttributeSection } from "./LayerRowAttributeSection";
 export { DetailAttrTable, DetailAttrRow, DetailAttrSectionTitle } from "./DetailAttrTable";

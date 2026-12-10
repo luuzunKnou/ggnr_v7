@@ -1,4 +1,4 @@
-﻿// src/app/(pages)/map/map-layout-client.tsx
+// src/app/(pages)/map/map-layout-client.tsx
 "use client"
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, Suspense } from "react"
@@ -9,6 +9,10 @@ import Map3DDataPanel from "./_mapComponents/Map3DDataPanel"
 import { HangulSearchIme } from "./_mapComponents/hangulIme/HangulSearchIme"
 import StandardList from "./_mapComponents/standard/StandardList"
 import { LayerDataPanel } from "./_mapComponents/standard/LayerDataPanel"
+import { DataQueryLayerStylePanel } from "./_mapComponents/standard/DataQueryLayerStylePanel"
+import type { DataQueryLayerStyleTarget } from "./_mapComponents/standard/AttributeQueryUI"
+import { MapFloatingPanel } from "./_mapComponents/MapFloatingPanel"
+import { getLegendGraphicUrl } from "./_mapComponents/layerFactory/serviceLayerFactory"
 import StandardDetail from "./_mapComponents/standard/StandardDetail"
 import ComplaintListPanel from "./_mapComponents/complaint/ComplaintListPanel"
 import ComplaintDetail from "./_mapComponents/complaint/ComplaintDetail"
@@ -137,6 +141,7 @@ import { RoadFrontageMarkerListPanel } from "./_mapContents/road/roadFrontageMar
 import { RoadFrontageMarkerDetailPanel } from "./_mapContents/road/roadFrontageMarker/RoadFrontageMarkerDetailPanel"
 import { ROAD_FRONTAGE_MARKER_NEW_ID } from "./_mapContents/road/roadFrontageMarker/roadFrontageMarkerMock"
 import { UsageDataAsNotifBootstrap } from "./_mapComponents/UsageDataAsNotifBootstrap"
+import { StandardSearchFocusBoot } from "./_mapComponents/standardSearchFocusBoot"
 import { OccupationLedgerListPanel } from "./_mapContents/occupationLedger/OccupationLedgerListPanel"
 import { OccupationLedgerDetailPanel } from "./_mapContents/occupationLedger/OccupationLedgerDetailPanel"
 import {
@@ -247,6 +252,11 @@ import {
   ensureRoadLedgerSummaryLayer,
 } from "@/lib/mapServiceMenuLayers"
 import { getOpenedKeyForSerEng, normalizeOpenedToken } from "@/lib/mapServiceOpened"
+import { isBrowserReload, MAP_PANEL_RELOAD_CLEAR_KEYS } from "@/lib/mapPanelReload"
+import {
+  getRoadSingleLayerMenu,
+  ROAD_SINGLE_LAYER_MENU_KEYS,
+} from "./_mapContents/road/roadSingleLayerMenu/roadSingleLayerMenus"
 import {
   parseConsAlertNotifKey,
   requestOpenConsFromAlert,
@@ -361,117 +371,138 @@ import {
 } from "./_mapContents/river/riverIllegalOccupation/riverIllegalOccupationConfig"
 import { SerWriteAccessProvider } from "@/hooks/useSerWriteAccess"
 import { SearchBarOffsetContext } from "./searchBarOffsetContext"
-const SIDEBAR_WIDTH = 65
+import { MAP_SIDEBAR_WIDTH as SIDEBAR_WIDTH } from "@/lib/mapSidebarLayout"
 const SEARCH_BAR_MARGIN = 20
 /** 주소/지번 검색창과 같은 위치(px)에 맞출 때 사용. left = SIDEBAR_WIDTH + listPanelWidth + SEARCH_BAR_MARGIN, top = 16 */
 export { useSearchBarOffset } from "./searchBarOffsetContext"
 
-const STANDARD_LIST_MIN_WIDTH = 280
-const STANDARD_LIST_DEFAULT_WIDTH = STANDARD_LIST_MIN_WIDTH
-const STANDARD_LIST_MAX_WIDTH = 900
+/** 사이드바에서 여는 목록·주 패널 공통 폭 — 현재 사용 폭(~390) 기준으로 맞춤 */
+const CARD_LIST_PANEL_DEFAULT_WIDTH = 390
+const CARD_LIST_PANEL_MIN_WIDTH = 300
+const CARD_LIST_PANEL_MAX_WIDTH = 560
 
-const COMPLAINT_PANEL_DEFAULT_WIDTH = 460
+function clampCardListPanelWidth(width: number) {
+  return Math.min(
+    CARD_LIST_PANEL_MAX_WIDTH,
+    Math.max(CARD_LIST_PANEL_MIN_WIDTH, width)
+  )
+}
+
+/** 사이드 목록 첫 패널 — 항상 공통 기본폭(340)으로 맞춤 */
+function fitCardListPanelWidth(_width?: number) {
+  return CARD_LIST_PANEL_DEFAULT_WIDTH
+}
+
+const STANDARD_LIST_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const STANDARD_LIST_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const STANDARD_LIST_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
+/** 데이터조회 레이어 스타일 — 목록 옆 고정폭·내용 높이 패널 */
+const DATA_QUERY_STYLE_PANEL_WIDTH = 310
+const DATA_QUERY_STYLE_PANEL_GAP_PX = 10
+
+/** 민원관리 — 의성 상하수도 민원 패널과 동일 폭 */
+const COMPLAINT_PANEL_DEFAULT_WIDTH = 400
 const COMPLAINT_PANEL_MIN_WIDTH = 320
 const COMPLAINT_PANEL_MAX_WIDTH = 900
 
-const MEMO_PANEL_DEFAULT_WIDTH = 420
-const POLICY_MAP_PANEL_DEFAULT_WIDTH = 380
-const POLICY_MAP_PANEL_MIN_WIDTH = 320
-const POLICY_MAP_PANEL_MAX_WIDTH = 520
-const MEMO_PANEL_MIN_WIDTH = 320
-const MEMO_PANEL_MAX_WIDTH = 720
+const MEMO_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const POLICY_MAP_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const POLICY_MAP_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const POLICY_MAP_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
+const MEMO_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const MEMO_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 
-const MAP_3D_DATA_PANEL_DEFAULT_WIDTH = 360
-const MAP_3D_DATA_PANEL_MIN_WIDTH = 280
-const MAP_3D_DATA_PANEL_MAX_WIDTH = 600
+const MAP_3D_DATA_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const MAP_3D_DATA_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const MAP_3D_DATA_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 
-const RIVER_BASIC_PLAN_LIST_DEFAULT_WIDTH = 320
-const RIVER_BASIC_PLAN_LIST_MIN_WIDTH = 280
-const RIVER_BASIC_PLAN_LIST_MAX_WIDTH = 680
+const RIVER_BASIC_PLAN_LIST_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const RIVER_BASIC_PLAN_LIST_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const RIVER_BASIC_PLAN_LIST_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 
 const RIVER_BASIC_PLAN_DETAIL_DEFAULT_WIDTH = 515
 const RIVER_BASIC_PLAN_DETAIL_MIN_WIDTH = 360
 const RIVER_BASIC_PLAN_DETAIL_MAX_WIDTH = 900
 
-const ROAD_LEDGER_LIST_DEFAULT_WIDTH = 400
-const ROAD_LEDGER_LIST_MIN_WIDTH = 300
-const ROAD_LEDGER_LIST_MAX_WIDTH = 680
+const ROAD_LEDGER_LIST_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const ROAD_LEDGER_LIST_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const ROAD_LEDGER_LIST_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 
 const ROAD_LEDGER_DETAIL_DEFAULT_WIDTH = 460
 const ROAD_LEDGER_DETAIL_MIN_WIDTH = 360
 const ROAD_LEDGER_DETAIL_MAX_WIDTH = 900
 
-const ROAD_NETWORK_LIST_DEFAULT_WIDTH = 400
-const ROAD_NETWORK_LIST_MIN_WIDTH = 300
-const ROAD_NETWORK_LIST_MAX_WIDTH = 680
+const ROAD_NETWORK_LIST_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const ROAD_NETWORK_LIST_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const ROAD_NETWORK_LIST_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 
 const ROAD_NETWORK_DETAIL_DEFAULT_WIDTH = 420
 const ROAD_NETWORK_DETAIL_MIN_WIDTH = 340
 const ROAD_NETWORK_DETAIL_MAX_WIDTH = 720
 
-const BIKE_ROAD_LIST_DEFAULT_WIDTH = STANDARD_LIST_DEFAULT_WIDTH
-const BIKE_ROAD_LIST_MIN_WIDTH = STANDARD_LIST_MIN_WIDTH
-const BIKE_ROAD_LIST_MAX_WIDTH = 680
+const BIKE_ROAD_LIST_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const BIKE_ROAD_LIST_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const BIKE_ROAD_LIST_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 const BIKE_ROAD_DETAIL_DEFAULT_WIDTH = 980
 const BIKE_ROAD_DETAIL_MIN_WIDTH = 800
 const BIKE_ROAD_DETAIL_MAX_WIDTH = 1200
 
-const SAFETY_MAP_PANEL_DEFAULT_WIDTH = 360
-const SAFETY_MAP_PANEL_MIN_WIDTH = 280
-const SAFETY_MAP_PANEL_MAX_WIDTH = 600
+const SAFETY_MAP_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const SAFETY_MAP_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const SAFETY_MAP_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 
-const SAFETY_INFO_PANEL_DEFAULT_WIDTH = 720
-const SAFETY_INFO_PANEL_MIN_WIDTH = 560
-const SAFETY_INFO_PANEL_MAX_WIDTH = 1200
+const SAFETY_INFO_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const SAFETY_INFO_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const SAFETY_INFO_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 
-const SAFETY_WATER_PANEL_DEFAULT_WIDTH = 360
-const SAFETY_WATER_PANEL_MIN_WIDTH = 280
-const SAFETY_WATER_PANEL_MAX_WIDTH = 600
+const SAFETY_WATER_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const SAFETY_WATER_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const SAFETY_WATER_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 
-const SAFETY_WATER_STATS_DEFAULT_WIDTH = 460
-const SAFETY_WATER_STATS_MIN_WIDTH = 360
-const SAFETY_WATER_STATS_MAX_WIDTH = 900
+const SAFETY_WATER_STATS_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const SAFETY_WATER_STATS_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const SAFETY_WATER_STATS_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 
-const SAFETY_FAC_PANEL_DEFAULT_WIDTH = 360
-const SAFETY_FAC_PANEL_MIN_WIDTH = 280
-const SAFETY_FAC_PANEL_MAX_WIDTH = 600
+const SAFETY_FAC_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const SAFETY_FAC_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const SAFETY_FAC_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 const SAFETY_FAC_DETAIL_DEFAULT_WIDTH = 400
 const SAFETY_FAC_DETAIL_MIN_WIDTH = 320
 const SAFETY_FAC_DETAIL_MAX_WIDTH = 640
 
-const VILLAGE_PATROL_PANEL_DEFAULT_WIDTH = 910
-const VILLAGE_PATROL_PANEL_MIN_WIDTH = 640
-const VILLAGE_PATROL_PANEL_MAX_WIDTH = 1320
+const VILLAGE_PATROL_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const VILLAGE_PATROL_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const VILLAGE_PATROL_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 
-const RADIATION_SHELTER_PANEL_DEFAULT_WIDTH = 420
-const RADIATION_SHELTER_PANEL_MIN_WIDTH = 320
-const RADIATION_SHELTER_PANEL_MAX_WIDTH = 720
+const RADIATION_SHELTER_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const RADIATION_SHELTER_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const RADIATION_SHELTER_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 const RADIATION_SHELTER_DETAIL_DEFAULT_WIDTH = 400
 const RADIATION_SHELTER_DETAIL_MIN_WIDTH = 320
 const RADIATION_SHELTER_DETAIL_MAX_WIDTH = 640
 
-const WATER_PLAY_SIGN_PANEL_DEFAULT_WIDTH = 560
-const WATER_PLAY_SIGN_PANEL_MIN_WIDTH = 360
-const WATER_PLAY_SIGN_PANEL_MAX_WIDTH = 900
+const WATER_PLAY_SIGN_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const WATER_PLAY_SIGN_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const WATER_PLAY_SIGN_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 const WATER_PLAY_SIGN_DETAIL_DEFAULT_WIDTH = 400
 const WATER_PLAY_SIGN_DETAIL_MIN_WIDTH = 320
 const WATER_PLAY_SIGN_DETAIL_MAX_WIDTH = 640
 
-const SAFETY_HOSPITAL_BED_PANEL_DEFAULT_WIDTH = 420
-const SAFETY_HOSPITAL_BED_PANEL_MIN_WIDTH = 320
-const SAFETY_HOSPITAL_BED_PANEL_MAX_WIDTH = 720
+const SAFETY_HOSPITAL_BED_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const SAFETY_HOSPITAL_BED_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const SAFETY_HOSPITAL_BED_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 
-const JSJ_RESERVOIR_PANEL_DEFAULT_WIDTH = 420
-const JSJ_RESERVOIR_PANEL_MIN_WIDTH = 320
-const JSJ_RESERVOIR_PANEL_MAX_WIDTH = 720
+const JSJ_RESERVOIR_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const JSJ_RESERVOIR_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const JSJ_RESERVOIR_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 
-const ROAD_DOC_PANEL_DEFAULT_WIDTH = 380
-const ROAD_DOC_PANEL_MIN_WIDTH = 280
-const ROAD_DOC_PANEL_MAX_WIDTH = 640
+const ROAD_DOC_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const ROAD_DOC_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const ROAD_DOC_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 
-const ROAD_DOC_HANDBOOK_PANEL_DEFAULT_WIDTH = 720
-const ROAD_DOC_HANDBOOK_PANEL_MIN_WIDTH = 560
-const ROAD_DOC_HANDBOOK_PANEL_MAX_WIDTH = 960
+const ROAD_DOC_HANDBOOK_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const ROAD_DOC_HANDBOOK_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const ROAD_DOC_HANDBOOK_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 
 const ROAD_WORK_HANDBOOK_DETAIL_DEFAULT_WIDTH = 420
 const ROAD_WORK_HANDBOOK_DETAIL_MIN_WIDTH = 400
@@ -481,32 +512,33 @@ const ROAD_WORK_HANDBOOK_REF_DETAIL_DEFAULT_WIDTH = 400
 const ROAD_WORK_HANDBOOK_REF_DETAIL_MIN_WIDTH = 320
 const ROAD_WORK_HANDBOOK_REF_DETAIL_MAX_WIDTH = 640
 
-const ROAD_CCTV_PANEL_DEFAULT_WIDTH = 380
-const ROAD_CCTV_PANEL_MIN_WIDTH = 300
-const ROAD_CCTV_PANEL_MAX_WIDTH = 560
+const ROAD_CCTV_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const ROAD_CCTV_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const ROAD_CCTV_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 
-const ROAD_INFRA_PANEL_DEFAULT_WIDTH = STANDARD_LIST_DEFAULT_WIDTH
-const ROAD_INFRA_PANEL_MIN_WIDTH = STANDARD_LIST_MIN_WIDTH
-const ROAD_INFRA_PANEL_MAX_WIDTH = STANDARD_LIST_MAX_WIDTH
+const ROAD_INFRA_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const ROAD_INFRA_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const ROAD_INFRA_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 
-const ROAD_USE_LEDGER_PANEL_DEFAULT_WIDTH = 700
+/** 상태·허가번호·점용목적·시작·종료일 표가 가로로 다 보이도록 */
+const ROAD_USE_LEDGER_PANEL_DEFAULT_WIDTH = 600
 const ROAD_USE_LEDGER_PANEL_MIN_WIDTH = 520
-const ROAD_USE_LEDGER_PANEL_MAX_WIDTH = 960
+const ROAD_USE_LEDGER_PANEL_MAX_WIDTH = 800
 
 const ROAD_USE_LEDGER_DETAIL_DEFAULT_WIDTH = 400
 const ROAD_USE_LEDGER_DETAIL_MIN_WIDTH = 320
 const ROAD_USE_LEDGER_DETAIL_MAX_WIDTH = 640
 
-const BUILD_PUBLIC_LAND_PANEL_DEFAULT_WIDTH = ROAD_USE_LEDGER_PANEL_DEFAULT_WIDTH
-const BUILD_PUBLIC_LAND_PANEL_MIN_WIDTH = ROAD_USE_LEDGER_PANEL_MIN_WIDTH
-const BUILD_PUBLIC_LAND_PANEL_MAX_WIDTH = ROAD_USE_LEDGER_PANEL_MAX_WIDTH
+const BUILD_PUBLIC_LAND_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const BUILD_PUBLIC_LAND_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const BUILD_PUBLIC_LAND_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 const BUILD_PUBLIC_LAND_DETAIL_DEFAULT_WIDTH = ROAD_USE_LEDGER_DETAIL_DEFAULT_WIDTH
 const BUILD_PUBLIC_LAND_DETAIL_MIN_WIDTH = ROAD_USE_LEDGER_DETAIL_MIN_WIDTH
 const BUILD_PUBLIC_LAND_DETAIL_MAX_WIDTH = ROAD_USE_LEDGER_DETAIL_MAX_WIDTH
 
-const LAYER_DATA_PANEL_DEFAULT_WIDTH = 450
-const LAYER_DATA_PANEL_MIN_WIDTH = 360
-const LAYER_DATA_PANEL_MAX_WIDTH = 900
+const LAYER_DATA_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const LAYER_DATA_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const LAYER_DATA_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 
 const STANDARD_LIST_OPENED_KEY = "standardList"
 const LIST_VIEW_OPENED_KEY = "listView"
@@ -568,12 +600,21 @@ const USAGE_DATA_AS_OPENED_KEY = "usageDataAs"
 const USE_FEE_DETAIL_DEFAULT_WIDTH = 343
 const USE_FEE_DETAIL_MIN_WIDTH = 343
 const USE_FEE_DETAIL_MAX_WIDTH = 480
-/** 하천점용 목록(466)과 동일 기준 */
-const USE_FEE_PANEL_DEFAULT_WIDTH = 540
-const USE_FEE_PANEL_MIN_WIDTH = 540
-const USE_FEE_PANEL_MAX_WIDTH = 960
 
-/** serviceList.ser_eng / systemList 메뉴 키와 동일 */
+/** 사용료 목록 표(min-w ~517)가 가로로 다 보이도록 */
+const USE_FEE_PANEL_DEFAULT_WIDTH = 600
+/** 도로점사용료 — 현재 화면(부서 칩·표 열 기준)에 맞춘 기본 폭 */
+const ROAD_USE_FEE_PANEL_DEFAULT_WIDTH = 552
+const USE_FEE_PANEL_MIN_WIDTH = 520
+const USE_FEE_PANEL_MAX_WIDTH = 800
+
+function useFeeListPanelDefaultWidth(serEng: string | null | undefined): number {
+  return serEng === "roadNglFeeList"
+    ? ROAD_USE_FEE_PANEL_DEFAULT_WIDTH
+    : USE_FEE_PANEL_DEFAULT_WIDTH
+}
+
+/** serviceList.ser_eng / systemList 메뉴 키와 동일 — 표·상태칩이 보이도록 기존 넓은 폭 */
 const GROUNDWATER_PERMIT_OPENED_KEY = "underWaterUse"
 const GROUNDWATER_PERMIT_PANEL_DEFAULT_WIDTH = 720
 const GROUNDWATER_PERMIT_PANEL_MIN_WIDTH = 560
@@ -582,38 +623,45 @@ const GROUNDWATER_PERMIT_DETAIL_DEFAULT_WIDTH = 400
 const GROUNDWATER_PERMIT_DETAIL_MIN_WIDTH = 320
 const GROUNDWATER_PERMIT_DETAIL_MAX_WIDTH = 640
 
-/** 안전점검 — ser_eng roadFMS. 목록 최소=기본 440 */
-const FMS_PANEL_MIN_WIDTH = 440
-const FMS_PANEL_DEFAULT_WIDTH = FMS_PANEL_MIN_WIDTH
-const FMS_PANEL_MAX_WIDTH = 800
+function clampGroundwaterPermitPanelWidth(width: number) {
+  return Math.min(
+    GROUNDWATER_PERMIT_PANEL_MAX_WIDTH,
+    Math.max(GROUNDWATER_PERMIT_PANEL_MIN_WIDTH, width)
+  )
+}
+
+/** 안전점검 — ser_eng roadFMS */
+const FMS_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const FMS_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const FMS_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 const FMS_DETAIL_DEFAULT_WIDTH = 445
 const FMS_DETAIL_MIN_WIDTH = 380
 const FMS_DETAIL_MAX_WIDTH = 500
 
 /** 사유지분석 — ser_eng privateLandAnalysis */
 const PRIVATE_LAND_ANALYSIS_OPENED_KEY = "privateLandAnalysis"
-const PRIVATE_LAND_ANALYSIS_PANEL_DEFAULT_WIDTH = 380
-const PRIVATE_LAND_ANALYSIS_PANEL_MIN_WIDTH = 320
-const PRIVATE_LAND_ANALYSIS_PANEL_MAX_WIDTH = 640
+const PRIVATE_LAND_ANALYSIS_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const PRIVATE_LAND_ANALYSIS_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const PRIVATE_LAND_ANALYSIS_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 const PRIVATE_LAND_ANALYSIS_DETAIL_DEFAULT_WIDTH = 375
 const PRIVATE_LAND_ANALYSIS_DETAIL_MIN_WIDTH = 340
 const PRIVATE_LAND_ANALYSIS_DETAIL_MAX_WIDTH = 640
 
-const RIVER_USE_LEDGER_PANEL_DEFAULT_WIDTH = 660
-const RIVER_USE_LEDGER_PANEL_MIN_WIDTH = 480
-const RIVER_USE_LEDGER_PANEL_MAX_WIDTH = 960
+const RIVER_USE_LEDGER_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const RIVER_USE_LEDGER_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const RIVER_USE_LEDGER_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 const RIVER_USE_LEDGER_DETAIL_DEFAULT_WIDTH = 400
 const RIVER_USE_LEDGER_DETAIL_MIN_WIDTH = 320
 const RIVER_USE_LEDGER_DETAIL_MAX_WIDTH = 640
-/** 드론·사진동영상·항공뷰·항공·승인관리·GCP 목록 고정 */
-const MEDIA_LIST_PANEL_WIDTH = 380
+/** 드론·사진동영상·항공뷰·항공·승인관리·GCP 목록 */
+const MEDIA_LIST_PANEL_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
 /** 작업단위·승인·GCP 등 상세 고정 */
 const MEDIA_DETAIL_PANEL_WIDTH = 420
 /** 사진·동영상 파일 상세(오른쪽) 고정 */
 const MEDIA_FILE_DETAIL_PANEL_WIDTH = 480
 const AERIAL_MANAGE_PANEL_DEFAULT_WIDTH = MEDIA_LIST_PANEL_WIDTH
 const AERIAL_MANAGE_PANEL_MIN_WIDTH = MEDIA_LIST_PANEL_WIDTH
-/** 목록(380)+작업단위상세(420)+파일상세(480) */
+/** 목록+작업단위상세+파일상세 */
 const AERIAL_MANAGE_PANEL_MAX_WIDTH =
   MEDIA_LIST_PANEL_WIDTH + MEDIA_DETAIL_PANEL_WIDTH + MEDIA_FILE_DETAIL_PANEL_WIDTH + 8
 const SHOOTING_REQUEST_PANEL_DEFAULT_WIDTH = MEDIA_LIST_PANEL_WIDTH
@@ -622,56 +670,57 @@ const SHOOTING_REQUEST_PANEL_MAX_WIDTH = MEDIA_LIST_PANEL_WIDTH
 const SHOOTING_REQUEST_DETAIL_DEFAULT_WIDTH = MEDIA_DETAIL_PANEL_WIDTH
 const SHOOTING_REQUEST_DETAIL_MIN_WIDTH = MEDIA_DETAIL_PANEL_WIDTH
 const SHOOTING_REQUEST_DETAIL_MAX_WIDTH = MEDIA_DETAIL_PANEL_WIDTH
-const RIVER_CONSTRUCTION_LEDGER_PANEL_DEFAULT_WIDTH = 560
-const RIVER_CONSTRUCTION_LEDGER_PANEL_MIN_WIDTH = 420
-const RIVER_CONSTRUCTION_LEDGER_PANEL_MAX_WIDTH = 900
+const RIVER_CONSTRUCTION_LEDGER_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const RIVER_CONSTRUCTION_LEDGER_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const RIVER_CONSTRUCTION_LEDGER_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 const RIVER_CONSTRUCTION_LEDGER_DETAIL_DEFAULT_WIDTH = 400
 const RIVER_CONSTRUCTION_LEDGER_DETAIL_MIN_WIDTH = 320
 const RIVER_CONSTRUCTION_LEDGER_DETAIL_MAX_WIDTH = 640
 
-const USAGE_DATA_AS_PANEL_DEFAULT_WIDTH = 612
-const USAGE_DATA_AS_PANEL_MIN_WIDTH = 612
-const USAGE_DATA_AS_PANEL_MAX_WIDTH = 960
+const USAGE_DATA_AS_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const USAGE_DATA_AS_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const USAGE_DATA_AS_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 const USAGE_DATA_AS_DETAIL_DEFAULT_WIDTH = 400
 const USAGE_DATA_AS_DETAIL_MIN_WIDTH = 320
 const USAGE_DATA_AS_DETAIL_MAX_WIDTH = 640
 
-const OCCUPATION_LEDGER_PANEL_DEFAULT_WIDTH = 619
-const OCCUPATION_LEDGER_PANEL_MIN_WIDTH = 619
-const OCCUPATION_LEDGER_PANEL_MAX_WIDTH = 960
+/** 상태·점용명·장소·시작·종료일 표가 가로로 다 보이도록 */
+const OCCUPATION_LEDGER_PANEL_DEFAULT_WIDTH = 600
+const OCCUPATION_LEDGER_PANEL_MIN_WIDTH = 520
+const OCCUPATION_LEDGER_PANEL_MAX_WIDTH = 800
 const OCCUPATION_LEDGER_DETAIL_DEFAULT_WIDTH = 400
 const OCCUPATION_LEDGER_DETAIL_MIN_WIDTH = 320
 const OCCUPATION_LEDGER_DETAIL_MAX_WIDTH = 640
 
 /** serviceList `ser_eng`: roadReward — 보상편입용지 */
 const ROAD_REWARD_OPENED_KEY = "roadReward"
-const ROAD_REWARD_PANEL_DEFAULT_WIDTH = 320
-const ROAD_REWARD_PANEL_MIN_WIDTH = 260
-const ROAD_REWARD_PANEL_MAX_WIDTH = 480
+const ROAD_REWARD_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const ROAD_REWARD_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const ROAD_REWARD_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 const ROAD_REWARD_DETAIL_DEFAULT_WIDTH = 480
 const ROAD_REWARD_DETAIL_MIN_WIDTH = 380
 const ROAD_REWARD_DETAIL_MAX_WIDTH = 720
 
 /** serviceList `ser_eng`: unpaidLandCompensation — 미지급용지 보상 지급대장(목업) */
 const UNPAID_LAND_COMPENSATION_OPENED_KEY = "unpaidLandCompensation"
-const UNPAID_LAND_COMPENSATION_PANEL_DEFAULT_WIDTH = 1120
-const UNPAID_LAND_COMPENSATION_PANEL_MIN_WIDTH = 800
-const UNPAID_LAND_COMPENSATION_PANEL_MAX_WIDTH = 1400
+const UNPAID_LAND_COMPENSATION_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const UNPAID_LAND_COMPENSATION_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const UNPAID_LAND_COMPENSATION_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 
 /** serviceList `ser_eng`: roadFrontageBuilding — 접도구역 건축물 관리대장(목업) */
 const ROAD_FRONTAGE_BUILDING_OPENED_KEY = "roadFrontageBuilding"
-const ROAD_FRONTAGE_BUILDING_PANEL_DEFAULT_WIDTH = 420
-const ROAD_FRONTAGE_BUILDING_PANEL_MIN_WIDTH = 360
-const ROAD_FRONTAGE_BUILDING_PANEL_MAX_WIDTH = 640
+const ROAD_FRONTAGE_BUILDING_PANEL_DEFAULT_WIDTH = 400
+const ROAD_FRONTAGE_BUILDING_PANEL_MIN_WIDTH = 340
+const ROAD_FRONTAGE_BUILDING_PANEL_MAX_WIDTH = 520
 const ROAD_FRONTAGE_BUILDING_DETAIL_DEFAULT_WIDTH = 800
 const ROAD_FRONTAGE_BUILDING_DETAIL_MIN_WIDTH = 640
 const ROAD_FRONTAGE_BUILDING_DETAIL_MAX_WIDTH = 980
 
 /** serviceList `ser_eng`: roadFrontageMarker — 접도구역 표주 관리대장 */
 const ROAD_FRONTAGE_MARKER_OPENED_KEY = "roadFrontageMarker"
-const ROAD_FRONTAGE_MARKER_PANEL_DEFAULT_WIDTH = 320
-const ROAD_FRONTAGE_MARKER_PANEL_MIN_WIDTH = 260
-const ROAD_FRONTAGE_MARKER_PANEL_MAX_WIDTH = 480
+const ROAD_FRONTAGE_MARKER_PANEL_DEFAULT_WIDTH = CARD_LIST_PANEL_DEFAULT_WIDTH
+const ROAD_FRONTAGE_MARKER_PANEL_MIN_WIDTH = CARD_LIST_PANEL_MIN_WIDTH
+const ROAD_FRONTAGE_MARKER_PANEL_MAX_WIDTH = CARD_LIST_PANEL_MAX_WIDTH
 const ROAD_FRONTAGE_MARKER_DETAIL_DEFAULT_WIDTH = 570
 const ROAD_FRONTAGE_MARKER_DETAIL_MIN_WIDTH = 460
 const ROAD_FRONTAGE_MARKER_DETAIL_MAX_WIDTH = 780
@@ -756,6 +805,25 @@ function MapLayoutContent({
       setSelectedRiverName(pick.riverName)
     }
   }
+  /** 새로고침 1회만 — opened·dataTable·dataKey 제거해 사이드 패널 닫기 (system 유지) */
+  const reloadPanelsClearedRef = useRef(false)
+  useLayoutEffect(() => {
+    if (reloadPanelsClearedRef.current) return
+    if (!isBrowserReload()) return
+    reloadPanelsClearedRef.current = true
+    const current = new URLSearchParams(window.location.search)
+    let changed = false
+    for (const key of MAP_PANEL_RELOAD_CLEAR_KEYS) {
+      if (current.has(key)) {
+        current.delete(key)
+        changed = true
+      }
+    }
+    if (!changed) return
+    const q = current.toString()
+    router.replace(q ? `/map?${q}` : "/map")
+  }, [router])
+
   const rawOpened = searchParams.get("opened")?.split(",").filter(Boolean) || []
   const handbookDeeplink = rawOpened.includes(ROAD_WORK_HANDBOOK_OPENED_KEY)
   const openedWindows = rawOpened.map(normalizeOpenedToken)
@@ -770,7 +838,14 @@ function MapLayoutContent({
 
   const layerListVisible = openedWindows.includes(STANDARD_LIST_OPENED_KEY)
   const dataPanelOpened = openedWindows.includes(LIST_VIEW_OPENED_KEY)
-  const layerDataPanelOpen = dataPanelOpened && dataTableFromUrl !== ""
+  const roadSingleLayerMenu = useMemo(
+    () => getRoadSingleLayerMenu(openedWindows),
+    [rawOpened.join(",")]
+  )
+  const layerDataTable =
+    roadSingleLayerMenu?.tableName ??
+    (dataPanelOpened && dataTableFromUrl !== "" ? dataTableFromUrl : "")
+  const layerDataPanelOpen = layerDataTable !== ""
 
   const complaintCommonUi = openedWindows.includes(COMPLAINT_COMMON_OPENED_KEY)
   const complaintManagementOpen =
@@ -1078,6 +1153,17 @@ function MapLayoutContent({
     setIdentifySelectedRow,
   ])
 
+  /** 보안등·가로등·급경사지 — 메뉴 열리면 해당 레이어만 표시 */
+  useEffect(() => {
+    if (!roadSingleLayerMenu || !setVisibleLayerNames) return
+    const table = roadSingleLayerMenu.tableName
+    const id = table.toLowerCase()
+    setVisibleLayerNames((prev) => {
+      if (prev.size === 1 && (prev.has(id) || prev.has(table))) return prev
+      return new Set([id])
+    })
+  }, [roadSingleLayerMenu?.serEng, roadSingleLayerMenu?.tableName, setVisibleLayerNames])
+
   const [riverPlanTab, setRiverPlanTab] = useState<"river" | "smallRiver">("river")
   const [riverBasicPlanListAxis, setRiverBasicPlanListAxis] =
     useState<RiverBasicPlanListAxis | null>(null)
@@ -1085,6 +1171,16 @@ function MapLayoutContent({
   const [riverBasicPlanPreferredPlan, setRiverBasicPlanPreferredPlan] =
     useState<RiverBasicPlanPreferredPlan | null>(null)
   const [standardListPanelWidth, setStandardListPanelWidth] = useState(STANDARD_LIST_DEFAULT_WIDTH)
+  const [dataQueryStyleTarget, setDataQueryStyleTarget] =
+    useState<DataQueryLayerStyleTarget | null>(null)
+  const [dataQueryStyleLegendBust, setDataQueryStyleLegendBust] = useState(0)
+  const [dataQueryStyleGeomKind, setDataQueryStyleGeomKind] = useState('점 레이어')
+
+  /** 데이터 조회 목록을 닫거나 다시 열 때 스타일 패널은 항상 끔 — 톱니로만 연다 */
+  useEffect(() => {
+    setDataQueryStyleTarget(null)
+  }, [layerListVisible])
+
   const [complaintPanelWidth, setComplaintPanelWidth] = useState(COMPLAINT_PANEL_DEFAULT_WIDTH)
   const [map3dDataPanelWidth, setMap3dDataPanelWidth] = useState(MAP_3D_DATA_PANEL_DEFAULT_WIDTH)
   const [riverBasicPlanListWidth, setRiverBasicPlanListWidth] = useState(RIVER_BASIC_PLAN_LIST_DEFAULT_WIDTH)
@@ -1208,7 +1304,9 @@ function MapLayoutContent({
   // const [useLedgerProtoPanelWidth, setUseLedgerProtoPanelWidth] = useState(USE_LEDGER_PROTO_PANEL_DEFAULT_WIDTH)
   // const [useLedgerProtoDetailWidth, setUseLedgerProtoDetailWidth] = useState(USE_LEDGER_PROTO_DETAIL_DEFAULT_WIDTH)
   // const [useLedgerProtoFeeWidth, setUseLedgerProtoFeeWidth] = useState(USE_FEE_DETAIL_DEFAULT_WIDTH)
-  const [useFeePanelWidth, setUseFeePanelWidth] = useState(USE_FEE_PANEL_DEFAULT_WIDTH)
+  const [useFeePanelWidth, setUseFeePanelWidth] = useState(() =>
+    useFeeListPanelDefaultWidth(useFeeSerEng)
+  )
   const [useFeeDetailWidth, setUseFeeDetailWidth] = useState(USE_FEE_DETAIL_DEFAULT_WIDTH)
   const [groundwaterPermitPanelWidth, setGroundwaterPermitPanelWidth] = useState(
     GROUNDWATER_PERMIT_PANEL_DEFAULT_WIDTH
@@ -1315,7 +1413,9 @@ function MapLayoutContent({
     // (useLedgerProtoFeeDetailOpen ? useLedgerProtoFeeWidth : 0) +
     (useFeeOpen ? useFeePanelWidth : 0) +
     (useFeeDetailOpen ? useFeeDetailWidth : 0) +
-    (groundwaterPermitOpen ? groundwaterPermitPanelWidth : 0) +
+    (groundwaterPermitOpen
+      ? clampGroundwaterPermitPanelWidth(groundwaterPermitPanelWidth)
+      : 0) +
     (groundwaterPermitDetailOpen ? groundwaterPermitDetailWidth : 0) +
     (worksInquiryOpen ? worksInquiryTotalWidth : 0) +
     (smallPublicFacOpen ? smallPublicFacTotalWidth : 0) +
@@ -1363,6 +1463,10 @@ function MapLayoutContent({
   const standardListLeftPx =
     changeHistoryPanelLeftPx +
     (changeHistoryOpen && changeHistorySidePanelOpen ? changeHistoryPanelWidth : 0)
+  const dataQueryStylePanelLeftPx =
+    standardListLeftPx +
+    (layerListVisible ? standardListPanelWidth : 0) +
+    DATA_QUERY_STYLE_PANEL_GAP_PX
   const layerDataPanelLeftPx =
     standardListLeftPx + (layerListVisible ? standardListPanelWidth : 0)
   const riverBasicPlanListLeftPx = layerDataPanelLeftPx + (layerDataPanelOpen ? layerDataPanelWidth : 0)
@@ -1495,7 +1599,9 @@ function MapLayoutContent({
     useFeeDetailLeftPx + (useFeeDetailOpen ? useFeeDetailWidth : 0)
   const groundwaterPermitDetailLeftPx =
     groundwaterPermitPanelLeftPx +
-    (groundwaterPermitOpen ? groundwaterPermitPanelWidth : 0)
+    (groundwaterPermitOpen
+      ? clampGroundwaterPermitPanelWidth(groundwaterPermitPanelWidth)
+      : 0)
   const worksInquiryPanelLeftPx =
     groundwaterPermitDetailLeftPx +
     (groundwaterPermitDetailOpen ? groundwaterPermitDetailWidth : 0)
@@ -1976,6 +2082,7 @@ function MapLayoutContent({
   }
 
   const handleHideLayerList = () => {
+    setDataQueryStyleTarget(null)
     const next = openedWindows.filter((w) => w !== STANDARD_LIST_OPENED_KEY)
     setOpened(next)
   }
@@ -2369,7 +2476,11 @@ function MapLayoutContent({
   }, [gcpOpen])
 
   useEffect(() => {
-    if (!occupationLedgerOpen) setOccupationLedgerDetailId(null)
+    if (!occupationLedgerOpen) {
+      setOccupationLedgerDetailId(null)
+      return
+    }
+    setOccupationLedgerPanelWidth(OCCUPATION_LEDGER_PANEL_DEFAULT_WIDTH)
   }, [occupationLedgerOpen])
 
   useEffect(() => {
@@ -2433,13 +2544,14 @@ function MapLayoutContent({
   // useEffect(() => { if (useLedgerProtoFeeDetailOpen) setUseLedgerProtoFeeWidth(...) }, [useLedgerProtoFeeDetailOpen])
   // useEffect(() => { ... map resize when proto fee open ... }, [...])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!useFeeOpen) {
       setUseFeeDetailId(null)
       return
     }
-    setUseFeePanelWidth(USE_FEE_PANEL_DEFAULT_WIDTH)
-  }, [useFeeOpen])
+    // 도로점사용료는 552 — 현재 화면 기준 기본 폭
+    setUseFeePanelWidth(useFeeListPanelDefaultWidth(useFeeSerEng))
+  }, [useFeeOpen, useFeeSerEng])
 
   useEffect(() => {
     if (!wtlAdminEmptyOpen) setWtlAdminEmptyTotalWidth(0)
@@ -2454,6 +2566,62 @@ function MapLayoutContent({
   useEffect(() => {
     if (!groundwaterPermitOpen) setGroundwaterPermitDetailId(null)
   }, [groundwaterPermitOpen])
+
+  /** 사이드바 목록·주 패널 — 예전 넓은 폭 state를 공통 340폭으로 맞춤(지하수·점사용료·점용 등은 각자 기본폭) */
+  useEffect(() => {
+    const fit = fitCardListPanelWidth
+    setGroundwaterPermitPanelWidth(GROUNDWATER_PERMIT_PANEL_DEFAULT_WIDTH)
+    setUseFeePanelWidth(useFeeListPanelDefaultWidth(useFeeSerEng))
+    setOccupationLedgerPanelWidth(OCCUPATION_LEDGER_PANEL_DEFAULT_WIDTH)
+    setRiverConstructionLedgerPanelWidth(fit)
+    setRoadRewardPanelWidth(fit)
+    setRoadFrontageBuildingPanelWidth(ROAD_FRONTAGE_BUILDING_PANEL_DEFAULT_WIDTH)
+    setRoadFrontageMarkerPanelWidth(fit)
+    setCadastralResurveyPanelWidth(fit)
+    setLandArchivePanelWidth(fit)
+    setRealTransactionPricePanelWidth(fit)
+    setDevelopmentChargePanelWidth(fit)
+    setCadastralControlPointPanelWidth(fit)
+    setRiverIllegalOccupationPanelWidth(fit)
+    setStandardListPanelWidth(fit)
+    setComplaintPanelWidth(COMPLAINT_PANEL_DEFAULT_WIDTH)
+    setMemoPanelWidth(fit)
+    setPolicyMapPanelWidth(fit)
+    setMap3dDataPanelWidth(fit)
+    setRiverBasicPlanListWidth(fit)
+    setRoadLedgerListWidth(fit)
+    setBikeRoadListWidth(fit)
+    setSafetyMapPanelWidth(fit)
+    setSafetyInfoPanelWidth(fit)
+    setSafetyWaterPanelWidth(fit)
+    setSafetyFacPanelWidth(fit)
+    setVillagePatrolPanelWidth(fit)
+    setRadiationShelterPanelWidth(fit)
+    setWaterPlaySignPanelWidth(fit)
+    setSafetyHospitalBedPanelWidth(fit)
+    setJsjReservoirPanelWidth(fit)
+    setRoadDocPanelWidth(fit)
+    setRoadDocHandbookPanelWidth(fit)
+    setRoadCctvPanelWidth(fit)
+    setRoadInfraPanelWidth(fit)
+    setRoadUseLedgerPanelWidth(ROAD_USE_LEDGER_PANEL_DEFAULT_WIDTH)
+    setBuildPublicLandPanelWidth(fit)
+    setLayerDataPanelWidth(fit)
+    setFmsLinkagePanelWidth(fit)
+    setPrivateLandAnalysisPanelWidth(fit)
+    setRiverUseLedgerPanelWidth(fit)
+    setAerialManagePanelWidth(fit)
+    setShootingRequestPanelWidth(fit)
+    setUsageDataAsPanelWidth(fit)
+    setUnpaidLandCompensationPanelWidth(fit)
+    setUserDataUploadPanelWidth(fit)
+    setDrawingDisplayPanelWidth(fit)
+    setIndividualLandPricePanelWidth(fit)
+    setParcelAnalysisPanelWidth(fit)
+    setChangeHistoryPanelWidth(fit)
+    setGcpPanelWidth(fit)
+    setRoadNetworkListWidth(fit)
+  }, [])
 
   useEffect(() => {
     if (!worksInquiryOpen) setWorksInquiryTotalWidth(0)
@@ -2836,7 +3004,9 @@ function MapLayoutContent({
     if (mapContext?.suppressMapIdentifyUntilRef) {
       mapContext.suppressMapIdentifyUntilRef.current = Date.now() + 400
     }
-    const next = openedWindows.filter((w) => w !== LIST_VIEW_OPENED_KEY)
+    const next = openedWindows.filter(
+      (w) => w !== LIST_VIEW_OPENED_KEY && !ROAD_SINGLE_LAYER_MENU_KEYS.has(w)
+    )
     updateMapUrl({ opened: next, dataTable: null, dataKey: null })
     mapContext?.setIdentifyResultList?.(null)
     setDataQueryMapPick?.(null)
@@ -2846,6 +3016,7 @@ function MapLayoutContent({
     <SearchBarOffsetContext.Provider value={searchBarOffset}>
       <div className="relative w-full h-screen overflow-hidden bg-slate-100">
         <HangulSearchIme />
+        <StandardSearchFocusBoot />
         {mapContext?.layerRowGeomEdit && (
           <div
             className="pointer-events-none fixed inset-0 z-[100] box-border border-2 border-primary/40"
@@ -2859,7 +3030,7 @@ function MapLayoutContent({
         <ParcelAnalysisOrchestrator />
         <ChangeHistoryOrchestrator />
 
-        <div className="relative z-10 pl-[65px] flex h-full pointer-events-none">
+        <div className="relative z-10 flex h-full pointer-events-none" style={{ paddingLeft: SIDEBAR_WIDTH }}>
           {roadInfraOpen && (
             <div className="pointer-events-auto shrink-0">
               <MapSideListPanel
@@ -2945,12 +3116,81 @@ function MapLayoutContent({
                       activeTableName={dataTableFromUrl}
                       onOpenDataPanel={handleOpenDataPanel}
                       onClearDataSelection={handleClearDataSelection}
+                      stylePanelTableName={dataQueryStyleTarget?.tableName ?? null}
+                      onStylePanelChange={setDataQueryStyleTarget}
                     />
                   </div>
                 </div>
               </MapSideListPanel>
             </div>
           )}
+          {layerListVisible && dataQueryStyleTarget ? (
+            <MapFloatingPanel
+              key={dataQueryStyleTarget.tableName}
+              viewport
+              zLayer="viewportFloating"
+              variant="mapFloat"
+              width={`${DATA_QUERY_STYLE_PANEL_WIDTH}px`}
+              maxHeight="min(90vh, 640px)"
+              defaultPosition={{ top: 16, left: dataQueryStylePanelLeftPx }}
+              className="[&_.standard-map-float-header]:!bg-[#ffffff] [&_.standard-map-float-header]:hover:!bg-[#ffffff] dark:[&_.standard-map-float-header]:!bg-[#ffffff] dark:[&_.standard-map-float-header]:hover:!bg-[#ffffff]"
+              header={
+                <>
+                  <div className="flex min-w-0 items-center gap-2 py-0.5">
+                    <img
+                      src={`${getLegendGraphicUrl(
+                        dataQueryStyleTarget.tableName,
+                        dataQueryStyleTarget.tableName
+                      )}${dataQueryStyleLegendBust ? `&t=${dataQueryStyleLegendBust}` : ''}`}
+                      alt=""
+                      title="현재 레이어 스타일"
+                      className="size-7 shrink-0 rounded-[3px] border border-[#e8e8e8] object-contain"
+                      style={{
+                        backgroundImage:
+                          'repeating-conic-gradient(#f3f3f3 0% 25%, #ffffff 0% 50%)',
+                        backgroundSize: '6px 6px',
+                      }}
+                    />
+                    <span
+                      className="truncate text-[13px] font-semibold text-[#1a1a1a]"
+                      title={dataQueryStyleTarget.layerLabel}
+                    >
+                      {dataQueryStyleTarget.layerLabel}
+                    </span>
+                    <span
+                      className="inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[10px] font-medium"
+                      style={{
+                        color: '#1b97b6',
+                        backgroundColor: 'color-mix(in oklab, #1b97b6 14%, white)',
+                      }}
+                    >
+                      {dataQueryStyleGeomKind}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDataQueryStyleTarget(null)}
+                    className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[3px] text-[#b0b0b0] hover:bg-[#f3f3f3] hover:text-foreground"
+                    aria-label="닫기"
+                    title={dataQueryStyleTarget.layerLabel}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </>
+              }
+            >
+              <DataQueryLayerStylePanel
+                variant="side"
+                hideHeader
+                legendBust={dataQueryStyleLegendBust}
+                tableName={dataQueryStyleTarget.tableName}
+                layerLabel={dataQueryStyleTarget.layerLabel}
+                onClose={() => setDataQueryStyleTarget(null)}
+                onApplied={() => setDataQueryStyleLegendBust(Date.now())}
+                onGeomKindLabelChange={setDataQueryStyleGeomKind}
+              />
+            </MapFloatingPanel>
+          ) : null}
           {layerDataPanelOpen && (
             <div className="pointer-events-auto shrink-0">
               <MapSideListPanel
@@ -2960,11 +3200,15 @@ function MapLayoutContent({
                 leftOffsetPx={layerDataPanelLeftPx}
                 onWidthChange={setLayerDataPanelWidth} serEng="dataQuery">
                 <LayerDataPanel
-                  dataTable={dataTableFromUrl}
+                  dataTable={layerDataTable}
                   onClose={handleCloseDataPanel}
                   onDataKeyChange={handleDataKeyChange}
-                  onDataTableChange={handleOpenDataPanel}
-                  initialDataKey={dataKeyFromUrl || undefined}
+                  onDataTableChange={
+                    roadSingleLayerMenu ? undefined : handleOpenDataPanel
+                  }
+                  initialDataKey={
+                    roadSingleLayerMenu ? undefined : dataKeyFromUrl || undefined
+                  }
                   useRoadLedgerFacilityListColumns={roadInfraOpen}
                 />
               </MapSideListPanel>
@@ -4215,11 +4459,16 @@ function MapLayoutContent({
           {groundwaterPermitOpen && (
             <div className="pointer-events-auto shrink-0">
               <MapSideListPanel
-                width={groundwaterPermitPanelWidth}
+                width={clampGroundwaterPermitPanelWidth(groundwaterPermitPanelWidth)}
                 minWidth={GROUNDWATER_PERMIT_PANEL_MIN_WIDTH}
                 maxWidth={GROUNDWATER_PERMIT_PANEL_MAX_WIDTH}
                 leftOffsetPx={groundwaterPermitPanelLeftPx}
-                onWidthChange={setGroundwaterPermitPanelWidth} serEng="underWaterUse">
+                onWidthChange={(w) =>
+                  setGroundwaterPermitPanelWidth(clampGroundwaterPermitPanelWidth(w))
+                }
+                contentClassName="overflow-hidden"
+                serEng="underWaterUse"
+              >
                 <GroundwaterPermitListPanel
                   onClose={handleCloseGroundwaterPermit}
                   selectedDetailId={groundwaterPermitDetailId}
@@ -4977,7 +5226,7 @@ export default function MapLayoutClient({
     <MapContextProvider>
       <ParcelAnalysisProvider>
         <ChangeHistoryProvider>
-          <Suspense fallback={<div className="relative w-full h-screen overflow-hidden bg-slate-100 pl-[65px]" />}>
+          <Suspense fallback={<div className="relative h-screen w-full overflow-hidden bg-slate-100" style={{ paddingLeft: SIDEBAR_WIDTH }} />}>
             <MapLayoutContent indexLogoSrc={indexLogoSrc} projectName={projectName}>{children}</MapLayoutContent>
           </Suspense>
         </ChangeHistoryProvider>

@@ -27,16 +27,59 @@ function isArrowSymbolizer(symbolizer: string): boolean {
   return /PointSymbolizer/i.test(symbolizer) && /shape:\/\/oarrow|shape:\/\/arrow/i.test(symbolizer);
 }
 
-/** 같은 규칙의 화살표 점은 건너뛰고 선·면·점만 고른다 */
+function lineStrokeColor(symbolizer: string): string {
+  return (symbolizer.match(/CssParameter name="stroke">\s*([^<]+)/i)?.[1] ?? '').trim();
+}
+
+function isWhiteStrokeColor(color: string): boolean {
+  const c = color.trim().toLowerCase();
+  return c === '#fff' || c === '#ffffff' || c === 'white' || c === 'rgb(255,255,255)';
+}
+
+/** 범례 20px에서 선이 보이도록 색 선 불투명·최소 굵기 */
+function boostLegendLineStroke(symbolizer: string): string {
+  let out = symbolizer;
+  if (/CssParameter name="stroke-opacity"/i.test(out)) {
+    out = out.replace(/(CssParameter name="stroke-opacity">)[^<]*/i, '$11');
+  } else {
+    out = out.replace(
+      /<\/(?:sld:)?Stroke>/i,
+      '<CssParameter name="stroke-opacity">1</CssParameter></Stroke>'
+    );
+  }
+  if (/CssParameter name="stroke-width"/i.test(out)) {
+    out = out.replace(/(CssParameter name="stroke-width">)([^<]*)/i, (_all, open: string, raw: string) => {
+      const n = parseFloat(String(raw).trim());
+      return `${open}${Number.isFinite(n) ? Math.max(n, 3) : 3}`;
+    });
+  }
+  return out;
+}
+
+/**
+ * 같은 규칙의 화살표 점은 건너뛰고 선·면·점만 고른다.
+ * 선은 흰 테두리(케이싱)만 잡히면 범례가 비어 보이므로, 색 있는 LineSymbolizer를 우선한다.
+ */
 function firstGraphicSymbolizer(rule: string): string | null {
   const re =
     /<(?:sld:)?(?:LineSymbolizer|PolygonSymbolizer|PointSymbolizer)\b[\s\S]*?<\/(?:sld:)?(?:LineSymbolizer|PolygonSymbolizer|PointSymbolizer)>/gi;
+  const lineBlocks: string[] = [];
+  let other: string | null = null;
   for (const match of rule.matchAll(re)) {
     const block = match[0];
     if (isArrowSymbolizer(block)) continue;
-    return block;
+    if (/LineSymbolizer/i.test(block)) {
+      lineBlocks.push(block);
+      continue;
+    }
+    if (!other) other = block;
   }
-  return null;
+  if (lineBlocks.length > 0) {
+    const colored = lineBlocks.filter((b) => !isWhiteStrokeColor(lineStrokeColor(b)));
+    const pick = colored.length > 0 ? colored : lineBlocks;
+    return pick.map(boostLegendLineStroke).join('');
+  }
+  return other;
 }
 
 function resolveEnvLiterals(xml: string): string {
