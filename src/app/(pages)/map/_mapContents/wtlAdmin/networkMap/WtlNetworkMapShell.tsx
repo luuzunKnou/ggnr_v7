@@ -280,7 +280,6 @@ const SWL_DISPLAY_GROUPS: { title: string; items: DisplayItem[] }[] = [
       { define_table_name: 'swl_pipe_lm_sba002', define_table_kor_name: '차집관' },
       { define_table_name: 'swl_pipe_lm_sba001', define_table_kor_name: '합류관' },
       { define_table_name: 'swl_pipe_lm_sba003', define_table_kor_name: '우수관' },
-      { define_table_name: 'swl_pipe_lm_etc', define_table_kor_name: '하수관거(기타)' },
       { define_table_name: 'swl_conn_ls', define_table_kor_name: '하수연결관' },
       { define_table_name: 'swl_side_ls', define_table_kor_name: '측구' },
     ],
