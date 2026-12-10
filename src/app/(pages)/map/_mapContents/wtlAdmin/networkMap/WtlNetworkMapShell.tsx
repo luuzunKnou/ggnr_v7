@@ -282,7 +282,8 @@ const SWL_DISPLAY_GROUPS: { title: string; items: DisplayItem[] }[] = [
       { define_table_name: 'swl_pipe_lm_sba001', define_table_kor_name: '합류관' },
       { define_table_name: 'swl_pipe_lm_sba003', define_table_kor_name: '우수관' },
       { define_table_name: 'swl_pipe_as', define_table_kor_name: '면형하수관거' },
-      { define_table_name: 'swl_conn_ls', define_table_kor_name: '하수연결관' },
+      { define_table_name: 'swl_conn_ls_sba004', define_table_kor_name: '하수연결관(오수)' },
+      { define_table_name: 'swl_conn_ls_sba003', define_table_kor_name: '하수연결관(우수)' },
       { define_table_name: 'swl_side_ls', define_table_kor_name: '측구' },
     ],
   },
@@ -336,13 +337,13 @@ const SWL_DISPLAY_GROUPS: { title: string; items: DisplayItem[] }[] = [
 
 /**
  * 하수 [오수계]·[우수계] — 업무 단위로 한 번에 켜는 레이어 (#4109).
- * 오수계 = 처리장으로 가는 쪽, 우수계 = 하천으로 가는 쪽. 합류·연결관·펌프장·역사이펀은 양쪽 모두.
+ * 오수계 = 처리장으로 가는 쪽, 우수계 = 하천으로 가는 쪽. 합류·펌프장·역사이펀은 양쪽 모두, 연결관은 오수·우수로 나눔(#4129).
  */
 const SWL_SYSTEM_PRESETS = {
   sewage: {
     label: '오수계',
     keys: [
-      'swl_pipe_lm_sba004', 'swl_pipe_lm_sba903', 'swl_pipe_lm_sba002', 'swl_pipe_lm_sba001', 'swl_pipe_as', 'swl_conn_ls',
+      'swl_pipe_lm_sba004', 'swl_pipe_lm_sba903', 'swl_pipe_lm_sba002', 'swl_pipe_lm_sba001', 'swl_pipe_as', 'swl_conn_ls_sba004',
       'swl_manh_ps_smu002', 'swl_manh_ps_smu005', 'swl_manh_ps_smu004', 'swl_manh_ps_smu003',
       'swl_rsph_ps', 'swl_vent_ps', 'swl_pump_ps', 'swl_dran_ps',
       'swl_aodp_as', 'swl_dodp_as',
@@ -352,7 +353,7 @@ const SWL_SYSTEM_PRESETS = {
   rain: {
     label: '우수계',
     keys: [
-      'swl_pipe_lm_sba003', 'swl_pipe_lm_sba001', 'swl_pipe_as', 'swl_conn_ls', 'swl_side_ls',
+      'swl_pipe_lm_sba003', 'swl_pipe_lm_sba001', 'swl_pipe_as', 'swl_conn_ls_sba003', 'swl_side_ls',
       'swl_manh_ps_smu001', 'swl_manh_ps_smu004', 'swl_manh_ps_smu003',
       'swl_spot_ps_sbd001',
       'swl_spew_ps', 'swl_clay_ps', 'swl_rsph_ps', 'swl_pump_ps',
@@ -373,7 +374,8 @@ const SWL_FILTER_META_KEYS = [
   'swl_pipe_lm_sba001',
   'swl_pipe_lm_sba003',
   'swl_pipe_lm_etc',
-  'swl_conn_ls',
+  'swl_conn_ls_sba004',
+  'swl_conn_ls_sba003',
 ]
 
 export type WtlNetworkDomain = 'wtl' | 'swl'

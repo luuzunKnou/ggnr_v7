@@ -200,7 +200,7 @@ const SPECS: readonly Spec[] = [
   { key: 'swl_pipe_lm_sba004', label: '오수관', count: 8568, kind: 'pipe', mix: [['SBA004', 8166], ['SBA904', 402]] },
   { key: 'swl_pipe_lm_sba003', label: '우수관', count: 4910, kind: 'pipe', mix: [['SBA003', 4539], ['SBA906', 371]] },
   { key: 'swl_pipe_lm_etc', label: '하수관거(기타)', count: 13, kind: 'pipe', mix: [['SBA000', 13]] },
-  { key: 'swl_conn_ls', label: '하수연결관', count: 3268, kind: 'conn' },
+  { key: 'swl_conn_ls_sba004', label: '하수연결관(오수)', count: 4691, kind: 'conn', code: 'SBA004' },
   { key: 'swl_side_ls', label: '측구', count: 1342, kind: 'side' },
   { key: 'swl_manh_ps_smu002', label: '오수맨홀', count: 8747, kind: 'manh', code: 'SMU002' },
   { key: 'swl_manh_ps_smu001', label: '우수맨홀', count: 3745, kind: 'manh', code: 'SMU001' },
@@ -232,13 +232,15 @@ const SPECS: readonly Spec[] = [
   { key: 'swl_pipe_as', label: '면형하수관거', count: 156, kind: 'pipeA', mix: [['SB901', 133], ['SB902', 23]] },
   // #4117 집수맨홀은 오수·우수가 정해지지 않아 따로 뗌
   { key: 'swl_manh_ps_smu003', label: '집수맨홀', count: 21, kind: 'manh', code: 'SMU003' },
+  // #4129 하수연결관 오수·우수 분리 (기타 SBA000·SBA900 180건은 넣지 않음)
+  { key: 'swl_conn_ls_sba003', label: '하수연결관(우수)', count: 1231, kind: 'conn', code: 'SBA003' },
 ];
 
 const SPEC_INDEX = new Map(SPECS.map((s, i) => [s.key, i]));
 const SWL_KEYS = SPECS.map((s) => s.key);
 const PIPE_KEYS = [
   'swl_pipe_lm_sba004', 'swl_pipe_lm_sba903', 'swl_pipe_lm_sba002', 'swl_pipe_lm_sba001', 'swl_pipe_lm_sba003',
-  'swl_pipe_lm_etc', 'swl_conn_ls', 'swl_side_ls',
+  'swl_pipe_lm_etc', 'swl_conn_ls_sba004', 'swl_conn_ls_sba003', 'swl_side_ls',
 ];
 /** 오수계(처리장행)·우수계 관종 — 관경·재질 분포 고를 때 */
 const SBA_SEWAGE = new Set(['SBA004', 'SBA904', 'SBA903', 'SBA905']);
@@ -403,7 +405,7 @@ function genLayer(si: number): Feat[] {
         break;
       }
       case 'conn':
-        code = rnd() < 0.8 ? 'SBA004' : 'SBA003';
+        if (!code) code = rnd() < 0.8 ? 'SBA004' : 'SBA003';
         dia = pickW(rnd, DIA_CONN);
         mop = pickW(rnd, MOP_CONN);
         coords = walkLine(rnd, x, y, 3, 12, 1);

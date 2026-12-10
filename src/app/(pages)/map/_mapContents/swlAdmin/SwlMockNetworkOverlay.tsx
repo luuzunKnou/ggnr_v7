@@ -42,7 +42,7 @@ const MAIN_PIPES = [
 const PLANTS = ['swl_dran_ps', 'swl_pump_ps']
 const ZONES = ['swl_aodp_as', 'swl_dodp_as', 'swl_aodr_as', 'swl_dodr_as']
 const MID_EXTRA = [
-  'swl_conn_ls', 'swl_side_ls',
+  'swl_conn_ls_sba004', 'swl_conn_ls_sba003', 'swl_side_ls',
   'swl_manh_ps_smu002', 'swl_manh_ps_smu005', 'swl_manh_ps_smu004', 'swl_manh_ps_smu001', 'swl_manh_ps_smu003', 'swl_manh_ps_etc',
   'swl_spew_ps', 'swl_rsph_ps', 'swl_vent_ps', 'swl_clay_ps',
   'swl_bssb_as', 'swl_task_as', 'swl_pipe_as',
@@ -104,8 +104,10 @@ function styleOf(feature: FeatureLike, resolution: number): Style | Style[] {
     const color = PIPE_COLOR[code] ?? '#6b7280'
     return cached(`pipe|${color}|${w}`, () => new Style({ stroke: new Stroke({ color, width: w }), zIndex: 3 }))
   }
-  if (key === 'swl_conn_ls') {
-    return cached('conn', () => new Style({ stroke: new Stroke({ color: '#d97706', width: 1.2 }), zIndex: 2 }))
+  if (key.startsWith('swl_conn_ls')) {
+    // #4129 오수연결관 주황, 우수연결관 하늘
+    const rain = key === 'swl_conn_ls_sba003'
+    return cached(`conn|${rain}`, () => new Style({ stroke: new Stroke({ color: rain ? '#38bdf8' : '#d97706', width: 1.2 }), zIndex: 2 }))
   }
   if (key === 'swl_side_ls') {
     return cached('side', () => new Style({ stroke: new Stroke({ color: '#0d9488', width: 1.5, lineDash: [6, 4] }), zIndex: 2 }))

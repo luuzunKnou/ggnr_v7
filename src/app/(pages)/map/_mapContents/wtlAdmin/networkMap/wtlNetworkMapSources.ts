@@ -99,7 +99,7 @@ export function isWtlPipeLmRelatedLayerKey(key: string): boolean {
     .toLowerCase()
   if (!n) return false
   if (n.includes('wtl_pipe_lm') || n.includes('wtl_sply_ls')) return true
-  if (n.startsWith('swl_pipe_lm') || n === 'swl_conn_ls' || n === 'swl_side_ls') return true
+  if (n.startsWith('swl_pipe_lm') || n.startsWith('swl_conn_ls') || n === 'swl_side_ls') return true
   return mapWtlPipeChildToLogicalKey(n) != null
 }
 
