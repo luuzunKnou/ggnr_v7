@@ -10,6 +10,7 @@ import { swlSpatialMockHandlers } from './spatialMock';
 import { swlCommonMockHandlers } from './commonMock';
 import { swlComplaintMockHandlers } from './complaintMock';
 import type { SwlMockHandler } from './types';
+import { loadSwlAssets } from './assetMock';
 
 const HANDLERS: Record<string, SwlMockHandler> = {
   ...swlCommonMockHandlers,
@@ -51,14 +52,18 @@ export function swlMockCall(request: unknown): Promise<unknown> | undefined {
   if (!service || PASS_SERVICES.has(service)) return undefined;
   const handler = HANDLERS[key];
   const params = (r.params && typeof r.params === 'object' ? r.params : {}) as Record<string, unknown>;
+  // 처리장 자산 자료(의성 자산등록양식)를 먼저 불러 둔다 — 시설관리·설비관리 목업이 동기로 쓴다
+  const ready = loadSwlAssets().catch(() => null);
   return new Promise((resolve, reject) => {
     // 실제 호출처럼 한 박자 늦게 답한다 (로딩 표시가 깜박이지 않게)
     setTimeout(() => {
-      try {
-        resolve(handler ? handler(params, r as Record<string, unknown>) : swlEmpty());
-      } catch (e) {
-        reject(e);
-      }
+      void ready.then(() => {
+        try {
+          resolve(handler ? handler(params, r as Record<string, unknown>) : swlEmpty());
+        } catch (e) {
+          reject(e);
+        }
+      });
     }, 120);
   });
 }

@@ -11,6 +11,14 @@ import {
   listAllFacilityUndergroundTableNames,
   listFacilityGroupOptions,
 } from '../wtlAdmin/facility/wtlFacilityCatalog'
+import { swlMockTableKor } from '@/lib/swlMock/facilityMock'
+
+/** tables.json에 없는 목업 테이블(설비관리 처리장 설비 26종)은 목업 이름으로 */
+function swlTabLabel(name: string): string {
+  const kor = swlMockTableKor(name)
+  const base = facilityTabLabel(name)
+  return kor && (!base || base === String(name ?? '').trim()) ? kor : base
+}
 
 /** adminTabs.json 의 하수행정 탭 키 */
 export type SwlAdminTabKey = 'swlNetwork' | 'swlFacility' | 'swlEquipment' | 'swlDrainage'
@@ -73,7 +81,7 @@ export function SwlAdminTabShell({ tabKey, title, noun, ...props }: Props) {
       isTabEnabled: (name: string) => enabledSet.has(String(name ?? '').trim()),
       listGroupOptions: listFacilityGroupOptions,
       listUndergroundTableNames: () => listAllFacilityUndergroundTableNames(tabs),
-      tabLabel: facilityTabLabel,
+      tabLabel: swlTabLabel,
       tabsLoading,
       emptyNoTab: `활성화된 ${noun} 레이어가 없습니다.`,
       emptyNoLayer: `선택한 탭에 등록된 ${noun} 레이어가 없습니다.`,

@@ -18,6 +18,21 @@ import type {
   DataHistoryWorkType,
 } from '@/service/dataHistoryService';
 import type { SafedataHistoryItem } from '@/service/safedataHistoryService';
+import {
+  SWL_EQUIP_TYPES,
+  SWL_PLANTS,
+  swlAssetNum,
+  swlAssetOverLife,
+  swlAssetsOfPlant,
+  swlAssetsOfType,
+  swlEquipAssetsOfPlant,
+  swlEquipTable,
+  swlPlantDiagInfo,
+  swlPlantFullName,
+  swlPlantLastDiagYear,
+  swlAssetsSync,
+  type SwlAsset,
+} from './assetMock';
 
 // ───────────────────────── 탭 (adminTabs.json 값 그대로) ─────────────────────────
 
@@ -30,7 +45,8 @@ const ADMIN_TABS: Record<string, string[]> = {
     'swl_dran_ps', 'swl_pump_ps', 'swl_spew_ps', 'swl_clay_ps',
     'swl_rsph_ps', 'swl_vent_ps', 'swl_drwl_ps', 'cus_cctv_ps',
   ],
-  swlEquipment: ['swl_manh_ps', 'swl_spot_ps', 'swl_conn_ls', 'ufl_btrs_ps'],
+  // 관망 설비 3개 + 처리장 설비 26종(의성 자산등록양식). 변압기는 처리장 '발전및동력설비'로 들어감
+  swlEquipment: ['swl_manh_ps', 'swl_spot_ps', 'swl_conn_ls', ...SWL_EQUIP_TYPES.map((e) => swlEquipTable(e.code))],
   swlDrainage: ['swl_bssb_ps', 'swl_bssb_as'],
 };
 
@@ -53,7 +69,16 @@ const TABLE_META: Record<string, { group: string; kor: string }> = {
   swl_spot_ps: { group: '하수', kor: '물받이' },
   swl_conn_ls: { group: '하수', kor: '하수연결관' },
   ufl_btrs_ps: { group: '하수', kor: '변압기' },
+  ...Object.fromEntries(
+    SWL_EQUIP_TYPES.map((e) => [swlEquipTable(e.code), { group: '처리장 설비', kor: e.kor }])
+  ),
 };
+
+/** 목업 테이블 한글 이름 (설비관리 처리장 설비 탭처럼 tables.json에 없는 이름용) */
+export function swlMockTableKor(table: string): string | null {
+  const t = String(table ?? '').trim().toLowerCase().replace(/^.*\./, '');
+  return TABLE_META[t]?.kor ?? null;
+}
 
 // ───────────────────────── 좌표 ─────────────────────────
 
@@ -280,23 +305,96 @@ type TableSpec = {
   make: (i: number, rnd: () => number) => Omit<MockRow, 'ogcFid'>;
 };
 
-/** 공공하수처리시설 9곳 (처리용량 ㎥/일) */
-const PLANTS: Array<{ name: string; emd: string; cap: number; method: string; year: number; stream: string }> = [
-  { name: '의성 공공하수처리시설', emd: '의성읍', cap: 10000, method: '연속회분식(SBR)', year: 1999, stream: '남대천' },
-  { name: '안계 공공하수처리시설', emd: '안계면', cap: 3500, method: 'A2O', year: 2004, stream: '안계천' },
-  { name: '단촌 공공하수처리시설', emd: '단촌면', cap: 700, method: '접촉산화', year: 2008, stream: '미천' },
-  { name: '금성 공공하수처리시설', emd: '금성면', cap: 1500, method: 'MLE', year: 2006, stream: '쌍계천' },
-  { name: '봉양 공공하수처리시설', emd: '봉양면', cap: 1200, method: 'A2O', year: 2010, stream: '위천' },
-  { name: '다인 공공하수처리시설', emd: '다인면', cap: 900, method: '연속회분식(SBR)', year: 2012, stream: '위천' },
-  { name: '비안 공공하수처리시설', emd: '비안면', cap: 500, method: '막분리(MBR)', year: 2015, stream: '쌍계천' },
-  { name: '점곡 공공하수처리시설', emd: '점곡면', cap: 300, method: '접촉산화', year: 2017, stream: '미천' },
-  { name: '신평 공공하수처리시설', emd: '신평면', cap: 200, method: '막분리(MBR)', year: 2019, stream: '청로천' },
-];
+/** 의성 하수처리장 13곳 (assetMock SWL_PLANTS — 이름은 자산등록양식, 처리용량 등은 목업) */
+const PLANTS: Array<{ short: string; name: string; kind: string; emd: string; cap: number; method: string; year: number; stream: string }> =
+  SWL_PLANTS.map((p) => ({ ...p, short: p.name, name: swlPlantFullName(p.name) }));
 
 function plantPoint(i: number): Pt {
   const p = PLANTS[i % PLANTS.length];
   const c = EMD_CENTERS[p.emd] ?? [EXT.centerX, EXT.centerY];
-  return clampPt(c[0] + 420, c[1] - 380);
+  // 같은 읍면에 처리장이 둘 이상이면 겹치지 않게 비켜 놓는다
+  const k = PLANTS.slice(0, i % PLANTS.length).filter((x) => x.emd === p.emd).length;
+  return clampPt(c[0] + 420 + k * 900, c[1] - 380 - k * 700);
+}
+
+function plantIndexByShort(short: string): number {
+  const i = PLANTS.findIndex((p) => p.short === short);
+  return i < 0 ? 0 : i;
+}
+
+/** 처리장 설비 — 처리장 둘레에 공정(설비위치)별로 모아 놓는다 */
+function equipPoint(a: SwlAsset, rnd: () => number): Pt {
+  const base = plantPoint(plantIndexByShort(a.plant));
+  const loc = String(a.f['설비위치'] ?? '');
+  const h = hashStr(loc);
+  const ang = ((h % 360) * Math.PI) / 180;
+  const r = 40 + (h % 90);
+  return clampPt(base[0] + Math.cos(ang) * r + (rnd() - 0.5) * 30, base[1] + Math.sin(ang) * r + (rnd() - 0.5) * 30);
+}
+
+/** 자산 양식 행 → 목록 속성 (앞쪽이 목록 칼럼 순서) */
+function equipRecord(a: SwlAsset): Record<string, unknown> {
+  const f = a.f;
+  const life = swlAssetNum(f['내용연수']);
+  const used = swlAssetNum(f['실제사용연수']);
+  const common = new Set([
+    '시스템', '세부시스템', '설비위치', '고유기능', '세부기능', '자산명', '자산Code', '설치일자', '내용연수', '취득원가',
+    '공종', '규격', '납품업체명', '납품업체연락처', '설비no', '실제사용연수', '자산위치', '자산형식', '제작년월',
+    '제작업체명', '제작업체연락처', '하자기간',
+  ]);
+  const rec: Record<string, unknown> = {
+    자산명: f['자산명'] ?? null,
+    처리장: swlPlantFullName(a.plant),
+    처리계통: f['세부시스템'] ?? null,
+    공정위치: f['설비위치'] ?? null,
+    세부기능: f['세부기능'] ?? null,
+    자산코드: f['자산Code'] ?? null,
+    설치일자: f['설치일자'] ?? null,
+    '내용연수(년)': life,
+    '실제사용연수(년)': used == null ? null : fmtNum(used, 1),
+    내용연수경과: swlAssetOverLife(a) ? '경과' : life != null && used != null ? '정상' : null,
+    '취득원가(원)': swlAssetNum(f['취득원가']),
+    공종: f['공종'] ?? null,
+    규격: f['규격'] ?? null,
+    자산위치: f['자산위치'] ?? null,
+    자산형식: f['자산형식'] ?? null,
+  };
+  // 종류별 추가 칸(펌프 양정·유량, 계측기 측정범위 등) — 양식 머리글 그대로
+  for (const [k, v] of Object.entries(f)) {
+    if (common.has(k) || k in rec) continue;
+    rec[k] = v;
+  }
+  Object.assign(rec, {
+    설비번호: f['설비no'] ?? null,
+    제작년월: f['제작년월'] ?? null,
+    제작업체: f['제작업체명'] ?? null,
+    제작업체연락처: f['제작업체연락처'] ?? null,
+    납품업체: f['납품업체명'] ?? null,
+    납품업체연락처: f['납품업체연락처'] ?? null,
+    하자기간: f['하자기간'] ?? null,
+    시스템: f['시스템'] ?? null,
+    관리번호: f['자산Code'] ?? null,
+  });
+  return rec;
+}
+
+function equipSpec(kor: string): TableSpec {
+  return {
+    get total() {
+      return swlAssetsOfType(kor).length;
+    },
+    make: (i, rnd) => {
+      const a = swlAssetsOfType(kor)[i];
+      const p = PLANTS[plantIndexByShort(a.plant)];
+      return {
+        ftr: `${a.plant}:${String(a.f['자산Code'] ?? i + 1)}`,
+        name: String(a.f['자산명'] ?? `${kor} ${i + 1}`),
+        emd: p.emd,
+        pt: equipPoint(a, rnd),
+        record: equipRecord(a),
+      };
+    },
+  };
 }
 
 const SPECS: Record<string, TableSpec> = {
@@ -305,6 +403,9 @@ const SPECS: Record<string, TableSpec> = {
     make: (i, rnd) => {
       const p = PLANTS[i];
       const ftr = String(5000 + i + 1);
+      const all = swlAssetsOfPlant(p.short);
+      const equip = swlEquipAssetsOfPlant(p.short);
+      const site = all.find((a) => a.f['소재지'])?.f['소재지'];
       return {
         ftr,
         name: p.name,
@@ -312,7 +413,14 @@ const SPECS: Record<string, TableSpec> = {
         pt: plantPoint(i),
         record: {
           하수처리장명: p.name,
+          처리장종류: p.kind === '소규모' ? '소규모하수처리시설' : '공공하수처리시설',
           '행정읍/면/동': p.emd,
+          소재지: site ? String(site) : `경상북도 의성군 ${p.emd}`,
+          자산수: all.length,
+          설비수: equip.length,
+          내용연수경과설비: equip.filter(swlAssetOverLife).length,
+          마지막기술진단: swlPlantLastDiagYear(p.short),
+          기술진단용역: swlPlantDiagInfo(p.short).length,
           하수처리방식: p.method,
           '청천시 처리용량(㎥/일)': p.cap,
           설치일자: `${p.year}-${pad2(intIn(rnd, 1, 12))}-${pad2(intIn(rnd, 1, 28))}`,
@@ -325,7 +433,7 @@ const SPECS: Record<string, TableSpec> = {
           '차집관 연장(m)': Math.round(p.cap * 1.1 + rnd() * 3000),
           '설계유입수 수질(BOD mg/L)': intIn(rnd, 150, 220),
           '설계유출수 수질(BOD mg/L)': intIn(rnd, 5, 10),
-          운영방식: i < 2 ? '민간위탁' : '직영',
+          운영방식: p.kind === '공공' ? '민간위탁' : '직영',
           관리기관: MGR,
         },
       };
@@ -507,7 +615,7 @@ const SPECS: Record<string, TableSpec> = {
       const area = fmtNum(p.cap / 2600 + 0.3 + rnd() * 0.4, 2);
       const pop = Math.round(p.cap * 2.1);
       const ftr = String(9000 + i + 1);
-      const name = p.name.replace(' 공공하수처리시설', ' 하수처리구역');
+      const name = `${p.short} 하수처리구역`;
       return {
         ftr,
         name,
@@ -800,6 +908,9 @@ const SPECS: Record<string, TableSpec> = {
   },
 };
 
+// 처리장 설비 26종 — 자산등록양식 행 그대로 (getter가 살아 있게 펼치지 않고 넣는다)
+for (const e of SWL_EQUIP_TYPES) SPECS[swlEquipTable(e.code)] = equipSpec(e.kor);
+
 const rowCache = new Map<string, MockRow[]>();
 
 function tableRows(table: string): MockRow[] {
@@ -812,7 +923,8 @@ function tableRows(table: string): MockRow[] {
   for (let i = 0; i < spec.total; i += 1) {
     out.push({ ogcFid: i + 1, ...spec.make(i, rnd) });
   }
-  rowCache.set(table, out);
+  // 자산 자료가 아직 안 왔으면(처리장·설비 값이 비어 있음) 캐시하지 않는다
+  if (swlAssetsSync()) rowCache.set(table, out);
   return out;
 }
 

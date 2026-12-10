@@ -38,6 +38,7 @@ import { useResolvedThemeSafe } from '@/app/(pages)/(index)/theme-provider'
 import { MapFloatingPanel } from '../../../_mapComponents/MapFloatingPanel'
 import { SwlPlantInnerTab } from '../../swlAdmin/SwlPlantInnerTab'
 import { swlInnerKindOfTable } from '../../swlAdmin/swlPlantInnerSample'
+import { SwlAssetTabBody, isSwlAssetTab, swlAssetTabsForTable } from '../../swlAdmin/SwlAssetTabs'
 import { useMapContext } from '../../../_mapComponents/MapContext'
 import { COMPLAINT_DETAIL_PANEL_DEFAULT_TOP } from '../../../_mapComponents/complaint/complaintPanelLayout'
 import {
@@ -824,12 +825,15 @@ export function WtlFacilityDetailPanel({
   const historyCardEnabled =
     showHistoryCard || isTankHistoryGubun(String(row.tableName ?? ''))
 
-  /** 하수처리장·펌프장 — 내부시설(예시) 탭 */
-  const swlInnerKind = swlInnerKindOfTable(String(row.tableName ?? ''))
+  /** 하수펌프장 — 내부시설(예시) 탭. 하수처리장은 자산등록양식 탭(부지·건물·구축물·공정·설비·기술진단 이력)으로 */
+  const swlInnerKind = swlInnerKindOfTable(String(row.tableName ?? '')) === 'pump' ? 'pump' : null
+  /** 하수 처리장·처리장 설비 — 의성 자산등록양식 탭 */
+  const swlAssetTabs = useMemo(() => swlAssetTabsForTable(String(row.tableName ?? '')), [row.tableName])
 
   const tabs = useMemo(() => {
     const out: { id: ActiveTab; label: string; icon: ElementType }[] = []
     if (swlInnerKind) out.push({ id: 'swlInner', label: '내부시설', icon: Factory })
+    for (const t of swlAssetTabs) out.push({ id: t.id, label: t.label, icon: Factory })
     for (const t of relatedTabs) {
       out.push({ id: t.table, label: t.label, icon: FileText })
     }
@@ -839,7 +843,7 @@ export function WtlFacilityDetailPanel({
     out.push({ id: 'attach', label: '첨부파일', icon: Paperclip })
     out.push({ id: 'dataHistory', label: '데이터 이력관리', icon: History })
     return out
-  }, [relatedTabs, historyCardEnabled, swlInnerKind])
+  }, [relatedTabs, historyCardEnabled, swlInnerKind, swlAssetTabs])
 
   useEffect(() => {
     const first = tabs[0]?.id
@@ -1596,6 +1600,12 @@ export function WtlFacilityDetailPanel({
                     getRowValueByField(row.record ?? {}, '설치일자') ??
                     ''
                 )}
+              />
+            ) : isSwlAssetTab(activeTab) ? (
+              <SwlAssetTabBody
+                tab={activeTab}
+                tableName={String(row.tableName ?? '')}
+                record={(row.record ?? {}) as Record<string, unknown>}
               />
             ) : activeTab === 'attach' ? (
               <div className="flex h-full min-h-0 flex-col overflow-hidden px-3 py-2">
