@@ -5,10 +5,8 @@ import { X } from 'lucide-react'
 import { MapSideListPanel } from '../../_mapComponents/MapSideListPanel'
 import { WtlAiAgentShell } from './aiAgent/WtlAiAgentShell'
 import { SwlAiAgentShell } from '../swlAdmin/aiAgent/SwlAiAgentShell'
-import { SwlAdminWorkspace } from '../swlAdmin/SwlAdminWorkspace'
 import { SwlAdminTabShell } from '../swlAdmin/SwlAdminTabShell'
 import { SwlSpatialAnalysisShell } from '../swlAdmin/spatialAnalysis/SwlSpatialAnalysisShell'
-import { SWL_MOCK_SER_ENGS } from '../swlAdmin/swlAdminMenu'
 import { WtlConstructionLedgerShell } from './constructionLedger/WtlConstructionLedgerShell'
 import { WtlEquipmentShell } from './equipment/WtlEquipmentShell'
 import { WtlFacilityShell } from './facility/WtlFacilityShell'
@@ -50,9 +48,9 @@ export function WtlAdminEmptyShell(props: Props) {
   if (props.serEng === 'swlManhole') {
     return <SwlAdminTabShell {...base} tabKey="swlManhole" title="하수맨홀" noun="맨홀" />
   }
-  // 배수설비(상수 급수공사 자리)·원인자부담금 = 단계별 목업 화면
-  if ((SWL_MOCK_SER_ENGS as string[]).includes(props.serEng)) {
-    return <SwlAdminWorkspace {...base} serEng={props.serEng} />
+  // 배수설비 = 시설관리 목록 틀(상세 하단: 수용가정보·첨부파일·이력 카드·데이터 이력관리), 원인자부담금은 메뉴만(급수공사처럼 빈 패널) #4154
+  if (props.serEng === 'swlDrainage') {
+    return <SwlAdminTabShell {...base} tabKey="swlDrainage" title="배수설비" noun="배수설비" />
   }
   if (props.serEng === 'swlConstructionLedger') {
     return <WtlConstructionLedgerShell {...base} kind="swl" />

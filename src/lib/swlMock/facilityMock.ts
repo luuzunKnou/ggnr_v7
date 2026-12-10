@@ -1241,6 +1241,7 @@ CARD_CONTENTS.swl_manh_ps = [
 ];
 CARD_CONTENTS.swl_spot_ps = ['정기점검 — 이상 없음', '막힘 — 고압 세척', '뚜껑 교체', '오접 점검 — 우수 유입 없음'];
 CARD_CONTENTS.swl_conn_ls = ['막힘 — 흡입 준설', '오접 확인 — 우수 연결 시정 요청'];
+CARD_CONTENTS.swl_bssb_ps = ['배수설비 점검 — 이상 없음', '오수받이 막힘 — 준설', '오접 확인 — 빗물 홈통 분리 요청', '받이 뚜껑 교체'];
 const CARD_DEFAULT = ['정기점검 — 이상 없음', '내부 퇴적물 준설', '뚜껑 파손 보수', '현장 사진 갱신'];
 const CARD_AGENCIES = ['(주)의성환경', '문소설비', '경북환경기술', '안계건설', '의성군 환경사업소'];
 
