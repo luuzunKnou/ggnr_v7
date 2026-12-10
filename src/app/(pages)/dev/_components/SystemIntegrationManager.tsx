@@ -152,6 +152,7 @@ export function SystemIntegrationManager() {
         { key: "KRAS", label: "KRAS" },
         { key: "KORPES", label: "KORPES" },
         { key: "SEUMTEO", label: "세움터" },
+        // TODO(새올 연계 시): posit_code·posit_nm 확인 — posit_code=0096800 또는 posit_nm=팀장이면 공통권한 «팀장» 부여
         { key: "SAEOL", label: "새올" },
         { key: "SAFETYDATA", label: "재난안전데이터" },
         { key: "SAFEMAP", label: "생활안전정보" },
