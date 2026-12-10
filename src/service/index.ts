@@ -56,6 +56,7 @@ import * as consDataAsService from './consDataAsService';
 import * as roadRewardService from './roadRewardService';
 import * as roadUseAndongService from './roadUseAndongService';
 import * as buildPublicLandService from './buildPublicLandService';
+import * as publicPropertyPermitService from './publicPropertyPermitService';
 import * as fileDataUploadService from './fileDataUploadService';
 import * as integrationService from './integrationService';
 import * as fileConverterService from './fileConverterService';
@@ -176,6 +177,7 @@ export {
   roadRewardService,
   roadUseAndongService,
   buildPublicLandService,
+  publicPropertyPermitService,
   fileDataUploadService,
   integrationService,
   fileConverterService,

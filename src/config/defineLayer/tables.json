@@ -1482,6 +1482,30 @@
     "define_table_auth_type": "auto"
   },
   {
+    "define_table_name": "hgdj_as",
+    "define_table_kor_name": "국공유재산 허가대장",
+    "define_table_shp_type": "POLYGON",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "국공유재산",
+    "define_table_idx": "0",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp"
+  },
+  {
+    "define_table_name": "hgdj_solo_as",
+    "define_table_kor_name": "국공유재산 허가대장 필지",
+    "define_table_shp_type": "POLYGON",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "국공유재산",
+    "define_table_idx": "0",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp"
+  },
+  {
     "define_table_name": "public_land",
     "define_table_kor_name": "20260425 국공유재산 사용허가대장",
     "define_table_shp_type": "POLYGON",
@@ -1675,6 +1699,18 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_auth_type": "auto"
+  },
+  {
+    "define_table_name": "gsan_ggsj_lm",
+    "define_table_kor_name": "급경사지 안전점검",
+    "define_table_shp_type": "LINE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "급경사지",
+    "define_table_idx": "0",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp"
   },
   {
     "define_table_name": "wtl_wtsa_as",
@@ -3572,6 +3608,18 @@
   {
     "define_table_name": "rdl_panel_box_ps",
     "define_table_kor_name": "분전함",
+    "define_table_shp_type": "POINT",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "도로시설물",
+    "define_table_idx": "0",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "security_light_supply",
+    "define_table_kor_name": "보안등",
     "define_table_shp_type": "POINT",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -12898,17 +12946,5 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_shp_excel": "auto"
-  },
-  {
-    "define_table_name": "security_light_supply",
-    "define_table_kor_name": "보안등",
-    "define_table_shp_type": "POINT",
-    "define_table_read_share": "P",
-    "define_table_write_share": "P",
-    "define_table_group": "도로시설물",
-    "define_table_idx": "0",
-    "define_table_etc": "",
-    "define_table_schema": "layer",
-    "define_table_source": "excel"
   }
 ]

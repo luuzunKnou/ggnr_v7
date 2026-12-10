@@ -12,7 +12,9 @@ import {
 type SetVisible = Dispatch<SetStateAction<Set<string>>>;
 
 /**
- * 시스템 진입·업무 메뉴 없음 → 대표 레이어 묶음을 기본으로 켠다.
+ * 시스템 진입 시 대표 레이어 묶음 버튼을 둔다. 업무 메뉴가 열려도 버튼은 남긴다.
+ * 메뉴가 없을 때 처음 들어오면 묶음을 켜고, 지도 클릭 상세를 연다.
+ * 도로망도 목록을 닫아 메뉴가 비어도 묶음을 다시 켜지 않는다.
  * 시스템 전환 시 allLayersOff가 같은 틱에 visible을 비우므로,
  * 즉시 적용 + macrotask에서 한 번 더 적용해 WMS 요청이 나가게 한다.
  */
@@ -25,6 +27,8 @@ export function useSystemDefaultLayers(opts: {
   setRoadDefaultViewActive?: ((active: boolean) => void) | null;
   layersOn?: boolean;
   setLayersOn?: ((on: boolean | ((prev: boolean) => boolean)) => void) | null;
+  /** 도로망도 목록이 켜져 있으면 망도 레이어는 그 목록이 유지한다 */
+  roadNetworkPanelOpen?: boolean;
 }): boolean {
   const {
     systemKey,
@@ -35,19 +39,27 @@ export function useSystemDefaultLayers(opts: {
     setRoadDefaultViewActive,
     layersOn = true,
     setLayersOn,
+    roadNetworkPanelOpen = false,
   } = opts;
 
   const kind = resolveSystemDefaultLayersKind(systemKey);
-  const active = kind != null && String(serviceMenuKey ?? "").trim() === "";
+  const menuOpen = String(serviceMenuKey ?? "").trim() !== "";
+  /** 검색바 버튼은 업무 메뉴가 열려도 유지 */
+  const buttonActive = kind != null;
+  /** 메뉴가 없을 때만 지도 클릭으로 도로대장·도로망 상세를 연다 */
+  const defaultView = buttonActive && !menuOpen;
   const sourceMode = useRoadNetworkSourceMode();
   const prevKindRef = useRef<SystemDefaultLayersKind | null>(kind);
+  /** 시스템을 처음 들어올 때만 묶음을 켠다. 메뉴를 닫았다고 다시 켜지 않는다. */
+  const autoOnKindRef = useRef<SystemDefaultLayersKind | null>(null);
 
   useEffect(() => {
-    setSystemDefaultLayersActive?.(active);
-    setSystemDefaultLayersKind?.(active ? kind : null);
-    setRoadDefaultViewActive?.(active && kind === "road");
+    setSystemDefaultLayersActive?.(buttonActive);
+    setSystemDefaultLayersKind?.(buttonActive ? kind : null);
+    setRoadDefaultViewActive?.(defaultView && kind === "road");
   }, [
-    active,
+    buttonActive,
+    defaultView,
     kind,
     setSystemDefaultLayersActive,
     setSystemDefaultLayersKind,
@@ -55,9 +67,15 @@ export function useSystemDefaultLayers(opts: {
   ]);
 
   useEffect(() => {
-    if (!active) return;
+    if (!kind) {
+      autoOnKindRef.current = null;
+      return;
+    }
+    if (!defaultView) return;
+    if (autoOnKindRef.current === kind) return;
+    autoOnKindRef.current = kind;
     setLayersOn?.(true);
-  }, [active, kind, setLayersOn]);
+  }, [defaultView, kind, setLayersOn]);
 
   useEffect(() => {
     const prev = prevKindRef.current;
@@ -69,7 +87,7 @@ export function useSystemDefaultLayers(opts: {
   }, [kind, setVisibleLayerNames]);
 
   useEffect(() => {
-    if (!active || !kind || !setVisibleLayerNames) return;
+    if (!buttonActive || !kind || !setVisibleLayerNames) return;
 
     const run = () => {
       if (!layersOn) {
@@ -79,6 +97,7 @@ export function useSystemDefaultLayers(opts: {
       // 도로망 모드 조회 전이면 legacy로라도 먼저 켜서 요청이 나가게 함
       applySystemDefaultLayers(kind, setVisibleLayerNames, {
         roadNetworkSourceMode: sourceMode ?? "legacy",
+        skipRoadNetwork: roadNetworkPanelOpen && kind === "road",
       });
     };
 
@@ -90,7 +109,7 @@ export function useSystemDefaultLayers(opts: {
       window.clearTimeout(t0);
       window.clearTimeout(t1);
     };
-  }, [active, kind, layersOn, sourceMode, setVisibleLayerNames, systemKey]);
+  }, [buttonActive, kind, layersOn, sourceMode, setVisibleLayerNames, systemKey, roadNetworkPanelOpen]);
 
-  return active;
+  return defaultView;
 }

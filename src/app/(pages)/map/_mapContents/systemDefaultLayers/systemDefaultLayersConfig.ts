@@ -80,10 +80,11 @@ const RIVER_DEFAULT_LAYER_IDS = [
 export function applySystemDefaultLayers(
   kind: SystemDefaultLayersKind,
   setVisibleLayerNames: SetVisible,
-  opts?: { roadNetworkSourceMode?: RoadNetworkSourceMode | null }
+  opts?: { roadNetworkSourceMode?: RoadNetworkSourceMode | null; skipRoadNetwork?: boolean }
 ): void {
   if (kind === "road") {
     ensureRoadLedgerSummaryLayer({ setVisibleLayerNames });
+    if (opts?.skipRoadNetwork) return;
     const mode = opts?.roadNetworkSourceMode;
     if (mode) {
       ensureRoadNetworkWmsLayers(

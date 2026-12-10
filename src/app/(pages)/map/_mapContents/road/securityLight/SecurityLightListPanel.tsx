@@ -27,12 +27,15 @@ type Props = {
   onClose: () => void;
   selectedKey: string | null;
   onSelectKey: (key: string | null) => void;
+  /** 도로조명 탭 안에 넣을 때 제목·닫기 줄을 숨긴다 */
+  embedded?: boolean;
 };
 
 export function SecurityLightListPanel({
   onClose,
   selectedKey,
   onSelectKey,
+  embedded = false,
 }: Props) {
   const mapContext = useMapContext();
   const map = mapContext?.mapInstanceRef?.current ?? null;
@@ -170,18 +173,20 @@ export function SecurityLightListPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
-        <span className="text-sm font-semibold text-foreground">보안등</span>
-        <button
-          type="button"
-          onClick={onClose}
-          className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          title="닫기"
-          aria-label="닫기"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
+      {!embedded && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+          <span className="text-sm font-semibold text-foreground">보안등</span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            title="닫기"
+            aria-label="닫기"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       <div className="shrink-0 space-y-2 border-b border-border px-2.5 py-2">
         <div className="flex items-stretch gap-1.5">
