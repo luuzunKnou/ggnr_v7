@@ -124,7 +124,7 @@ export function SmallPublicCandidateListPanel({
               value={filter.keyword}
               onChange={(e) => onFilterChange({ keyword: e.target.value })}
               placeholder="시설명·리명 검색"
-              className="h-8 w-full rounded-md border border-border bg-background pl-8 pr-3 text-xs outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
+              className="standard-search-input"
             />
           </div>
         </div>
@@ -138,8 +138,8 @@ export function SmallPublicCandidateListPanel({
             <col className="w-[64px]" />
             <col className="w-[52px]" />
           </colgroup>
-          <thead className="sticky top-0 z-[1] bg-muted">
-            <tr className="[&>th]:whitespace-nowrap [&>th]:px-1.5 [&>th]:py-1 [&>th]:text-[11px] [&>th]:font-semibold [&>th]:text-foreground/90 [&>th]:[box-shadow:inset_0_-2px_0_0_var(--border)]">
+          <thead className="sticky top-0 z-[1] bg-slate-100 dark:bg-muted">
+            <tr className="[&>th]:whitespace-nowrap [&>th]:px-1.5 [&>th]:py-1 [&>th]:text-[11px] [&>th]:font-medium [&>th]:text-slate-500 [&>th]:dark:text-muted-foreground [&>th]:[box-shadow:inset_0_-2px_0_0_var(--border)]">
               <SmallPublicSortTh sort={sort} sortKey="name" label="시설명" className="pl-3" />
               <SmallPublicSortTh sort={sort} sortKey="emd" label="읍면" />
               <SmallPublicSortTh sort={sort} sortKey="candidate" label="구분" align="center" />

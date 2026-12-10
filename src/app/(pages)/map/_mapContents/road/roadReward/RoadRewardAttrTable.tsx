@@ -25,13 +25,13 @@ function AttrLabelCell({
   return (
     <div
       className={cn(
-        "flex min-h-7 items-center border-r border-border bg-muted px-2",
+        "flex min-h-7 items-center border-r border-border bg-slate-100 px-2 dark:bg-muted",
         borderBottom && "border-b border-border",
         roundedCorner === "tl" && "rounded-tl-[5px]",
         roundedCorner === "bl" && "rounded-bl-[5px]"
       )}
     >
-      <span className="whitespace-nowrap text-[11px] font-medium leading-snug text-muted-foreground">
+      <span className="whitespace-nowrap text-[11px] font-medium leading-snug text-slate-500 dark:text-muted-foreground">
         {label}
         {required ? <span className="standard-detail-attr-required" aria-hidden>*</span> : null}
       </span>

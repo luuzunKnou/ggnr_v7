@@ -13,7 +13,7 @@ const fieldClass =
 const fieldViewClass = 'flex min-h-7 w-full min-w-0 items-center break-all text-[11px] text-foreground';
 const modalTableClass = 'w-full table-fixed border-collapse text-[11px]';
 const modalThClass =
-  'border border-border bg-muted px-2 py-1.5 text-left align-middle font-medium text-muted-foreground break-keep';
+  'border border-border bg-slate-100 px-2 py-1.5 text-left align-middle font-medium text-slate-500 break-keep dark:bg-muted dark:text-muted-foreground';
 const modalTdClass = 'border border-border bg-background px-1.5 py-0.5 align-middle';
 const btnPrimary =
   'inline-flex h-7 items-center gap-1 rounded border border-primary bg-primary px-2 text-[11px] font-medium text-white hover:bg-primary/90 disabled:opacity-50';

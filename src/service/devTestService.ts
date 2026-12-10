@@ -1111,6 +1111,23 @@ const LAYER_BACKUP_TABLE_NAME_RE = /_bak\d*$/i;
 /** 레이어비교·SHP 정합성·스키마 재생성 임시 테이블 — 목록에서 제외 */
 const LAYER_TEMP_TABLE_NAME_RE = /^_(cmp_|sync_|rctmp_)/i;
 
+/** geometry_columns.type → 범례 아이콘과 같은 점(원)/선(사선)/면(네모) */
+function mapPostgisGeometryType(raw: string | number | null | undefined): GeometryType | undefined {
+  if (typeof raw === 'number') {
+    if (raw === 1 || raw === 4) return 'POINT';
+    if (raw === 2 || raw === 5) return 'LINE';
+    if (raw === 3 || raw === 6) return 'POLYGON';
+    return undefined;
+  }
+  const t = String(raw ?? '')
+    .toUpperCase()
+    .replace(/^ST_/, '');
+  if (/POINT|MULTIPOINT/.test(t)) return 'POINT';
+  if (/LINESTRING|MULTILINESTRING|(^|[^A-Z])LINE([^A-Z]|$)/.test(t)) return 'LINE';
+  if (/POLYGON|MULTIPOLYGON/.test(t)) return 'POLYGON';
+  return undefined;
+}
+
 /**
  * layer, public_layer 스키마의 geometry 테이블 목록 조회
  * 백업용 `…_BAK`, `…_BAK20260423` 형태 테이블은 레이어 목록·발행 UI에서 제외
@@ -1119,7 +1136,7 @@ export async function getLayerTableList() {
   try {
     const result = await db.execute(
       sql`
-        SELECT f_table_schema, f_table_name, f_geometry_column
+        SELECT f_table_schema, f_table_name, f_geometry_column, type
         FROM geometry_columns
         WHERE f_table_schema IN ('layer', 'public_layer')
         ORDER BY f_table_schema, f_table_name
@@ -1129,11 +1146,13 @@ export async function getLayerTableList() {
       f_table_schema: string;
       f_table_name: string;
       f_geometry_column: string;
+      type?: string;
     }>)
       .map((r) => ({
         schema: r.f_table_schema,
         table: r.f_table_name,
         geometryColumn: r.f_geometry_column,
+        geometryType: mapPostgisGeometryType(r.type),
       }))
       .filter(
         (r) =>
@@ -1763,6 +1782,19 @@ export async function getGeoServerStyleList(params: { url?: string } = {}) {
   }
 }
 
+/** SLD 본문의 심볼라이저 → 범례 아이콘(원/사선/네모)과 같은 점·선·면 */
+function inferGeometryTypeFromSldBody(sld: string): GeometryType | undefined {
+  const hasPoint = /<(?:[\w]+:)?PointSymbolizer\b/i.test(sld);
+  const hasLine = /<(?:[\w]+:)?LineSymbolizer\b/i.test(sld);
+  const hasPoly = /<(?:[\w]+:)?PolygonSymbolizer\b/i.test(sld);
+  if (hasPoint && !hasLine && !hasPoly) return 'POINT';
+  if (hasLine && !hasPoly) return 'LINE';
+  if (hasPoly) return 'POLYGON';
+  if (hasPoint) return 'POINT';
+  if (hasLine) return 'LINE';
+  return undefined;
+}
+
 /**
  * GeoServer 스타일 단건 조회 (메타 + CSS 본문, 파싱된 styleProps/geometryType)
  */
@@ -1791,6 +1823,8 @@ export async function getGeoServerStyle(params: { url: string; name: string }) {
         persistStyleFiles(name, 'sld', '', sld);
       }
       const parsed = sld ? parseSldEnvStyle(sld, name) : null;
+      // 편집 불가 SLD여도 심볼라이저로 점(원)/선(사선)/면(네모) 판별 — 범례 아이콘과 맞춤
+      const inferredGeom = sld ? inferGeometryTypeFromSldBody(sld) : undefined;
       if (!parsed) {
         return {
           success: true,
@@ -1798,7 +1832,7 @@ export async function getGeoServerStyle(params: { url: string; name: string }) {
           format,
           body: sld,
           styleProps: undefined,
-          geometryType: undefined,
+          geometryType: inferredGeom,
           editable: false,
         };
       }
@@ -1808,7 +1842,7 @@ export async function getGeoServerStyle(params: { url: string; name: string }) {
         format,
         body: sld,
         styleProps: parsed.styleProps,
-        geometryType: parsed.geometryType,
+        geometryType: parsed.geometryType ?? inferredGeom,
         editable: true,
       };
     }
@@ -3247,10 +3281,6 @@ export async function getLayerGeometryType(params: {
     const ft = await fetchLayerFeatureType(baseUrl, workspace, layerName);
     if (!ft.success) return { success: false, error: ft.error };
     const arr = ft.attributes;
-    const geomAttr = arr.find(
-      (a: { binding?: string }) =>
-        /\.(Point|MultiPoint|Geometry)/i.test(a?.binding ?? '')
-    );
     const lineAttr = arr.find(
       (a: { binding?: string }) =>
         /\.(LineString|MultiLineString)/i.test(a?.binding ?? '')
@@ -3259,12 +3289,14 @@ export async function getLayerGeometryType(params: {
       (a: { binding?: string }) =>
         /\.(Polygon|MultiPolygon)/i.test(a?.binding ?? '')
     );
-    if (geomAttr && /Point|MultiPoint/i.test(geomAttr.binding ?? '')) {
-      return { success: true, geometryType: 'POINT' };
-    }
+    const pointAttr = arr.find(
+      (a: { binding?: string }) =>
+        /\.(Point|MultiPoint)/i.test(a?.binding ?? '')
+    );
+    // 선·면을 점/Geometry보다 먼저 — 선 레이어가 점으로 잡히지 않게
     if (lineAttr) return { success: true, geometryType: 'LINE' };
     if (polyAttr) return { success: true, geometryType: 'POLYGON' };
-    if (geomAttr) return { success: true, geometryType: 'POINT' };
+    if (pointAttr) return { success: true, geometryType: 'POINT' };
     return { success: true, geometryType: 'POLYGON' };
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);

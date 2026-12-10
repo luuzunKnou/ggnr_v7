@@ -508,7 +508,7 @@ export function SmallPublicAllocModal({
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="시설명·읍면·리명·유형 검색"
-            className="h-9 w-full rounded-md border border-border bg-background pl-8 pr-2 text-[13px] outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
+            className="h-9 w-full rounded-md border border-border/60 bg-muted/50 pl-8 pr-2 text-[13px] outline-none placeholder:text-muted-foreground outline-none focus:border-primary focus:ring-0"
           />
         </div>
         <span className="text-[12px] text-muted-foreground">정비계획 추정·확정 시설 · 우선순위 순</span>

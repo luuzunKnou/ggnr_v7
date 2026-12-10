@@ -80,7 +80,7 @@ import {
 const SER_ENG = 'wtlFacility'
 
 const editInputClass =
-  'h-6 w-full min-w-0 rounded border border-border bg-background px-1.5 text-[11px] outline-none focus:border-primary focus:ring-1 focus:ring-primary/25'
+  'h-6 w-full min-w-0 rounded border border-border bg-background px-1.5 text-[11px] outline-none focus:border-primary focus:ring-0'
 
 const btnPrimary =
   'inline-flex h-7 items-center gap-1 rounded border border-primary bg-primary px-2 text-[11px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50'
@@ -1541,7 +1541,7 @@ export function WtlFacilityDetailPanel({
                     ? 'min-w-[7.5rem]'
                     : 'w-22',
                   activeTab === id
-                    ? 'border-b-2 border-primary bg-primary/5 text-primary'
+                    ? 'border-b-2 border-primary text-primary'
                     : 'border-b-2 border-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground'
                 )}
               >

@@ -205,7 +205,7 @@ type Tone = {
 
 const TONE_V0: Tone = {
   tabWrap: 'grid shrink-0 grid-cols-3 border-b border-border',
-  tabOn: 'h-8 border-b-2 border-primary bg-primary/5 px-1 text-[11px] -mb-px font-semibold text-primary',
+  tabOn: 'h-8 border-b-2 border-primary px-1 text-[11px] -mb-px font-semibold text-primary',
   tabOff: 'h-8 border-b-2 border-transparent px-1 text-[11px] -mb-px text-muted-foreground hover:bg-muted/40 hover:text-foreground',
   count: 'ml-0.5 text-[10px]',
   body: 'min-h-0 flex-1 overflow-y-auto px-2 pb-2 pt-1.5',

@@ -121,12 +121,12 @@ export function BikeRoadListPanel({
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
               placeholder="시점·종점·진행방향·비고 검색"
-              className="h-8 w-full rounded border border-border bg-background pl-7 pr-2.5 text-xs outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+              className="standard-search-input"
             />
           </div>
         </div>
         <div
-          className="flex flex-wrap items-stretch gap-0.5"
+          className="standard-filter-chips"
           role="group"
           aria-label="구분 필터"
           title="구분"
@@ -155,10 +155,11 @@ export function BikeRoadListPanel({
                 onClick={() => setKindFilter(filter)}
                 title={filter}
                 className={cn(
-                  "rounded border px-1.5 py-0.5 text-[11px] font-medium leading-tight transition-colors",
-                  active
-                    ? "border-primary bg-primary/10 text-primary"
-                    : "border-border bg-background text-muted-foreground hover:border-border hover:bg-muted/50"
+                  "standard-filter-chip",
+                  active &&
+                    (filter === "전체"
+                      ? "standard-filter-chip-active-all"
+                      : "standard-filter-chip-active")
                 )}
                 aria-pressed={active}
               >
@@ -167,13 +168,10 @@ export function BikeRoadListPanel({
             );
           })}
         </div>
-        <div className="text-[11px] text-muted-foreground">
-          목록 {filtered.length}건
-          {segmentTotal > 0 ? ` · 구간 ${segmentTotal}개` : ""}
-        </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto scrollbar-thin">
+      <div className="standard-list-body">
+      <div className="standard-list-scroll">
         {filtered.length === 0 ? (
           <p className="px-3 py-2.5 text-xs text-muted-foreground">검색 결과가 없습니다.</p>
         ) : (
@@ -201,27 +199,27 @@ export function BikeRoadListPanel({
                       }
                     }}
                     className={cn(
-                      "cursor-pointer border-b border-border align-middle transition-colors",
-                      active
-                        ? "border-l-[3px] border-l-primary bg-primary/[0.11] ring-1 ring-inset ring-primary/20 hover:bg-primary/[0.14]"
-                        : "border-l-[3px] border-l-transparent hover:bg-muted/50"
+                      "standard-list-row align-middle",
+                      active && "standard-list-row-selected"
                     )}
                   >
                     <td className="min-w-0 overflow-hidden px-3 py-1.5">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <span
-                          className={cn(
-                            "inline-flex w-[2.75rem] shrink-0 items-center justify-center whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-semibold leading-none",
-                            badge.bg,
-                            badge.text,
-                            badge.border
-                          )}
-                          title={normalizeBikeRoadKind(r.kind)}
-                        >
-                          {badge.short}
-                        </span>
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <div className="flex w-[50px] shrink-0 items-center">
+                          <span
+                            className={cn(
+                              "inline-block max-w-full shrink-0 truncate whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[11px] font-semibold leading-4",
+                              badge.bg,
+                              badge.text,
+                              badge.border
+                            )}
+                            title={normalizeBikeRoadKind(r.kind)}
+                          >
+                            {badge.short}
+                          </span>
+                        </div>
                         <p
-                          className="min-w-0 flex-1 truncate text-sm font-medium leading-tight text-foreground"
+                          className="min-w-0 flex-1 truncate text-sm font-normal leading-tight text-[#1a1a1a] dark:text-foreground"
                           title={r.title}
                         >
                           {r.title}
@@ -229,7 +227,7 @@ export function BikeRoadListPanel({
                       </div>
                     </td>
                     <td
-                      className="min-w-0 px-3 py-2.5 pl-1.5 text-right text-[11px] text-muted-foreground"
+                      className="min-w-0 px-3 py-2.5 pl-1.5 text-right text-[11px] text-[#62748e]"
                       title={
                         r.segments.length > 1
                           ? `구간 ${r.segments.length}개`
@@ -244,6 +242,12 @@ export function BikeRoadListPanel({
             </tbody>
           </table>
         )}
+      </div>
+        <div className="standard-list-footer">
+          {`목록 ${filtered.length.toLocaleString()}건${
+            segmentTotal > 0 ? ` · 구간 ${segmentTotal.toLocaleString()}개` : ""
+          }`}
+        </div>
       </div>
     </div>
   );

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
-import { ExternalLink, Map, Plus, Trash2, Upload, X } from 'lucide-react';
+import { ExternalLink, Map, Plus, Search, Trash2, Upload, X } from 'lucide-react';
 import { Button } from '@/app/shadcnComponents/ui/button';
 import { Input } from '@/app/shadcnComponents/ui/input';
 import { call } from '@/lib/api';

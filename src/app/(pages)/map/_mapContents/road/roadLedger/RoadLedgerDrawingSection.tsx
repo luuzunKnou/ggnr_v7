@@ -75,7 +75,7 @@ function rowKeyText(row: Record<string, unknown>): string {
 }
 
 const TH_CLASS =
-  "border-b border-border px-2.5 py-1.5 align-middle font-normal text-muted-foreground";
+  "border-b border-border px-2.5 py-1.5 align-middle font-medium text-slate-500 dark:text-muted-foreground";
 
 export function RoadLedgerDrawingSection({
   table,
@@ -134,7 +134,7 @@ export function RoadLedgerDrawingSection({
     <div className="flex flex-1 flex-col gap-2 p-1.5 text-[11px]">
       <div className="flex-1 overflow-x-auto border border-border">
         <table className="w-full border-collapse whitespace-nowrap text-left">
-          <thead className="bg-muted">
+          <thead className="bg-slate-100 dark:bg-muted">
             <tr>
               <th className={cn(TH_CLASS, "w-[2.5rem] text-center")}>No</th>
               {columns.map((c) => (
@@ -169,7 +169,7 @@ export function RoadLedgerDrawingSection({
                     busy && "pointer-events-none opacity-60"
                   )}
                 >
-                  <td className="px-2 py-1.5 text-center align-middle tabular-nums text-muted-foreground">
+                  <td className="px-2 py-1.5 text-center align-middle tabular-nums text-[#8a8a8a]">
                     {busy ? <Loader2 className="mx-auto h-3.5 w-3.5 animate-spin" aria-hidden /> : no}
                   </td>
                   {columns.map((c) => {
@@ -177,7 +177,7 @@ export function RoadLedgerDrawingSection({
                     return (
                       <td
                         key={c.name}
-                        className="max-w-[16rem] truncate px-2.5 py-1.5 align-middle text-muted-foreground"
+                        className="max-w-[16rem] truncate px-2.5 py-1.5 align-middle text-[#1a1a1a] dark:text-foreground"
                         title={text}
                       >
                         {text}
@@ -374,10 +374,10 @@ function RoadLedgerDrawingDetail({
                 key={e.key}
                 className={cn("flex", idx !== entries.length - 1 && "border-b border-border")}
               >
-                <div className="w-[130px] shrink-0 bg-muted px-2.5 py-1.5 text-[11px] text-muted-foreground">
+                <div className="w-[130px] shrink-0 bg-slate-100 px-2.5 py-1.5 text-[11px] font-medium text-slate-500 dark:bg-muted dark:text-muted-foreground">
                   {e.label}
                 </div>
-                <div className="min-w-0 flex-1 break-all px-2.5 py-1.5 text-[11px] text-muted-foreground">
+                <div className="min-w-0 flex-1 break-all px-2.5 py-1.5 text-[11px] text-[#1a1a1a] dark:text-foreground">
                   {e.value}
                 </div>
               </div>

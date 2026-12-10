@@ -1525,7 +1525,7 @@ export function RiverBasicPlanDetailPanel({
             {/* 헤더 1행 + 본문 최대 3행. 초과 시 표 안 스크롤 */}
             <div className="max-h-[calc(1.75rem*4)] overflow-y-auto">
               <table className="w-full text-xs table-fixed">
-                <thead className="sticky top-0 z-[1] bg-muted text-muted-foreground">
+                <thead className="sticky top-0 z-[1] bg-slate-100 text-slate-500 dark:bg-muted dark:text-muted-foreground">
                   <tr>
                     <th className="h-7 px-2 py-1.5 text-left font-medium w-[64px]">연도</th>
                     <th className="h-7 px-2 py-1.5 text-left font-medium">기본계획</th>
@@ -1929,7 +1929,7 @@ export function RiverBasicPlanDetailPanel({
                   {detailEntries.map((entry, idx) => (
                     <div key={entry.key} className="contents">
                       <div
-                        className={`bg-muted px-2.5 py-1.5 text-[11px] text-muted-foreground whitespace-nowrap ${
+                        className={`bg-slate-100 px-2.5 py-1.5 text-[11px] font-medium text-slate-500 whitespace-nowrap dark:bg-muted dark:text-muted-foreground ${
                           idx !== detailEntries.length - 1 ? "border-b border-border" : ""
                         }`}
                       >

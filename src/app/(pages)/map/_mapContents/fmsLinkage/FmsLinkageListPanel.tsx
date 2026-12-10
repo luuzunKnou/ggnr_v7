@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { ArrowDown, ArrowUp, ArrowUpDown, Search, X } from 'lucide-react'
+import { Search, X } from 'lucide-react'
+import { SortArrowDown, SortArrowUp, SortArrowUpDown } from '../../_mapComponents/SortArrowIcons'
 import { call } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useMapContext } from '../../_mapComponents/MapContext'
@@ -307,7 +308,7 @@ export function FmsLinkageListPanel({
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="시설명, 번호, 소유자, 주소 검색"
-            className="w-full rounded-md border border-border bg-background py-1.5 pl-8 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-border focus:ring-2 focus:ring-ring"
+            className="standard-search-input"
           />
         </div>
         <div className="mt-1.5 flex items-center gap-2">
@@ -325,9 +326,11 @@ export function FmsLinkageListPanel({
                   onClick={() => setSystemFilter(opt.value)}
                   aria-pressed={active}
                   className={cn(
-                    'rounded border px-2 py-1 text-[11px] font-medium transition-colors',
+                    'rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
                     active
-                      ? 'border-primary bg-primary/10 text-foreground'
+                      ? opt.value === ''
+                        ? 'border-[#1a1a1a] bg-[#1a1a1a] text-white'
+                        : 'border-primary bg-primary/10 text-foreground'
                       : 'border-border bg-background text-muted-foreground hover:border-border hover:bg-muted/50 hover:text-foreground'
                   )}
                 >
@@ -352,7 +355,7 @@ export function FmsLinkageListPanel({
               <col key={i} style={{ width: `${w}px` }} />
             ))}
           </colgroup>
-          <thead className="sticky top-0 z-[1] bg-muted">
+          <thead className="sticky top-0 z-[1] bg-slate-100 dark:bg-muted">
             <tr>
               {FMS_LIST_COLUMNS.map((col) => {
                 if (!isSortKey(col.key)) {
@@ -370,7 +373,7 @@ export function FmsLinkageListPanel({
                 const active = sortIdx >= 0
                 const sortDir = active ? sorts[sortIdx]!.dir : null
                 const SortIcon =
-                  !active ? ArrowUpDown : sortDir === 'asc' ? ArrowUp : ArrowDown
+                  !active ? SortArrowUpDown : sortDir === 'asc' ? SortArrowUp : SortArrowDown
                 return (
                   <th
                     key={sortKey}

@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState, type UIEvent } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpDown, Search, X } from 'lucide-react'
+import { Search, X } from 'lucide-react'
+import { SortArrowDown, SortArrowUp, SortArrowUpDown } from '../../_mapComponents/SortArrowIcons'
 import { call } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { scheduleFitMapToExtent3857 } from '../../_mapComponents/config/mapAutoNavigation'
@@ -427,7 +428,7 @@ export function IndividualLandPriceListPanel({ onClose, selectedPnu, onSelect }:
                   onChange={(e) => setKeywordInput(e.target.value)}
                   placeholder="소재지·지번"
                   title="목록에서 소재지·지번 앞자리로 거릅니다 (예: 천리동 2, 운흥동 247-2 → 247-20)"
-                  className="w-full rounded-md border border-border bg-background py-1 pl-7 pr-2 text-xs text-foreground outline-none ring-offset-2 focus:border-border focus:ring-2 focus:ring-ring scheme-light dark:scheme-dark"
+                  className="standard-search-input"
                 />
               </div>
               <label className="flex shrink-0 cursor-pointer items-center gap-1 text-[11px] text-foreground whitespace-nowrap">
@@ -460,7 +461,7 @@ export function IndividualLandPriceListPanel({ onClose, selectedPnu, onSelect }:
                     {LIST_COLUMNS.map((col) => {
                       const sortKey = col.key
                       const active = sortKey != null && sort.key === sortKey
-                      const Icon = !active ? ArrowUpDown : sort.dir === 'asc' ? ArrowUp : ArrowDown
+                      const Icon = !active ? SortArrowUpDown : sort.dir === 'asc' ? SortArrowUp : SortArrowDown
                       const thAlign =
                         col.align === 'left'
                           ? 'standard-table-th-left'

@@ -125,7 +125,7 @@ type Props = {
 function AttrRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="grid grid-cols-[96px_1fr] border-b border-slate-100 text-[11px] last:border-b-0">
-      <div className="bg-slate-50 px-2 py-1.5 font-medium text-slate-600">{label}</div>
+      <div className="bg-slate-100 px-2 py-1.5 font-medium text-slate-500 dark:bg-muted dark:text-muted-foreground">{label}</div>
       <div className="px-2 py-1.5 text-slate-800 break-words">{value?.trim() ? value : '—'}</div>
     </div>
   )
@@ -136,7 +136,7 @@ function AttrRowEllipsis({ label, value }: { label: string; value: string }) {
   const text = value?.trim() ? value : '—'
   return (
     <div className="grid grid-cols-[96px_1fr] border-b border-slate-100 text-[11px] last:border-b-0">
-      <div className="bg-slate-50 px-2 py-1.5 font-medium text-slate-600">{label}</div>
+      <div className="bg-slate-100 px-2 py-1.5 font-medium text-slate-500 dark:bg-muted dark:text-muted-foreground">{label}</div>
       <div className="truncate px-2 py-1.5 text-slate-800" title={text}>
         {text}
       </div>
@@ -159,13 +159,13 @@ function AttrPairRow({
   return (
     <div className="grid grid-cols-2 border-b border-slate-100 text-[11px] last:border-b-0">
       <div className="grid min-w-0 grid-cols-[96px_1fr] border-r border-slate-100">
-        <div className="bg-slate-50 px-2 py-1.5 font-medium text-slate-600">{leftLabel}</div>
+        <div className="bg-slate-100 px-2 py-1.5 font-medium text-slate-500 dark:bg-muted dark:text-muted-foreground">{leftLabel}</div>
         <div className="truncate px-2 py-1.5 text-slate-800" title={leftValue || undefined}>
           {leftValue?.trim() ? leftValue : '—'}
         </div>
       </div>
       <div className="grid min-w-0 grid-cols-[96px_1fr]">
-        <div className="bg-slate-50 px-2 py-1.5 font-medium text-slate-600">{rightLabel}</div>
+        <div className="bg-slate-100 px-2 py-1.5 font-medium text-slate-500 dark:bg-muted dark:text-muted-foreground">{rightLabel}</div>
         <div className="truncate px-2 py-1.5 text-slate-800" title={rightValue || undefined}>
           {rightValue?.trim() ? rightValue : '—'}
         </div>
@@ -872,7 +872,7 @@ export function WtlConstructionLedgerShell({
                       <div className="grid grid-cols-3 border-t border-slate-100 text-[11px]">
                         {SUPPLY_ZONE_COLUMNS.map((col) => (
                           <div key={col.key} className="min-w-0 border-r border-slate-100 last:border-r-0">
-                            <div className="bg-slate-50 px-2 py-1.5 font-medium text-slate-600">{col.label}</div>
+                            <div className="bg-slate-100 px-2 py-1.5 font-medium text-slate-500 dark:bg-muted dark:text-muted-foreground">{col.label}</div>
                             <div className="break-words px-2 py-1.5 text-slate-800">
                               {supplyZoneText[col.key]?.trim() ? supplyZoneText[col.key] : '—'}
                             </div>

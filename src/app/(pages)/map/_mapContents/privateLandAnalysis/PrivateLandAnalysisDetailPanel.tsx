@@ -15,7 +15,8 @@ import {
   ownGbnBadgeStyle,
 } from './privateLandAnalysisFormat';
 
-const LABEL = 'bg-muted px-2 py-1.5 text-[11px] text-muted-foreground break-keep';
+const LABEL =
+  'bg-slate-100 px-2 py-1.5 text-[11px] font-medium text-slate-500 break-keep dark:bg-muted dark:text-muted-foreground';
 const VALUE = 'min-w-0 px-2.5 py-1.5 text-[11px] text-foreground break-all';
 const BADGE = 'inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold leading-none';
 /** 분석 정보에 이미 있는 항목 */

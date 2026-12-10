@@ -131,14 +131,14 @@ export function SmallPublicPlanTransferModal({
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="시설명·읍면·리명"
-            className="h-8 w-full rounded-md border border-border bg-background pl-7 pr-2 text-[12px] outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
+            className="h-8 w-full rounded-md border border-border/60 bg-muted/50 pl-7 pr-2 text-[12px] outline-none placeholder:text-muted-foreground outline-none focus:border-primary focus:ring-0"
           />
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-auto px-3 py-2.5 scrollbar-thin">
         <div className="overflow-x-auto rounded-md border border-border">
           <table className="w-full min-w-[28rem] border-collapse text-left text-[12px]">
-            <thead className="sticky top-0 z-[1] bg-muted">
+            <thead className="sticky top-0 z-[1] bg-slate-100 dark:bg-muted">
               <tr className="[&>th]:border-b [&>th]:border-border [&>th]:px-2 [&>th]:py-1.5 [&>th]:text-[11px] [&>th]:font-medium [&>th]:text-muted-foreground">
                 <th className="w-9 text-center">
                   <input

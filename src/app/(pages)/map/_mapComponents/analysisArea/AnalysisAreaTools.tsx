@@ -359,7 +359,7 @@ export function AnalysisAreaSummary({
   return (
     <div className="border-b border-border">
       <div className="px-4 py-2">
-        <span className="text-[12px] font-semibold text-muted-foreground">분석 영역</span>
+        <span className="text-[12px] font-semibold text-[#1a1a1a]">분석 영역</span>
       </div>
 
       <div className="px-3 pb-3">
@@ -370,15 +370,26 @@ export function AnalysisAreaSummary({
                 key={row.label}
                 className={cn('flex items-stretch', index !== rows.length - 1 && 'border-b border-border')}
               >
-                <div className="flex w-[64px] shrink-0 items-start bg-muted px-2.5 py-1.5">
-                  <span className="text-[11px] leading-snug text-muted-foreground">{row.label}</span>
+                <div className="flex w-[64px] shrink-0 items-start bg-slate-100 px-2.5 py-1.5 dark:bg-muted">
+                  <span className="text-[11px] font-medium leading-snug text-slate-500 dark:text-muted-foreground">{row.label}</span>
                 </div>
-                <div className="flex min-w-0 flex-1 items-start px-2.5 py-1.5">
+                <div
+                  className="flex min-w-0 flex-1 items-start px-2.5 py-1.5"
+                  style={{ color: row.highlight ? '#1b97b6' : '#1a1a1a' }}
+                >
                   <span
                     className={cn(
                       'break-words text-[11px] leading-snug',
-                      row.highlight ? 'font-medium text-primary' : 'text-muted-foreground'
+                      row.highlight && 'font-medium'
                     )}
+                    style={{ color: row.highlight ? '#1b97b6' : '#1a1a1a' }}
+                    ref={(el) => {
+                      el?.style.setProperty(
+                        'color',
+                        row.highlight ? '#1b97b6' : '#1a1a1a',
+                        'important'
+                      );
+                    }}
                   >
                     {row.value}
                   </span>

@@ -2,9 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
   Circle,
   Landmark,
   Pentagon,
@@ -14,6 +11,7 @@ import {
   Square,
   X,
 } from "lucide-react";
+import { SortArrowDown, SortArrowUp, SortArrowUpDown } from "../../../_mapComponents/SortArrowIcons";
 import { call } from "@/lib/api";
 import { getConsLedgerVariant, type ConsLedgerKind } from "@/lib/consLedgerVariant";
 import { cn } from "@/lib/utils";
@@ -549,7 +547,7 @@ export function RiverConstructionLedgerListPanel({ kind = "river", onClose }: Pr
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
               placeholder={showRiver ? "공사명·하천·업체명·착수일자" : "공사명·업체명·착수일자"}
-              className="h-8 w-full rounded border border-border pl-7 pr-2.5 text-xs outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+              className="standard-search-input"
             />
           </div>
         ) : null}
@@ -713,10 +711,10 @@ export function RiverConstructionLedgerListPanel({ kind = "river", onClose }: Pr
                 const active = sortIdx >= 0;
                 const sortDir = active ? sorts[sortIdx].dir : null;
                 const Icon = !active
-                  ? ArrowUpDown
+                  ? SortArrowUpDown
                   : sortDir === "asc"
-                    ? ArrowUp
-                    : ArrowDown;
+                    ? SortArrowUp
+                    : SortArrowDown;
                 const initial = initialRiverConstructionLedgerSortDir(col.key);
                 const alignLeft = HEADER_ALIGN_LEFT.has(col.key);
                 return (

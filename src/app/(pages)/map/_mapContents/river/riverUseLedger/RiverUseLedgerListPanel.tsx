@@ -228,7 +228,7 @@ export function RiverUseLedgerListPanel({
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder={searchPlaceholder}
-            className="w-full rounded-md border border-border bg-background py-1.5 pl-8 pr-3 text-sm outline-none ring-offset-2 focus:border-border focus:ring-2 focus:ring-border"
+            className="standard-search-input"
           />
         </div>
       </div>
@@ -241,7 +241,7 @@ export function RiverUseLedgerListPanel({
         )}
         <div className="min-h-0 flex-1 overflow-auto scrollbar-thin">
           <table className="w-full min-w-[520px] border-collapse text-left text-xs">
-            <thead className="sticky top-0 z-[1] bg-muted shadow-[0_1px_0_0_var(--border)]">
+            <thead className="sticky top-0 z-[1] bg-slate-100 shadow-[0_1px_0_0_var(--border)] dark:bg-muted">
               <tr>
                 <th className="whitespace-nowrap border-b-0 px-2 py-2 font-semibold text-foreground/90 [box-shadow:inset_0_-2px_0_0_var(--border)]">
                   {headers.permitNo}

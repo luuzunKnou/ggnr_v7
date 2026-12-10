@@ -3,8 +3,8 @@
 /** opened / ser_eng — serviceList·systemList 와 동일 */
 export const CHANGE_HISTORY_OPENED_KEY = 'changeHistory';
 
-export const CHANGE_HISTORY_PANEL_DEFAULT_WIDTH = 280;
-export const CHANGE_HISTORY_PANEL_MIN_WIDTH = 260;
+export const CHANGE_HISTORY_PANEL_DEFAULT_WIDTH = 340;
+export const CHANGE_HISTORY_PANEL_MIN_WIDTH = 300;
 export const CHANGE_HISTORY_PANEL_MAX_WIDTH = 400;
 
 export type ChangeHistoryAreaMethod = 'draw' | 'boundary';

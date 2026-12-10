@@ -210,7 +210,7 @@ export default function StandardDetail() {
             className={cn(
               'flex flex-1 items-center justify-center gap-1.5 py-2.5 text-xs font-medium transition-colors',
               activeTab === id
-                ? 'border-b-2 border-primary text-primary bg-primary/5'
+                ? 'border-b-2 border-primary text-primary'
                 : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
             )}
           >

@@ -12,7 +12,7 @@ import {
 } from "./roadNetworkMock";
 
 const fieldClass =
-  "h-7 w-full min-w-0 rounded border border-border bg-background px-1.5 text-[11px] outline-none focus:border-primary focus:ring-1 focus:ring-primary/25";
+  "h-7 w-full min-w-0 rounded border border-border bg-background px-1.5 text-[11px] outline-none focus:border-primary focus:ring-0";
 const labelClass = "mb-0.5 block text-[11px] text-muted-foreground";
 const btnPrimary =
   "inline-flex h-7 items-center gap-1 rounded border border-primary bg-primary px-2 text-[11px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50";
@@ -187,7 +187,7 @@ function MaintEdit({
       <label className="block">
         <span className={labelClass}>내용</span>
         <textarea
-          className="min-h-[2.75rem] w-full rounded border border-border px-2 py-1 text-xs outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+          className="min-h-[2.75rem] w-full rounded border border-border px-2 py-1 text-xs outline-none focus:border-primary focus:ring-0"
           rows={2}
           value={draft.content}
           onChange={(e) => setDraft((d) => (d ? { ...d, content: e.target.value } : d))}
@@ -254,7 +254,7 @@ function CompEdit({
       <label className="block">
         <span className={labelClass}>내용</span>
         <textarea
-          className="min-h-[2.75rem] w-full rounded border border-border px-2 py-1 text-xs outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+          className="min-h-[2.75rem] w-full rounded border border-border px-2 py-1 text-xs outline-none focus:border-primary focus:ring-0"
           rows={2}
           value={draft.content}
           onChange={(e) => setDraft((d) => (d ? { ...d, content: e.target.value } : d))}

@@ -27,6 +27,7 @@ import { canStartMapDrawInteraction } from "../../../_mapComponents/mapDrawInter
 import {
   LayerRowAddButton,
   LayerRowPanelButton,
+  LAYER_ROW_PANEL_BUTTON_ACTIVE_CLASS,
 } from "../../../_mapComponents/layerRowEdit";
 import { transformCoordinate } from "../../../_mapComponents/services/coordinateService";
 import { exportRoadNetworkExcel } from "./exportRoadNetworkExcel";
@@ -61,6 +62,8 @@ import {
   ROAD_NETWORK_NEW_ID,
   ROAD_NETWORK_OPEN_STATUS_FILTERS,
   ROAD_NETWORK_TYPE_BADGE,
+  ROAD_NETWORK_TYPE_CHIP_CLASS,
+  ROAD_NETWORK_TYPE_CHIP_SLOT_CLASS,
   ROAD_NETWORK_TYPE_FILTERS,
   createEmptyRoadNetworkRow,
   isNewRoadNetworkRowId,
@@ -629,7 +632,7 @@ export function RoadNetworkListPanel({ onClose }: Props) {
               onClick={() => setShowSigns((v) => !v)}
               title={showSigns ? "지도 노선번호 표지 끄기" : "지도 노선번호 표지 켜기"}
               aria-pressed={showSigns}
-              className={cn(showSigns && "border-primary bg-primary/10 text-primary hover:bg-primary/15")}
+              className={cn(showSigns && LAYER_ROW_PANEL_BUTTON_ACTIVE_CLASS)}
             >
               <Signpost className="h-3 w-3 shrink-0" aria-hidden />
               번호표지
@@ -640,9 +643,7 @@ export function RoadNetworkListPanel({ onClose }: Props) {
             onClick={() => setShowEndpoints((v) => !v)}
             title={showEndpoints ? "지도 시·종점 끄기" : "지도 시·종점 켜기"}
             aria-pressed={showEndpoints}
-            className={cn(
-              showEndpoints && "border-primary bg-primary/10 text-primary hover:bg-primary/15"
-            )}
+            className={cn(showEndpoints && LAYER_ROW_PANEL_BUTTON_ACTIVE_CLASS)}
           >
             <MapPin className="h-3 w-3 shrink-0" aria-hidden />
             시종점
@@ -672,92 +673,69 @@ export function RoadNetworkListPanel({ onClose }: Props) {
       </div>
 
       <div className="shrink-0 space-y-2 border-b border-border px-2.5 py-2">
-        <div className="flex rounded-md border border-border bg-muted/50 p-0.5">
-          <button
+        <div className="mb-2 flex gap-1" role="tablist" aria-label="검색 방식">
+          <LayerRowPanelButton
             type="button"
+            role="tab"
+            aria-selected={mapSearchTab === "keyword"}
             onClick={() => {
               setMapSearchTab("keyword");
               setSpatialDrawRequest?.(null);
               setActiveSpatialTool(null);
             }}
             className={cn(
-              "flex-1 rounded py-1.5 text-[11px] font-medium transition-colors",
+              "h-8 min-w-0 flex-1 justify-center px-1 py-0",
               mapSearchTab === "keyword"
-                ? "bg-background text-primary shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
+                ? LAYER_ROW_PANEL_BUTTON_ACTIVE_CLASS
+                : "text-muted-foreground"
             )}
           >
             통합검색
-          </button>
-          <button
+          </LayerRowPanelButton>
+          <LayerRowPanelButton
             type="button"
+            role="tab"
+            aria-selected={mapSearchTab === "shape"}
             onClick={() => setMapSearchTab("shape")}
             className={cn(
-              "flex-1 rounded py-1.5 text-[11px] font-medium transition-colors",
+              "h-8 min-w-0 flex-1 justify-center px-1 py-0",
               mapSearchTab === "shape"
-                ? "bg-background text-primary shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
+                ? LAYER_ROW_PANEL_BUTTON_ACTIVE_CLASS
+                : "text-muted-foreground"
             )}
           >
             도형검색
-          </button>
-          <button
+          </LayerRowPanelButton>
+          <LayerRowPanelButton
             type="button"
+            role="tab"
+            aria-selected={mapSearchTab === "boundary"}
             onClick={() => {
               setMapSearchTab("boundary");
               setSpatialDrawRequest?.(null);
               setActiveSpatialTool(null);
             }}
             className={cn(
-              "flex-1 rounded px-0.5 py-1.5 text-[10px] font-medium leading-tight transition-colors",
+              "h-8 min-w-0 flex-1 justify-center px-1 py-0",
               mapSearchTab === "boundary"
-                ? "bg-background text-primary shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
+                ? LAYER_ROW_PANEL_BUTTON_ACTIVE_CLASS
+                : "text-muted-foreground"
             )}
           >
             행정경계 검색
-          </button>
+          </LayerRowPanelButton>
         </div>
 
         {mapSearchTab === "keyword" ? (
           <div className="space-y-1.5">
-            <div className="flex items-stretch gap-1.5">
-              <div className="relative min-w-0 flex-1">
-                <Search className="absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                <input
-                  value={keyword}
-                  onChange={(e) => setKeyword(e.target.value)}
-                  placeholder="도로명·번호·종류 (예: 면도 102)"
-                  className="h-8 w-full rounded border border-border pl-7 pr-2.5 text-xs outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
-                />
-              </div>
-              <div
-                className="flex h-8 shrink-0 items-stretch gap-0.5"
-                role="group"
-                aria-label="개설 여부 필터"
-                title="개설 여부"
-              >
-                {ROAD_NETWORK_OPEN_STATUS_FILTERS.map((filter) => {
-                  const active = openStatusFilter === filter;
-                  return (
-                    <button
-                      key={filter}
-                      type="button"
-                      onClick={() => setOpenStatusFilter(filter)}
-                      title={filter}
-                      className={cn(
-                        "rounded border px-1.5 text-[10px] font-medium leading-tight transition-colors",
-                        active
-                          ? "border-primary bg-primary/10 text-primary"
-                          : "border-border bg-background text-muted-foreground hover:border-border hover:bg-muted/50"
-                      )}
-                      aria-pressed={active}
-                    >
-                      {filter}
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="relative min-w-0">
+              <Search className="absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <input
+                value={keyword}
+                onChange={(e) => setKeyword(e.target.value)}
+                placeholder="도로명·번호·종류 (예: 면도 102)"
+                className="standard-search-input"
+              />
             </div>
             <div
               className="flex w-full flex-nowrap gap-0.5"
@@ -776,14 +754,45 @@ export function RoadNetworkListPanel({ onClose }: Props) {
                     onClick={() => toggleTypeFilter(filter)}
                     title={filter}
                     className={cn(
-                      "flex-auto whitespace-nowrap rounded border px-1 py-1 text-center text-[10px] font-medium leading-tight transition-colors",
-                      active
-                        ? "border-primary bg-primary/10 text-primary"
-                        : "border-border bg-background text-muted-foreground hover:border-border hover:bg-muted/50"
+                      "standard-filter-chip flex-auto whitespace-nowrap px-1 py-1 text-center text-[10px]",
+                      active &&
+                        (filter === "전체"
+                          ? "standard-filter-chip-active-all"
+                          : "standard-filter-chip-active")
                     )}
                     aria-pressed={active}
                   >
                     {filter}
+                  </button>
+                );
+              })}
+            </div>
+            <div
+              className="standard-filter-chips justify-end"
+              role="group"
+              aria-label="개설 여부 필터"
+              title="개설 여부"
+            >
+              {ROAD_NETWORK_OPEN_STATUS_FILTERS.map((filter) => {
+                const active = openStatusFilter === filter;
+                return (
+                  <button
+                    key={filter}
+                    type="button"
+                    onClick={() => setOpenStatusFilter(filter)}
+                    title={filter}
+                    className={cn(
+                      "standard-filter-chip",
+                      active &&
+                        (filter === "전체"
+                          ? "standard-filter-chip-active-all"
+                          : filter === "미개설"
+                            ? "border-destructive/40 bg-destructive/10 text-destructive hover:border-destructive/40 hover:text-destructive"
+                            : "border-primary/40 bg-primary/10 text-primary hover:border-primary/40 hover:text-primary")
+                    )}
+                    aria-pressed={active}
+                  >
+                    #{filter}
                   </button>
                 );
               })}
@@ -934,12 +943,8 @@ export function RoadNetworkListPanel({ onClose }: Props) {
           </div>
         ) : null}
 
-        <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-          <span>
-            목록 {groups.length}건
-            {groups.length !== items.length ? ` · 구간 ${items.length}개` : ""}
-          </span>
-          {isSpatialActive ? (
+        {isSpatialActive ? (
+          <div className="flex justify-end">
             <button
               type="button"
               onClick={clearSpatial}
@@ -948,11 +953,12 @@ export function RoadNetworkListPanel({ onClose }: Props) {
               <X className="h-3 w-3" />
               범위 적용 중 · 해제
             </button>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto scrollbar-thin">
+      <div className="standard-list-body">
+      <div className="standard-list-scroll">
         {listLoading ? (
           <p className="px-3 py-2.5 text-xs text-muted-foreground">불러오는 중...</p>
         ) : listError ? (
@@ -970,7 +976,6 @@ export function RoadNetworkListPanel({ onClose }: Props) {
                 const item = group.rows[0]!;
                 const segCount = group.rows.length;
                 const titleLine = formatRoadNetworkListTitle(item);
-                const hasName = Boolean(item.roadName.trim());
                 const isSelected = group.rows.some((r) => r.id === selectedId);
                 const badge = ROAD_NETWORK_TYPE_BADGE[item.roadType];
                 const rightText = segCount > 1 ? `${segCount}구간` : item.dept || "—";
@@ -987,33 +992,28 @@ export function RoadNetworkListPanel({ onClose }: Props) {
                       }
                     }}
                     className={cn(
-                      "cursor-pointer border-b border-border align-middle transition-colors",
-                      isSelected
-                        ? "border-l-[3px] border-l-primary bg-primary/[0.11] ring-1 ring-inset ring-primary/20 hover:bg-primary/[0.14]"
-                        : "border-l-[3px] border-l-transparent hover:bg-muted/50"
+                      "standard-list-row align-middle",
+                      isSelected && "standard-list-row-selected"
                     )}
                   >
                     <td className="min-w-0 overflow-hidden px-3 py-1.5">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <span
-                          className={cn(
-                            "inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-semibold leading-none",
-                            item.roadType === "입체교차로"
-                              ? "max-w-[5.5rem] truncate"
-                              : "w-[3.5rem]",
-                            badge.bg,
-                            badge.text,
-                            badge.border
-                          )}
-                          title={item.roadType}
-                        >
-                          {item.roadType}
-                        </span>
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <div className={ROAD_NETWORK_TYPE_CHIP_SLOT_CLASS}>
+                          <span
+                            className={cn(
+                              ROAD_NETWORK_TYPE_CHIP_CLASS,
+                              item.roadType === "입체교차로" && "max-w-full",
+                              badge.bg,
+                              badge.text,
+                              badge.border
+                            )}
+                            title={item.roadType}
+                          >
+                            {item.roadType}
+                          </span>
+                        </div>
                         <p
-                          className={cn(
-                            "min-w-0 flex-1 truncate text-sm font-medium leading-tight",
-                            hasName ? "text-foreground" : "text-muted-foreground"
-                          )}
+                          className="min-w-0 flex-1 truncate text-sm font-normal leading-tight text-[#1a1a1a] dark:text-foreground"
                           title={titleLine}
                         >
                           {titleLine}
@@ -1021,7 +1021,7 @@ export function RoadNetworkListPanel({ onClose }: Props) {
                       </div>
                     </td>
                     <td
-                      className="min-w-0 px-3 py-2.5 pl-1.5 text-right text-[11px] text-muted-foreground"
+                      className="min-w-0 px-3 py-2.5 pl-1.5 text-right text-[11px] text-[#62748e]"
                       title={segCount > 1 ? `같은 번호 구간 ${segCount}개` : item.dept || undefined}
                     >
                       <span className="block truncate">{rightText}</span>
@@ -1032,6 +1032,14 @@ export function RoadNetworkListPanel({ onClose }: Props) {
             </tbody>
           </table>
         )}
+      </div>
+        <div className="standard-list-footer">
+          {listLoading
+            ? "불러오는 중…"
+            : `목록 ${groups.length.toLocaleString()}건${
+                groups.length !== items.length ? ` · 구간 ${items.length.toLocaleString()}개` : ""
+              }`}
+        </div>
       </div>
     </div>
   );

@@ -252,7 +252,7 @@ export function SmallPublicConstructionFormModal({
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
               placeholder={budget ? '시설명·읍면·리명 검색 (비우면 이 예산에 배정한 시설)' : '시설명·읍면·리명 검색'}
-              className="h-9 w-full rounded-md border border-border bg-background pl-8 pr-2 text-[13px] outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
+              className="h-9 w-full rounded-md border border-border/60 bg-muted/50 pl-8 pr-2 text-[13px] outline-none placeholder:text-muted-foreground outline-none focus:border-primary focus:ring-0"
             />
           </div>
           <div className="max-h-[220px] overflow-auto rounded-md border border-border scrollbar-thin">

@@ -1,6 +1,7 @@
 'use client';
 
-import { ArrowDown, ArrowUp, ArrowUpDown, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
+import { SortArrowDown, SortArrowUp, SortArrowUpDown } from '../../_mapComponents/SortArrowIcons'
 import { useMemo } from 'react';
 import { cn } from '@/lib/utils';
 import { formatDefineFieldDisplayValue } from '@/lib/defineLayerCodeDisplay';
@@ -129,7 +130,7 @@ export function SafetyLayerListTable<T extends Record<string, unknown>>({
               const active = sortIdx >= 0;
               const sortDir: SafetyListSortDir | null =
                 active && sorts ? sorts[sortIdx].dir : null;
-              const Icon = !active ? ArrowUpDown : sortDir === 'asc' ? ArrowUp : ArrowDown;
+              const Icon = !active ? SortArrowUpDown : sortDir === 'asc' ? SortArrowUp : SortArrowDown;
               const initial = initialSortDir?.(fieldName) ?? 'asc';
 
               if (sortEnabled) {

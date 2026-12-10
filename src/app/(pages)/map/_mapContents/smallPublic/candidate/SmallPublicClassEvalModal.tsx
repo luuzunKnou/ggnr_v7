@@ -79,7 +79,7 @@ export function SmallPublicClassEvalModal({
             ))}
             <col className="w-[3rem]" />
           </colgroup>
-          <thead className="bg-muted text-muted-foreground">
+          <thead className="bg-slate-100 text-slate-500 dark:bg-muted dark:text-muted-foreground">
             <tr className="[&>th]:border-b [&>th]:border-r [&>th]:border-border [&>th]:px-1 [&>th]:py-1 [&>th]:font-normal">
               <th>구분</th>
               <th>평가항목</th>

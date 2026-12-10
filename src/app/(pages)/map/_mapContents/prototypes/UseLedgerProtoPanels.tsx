@@ -281,7 +281,7 @@ export function UseLedgerProtoListPanel({
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
               placeholder="검색 (점용명, 장소, 시작일, 종료일)"
-              className="w-full rounded-md border border-border bg-background py-1.5 pl-8 pr-3 text-sm outline-none ring-offset-2 focus:border-border focus:ring-2 focus:ring-border"
+              className="w-full rounded-md border border-border/60 bg-muted/50 py-1.5 pl-8 pr-3 text-sm outline-none focus:border-primary focus:ring-0"
             />
           </div>
         </div>
@@ -295,7 +295,7 @@ export function UseLedgerProtoListPanel({
                 <col className="w-[88px]" />
                 <col className="w-[88px]" />
               </colgroup>
-              <thead className="sticky top-0 z-[1] bg-muted/30 shadow-[0_1px_0_0_rgb(226_232_240)]">
+              <thead className="sticky top-0 z-[1] bg-slate-100 shadow-[0_1px_0_0_rgb(226_232_240)] dark:bg-muted">
                 <tr>
                   <th className="whitespace-nowrap border-b border-border px-2 py-2 font-semibold text-foreground">
                     점용명
@@ -947,7 +947,7 @@ export function UseLedgerProtoDetailPanel({
             ) : (
               <div className="overflow-auto rounded border border-border">
                 <table className="w-full border-collapse text-left text-xs">
-                  <thead className="bg-muted/30">
+                  <thead className="bg-slate-100 dark:bg-muted">
                     <tr>
                       <th className="border-b border-border px-2 py-2 font-semibold text-foreground">상태</th>
                       <th className="border-b border-border px-2 py-2 font-semibold text-foreground">부과번호</th>

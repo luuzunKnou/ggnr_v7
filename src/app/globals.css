@@ -199,6 +199,20 @@
     scrollbar-width: thin;
     scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   }
+  /* 검색·텍스트 입력은 전역 outline-ring(회색) 포커스 제외 */
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  textarea,
+  select {
+    outline: none;
+  }
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):focus,
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):focus-visible,
+  textarea:focus,
+  textarea:focus-visible,
+  select:focus,
+  select:focus-visible {
+    outline: none;
+  }
   *::-webkit-scrollbar {
     width: 8px;
     height: 8px;
@@ -346,4 +360,50 @@ a, button {
   height: 0;
   opacity: 0;
   pointer-events: none;
+}
+
+/**
+ * 목록·민원 검색창 — 표 머리글(#F1F5F9)보다 연한 배경 · 기본 연한 외곽선 · 포커스 primary.
+ * 모서리 직각(라운드 없음).
+ */
+.standard-search-input {
+  height: 2rem !important;
+  width: 100%;
+  min-width: 0;
+  border-radius: 0 !important;
+  border-width: 1px !important;
+  border-style: solid !important;
+  border-color: color-mix(in oklab, var(--border) 60%, transparent) !important;
+  /* #F8FAFC — thead #F1F5F9 보다 연함 */
+  background-color: #f8fafc !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  padding-left: 2rem !important;
+  padding-right: 0.5rem !important;
+  font-size: 0.75rem !important;
+  line-height: 1rem !important;
+  color: var(--foreground);
+  box-shadow: none !important;
+  outline: none !important;
+  outline-offset: 0 !important;
+  --tw-ring-width: 0px !important;
+  --tw-ring-shadow: 0 0 #0000 !important;
+  --tw-ring-offset-shadow: 0 0 #0000 !important;
+  --tw-shadow: 0 0 #0000 !important;
+}
+
+.standard-search-input:focus,
+.standard-search-input:focus-visible,
+.standard-search-input[data-search-focus='1'],
+.standard-search-wrap:focus-within .standard-search-input {
+  /* 민원관리와 동일 — 색만 primary, 굵기는 기존 1px 유지(그림자·링 추가 없음) */
+  border-width: 1px !important;
+  border-color: var(--primary) !important;
+  outline: none !important;
+  outline-color: transparent !important;
+  box-shadow: none !important;
+  --tw-ring-width: 0px !important;
+  --tw-ring-shadow: 0 0 #0000 !important;
+  --tw-ring-offset-shadow: 0 0 #0000 !important;
+  --tw-shadow: 0 0 #0000 !important;
 }

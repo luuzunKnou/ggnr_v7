@@ -278,8 +278,8 @@ function ChangeHistoryLayerSelector({
       <div className="shrink-0 border-b border-border px-3 py-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <p className="text-[12px] font-semibold text-muted-foreground">표시 레이어</p>
-            <p className="mt-0.5 text-[10px] text-muted-foreground">
+            <p className="text-[12px] font-semibold text-[#1a1a1a]">표시 레이어</p>
+            <p className="mt-0.5 text-[10px] text-[#1a1a1a]">
               {!layersLoaded
                 ? '레이어 불러오는 중…'
                 : `${selectedCount}/${totalCount} 선택`}
@@ -317,12 +317,34 @@ function ChangeHistoryLayerSelector({
                   className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 py-0.5 text-left"
                 >
                   {isGroupOpen ? (
-                    <ChevronDown className="size-3.5 shrink-0 text-primary" />
+                    <ChevronDown
+                      className={cn(
+                        'size-3.5 shrink-0',
+                        allOn || someOn ? 'text-[#1a1a1a]' : 'text-[#8a8a8a]'
+                      )}
+                    />
                   ) : (
-                    <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+                    <ChevronRight
+                      className={cn(
+                        'size-3.5 shrink-0',
+                        allOn || someOn ? 'text-[#1a1a1a]' : 'text-[#8a8a8a]'
+                      )}
+                    />
                   )}
-                  <span className="truncate text-[12px] font-semibold text-muted-foreground">{group.title}</span>
-                  <span className="shrink-0 text-[10px] font-normal text-muted-foreground">
+                  <span
+                    className={cn(
+                      'truncate text-[12px] font-semibold',
+                      allOn || someOn ? 'text-[#1a1a1a]' : 'text-[#8a8a8a]'
+                    )}
+                  >
+                    {group.title}
+                  </span>
+                  <span
+                    className={cn(
+                      'shrink-0 text-[10px] font-normal',
+                      allOn || someOn ? 'text-[#1a1a1a]' : 'text-[#8a8a8a]'
+                    )}
+                  >
                     {selected}/{groupIds.length}
                   </span>
                 </button>
@@ -348,8 +370,20 @@ function ChangeHistoryLayerSelector({
                             checked={checked}
                             onChange={() => toggleItem(item.id)}
                           />
-                          <span className="flex-1 text-[11px] text-muted-foreground">{item.name}</span>
-                          <Layers className="h-3 w-3 text-muted-foreground/40" />
+                          <span
+                            className={cn(
+                              'flex-1 text-[11px]',
+                              checked ? 'text-[#1a1a1a]' : 'text-[#8a8a8a]'
+                            )}
+                          >
+                            {item.name}
+                          </span>
+                          <Layers
+                            className={cn(
+                              'h-3 w-3',
+                              checked ? 'text-[#1a1a1a]/40' : 'text-[#8a8a8a]/40'
+                            )}
+                          />
                         </label>
                       </li>
                     );
@@ -460,7 +494,7 @@ export function ChangeHistorySidePanel() {
     <aside className="flex h-full min-h-0 w-full flex-col bg-background">
       <header className="shrink-0 border-b border-border bg-background px-4 py-2.5">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-foreground">변동이력분석</h3>
+          <h3 className="text-sm font-semibold text-[#1a1a1a]">변동이력분석</h3>
           <button
             type="button"
             onClick={closeMode}
@@ -471,7 +505,7 @@ export function ChangeHistorySidePanel() {
             <X className="h-4 w-4" />
           </button>
         </div>
-        <span className="text-[11px] text-muted-foreground">분석 영역·표시 레이어</span>
+        <span className="text-[11px] text-[#1a1a1a]">분석 영역·표시 레이어</span>
       </header>
 
       <ParcelAnalysisAreaSummary
@@ -608,7 +642,7 @@ function ChangeHistoryMethodModal({
                 <ArrowLeft className="size-4" />
               </button>
             )}
-            <DialogTitle className="flex min-w-0 items-baseline gap-2 text-lg font-medium leading-tight text-foreground">
+            <DialogTitle className="flex min-w-0 items-baseline gap-2 text-lg font-medium leading-tight text-[#1a1a1a]">
               <span className="truncate">분석 영역 지정</span>
               {step !== 'choose' && (
                 <span className="truncate text-sm font-normal text-muted-foreground">
@@ -643,8 +677,8 @@ function ChangeHistoryMethodModal({
                   <span className="flex size-12 items-center justify-center rounded-full bg-primary/15 text-primary transition-colors group-hover:bg-primary/25">
                     <Pencil className="size-6" />
                   </span>
-                  <span className="text-[15px] font-medium text-foreground">도형 그리기</span>
-                  <span className="text-sm leading-snug text-muted-foreground">사각형 · 다각형 · 원</span>
+                  <span className="text-[15px] font-medium text-[#1a1a1a]">도형 그리기</span>
+                  <span className="text-sm leading-snug text-[#1a1a1a]">사각형 · 다각형 · 원</span>
                 </button>
                 <button
                   type="button"
@@ -654,8 +688,8 @@ function ChangeHistoryMethodModal({
                   <span className="flex size-12 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 transition-colors group-hover:bg-emerald-500/25">
                     <MapPin className="size-6" />
                   </span>
-                  <span className="text-[15px] font-medium text-foreground">행정경계 선택</span>
-                  <span className="text-sm leading-snug text-muted-foreground">읍 · 면 · 동 · 리</span>
+                  <span className="text-[15px] font-medium text-[#1a1a1a]">행정경계 선택</span>
+                  <span className="text-sm leading-snug text-[#1a1a1a]">읍 · 면 · 동 · 리</span>
                 </button>
               </div>
             </>

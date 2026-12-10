@@ -198,7 +198,7 @@ export function BikeRoadSegmentListSection({
                   <col style={{ width: "8%" }} />
                   {isEditing ? <col style={{ width: "2.5%" }} /> : null}
                 </colgroup>
-                <thead className="sticky top-0 z-[1] bg-muted">
+                <thead className="sticky top-0 z-[1] bg-slate-100 dark:bg-muted">
                   <tr>
                     <Th rowSpan={2}>
                       일련
@@ -241,15 +241,22 @@ export function BikeRoadSegmentListSection({
                       normalizeBikeRoadPathType(s.pathType) || s.pathType;
                     return (
                       <tr key={s.id}>
-                        <Td className="text-center tabular-nums" title={s.serialNo}>
+                        <Td
+                          className="text-center tabular-nums text-[#8a8a8a]"
+                          title={s.serialNo}
+                        >
                           {isEditing ? (
                             <CellInput
                               value={s.serialNo}
                               onChange={(v) => setField(s.id, "serialNo", v)}
                               center
+                              className="text-[#8a8a8a]"
                             />
                           ) : (
-                            <ViewSpan value={s.serialNo} className="tabular-nums" />
+                            <ViewSpan
+                              value={s.serialNo}
+                              className="tabular-nums text-[#8a8a8a]"
+                            />
                           )}
                         </Td>
                         <Td title={s.routeName}>

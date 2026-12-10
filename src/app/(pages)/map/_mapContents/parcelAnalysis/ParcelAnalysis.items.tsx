@@ -272,8 +272,8 @@ export function ParcelAnalysisItemSelector({
       <div className="shrink-0 border-b border-border px-3 py-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <p className="text-[12px] font-semibold text-muted-foreground">분석 항목</p>
-            <p className="mt-0.5 text-[10px] text-muted-foreground">
+            <p className="text-[12px] font-semibold text-[#1a1a1a]">분석 항목</p>
+            <p className="mt-0.5 text-[10px] text-[#1a1a1a]">
               {itemsReady ? `${selectedCount}/${totalCount} 선택` : '항목 불러오는 중…'}
             </p>
           </div>
@@ -304,13 +304,30 @@ export function ParcelAnalysisItemSelector({
                   className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 py-0.5 text-left"
                 >
                   {isOpen ? (
-                    <ChevronDown className="size-3.5 shrink-0 text-primary" />
+                    <ChevronDown
+                      className={cn(
+                        'size-3.5 shrink-0',
+                        allOn || someOn ? 'text-[#1a1a1a]' : 'text-[#8a8a8a]'
+                      )}
+                    />
                   ) : (
-                    <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+                    <ChevronRight
+                      className={cn(
+                        'size-3.5 shrink-0',
+                        allOn || someOn ? 'text-[#1a1a1a]' : 'text-[#8a8a8a]'
+                      )}
+                    />
                   )}
-                  <span className="truncate text-[12px] font-semibold text-muted-foreground">{group.title}</span>
+                  <span
+                    className={cn(
+                      'truncate text-[12px] font-semibold',
+                      allOn || someOn ? 'text-[#1a1a1a]' : 'text-[#8a8a8a]'
+                    )}
+                  >
+                    {group.title}
+                  </span>
                   {!isOpen && (allOn || someOn) && (
-                    <span className="shrink-0 text-[10px] font-normal text-muted-foreground">
+                    <span className="shrink-0 text-[10px] font-normal text-[#1a1a1a]">
                       {selected}/{total}
                     </span>
                   )}
@@ -342,7 +359,14 @@ export function ParcelAnalysisItemSelector({
                             checked={checked}
                             onChange={() => toggleItem(item.id)}
                           />
-                          <span className="text-[11px] text-muted-foreground">{item.title}</span>
+                          <span
+                            className={cn(
+                              'text-[11px]',
+                              checked ? 'text-[#1a1a1a]' : 'text-[#8a8a8a]'
+                            )}
+                          >
+                            {item.title}
+                          </span>
                         </label>
                       </li>
                     );

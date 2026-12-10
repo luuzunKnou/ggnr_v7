@@ -444,7 +444,7 @@ export function RoadLedgerFacilityListSection({
                         >
                         <table
                           className={cn(
-                            "border-collapse text-left text-[10px] text-foreground/90",
+                            "border-collapse text-left text-[10px]",
                             tableExpanded ? "w-full table-fixed" : "w-max min-w-full",
                           )}
                         >
@@ -468,7 +468,7 @@ export function RoadLedgerFacilityListSection({
                                     scope="col"
                                     title={tableExpanded ? kor : undefined}
                                     className={cn(
-                                      "px-1.5 py-1 text-left align-middle font-medium leading-tight text-foreground/90",
+                                      "bg-slate-100 px-1.5 py-1 text-left align-middle font-medium leading-tight text-slate-500 dark:bg-muted dark:text-muted-foreground",
                                       tableExpanded
                                         ? "min-w-0 truncate"
                                         : "whitespace-nowrap",

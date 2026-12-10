@@ -1,10 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, Layers, Search, X } from 'lucide-react';
+import { SortArrowDown, SortArrowUp, SortArrowUpDown } from '../../../_mapComponents/SortArrowIcons'
+import { Layers, Search, X } from 'lucide-react';
 import { call } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { LayerRowAddButton, LayerRowPanelButton } from '../../../_mapComponents/layerRowEdit';
+import {
+  LayerRowAddButton,
+  LayerRowPanelButton,
+  LAYER_ROW_PANEL_BUTTON_ACTIVE_CLASS,
+} from '../../../_mapComponents/layerRowEdit';
 import { useMapContext } from '../../../_mapComponents/MapContext';
 import { MAP_AUTO_NAV_MAX_ZOOM } from '../../../_mapComponents/config/mapDefaults';
 import { scheduleFitMapToExtent3857 } from '../../../_mapComponents/config/mapAutoNavigation';
@@ -24,7 +29,11 @@ import {
   type RoadFrontageMarkerItem,
   type RoadFrontageMarkerLedger,
 } from './roadFrontageMarkerMock';
-import { getRoadFrontageMarkerRoadTypeBadgeClass } from './roadFrontageMarkerFormat';
+import {
+  ROAD_TYPE_CHIP_CLASS,
+  getRoadFrontageMarkerRoadTypeBadgeStyle,
+  getRoadFrontageRoadTypeFilterActiveClass,
+} from './roadFrontageMarkerFormat';
 import { fitMapToMarkerPoints, useRoadFrontageMarkerMapHighlight } from './useRoadFrontageMarkerMapHighlight';
 
 type SortKey = 'roadType' | 'routeName';
@@ -246,12 +255,9 @@ export function RoadFrontageMarkerListPanel({
                 roadNetworkSourceMode ?? 'legacy'
               )
             }
-            className={cn(
-              'standard-layer-toggle-chip',
-              roadNetworkLayerOn
-                ? 'standard-layer-toggle-chip-active'
-                : 'standard-layer-toggle-chip-inactive'
-            )}
+            className={
+              roadNetworkLayerOn ? LAYER_ROW_PANEL_BUTTON_ACTIVE_CLASS : undefined
+            }
           >
             <Layers className="h-3 w-3 shrink-0" aria-hidden />
             도로망도
@@ -295,7 +301,13 @@ export function RoadFrontageMarkerListPanel({
                   key={opt.value || '__all__'}
                   type="button"
                   onClick={() => setRoadTypeFilter(opt.value)}
-                  className={cn('standard-filter-chip', active && 'standard-filter-chip-active')}
+                  className={cn(
+                    'standard-filter-chip',
+                    active &&
+                      (opt.value === ''
+                        ? 'standard-filter-chip-active-all'
+                        : getRoadFrontageRoadTypeFilterActiveClass(opt.value))
+                  )}
                 >
                   {opt.label}
                 </button>
@@ -325,18 +337,25 @@ export function RoadFrontageMarkerListPanel({
                   const active = sortIdx >= 0;
                   const sortDir = active ? sorts[sortIdx].dir : null;
                   const Icon = !active
-                    ? ArrowUpDown
+                    ? SortArrowUpDown
                     : sortDir === 'asc'
-                      ? ArrowUp
-                      : ArrowDown;
+                      ? SortArrowUp
+                      : SortArrowDown;
                   const initial = initialSortDir(col.key);
                   return (
-                    <th key={col.key} className="standard-table-th standard-table-th-left">
+                    <th
+                      key={col.key}
+                      className={cn(
+                        'standard-table-th standard-table-th-left',
+                        col.key === 'roadType' && '!pl-3'
+                      )}
+                    >
                       <button
                         type="button"
                         onClick={() => toggleSort(col.key)}
                         className={cn(
                           'standard-sort-button standard-sort-button-left',
+                          col.key === 'roadType' && 'pl-0',
                           active && 'standard-sort-button-active'
                         )}
                         title={
@@ -353,7 +372,7 @@ export function RoadFrontageMarkerListPanel({
                     </th>
                   );
                 })}
-                <th className="standard-table-th standard-table-th-center" aria-hidden="true" />
+                <th className="standard-table-th pr-4 text-right" aria-hidden="true" />
               </tr>
             </thead>
             <tbody>
@@ -389,19 +408,25 @@ export function RoadFrontageMarkerListPanel({
                       }}
                       className={cn('standard-list-row', isSelected && 'standard-list-row-selected')}
                     >
-                      <td className="standard-table-td-compact">
+                      <td className="standard-table-td-compact !pl-3">
                         {l.roadType?.trim() ? (
-                          <span className={getRoadFrontageMarkerRoadTypeBadgeClass(l.roadType)}>
+                          <span
+                            className={ROAD_TYPE_CHIP_CLASS}
+                            style={getRoadFrontageMarkerRoadTypeBadgeStyle(l.roadType)}
+                          >
                             {roadTypeLabel}
                           </span>
                         ) : (
                           '—'
                         )}
                       </td>
-                      <td className="standard-table-td-text" title={l.routeName || undefined}>
+                      <td
+                        className="standard-table-td-text font-normal text-[#1a1a1a] dark:text-foreground"
+                        title={l.routeName || undefined}
+                      >
                         {l.routeName || '(노선명 미입력)'}
                       </td>
-                      <td className="standard-table-td-date text-right">
+                      <td className="max-w-0 truncate py-1.5 pl-2 pr-4 text-right tabular-nums text-[#62748e]">
                         {markerCount.toLocaleString()}건
                       </td>
                     </tr>

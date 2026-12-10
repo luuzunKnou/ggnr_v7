@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpDown, Plus, Search, X } from 'lucide-react'
+import { Plus, Search, X } from 'lucide-react'
+import { SortArrowDown, SortArrowUp, SortArrowUpDown } from '../../_mapComponents/SortArrowIcons'
 import { cn } from '@/lib/utils'
 import { LAYER_ROW_NEW_ID, LayerRowPanelButton } from '../../_mapComponents/layerRowEdit'
 import { clearGcpCreate, setGcpCreateGeom, startGcpCreate } from './gcpCreateDraft'
@@ -145,7 +146,7 @@ export function GcpListPanel({
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="번호, 위치설명"
-            className="h-8 w-full rounded-md border border-border bg-background py-1.5 pl-8 pr-3 text-sm outline-none ring-offset-2 focus:border-border focus:ring-2 focus:ring-border"
+            className="standard-search-input"
           />
         </div>
         {error ? <p className="mt-1.5 text-[11px] text-destructive">{error}</p> : null}
@@ -161,7 +162,7 @@ export function GcpListPanel({
               <col className="w-[88px]" />
               <col />
             </colgroup>
-            <thead className="sticky top-0 z-[1] bg-muted shadow-[0_1px_0_0_var(--border)]">
+            <thead className="sticky top-0 z-[1] bg-slate-100 shadow-[0_1px_0_0_var(--border)] dark:bg-muted">
               <tr>
                 {SORT_COLUMNS.map((col) => (
                   <GcpSortHeader
@@ -213,7 +214,7 @@ function GcpSortHeader({
   const sortIdx = sorts.findIndex((s) => s.key === col.key)
   const active = sortIdx >= 0
   const sortDir = active ? sorts[sortIdx].dir : null
-  const Icon = !active ? ArrowUpDown : sortDir === 'asc' ? ArrowUp : ArrowDown
+  const Icon = !active ? SortArrowUpDown : sortDir === 'asc' ? SortArrowUp : SortArrowDown
   const initial = initialSortDir(col.key)
   return (
     <th className="whitespace-nowrap border-b-0 px-1.5 py-1.5 text-center font-semibold text-foreground/90 [box-shadow:inset_0_-2px_0_0_var(--border)]">

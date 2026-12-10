@@ -126,7 +126,7 @@ export function WtlSupplyPathPanel({ active = true }: Props) {
               className={cn(
                 'flex-1 py-1.5 text-center text-[11px] font-medium',
                 kind === name
-                  ? 'border-b-2 border-primary bg-primary/5 text-primary'
+                  ? 'border-b-2 border-primary text-primary'
                   : 'text-muted-foreground hover:text-foreground'
               )}
               onClick={() => setKind(name)}
@@ -152,7 +152,7 @@ export function WtlSupplyPathPanel({ active = true }: Props) {
               </p>
             ) : (
               <table className="w-full table-fixed border-collapse text-left text-[11px]">
-                <thead className="sticky top-0 bg-muted">
+                <thead className="sticky top-0 bg-slate-100 dark:bg-muted">
                   <tr className="border-b border-border">
                     <th className="px-2 py-1 font-medium text-muted-foreground">시설명</th>
                     <th className="w-[22%] px-2 py-1 font-medium text-muted-foreground">구분</th>

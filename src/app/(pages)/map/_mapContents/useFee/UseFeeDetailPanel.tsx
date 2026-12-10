@@ -130,7 +130,9 @@ export function UseFeeDetailPanel({ detailId, onClose, onSelectId, serEng }: Det
           <div className="px-1 py-6 text-center text-destructive">{error}</div>
         ) : (
           <>
-            <DetailAttrSectionTitle>상세 속성</DetailAttrSectionTitle>
+            <DetailAttrSectionTitle className="text-[12px] font-semibold text-[#1a1a1a] dark:text-foreground">
+              상세 속성
+            </DetailAttrSectionTitle>
             <DetailAttrTable
               empty={visibleAttributes.length === 0 ? '표시할 속성이 없습니다.' : null}
             >
@@ -159,7 +161,7 @@ export function UseFeeDetailPanel({ detailId, onClose, onSelectId, serEng }: Det
 
         <div className="mt-4">
           <DetailAttrSectionTitle>점용대장</DetailAttrSectionTitle>
-          <div className="rounded border border-dashed border-border bg-muted/50 px-2 py-4 text-center text-muted-foreground">
+          <div className="rounded border border-dashed border-border bg-[#f8fafc] px-2 py-4 text-center text-muted-foreground">
             연계된 점용대장이 없습니다.
           </div>
         </div>

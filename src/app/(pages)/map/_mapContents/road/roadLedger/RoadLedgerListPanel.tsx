@@ -240,12 +240,13 @@ export function RoadLedgerListPanel({ onClose }: Props) {
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="도로명·노선번호·구간·일자·연장 검색"
-            className="h-8 w-full rounded border border-border pl-7 pr-2.5 text-xs outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+            className="standard-search-input"
           />
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto scrollbar-thin">
+      <div className="standard-list-body">
+      <div className="standard-list-scroll">
         {loading ? (
           <p className="px-3 py-2.5 text-xs text-muted-foreground">불러오는 중...</p>
         ) : error ? (
@@ -292,27 +293,30 @@ export function RoadLedgerListPanel({ onClose }: Props) {
                       }
                     }}
                     className={cn(
-                      "cursor-pointer border-b border-border align-middle transition-colors",
-                      isSelected
-                        ? "border-l-[3px] border-l-primary bg-primary/[0.11] ring-1 ring-inset ring-primary/20 hover:bg-primary/[0.14]"
-                        : "border-l-[3px] border-l-transparent hover:bg-muted/50",
+                      "standard-list-row align-middle",
+                      isSelected && "standard-list-row-selected",
                       isBusy && "opacity-70"
                     )}
                   >
                     <td className="min-w-0 overflow-hidden px-3 py-1.5">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        {rankLabel ? (
-                          <span
-                            className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold leading-none"
-                            style={getRoadLedgerRankBadgeStyle(item.roadRank, bootProject)}
-                          >
-                            {rankLabel}
-                          </span>
-                        ) : null}
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <div className="flex w-[50px] shrink-0 items-center">
+                          {rankLabel ? (
+                            <span
+                              className="inline-block max-w-full shrink-0 truncate whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[11px] font-semibold leading-4 outline-none shadow-none"
+                              style={getRoadLedgerRankBadgeStyle(item.roadRank, bootProject)}
+                              title={rankLabel}
+                            >
+                              {rankLabel}
+                            </span>
+                          ) : null}
+                        </div>
                         <p
                           className={cn(
-                            "min-w-0 truncate text-sm font-medium leading-tight",
-                            titleLine !== "—" ? "text-foreground" : "text-muted-foreground"
+                            "min-w-0 flex-1 truncate text-sm font-normal leading-tight",
+                            titleLine !== "—"
+                              ? "text-[#1a1a1a] dark:text-foreground"
+                              : "text-muted-foreground"
                           )}
                           title={titleLine !== "—" ? titleLine : undefined}
                         >
@@ -320,10 +324,10 @@ export function RoadLedgerListPanel({ onClose }: Props) {
                         </p>
                       </div>
                     </td>
-                    <td className="px-1 py-2.5 text-right text-[11px] tabular-nums text-muted-foreground whitespace-nowrap">
+                    <td className="whitespace-nowrap px-1 py-2.5 text-right text-[11px] tabular-nums text-[#62748e]">
                       {hasMeta ? formatRoadLedgerDsgdateForList(dsg) : ""}
                     </td>
-                    <td className="px-3 py-1.5 pl-1.5 text-right text-[11px] tabular-nums text-muted-foreground whitespace-nowrap">
+                    <td className="whitespace-nowrap px-3 py-1.5 pl-1.5 text-right text-[11px] tabular-nums text-[#62748e]">
                       {hasMeta ? lenM || "—" : ""}
                     </td>
                   </tr>
@@ -332,6 +336,12 @@ export function RoadLedgerListPanel({ onClose }: Props) {
             </tbody>
           </table>
         )}
+      </div>
+        <div className="standard-list-footer">
+          {loading
+            ? "불러오는 중…"
+            : `${items.length.toLocaleString()}건`}
+        </div>
       </div>
     </div>
   );

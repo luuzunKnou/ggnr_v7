@@ -85,20 +85,31 @@ export function OccupationLedgerParcelList({
         >
           <div style={{ minWidth: useAddress ? undefined : minWidthPx }}>
             <div
-              className="grid h-8 items-center border-b border-border bg-muted"
+              className="grid h-8 items-center border-b border-border bg-slate-100 dark:bg-muted"
               style={{ gridTemplateColumns }}
             >
-              <div className="px-1 text-center font-semibold text-foreground">번호</div>
+              <div className="px-1 text-center text-[11px] font-medium text-slate-500 dark:text-muted-foreground">
+                번호
+              </div>
               {useAddress ? (
-                <div className="min-w-0 px-2 text-left font-semibold text-foreground">주소</div>
+                <div className="min-w-0 px-2 text-left text-[11px] font-medium text-slate-500 dark:text-muted-foreground">
+                  주소
+                </div>
               ) : (
                 columns.map((c) => (
-                  <div key={c.field} className="whitespace-nowrap px-2 text-left font-semibold text-foreground">
+                  <div
+                    key={c.field}
+                    className="whitespace-nowrap px-2 text-left text-[11px] font-medium text-slate-500 dark:text-muted-foreground"
+                  >
                     {c.label}
                   </div>
                 ))
               )}
-              {isEditing ? <div className="px-1 text-center font-semibold text-foreground">관리</div> : null}
+              {isEditing ? (
+                <div className="px-1 text-center text-[11px] font-medium text-slate-500 dark:text-muted-foreground">
+                  관리
+                </div>
+              ) : null}
             </div>
             {items.map((item, idx) => {
               const selected = selectedIdx === idx;
@@ -118,7 +129,7 @@ export function OccupationLedgerParcelList({
                   title={isEditing ? '클릭하면 지도에서 위치를 확인합니다' : '클릭하면 상세를 봅니다'}
                   className={cn(
                     'grid min-h-8 cursor-pointer items-center border-b border-border last:border-b-0 hover:bg-muted/50',
-                    selected && 'bg-primary/5 text-primary'
+                    selected && 'bg-slate-100 text-foreground dark:bg-muted'
                   )}
                   style={{ gridTemplateColumns }}
                 >

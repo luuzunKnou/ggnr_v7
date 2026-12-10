@@ -415,7 +415,7 @@ export function RiverBasicPlanListPanel({
             className={cn(
               "w-1/2 px-3 py-2 text-xs font-medium text-center transition-colors",
               tab === "river"
-                ? "border-b-2 border-primary text-primary bg-primary/5"
+                ? "border-b-2 border-primary text-primary"
                 : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
             )}
           >
@@ -427,7 +427,7 @@ export function RiverBasicPlanListPanel({
             className={cn(
               "w-1/2 px-3 py-2 text-xs font-medium text-center transition-colors",
               tab === "smallRiver"
-                ? "border-b-2 border-primary text-primary bg-primary/5"
+                ? "border-b-2 border-primary text-primary"
                 : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
             )}
           >
@@ -467,7 +467,7 @@ export function RiverBasicPlanListPanel({
                   value={keyword}
                   onChange={(e) => setKeyword(e.target.value)}
                   placeholder={searchPlaceholder}
-                  className="w-full h-9 rounded border border-border pl-8 pr-3 text-sm outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary"
+                  className="standard-search-input"
                 />
               </div>
             </div>

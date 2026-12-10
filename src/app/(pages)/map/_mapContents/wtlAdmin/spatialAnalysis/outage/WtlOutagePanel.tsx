@@ -659,7 +659,7 @@ export function WtlOutagePanel({
               </p>
             ) : (
               <table className="w-full table-fixed border-collapse text-left text-[11px]">
-                <thead className="bg-muted">
+                <thead className="bg-slate-100 dark:bg-muted">
                   <tr className="h-7 border-b border-border">
                     <th className="w-[7rem] px-1.5 font-medium text-muted-foreground">일시</th>
                     <th className="w-[5.5rem] px-1.5 font-medium text-muted-foreground">제수변</th>
@@ -788,7 +788,7 @@ export function WtlOutagePanel({
                 className={cn(
                   'flex-1 py-1.5 text-center text-[11px] font-medium',
                   targetTab === name
-                    ? 'border-b-2 border-primary bg-primary/5 text-primary'
+                    ? 'border-b-2 border-primary text-primary'
                     : 'text-muted-foreground hover:text-foreground'
                 )}
                 onClick={() => {
@@ -822,7 +822,7 @@ export function WtlOutagePanel({
             </p>
           ) : (
             <table className="w-full table-fixed border-collapse text-left text-[11px]">
-              <thead className="sticky top-0 bg-muted">
+              <thead className="sticky top-0 bg-slate-100 dark:bg-muted">
                 <tr className="border-b border-border">
                   <th className="px-2 py-1.5 font-medium text-muted-foreground">지번</th>
                   <th className="w-[20%] px-2 py-1.5 font-medium text-muted-foreground">지목</th>
@@ -854,7 +854,7 @@ export function WtlOutagePanel({
             </p>
           ) : (
             <table className="w-full table-fixed border-collapse text-left text-[11px]">
-              <thead className="sticky top-0 bg-muted">
+              <thead className="sticky top-0 bg-slate-100 dark:bg-muted">
                 <tr className="border-b border-border">
                   <th className="px-2 py-1.5 font-medium text-muted-foreground">도로명</th>
                   <th className="w-[28%] px-2 py-1.5 font-medium text-muted-foreground">지번</th>
@@ -889,7 +889,7 @@ export function WtlOutagePanel({
           </p>
         ) : (
           <table className="w-full table-fixed border-collapse text-left text-[11px]">
-            <thead className="sticky top-0 bg-muted">
+            <thead className="sticky top-0 bg-slate-100 dark:bg-muted">
               <tr className="border-b border-border">
                 <th className="w-[18%] px-2 py-1.5 font-medium text-muted-foreground">수용가</th>
                 <th className="px-2 py-1.5 font-medium text-muted-foreground">주소</th>

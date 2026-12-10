@@ -1,7 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpDown, Search, X } from 'lucide-react'
+import { Search, X } from 'lucide-react'
+import { SortArrowDown, SortArrowUp, SortArrowUpDown } from '../../_mapComponents/SortArrowIcons'
 import { cn } from '@/lib/utils'
 import {
   CADASTRAL_CONTROL_POINT_TYPES,
@@ -166,7 +167,7 @@ export function CadastralControlPointListPanel({ onClose, selectedId, onSelect }
               <tr>
                 {COLUMNS.map((col) => {
                   const active = sort.key === col.key
-                  const Icon = !active ? ArrowUpDown : sort.dir === 'asc' ? ArrowUp : ArrowDown
+                  const Icon = !active ? SortArrowUpDown : sort.dir === 'asc' ? SortArrowUp : SortArrowDown
                   return (
                     <th
                       key={col.key}

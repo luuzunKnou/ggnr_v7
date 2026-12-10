@@ -34,7 +34,7 @@ type Props = {
 }
 
 const TABLE_TH_CLASS =
-  'border-b border-border bg-slate-100 px-1.5 py-1.5 align-middle text-[11px] font-semibold text-slate-500 dark:bg-muted dark:text-muted-foreground'
+  'border-b border-border bg-slate-100 px-1.5 py-1.5 align-middle text-[11px] font-medium text-slate-500 dark:bg-muted dark:text-muted-foreground'
 
 function mapApiItem(raw: Record<string, unknown>): DataHistoryCardItem | null {
   const id = raw.id ?? raw.historyKey

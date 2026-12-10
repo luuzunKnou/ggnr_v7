@@ -1,11 +1,16 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, Layers, Search, X } from 'lucide-react';
+import { SortArrowDown, SortArrowUp, SortArrowUpDown } from '../../../_mapComponents/SortArrowIcons'
+import { Layers, Search, X } from 'lucide-react';
 import { call } from '@/lib/api';
 import { formatAddressStripSidoSigungu } from '@/lib/formatAddressStripAdmin';
 import { cn } from '@/lib/utils';
-import { LayerRowAddButton, LayerRowPanelButton } from '../../../_mapComponents/layerRowEdit';
+import {
+  LayerRowAddButton,
+  LayerRowPanelButton,
+  LAYER_ROW_PANEL_BUTTON_ACTIVE_CLASS,
+} from '../../../_mapComponents/layerRowEdit';
 import { useMapContext } from '../../../_mapComponents/MapContext';
 import { MAP_AUTO_NAV_MAX_ZOOM } from '../../../_mapComponents/config/mapDefaults';
 import { scheduleFitMapToExtent3857 } from '../../../_mapComponents/config/mapAutoNavigation';
@@ -24,7 +29,24 @@ import {
   toggleRoadNetworkWmsLayers,
 } from '../roadNetwork/roadNetworkMapSync';
 import { useRoadNetworkSourceMode } from '../roadNetwork/useRoadNetworkSourceMode';
-import { getRoadFrontageMarkerRoadTypeBadgeClass } from '../roadFrontageMarker/roadFrontageMarkerFormat';
+import {
+  ROAD_TYPE_CHIP_CLASS,
+  getRoadFrontageMarkerRoadTypeBadgeStyle,
+  getRoadFrontageRoadTypeFilterActiveClass,
+} from '../roadFrontageMarker/roadFrontageMarkerFormat';
+
+/** 검색창 아래 노선 필터 — 전체 · 국도-31호선 · 국도-88 · 지방도-911 */
+const ROAD_ROUTE_FILTER_OPTIONS: {
+  value: string;
+  label: string;
+  roadType: string;
+  routeNo: string;
+}[] = [
+  { value: '', label: '전체', roadType: '', routeNo: '' },
+  { value: '국도|31', label: '국도-31호선', roadType: '국도', routeNo: '31' },
+  { value: '국도|88', label: '국도-88', roadType: '국도', routeNo: '88' },
+  { value: '지방도|911', label: '지방도-911', roadType: '지방도', routeNo: '911' },
+];
 
 type SortKey = 'roadType' | 'locAdr' | 'preYmd';
 type SortDir = 'asc' | 'desc';
@@ -75,6 +97,7 @@ export function RoadFrontageBuildingListPanel({
   mapContextRef.current = mapContext;
   const { highlightLedger, clearHighlight } = useRoadFrontageBuildingMapHighlight();
   const [keyword, setKeyword] = useState('');
+  const [routeFilter, setRouteFilter] = useState('');
   const [sorts, setSorts] = useState<SortSpec[]>([]);
   const [items, setItems] = useState<RoadFrontageBuildingLedger[]>([]);
   const [loading, setLoading] = useState(false);
@@ -129,6 +152,8 @@ export function RoadFrontageBuildingListPanel({
           action: 'list',
           params: {
             keyword,
+            roadType: ROAD_ROUTE_FILTER_OPTIONS.find((o) => o.value === routeFilter)?.roadType || undefined,
+            routeNo: ROAD_ROUTE_FILTER_OPTIONS.find((o) => o.value === routeFilter)?.routeNo || undefined,
             sorts: sorts.length > 0 ? sorts : undefined,
           },
         });
@@ -153,7 +178,7 @@ export function RoadFrontageBuildingListPanel({
       }
     }, 250);
     return () => clearTimeout(t);
-  }, [keyword, refreshKey, sorts]);
+  }, [keyword, routeFilter, refreshKey, sorts]);
 
   /** 목록만 열린 상태 — 레이어 전체 범위로 지도 이동 */
   useEffect(() => {
@@ -167,7 +192,11 @@ export function RoadFrontageBuildingListPanel({
         const res = await call('', 'POST', {
           service: 'roadFrontageBuildingService',
           action: 'getListExtent3857',
-          params: { keyword },
+          params: {
+            keyword,
+            roadType: ROAD_ROUTE_FILTER_OPTIONS.find((o) => o.value === routeFilter)?.roadType || undefined,
+            routeNo: ROAD_ROUTE_FILTER_OPTIONS.find((o) => o.value === routeFilter)?.routeNo || undefined,
+          },
         });
         const data = res?.data ?? res;
         const ext = data?.extent3857 as unknown;
@@ -178,7 +207,7 @@ export function RoadFrontageBuildingListPanel({
         /* 위치 없으면 이동 생략 */
       }
     })();
-  }, [loading, keyword, refreshKey, selectedId, mapContext, fitMapAfterDetailLayout]);
+  }, [loading, keyword, routeFilter, refreshKey, selectedId, mapContext, fitMapAfterDetailLayout]);
 
   const toggleSort = (key: SortKey) => {
     const initial = initialSortDir(key);
@@ -268,12 +297,9 @@ export function RoadFrontageBuildingListPanel({
                 roadNetworkSourceMode ?? 'legacy'
               )
             }
-            className={cn(
-              'standard-layer-toggle-chip',
-              roadNetworkLayerOn
-                ? 'standard-layer-toggle-chip-active'
-                : 'standard-layer-toggle-chip-inactive'
-            )}
+            className={
+              roadNetworkLayerOn ? LAYER_ROW_PANEL_BUTTON_ACTIVE_CLASS : undefined
+            }
           >
             <Layers className="h-3 w-3 shrink-0" aria-hidden />
             도로망도
@@ -308,6 +334,27 @@ export function RoadFrontageBuildingListPanel({
             className="standard-search-input"
           />
         </div>
+        <div className="standard-filter-chips" role="group" aria-label="노선 필터">
+          {ROAD_ROUTE_FILTER_OPTIONS.map((opt) => {
+            const active = routeFilter === opt.value;
+            return (
+              <button
+                key={opt.value || '__all__'}
+                type="button"
+                onClick={() => setRouteFilter(opt.value)}
+                className={cn(
+                  'standard-filter-chip',
+                  active &&
+                    (opt.value === ''
+                      ? 'standard-filter-chip-active-all'
+                      : getRoadFrontageRoadTypeFilterActiveClass(opt.roadType))
+                )}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <div className="standard-list-body">
@@ -317,11 +364,12 @@ export function RoadFrontageBuildingListPanel({
           </div>
         ) : null}
         <div ref={listScrollRef} className="standard-list-scroll">
-          <table className="standard-list-table min-w-[360px] w-full table-fixed">
+          <table className="standard-list-table min-w-0 w-full table-auto">
             <colgroup>
-              <col className="w-[88px]" />
+              {/* 종류=칩 폭만큼 · 위치=나머지 · 작성연월일=날짜만 오른쪽 */}
+              <col className="w-[1%]" />
               <col />
-              <col className="w-[88px]" />
+              <col className="w-[5.5rem]" />
             </colgroup>
             <thead className="standard-table-thead">
               <tr>
@@ -330,18 +378,28 @@ export function RoadFrontageBuildingListPanel({
                   const active = sortIdx >= 0;
                   const sortDir = active ? sorts[sortIdx].dir : null;
                   const Icon = !active
-                    ? ArrowUpDown
+                    ? SortArrowUpDown
                     : sortDir === 'asc'
-                      ? ArrowUp
-                      : ArrowDown;
+                      ? SortArrowUp
+                      : SortArrowDown;
                   const initial = initialSortDir(col.key);
+                  const isFirst = col.key === 'roadType';
+                  const isDate = col.key === 'preYmd';
                   return (
-                    <th key={col.key} className="standard-table-th standard-table-th-left">
+                    <th
+                      key={col.key}
+                      className={cn(
+                        'standard-table-th',
+                        isDate ? 'text-right !pr-3' : 'standard-table-th-left',
+                        isFirst && '!pl-3'
+                      )}
+                    >
                       <button
                         type="button"
                         onClick={() => toggleSort(col.key)}
                         className={cn(
                           'standard-sort-button standard-sort-button-left',
+                          isDate && 'ml-auto',
                           active && 'standard-sort-button-active'
                         )}
                         title={
@@ -395,13 +453,14 @@ export function RoadFrontageBuildingListPanel({
                       }}
                       className={cn('standard-list-row', isSelected && 'standard-list-row-selected')}
                     >
-                      <td className="standard-table-td-compact">
+                      <td className="w-[1%] whitespace-nowrap py-1.5 pl-3 pr-1.5 align-middle">
                         {roadTypeRouteLabel !== '—' ? (
                           <span
                             className={cn(
-                              'inline-block max-w-full truncate',
-                              getRoadFrontageMarkerRoadTypeBadgeClass(l.roadType)
+                              ROAD_TYPE_CHIP_CLASS,
+                              'max-w-none overflow-visible text-clip'
                             )}
+                            style={getRoadFrontageMarkerRoadTypeBadgeStyle(l.roadType)}
                             title={roadTypeRouteLabel}
                           >
                             {roadTypeRouteLabel}
@@ -410,10 +469,16 @@ export function RoadFrontageBuildingListPanel({
                           '—'
                         )}
                       </td>
-                      <td className="standard-table-td-text" title={l.locAdr}>
+                      <td
+                        className="standard-table-td-text min-w-0 font-normal text-[#1a1a1a] dark:text-foreground"
+                        title={l.locAdr}
+                      >
                         {locDisplay}
                       </td>
-                      <td className="standard-table-td-date" title={l.preYmd}>
+                      <td
+                        className="whitespace-nowrap py-1.5 pl-1 pr-3 text-right tabular-nums text-[#62748e]"
+                        title={l.preYmd}
+                      >
                         {l.preYmd || '—'}
                       </td>
                     </tr>
@@ -423,7 +488,10 @@ export function RoadFrontageBuildingListPanel({
             </tbody>
           </table>
         </div>
-        <div className="standard-list-footer">{items.length.toLocaleString()}건</div>
+        <div className="standard-list-footer">
+          {items.length.toLocaleString()}건
+          {routeFilter || keyword.trim() ? ' (필터·검색 적용)' : ''}
+        </div>
       </div>
     </div>
   );

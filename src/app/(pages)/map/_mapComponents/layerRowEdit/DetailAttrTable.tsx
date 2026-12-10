@@ -9,8 +9,18 @@ import {
 
 const CELL_BORDER = 'border-b border-border';
 
-export function DetailAttrSectionTitle({ children }: { children: ReactNode }) {
-  return <div className="mb-2 text-[11px] font-medium text-muted-foreground">{children}</div>;
+export function DetailAttrSectionTitle({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={cn('mb-2 text-[11px] font-medium text-muted-foreground', className)}>
+      {children}
+    </div>
+  );
 }
 
 export function DetailAttrTable({

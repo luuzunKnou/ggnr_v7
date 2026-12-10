@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, Search, X } from "lucide-react";
+import { Search, X } from "lucide-react";
+import { SortArrowDown, SortArrowUp, SortArrowUpDown } from "../../../_mapComponents/SortArrowIcons";
 import { cn } from "@/lib/utils";
 import { call } from "@/lib/api";
 import { LayerRowAddButton } from "../../../_mapComponents/layerRowEdit";
@@ -328,10 +329,10 @@ export function RoadRewardListPanel({
                   const active = sortIdx >= 0;
                   const sortDir = active ? sorts[sortIdx].dir : null;
                   const Icon = !active
-                    ? ArrowUpDown
+                    ? SortArrowUpDown
                     : sortDir === "asc"
-                      ? ArrowUp
-                      : ArrowDown;
+                      ? SortArrowUp
+                      : SortArrowDown;
                   const initial = initialSortDir(col.key);
                   const alignRight = col.align === "right";
                   return (

@@ -98,9 +98,9 @@ const formTableClass = "w-full table-fixed border-collapse leading-none";
 const thClass = `box-border ${BORDER} ${FORM_TH_BG} px-1 py-0.5 text-center align-middle text-[11px] font-semibold leading-tight text-foreground`;
 const tdClass = `box-border h-[30px] ${BORDER} bg-background px-1.5 py-1 align-middle text-[11px] leading-snug text-foreground`;
 const fieldClass =
-  "h-[22px] w-full min-w-0 rounded-sm border border-border bg-background px-1 text-[11px] leading-none text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary/25";
+  "h-[22px] w-full min-w-0 rounded-sm border border-border bg-background px-1 text-[11px] leading-none text-foreground outline-none focus:border-primary focus:ring-0";
 const textareaClass =
-  "block w-full min-w-0 resize-y rounded-sm border border-border bg-background px-1 py-0.5 text-[11px] leading-snug text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary/25";
+  "block w-full min-w-0 resize-y rounded-sm border border-border bg-background px-1 py-0.5 text-[11px] leading-snug text-foreground outline-none focus:border-primary focus:ring-0";
 const actionBtn = "standard-detail-action-btn inline-flex h-7 items-center gap-1";
 const actionBtnPrimary =
   "inline-flex h-7 items-center gap-1 rounded border border-primary bg-primary px-2 text-[11px] font-medium text-white hover:bg-primary/90 disabled:opacity-50";

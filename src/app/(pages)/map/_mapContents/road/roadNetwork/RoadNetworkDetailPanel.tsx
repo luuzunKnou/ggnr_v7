@@ -57,6 +57,7 @@ import {
 } from "../../../searchBarOffsetContext";
 import { buildRoadNetworkReportHtml } from "./roadNetworkReport";
 import {
+  cleanRoadNetworkDisplayText,
   formatRoadNetworkListTitle,
   formatRoadNetworkNumericAttr,
   lineCoordsToRoadNetworkGeom,
@@ -78,6 +79,7 @@ import {
   ROAD_NETWORK_COMPLAINT_STATE_FILTERS,
   ROAD_NETWORK_OPEN_STATUSES,
   ROAD_NETWORK_TYPE_BADGE,
+  ROAD_NETWORK_TYPE_CHIP_CLASS,
   ROAD_NETWORK_TYPES,
   createAttachmentFromFile,
   createEmptyComplaintItem,
@@ -122,7 +124,7 @@ function complaintStateStyle(state: string): { bg: string; text: string; border:
 }
 
 const fieldClass =
-  "h-7 w-full min-w-0 rounded border border-border bg-background px-1.5 text-[11px] outline-none focus:border-primary focus:ring-1 focus:ring-primary/25";
+  "h-7 w-full min-w-0 rounded border border-border bg-background px-1.5 text-[11px] text-[#1a1a1a] outline-none focus:border-primary focus:ring-0 dark:text-foreground";
 const labelClass = "mb-0.5 block text-[11px] text-muted-foreground";
 const attrLabelClass = "w-[5.5rem] shrink-0";
 const btnPrimary =
@@ -156,18 +158,18 @@ function AttrRow({
     <div className={cn("flex items-stretch", showBottomBorder && "border-b border-border")}>
       <div
         className={cn(
-          "flex min-w-0 shrink-0 items-center self-stretch bg-muted px-1.5 py-1",
+          "flex min-w-0 shrink-0 items-center self-stretch bg-slate-100 px-1.5 py-1 dark:bg-muted",
           attrLabelClass
         )}
       >
-        <span className="min-w-0 w-full whitespace-nowrap text-[11px] leading-snug text-muted-foreground">
+        <span className="min-w-0 w-full whitespace-nowrap text-[11px] font-medium leading-snug text-slate-500 dark:text-muted-foreground">
           {label}
         </span>
       </div>
       <div className="min-w-0 flex-1 overflow-hidden px-1.5 py-1">
         {typeof value === "string" ? (
           <span
-            className="block truncate whitespace-nowrap text-[11px] leading-snug text-muted-foreground"
+            className="block truncate whitespace-nowrap text-[11px] font-medium leading-snug text-[#1a1a1a] dark:text-foreground"
             title={value === "—" ? undefined : value}
           >
             {value}
@@ -529,6 +531,12 @@ export function RoadNetworkDetailPanel({
 
   const badge = ROAD_NETWORK_TYPE_BADGE[row.roadType];
   const displayTitle = formatRoadNetworkListTitle(row);
+  const titleRoadNo = cleanRoadNetworkDisplayText(row.roadNo);
+  const titleHasName = Boolean(cleanRoadNetworkDisplayText(row.roadName));
+  const titleKind =
+    !titleHasName && titleRoadNo
+      ? row.roadGrade?.trim() || row.roadType
+      : null;
   const allNetworkRows = mapContext?.roadNetworkRows;
   const visibleNetworkRows = mapContext?.roadNetworkOverlayRows;
   const wholeRoadFlag = mapContext?.roadNetworkWholeRoad ?? false;
@@ -538,7 +546,6 @@ export function RoadNetworkDetailPanel({
     const segs = roadNetworkVisibleSiblingSegments(allNetworkRows, visibleNetworkRows, row);
     return segs.length > 1 ? segs : null;
   }, [wholeRoadFlag, isNewRoad, allNetworkRows, visibleNetworkRows, row]);
-  const hasRoadName = Boolean(row.roadName.trim());
   const roadAttachments = ensureAttachments(row.attachments);
   const historyNewestFirst = useMemo(
     () => [...(row.history ?? [])].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)),
@@ -2141,7 +2148,7 @@ export function RoadNetworkDetailPanel({
         <div className="flex min-w-0 items-center gap-1.5">
           <span
             className={cn(
-              "shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold leading-none",
+              ROAD_NETWORK_TYPE_CHIP_CLASS,
               badge.bg,
               badge.text,
               badge.border
@@ -2150,13 +2157,17 @@ export function RoadNetworkDetailPanel({
             {row.roadType}
           </span>
           <h2
-            className={cn(
-              "truncate text-sm font-semibold",
-              hasRoadName ? "text-foreground" : "text-muted-foreground"
-            )}
+            className="truncate text-sm font-semibold text-[#1a1a1a] dark:text-foreground"
             title={displayTitle}
           >
-            {displayTitle}
+            {titleKind && titleRoadNo ? (
+              <>
+                {titleKind}{" "}
+                <span className="font-semibold text-[#8a8a8a]">{titleRoadNo}</span>
+              </>
+            ) : (
+              displayTitle
+            )}
           </h2>
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -2193,12 +2204,12 @@ export function RoadNetworkDetailPanel({
           <button
             type="button"
             onClick={() => setAttrsOpen((v) => !v)}
-            className="flex min-w-0 flex-1 items-center gap-1 text-left text-xs font-semibold text-foreground/90"
+            className="flex min-w-0 flex-1 items-center gap-1 text-left text-xs font-semibold text-[#1a1a1a] dark:text-foreground"
           >
             {attrsOpen ? (
-              <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#1a1a1a] dark:text-foreground" />
             ) : (
-              <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#1a1a1a] dark:text-foreground" />
             )}
             속성정보
           </button>

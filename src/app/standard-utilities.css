@@ -98,12 +98,11 @@
 }
 
 @utility standard-search-icon {
-  @apply pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground;
+  /* 민원관리 통합 검색 아이콘과 동일 */
+  @apply pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground;
 }
 
-@utility standard-search-input {
-  @apply w-full rounded-md border border-border bg-background py-1.5 pl-8 pr-3 text-sm text-foreground outline-none ring-offset-2 focus:border-border focus:ring-2 focus:ring-ring scheme-light dark:scheme-dark;
-}
+/* standard-search-input — globals.css 일반 CSS(포커스 primary). @utility는 포커스가 회색에 덮여 사용 안 함 */
 
 /** 목록 패널 필터 select — villagePatrol과 동일 높이·글자, 너비만 축소 */
 @utility standard-filter-select {
@@ -115,11 +114,17 @@
 }
 
 @utility standard-filter-chip {
-  @apply rounded border border-border bg-background px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:border-border hover:text-foreground;
+  /* hover 시 text-foreground(검정)으로 덮지 않음 — 선택 칩 색 유지 */
+  @apply rounded-full border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:border-border;
 }
 
 @utility standard-filter-chip-active {
   @apply border-primary bg-primary/10 text-foreground dark:bg-primary/25;
+}
+
+/** «전체» 선택 — 민원관리와 같은 검정 필 */
+@utility standard-filter-chip-active-all {
+  @apply border-[#1a1a1a] bg-[#1a1a1a] text-white hover:border-[#1a1a1a] hover:bg-[#1a1a1a] hover:text-white;
 }
 
 @utility standard-filter-chip-active-* {
@@ -141,13 +146,14 @@
 }
 
 @utility standard-table-thead {
-  @apply sticky top-0 z-1 bg-muted;
-  box-shadow: 0 1px 0 0 var(--border);
+  /* 목록 표 헤더 — 배경 #F1F5F9 (하단선은 th 1px만) */
+  @apply sticky top-0 z-1 bg-[#F1F5F9] dark:bg-muted;
 }
 
 @utility standard-table-th {
-  @apply h-8 max-w-0 truncate align-middle border-b-0 px-1.5 py-0 font-semibold leading-none text-foreground/90;
-  box-shadow: inset 0 -2px 0 0 var(--border);
+  /* 목록 표 헤더 — 글자 #62748e · 하단선 1px */
+  @apply h-8 max-w-0 truncate align-middle border-b-0 px-1.5 py-0 font-medium leading-none text-[#62748e] dark:text-muted-foreground;
+  box-shadow: inset 0 -1px 0 0 var(--border);
 }
 
 /** 확장패널 탭(현황·이력 등) 목록 표 — 기본정보(attr)와 동일 11px */
@@ -157,13 +163,12 @@
 
 /** 확장패널 내 목록 테이블 헤더 — 기본정보(attr-label)와 동일 톤 */
 @utility standard-detail-table-thead {
-  @apply sticky top-0 z-1 bg-muted;
-  box-shadow: 0 1px 0 0 var(--border);
+  @apply sticky top-0 z-1 bg-[#F1F5F9] dark:bg-muted;
 }
 
 @utility standard-detail-table-th {
-  @apply h-8 max-w-0 truncate align-middle border-b-0 bg-muted px-2 py-0 text-[11px] font-semibold leading-none text-foreground/90;
-  box-shadow: inset 0 -2px 0 0 var(--border);
+  @apply h-8 max-w-0 truncate align-middle border-b-0 bg-[#F1F5F9] px-2 py-0 text-[11px] font-medium leading-none text-[#62748e] dark:bg-muted dark:text-muted-foreground;
+  box-shadow: inset 0 -1px 0 0 var(--border);
 }
 
 @utility standard-detail-tab-td {
@@ -179,7 +184,7 @@
 }
 
 @utility standard-sort-button {
-  @apply inline-flex min-w-0 max-w-full items-center gap-0.5 truncate rounded px-0.5 py-0.5 text-foreground/90 transition-colors hover:bg-muted;
+  @apply inline-flex min-w-0 max-w-full items-center gap-0.5 truncate rounded px-0.5 py-0.5 text-[#62748e] transition-colors hover:bg-muted dark:text-muted-foreground;
 }
 
 @utility standard-sort-button-left {
@@ -204,11 +209,13 @@
 }
 
 @utility standard-list-row {
-  @apply cursor-pointer border-b border-border transition-colors hover:bg-muted/50;
+  /* hover·선택 — 도로점용 계열, 중간 농도 */
+  @apply cursor-pointer border-b border-border transition-colors hover:bg-slate-50/70;
 }
 
+/** 선택 — 왼쪽 바 없이, 상단 inset으로 안쪽 눌림 느낌 */
 @utility standard-list-row-selected {
-  @apply border-l-[3px] border-l-primary bg-primary/[0.11] ring-1 ring-inset ring-primary/20 hover:bg-primary/[0.14] dark:bg-primary/20 dark:hover:bg-primary/25;
+  @apply bg-primary/[0.08] shadow-[inset_0_1px_2px_color-mix(in_oklab,var(--primary)_28%,transparent)] hover:bg-primary/[0.08] dark:bg-primary/18 dark:hover:bg-primary/22;
 }
 
 @utility standard-table-td-compact {
@@ -216,39 +223,19 @@
 }
 
 @utility standard-status-badge {
-  @apply inline-block max-w-full truncate rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none;
+  @apply inline-block max-w-full truncate rounded-full border border-transparent px-1.5 py-0.5 text-[11px] font-semibold leading-none;
 }
 
 @utility standard-status-badge-muted {
-  @apply bg-muted text-foreground;
+  @apply border-border/60 bg-muted text-foreground;
 }
 
 @utility standard-status-badge-primary {
-  @apply bg-primary/10 text-primary dark:bg-primary/25;
+  @apply border-primary/25 bg-primary/10 text-primary dark:bg-primary/25;
 }
 
 @utility standard-status-badge-ended {
-  @apply bg-destructive/10 text-destructive;
-}
-
-@utility standard-road-rank-badge {
-  @apply shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold leading-none;
-}
-
-@utility standard-road-rank-badge-national {
-  @apply border-chart-3/45 bg-chart-3/15 text-chart-3;
-}
-
-@utility standard-road-rank-badge-provincial {
-  @apply border-primary/35 bg-primary/10 text-primary;
-}
-
-@utility standard-road-rank-badge-county {
-  @apply border-chart-2/45 bg-chart-2/15 text-chart-2;
-}
-
-@utility standard-road-rank-badge-unknown {
-  @apply border-border bg-muted text-muted-foreground;
+  @apply border-destructive/25 bg-destructive/10 text-destructive;
 }
 
 @utility standard-table-td-text {
@@ -435,11 +422,11 @@ table.standard-detail-attr-table th.standard-detail-attr-label {
   white-space: normal;
   word-break: keep-all;
   text-align: left;
-  vertical-align: top;
-  font-weight: 600;
-  /* 시설목록 standard-table-th / thead 와 동일 톤 */
-  background-color: var(--muted);
-  color: color-mix(in oklab, var(--foreground) 90%, transparent);
+  vertical-align: middle;
+  font-weight: 500;
+  /* 데이터 조회 기본정보 라벨과 동일 — slate 배경·연한 글자 */
+  background-color: rgb(241 245 249); /* slate-100 */
+  color: rgb(100 116 139); /* slate-500 */
 }
 
 /* 1row 2필드 — 두 번째 th 좌측 구분선 */
@@ -460,8 +447,8 @@ table.standard-detail-attr-table tr:last-child > .standard-detail-attr-cell-bord
 }
 
 @utility standard-detail-attr-label {
-  /* 시설목록 thead(bg-muted) · th(text-foreground/90) 톤과 맞춤 */
-  @apply whitespace-nowrap border-r border-border bg-muted px-2 py-1.5 text-[11px] font-semibold text-foreground/90;
+  /* 데이터 조회 기본정보 라벨과 동일 톤 */
+  @apply whitespace-nowrap border-r border-border bg-slate-100 px-2 py-1.5 text-[11px] font-medium text-slate-500 dark:bg-muted dark:text-muted-foreground;
 }
 
 @utility standard-detail-attr-value {
@@ -514,11 +501,12 @@ td.standard-detail-attr-value.standard-detail-attr-value-title,
 }
 
 @utility standard-detail-empty-dashed {
-  @apply rounded border border-dashed border-border bg-muted/50 px-2 py-3 text-muted-foreground;
+  /* 검색창(#F8FAFC)과 동일 배경 */
+  @apply rounded border border-dashed border-border bg-[#f8fafc] px-2 py-3 text-muted-foreground;
 }
 
 @utility standard-detail-empty-dashed-compact {
-  @apply rounded border border-dashed border-border bg-muted/50 px-2 py-4 text-center text-muted-foreground;
+  @apply rounded border border-dashed border-border bg-[#f8fafc] px-2 py-4 text-center text-muted-foreground;
 }
 
 @utility standard-detail-address-list {
@@ -612,7 +600,7 @@ td.standard-detail-attr-value.standard-detail-attr-value-title,
 }
 
 @utility standard-layer-toggle-chip-active {
-  @apply border-primary/45 bg-primary/[0.08] text-foreground ring-1 ring-inset ring-primary/15 hover:bg-primary/[0.11] dark:bg-primary/15 dark:hover:bg-primary/20;
+  @apply border-[#1B97B6] bg-[#1B97B6] text-white hover:border-[#1789a6] hover:bg-[#1789a6] hover:text-white;
 }
 
 @utility standard-layer-toggle-chip-inactive {

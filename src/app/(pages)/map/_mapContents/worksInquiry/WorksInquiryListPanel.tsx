@@ -68,14 +68,14 @@ export function WorksInquiryListPanel({
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder={isPermit ? '검색 (허가명, 위치, 상태…)' : '검색 (사업명, 위치, 상태…)'}
-            className="w-full rounded-md border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-sm outline-none ring-offset-2 focus:border-slate-300 focus:ring-2 focus:ring-slate-200"
+            className="standard-search-input"
           />
         </div>
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto scrollbar-thin">
         <table className="w-full min-w-[560px] border-collapse text-left text-xs">
-          <thead className="sticky top-0 z-[1] bg-slate-50 shadow-[0_1px_0_0_rgb(226_232_240)]">
+          <thead className="sticky top-0 z-[1] bg-slate-100 shadow-[0_1px_0_0_rgb(226_232_240)] dark:bg-muted">
             <tr>
               <th className="min-w-[140px] px-2 py-2 font-semibold text-slate-700 border-b border-slate-200">
                 {isPermit ? '허가명' : '사업명'}

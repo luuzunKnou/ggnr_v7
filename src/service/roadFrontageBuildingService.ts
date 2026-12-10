@@ -318,19 +318,35 @@ function buildRoadFrontageBuildingListOrderBy(
   return order;
 }
 
+/** 노선번호 «31» / «31호선» 모두 매칭 */
+function routeNoMatchCondition(routeNo: string): SQL {
+  const raw = routeNo.trim();
+  const bare = raw.replace(/호선$/u, '');
+  return or(
+    eq(roadFrontageBuilding.routeNo, bare),
+    eq(roadFrontageBuilding.routeNo, `${bare}호선`),
+    eq(roadFrontageBuilding.routeNo, raw)
+  )!;
+}
+
 export async function list(params: {
   keyword?: string;
   roadType?: string;
+  routeNo?: string;
   sorts?: Array<{ key?: string; dir?: string }>;
 } = {}) {
   try {
     void ensureWmsLayerOnce();
     const keyword = emptyToNull(params?.keyword);
     const roadType = emptyToNull(params?.roadType);
+    const routeNo = emptyToNull(params?.routeNo);
     const sortSpecs = parseRoadFrontageBuildingListSortSpecs(params);
     const conditions = [eq(roadFrontageBuilding.isDel, false)];
     if (roadType) {
       conditions.push(eq(roadFrontageBuilding.roadType, roadType));
+    }
+    if (routeNo) {
+      conditions.push(routeNoMatchCondition(routeNo));
     }
     if (keyword) {
       const like = `%${keyword}%`;
@@ -526,10 +542,13 @@ export async function remove(params: { ftrIdn?: string; id?: string | number } =
 export async function getListExtent3857(params: {
   keyword?: string;
   roadType?: string;
+  routeNo?: string;
 } = {}): Promise<{ extent3857: [number, number, number, number] | null; error?: string }> {
   try {
     const keyword = emptyToNull(params?.keyword);
     const roadType = emptyToNull(params?.roadType);
+    const routeNoRaw = emptyToNull(params?.routeNo);
+    const routeNoBare = routeNoRaw ? routeNoRaw.replace(/호선$/u, '') : null;
     const result = await db.execute(
       sql`
         SELECT ST_XMin(ext)::float8 AS xmin, ST_YMin(ext)::float8 AS ymin,
@@ -550,6 +569,15 @@ export async function getListExtent3857(params: {
               OR t.ftr_idn ILIKE ${`%${keyword}%`}
             )` : sql``}
             ${roadType ? sql`AND t.road_type = ${roadType}` : sql``}
+            ${
+              routeNoBare
+                ? sql`AND (
+                    t.route_no = ${routeNoBare}
+                    OR t.route_no = ${`${routeNoBare}호선`}
+                    OR t.route_no = ${routeNoRaw!}
+                  )`
+                : sql``
+            }
         ) s
         WHERE ext IS NOT NULL
       `

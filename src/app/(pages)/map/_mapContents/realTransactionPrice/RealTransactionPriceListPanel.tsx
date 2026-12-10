@@ -1,7 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpDown, Search, X } from 'lucide-react'
+import { Search, X } from 'lucide-react'
+import { SortArrowDown, SortArrowUp, SortArrowUpDown } from '../../_mapComponents/SortArrowIcons'
 import { cn } from '@/lib/utils'
 import { dongSummaryClient } from '@/lib/realTransactionPriceClient'
 import {
@@ -189,7 +190,7 @@ export function RealTransactionPriceListPanel({
                   value={keywordInput}
                   onChange={(e) => setKeywordInput(e.target.value)}
                   placeholder="읍면동"
-                  className="w-full rounded-md border border-border bg-background py-1 pl-7 pr-2 text-xs text-foreground outline-none ring-offset-2 focus:border-border focus:ring-2 focus:ring-ring scheme-light dark:scheme-dark"
+                  className="standard-search-input"
                 />
               </div>
             </div>
@@ -202,7 +203,7 @@ export function RealTransactionPriceListPanel({
                   <tr>
                     {LIST_COLUMNS.map((col) => {
                       const active = sort.key === col.key
-                      const Icon = !active ? ArrowUpDown : sort.dir === 'asc' ? ArrowUp : ArrowDown
+                      const Icon = !active ? SortArrowUpDown : sort.dir === 'asc' ? SortArrowUp : SortArrowDown
                       const thAlign = col.align === 'left' ? 'standard-table-th-left' : 'text-right'
                       const sortAlign =
                         col.align === 'left' ? 'standard-sort-button-left' : 'ml-auto justify-end'

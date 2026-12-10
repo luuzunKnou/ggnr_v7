@@ -869,7 +869,7 @@ export function ServiceFileImagePreview({ items, initialIndex, onClose, indexShe
                             className={cn(
                               'w-full cursor-pointer truncate rounded p-1 text-left text-[11px] transition-colors hover:bg-white/10',
                               fileIndex === index
-                                ? 'border-l-[3px] border-l-primary bg-primary/15 text-white'
+                                ? 'border-l-[3px] border-l-primary bg-white/20 text-white'
                                 : 'text-white/75'
                             )}
                           >

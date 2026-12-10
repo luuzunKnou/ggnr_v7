@@ -596,7 +596,7 @@ export function WtlNetworkDetailRelatedTabs({
             className={cn(
               'inline-flex h-9 w-22 shrink-0 cursor-pointer items-center justify-center gap-1 border-b-2 px-2 text-[11px] font-medium pointer-events-auto',
               active === 'map'
-                ? 'border-primary bg-primary/5 text-primary'
+                ? 'border-primary text-primary'
                 : 'border-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground'
             )}
             onClick={() => setActive('map')}
@@ -611,7 +611,7 @@ export function WtlNetworkDetailRelatedTabs({
           className={cn(
             'inline-flex h-9 w-22 shrink-0 cursor-pointer items-center justify-center gap-1 border-b-2 px-2 text-[11px] font-medium pointer-events-auto',
             active === 'attach'
-              ? 'border-primary bg-primary/5 text-primary'
+              ? 'border-primary text-primary'
               : 'border-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground'
           )}
           onClick={() => setActive('attach')}
@@ -627,7 +627,7 @@ export function WtlNetworkDetailRelatedTabs({
             className={cn(
               'inline-flex h-9 w-22 shrink-0 cursor-pointer items-center justify-center gap-1 border-b-2 px-2 text-[11px] font-medium pointer-events-auto',
               active === tab.table
-                ? 'border-primary bg-primary/5 text-primary'
+                ? 'border-primary text-primary'
                 : 'border-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground'
             )}
             onClick={() => setActive(tab.table)}
@@ -642,7 +642,7 @@ export function WtlNetworkDetailRelatedTabs({
             className={cn(
               'inline-flex h-9 min-w-[7.5rem] shrink-0 cursor-pointer items-center justify-center gap-1 border-b-2 px-2 text-[11px] font-medium pointer-events-auto',
               active === 'wimsHistory'
-                ? 'border-primary bg-primary/5 text-primary'
+                ? 'border-primary text-primary'
                 : 'border-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground'
             )}
             onClick={() => setActive('wimsHistory')}
@@ -657,7 +657,7 @@ export function WtlNetworkDetailRelatedTabs({
           className={cn(
             'inline-flex h-9 min-w-[7.5rem] shrink-0 cursor-pointer items-center justify-center gap-1 border-b-2 px-2 text-[11px] font-medium pointer-events-auto',
             active === 'dataHistory'
-              ? 'border-primary bg-primary/5 text-primary'
+              ? 'border-primary text-primary'
               : 'border-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground'
           )}
           onClick={() => setActive('dataHistory')}
@@ -730,7 +730,7 @@ export function WtlNetworkDetailRelatedTabs({
                         return (
                           <th
                             key={key || `h-${i}`}
-                            className="standard-table-th-left relative h-8 max-w-0 truncate border-b border-t border-border bg-muted px-2 py-0 align-middle text-[11px] font-semibold leading-none text-foreground/90"
+                            className="standard-table-th-left relative h-8 max-w-0 truncate border-b border-t border-border bg-slate-100 px-2 py-0 align-middle text-[11px] font-medium leading-none text-slate-500 dark:bg-muted dark:text-muted-foreground"
                             title={getDefineFieldDisplayLabel(
                               key,
                               f.define_field_kor_name

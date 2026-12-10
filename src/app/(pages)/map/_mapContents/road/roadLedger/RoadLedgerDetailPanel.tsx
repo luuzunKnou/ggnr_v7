@@ -157,16 +157,18 @@ function DetailInfoRow({
     <div className={cn("flex h-full min-h-0 min-w-0", className)}>
       <div
         className={cn(
-          "flex shrink-0 items-start self-stretch bg-muted px-2 py-1.5",
+          "flex shrink-0 items-start self-stretch bg-slate-100 px-2 py-1.5 dark:bg-muted",
           labelClassName,
         )}
       >
-        <span className="min-w-0 w-full whitespace-normal break-words text-[11px] leading-snug text-muted-foreground [word-break:keep-all]">
+        <span className="min-w-0 w-full whitespace-normal break-words text-[11px] font-medium leading-snug text-slate-500 [word-break:keep-all] dark:text-muted-foreground">
           {field.label}
         </span>
       </div>
       <div className="flex min-w-0 flex-1 items-start self-stretch px-2 py-1.5">
-        <span className="break-all text-[11px] leading-snug text-muted-foreground">{field.value}</span>
+        <span className="break-all text-[11px] leading-snug text-[#1a1a1a] dark:text-foreground">
+          {field.value}
+        </span>
       </div>
     </div>
   );
@@ -175,7 +177,7 @@ function DetailInfoRow({
 function DetailInfoEmptyCell({ labelClassName }: { labelClassName: string }) {
   return (
     <div className="flex h-full min-w-0" aria-hidden>
-      <div className={cn("shrink-0 self-stretch bg-muted px-2 py-1.5", labelClassName)} />
+      <div className={cn("shrink-0 self-stretch bg-slate-100 px-2 py-1.5 dark:bg-muted", labelClassName)} />
       <div className="min-w-0 flex-1 self-stretch px-2 py-1.5" />
     </div>
   );
@@ -585,9 +587,11 @@ export function RoadLedgerDetailPanel({ row, onClose }: Props) {
     <div className="flex h-full min-h-0 w-full min-w-0 flex-col bg-background">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-2.5">
         <div className="min-w-0 flex-1">
-          <p className="break-words text-sm font-semibold leading-snug text-foreground">
+          <p className="break-words text-sm font-semibold leading-snug text-[#1a1a1a] dark:text-foreground">
             {roadName || "—"}
-            {titleParen ? <span className="font-medium text-muted-foreground"> {titleParen}</span> : null}
+            {titleParen ? (
+              <span className="font-medium text-[#8a8a8a]"> {titleParen}</span>
+            ) : null}
           </p>
         </div>
         <button
@@ -651,11 +655,13 @@ export function RoadLedgerDetailPanel({ row, onClose }: Props) {
                 onClick={() => setAttrOpen(!attrOpen)}
               >
                 {attrOpen ? (
-                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-primary" />
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#1a1a1a] dark:text-foreground" />
                 ) : (
-                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#1a1a1a] dark:text-foreground" />
                 )}
-                <span className="text-[12px] font-semibold text-muted-foreground">속성정보</span>
+                <span className="text-[12px] font-semibold text-[#1a1a1a] dark:text-foreground">
+                  속성정보
+                </span>
               </button>
               {otherEntries.length > 0 ? (
                 <button
@@ -678,8 +684,12 @@ export function RoadLedgerDetailPanel({ row, onClose }: Props) {
                         key={field}
                         className={`flex ${idx !== PRIMARY_TABLE_ROWS.length - 1 ? "border-b border-border" : ""}`}
                       >
-                        <div className="w-[130px] shrink-0 bg-muted px-2.5 py-1.5 text-[11px] text-muted-foreground">{label}</div>
-                        <div className="min-w-0 flex-1 px-2.5 py-1.5 text-[11px] text-muted-foreground break-all">{display}</div>
+                        <div className="w-[130px] shrink-0 bg-slate-100 px-2.5 py-1.5 text-[11px] font-medium text-slate-500 dark:bg-muted dark:text-muted-foreground">
+                          {label}
+                        </div>
+                        <div className="min-w-0 flex-1 break-all px-2.5 py-1.5 text-[11px] text-[#1a1a1a] dark:text-foreground">
+                          {display}
+                        </div>
                       </div>
                     );
                   })}

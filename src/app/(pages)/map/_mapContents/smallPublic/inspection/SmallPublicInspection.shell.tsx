@@ -267,7 +267,7 @@ export function SmallPublicInspectionShell({ leftOffsetPx, onTotalWidthChange, o
               />
             </div>
             {report ? (
-              <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-t-2 border-primary/25 bg-muted/25">
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-t border-border bg-muted/25">
                 <SmallPublicInspectionReportDetailPanel
                   key={report.id}
                   report={report}

@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Check, Download, Pencil, RefreshCw, Search, Trash2, Upload, X, ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
+import { Check, Download, Pencil, RefreshCw, Search, Trash2, Upload, X } from 'lucide-react'
+import { SortArrowDown, SortArrowUp, SortArrowUpDown } from '../../../_mapComponents/SortArrowIcons'
 import { LayerRowAddButton, LayerRowPanelButton } from '../../../_mapComponents/layerRowEdit'
 import {
   Dialog,
@@ -1079,7 +1080,7 @@ export function VillagePatrolListPanel({ onClose }: Props) {
                 setKeyword(next)
               }}
               placeholder="검색 (이름, 마을, 연락처…)"
-              className="w-full rounded-md border border-border bg-background py-1.5 pl-8 pr-3 text-sm text-foreground outline-none ring-offset-2 focus:border-ring focus:ring-2 focus:ring-ring/40"
+              className="standard-search-input"
             />
           </div>
           <button
@@ -1259,7 +1260,7 @@ export function VillagePatrolListPanel({ onClose }: Props) {
                 <col className="w-12" /> 
               </colgroup>
             )}
-            <thead className="sticky top-0 z-[1] bg-muted shadow-[0_1px_0_0_var(--border)]">
+            <thead className="sticky top-0 z-[1] bg-slate-100 shadow-[0_1px_0_0_var(--border)] dark:bg-muted">
               <tr>
                 <th className={theadThClass}>순번</th>
                 {showPersonTable ? (
@@ -1267,7 +1268,7 @@ export function VillagePatrolListPanel({ onClose }: Props) {
                     const sortIdx = personSorts.findIndex((s) => s.key === col.key)
                     const active = sortIdx >= 0
                     const sortDir = active ? personSorts[sortIdx].dir : null
-                    const Icon = !active ? ArrowUpDown : sortDir === 'asc' ? ArrowUp : ArrowDown
+                    const Icon = !active ? SortArrowUpDown : sortDir === 'asc' ? SortArrowUp : SortArrowDown
                     const initial = initialVillagePatrolPersonSortDir(col.key)
                     return (
                       <th key={col.key} className={theadThClass}>
@@ -1297,7 +1298,7 @@ export function VillagePatrolListPanel({ onClose }: Props) {
                     const sortIdx = assignmentSorts.findIndex((s) => s.key === col.key)
                     const active = sortIdx >= 0
                     const sortDir = active ? assignmentSorts[sortIdx].dir : null
-                    const Icon = !active ? ArrowUpDown : sortDir === 'asc' ? ArrowUp : ArrowDown
+                    const Icon = !active ? SortArrowUpDown : sortDir === 'asc' ? SortArrowUp : SortArrowDown
                     const initial = initialVillagePatrolAssignmentSortDir(col.key)
                     return (
                       <th key={col.key} className={theadThClass}>

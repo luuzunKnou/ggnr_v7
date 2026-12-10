@@ -71,7 +71,7 @@ export function CompactScrollTable({
   return (
     <div className="overflow-auto rounded border border-border max-h-40">
       <table className="w-full min-w-[280px] table-auto text-[11px]">
-        <thead className="sticky top-0 z-10 bg-muted">
+        <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-muted">
           <tr>
             {headers.map((h) => (
               <th

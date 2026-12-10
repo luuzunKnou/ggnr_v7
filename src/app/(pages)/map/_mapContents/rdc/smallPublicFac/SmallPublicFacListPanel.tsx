@@ -82,14 +82,14 @@ export function SmallPublicFacListPanel({ onClose, selectedDetailId, onSelectDet
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="검색 (계약명, 업체명, 관서…)"
-            className="w-full rounded-md border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-sm outline-none ring-offset-2 focus:border-slate-300 focus:ring-2 focus:ring-slate-200"
+            className="standard-search-input"
           />
         </div>
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto scrollbar-thin">
         <table className="w-full min-w-[680px] border-collapse text-left text-xs">
-          <thead className="sticky top-0 z-[1] bg-slate-50 shadow-[0_1px_0_0_rgb(226_232_240)]">
+          <thead className="sticky top-0 z-[1] bg-slate-100 shadow-[0_1px_0_0_rgb(226_232_240)] dark:bg-muted">
             <tr>
               {COLUMNS.map((col) => (
                 <th

@@ -89,12 +89,27 @@ export function RoadRewardParcelList({
           </p>
         ) : (
           <div className="w-full overflow-hidden rounded border border-border text-[11px]">
-            <div className={cn("grid h-8 items-center border-b border-border bg-muted", cols)}>
-              <div className="min-w-0 px-2 text-left font-semibold text-foreground">주소</div>
-              <div className="px-1 text-center font-semibold text-foreground">지목</div>
-              <div className="px-1 text-right font-semibold whitespace-nowrap text-foreground">편입면적(㎡)</div>
-              <div className="px-2 text-right font-semibold whitespace-nowrap text-foreground">합계(원)</div>
-              {isEditing ? <div className="px-1 text-center font-semibold text-foreground">관리</div> : null}
+            <div
+              className={cn("grid h-8 items-center bg-[#F1F5F9] dark:bg-muted", cols)}
+              style={{ boxShadow: "inset 0 -1px 0 0 var(--border)" }}
+            >
+              <div className="min-w-0 truncate px-2 text-left text-[11px] font-medium leading-none text-[#62748e] dark:text-muted-foreground">
+                주소
+              </div>
+              <div className="truncate px-1 text-center text-[11px] font-medium leading-none text-[#62748e] dark:text-muted-foreground">
+                지목
+              </div>
+              <div className="truncate px-1 text-right text-[11px] font-medium leading-none whitespace-nowrap text-[#62748e] dark:text-muted-foreground">
+                편입면적(㎡)
+              </div>
+              <div className="truncate px-2 text-right text-[11px] font-medium leading-none whitespace-nowrap text-[#62748e] dark:text-muted-foreground">
+                합계(원)
+              </div>
+              {isEditing ? (
+                <div className="truncate px-1 text-center text-[11px] font-medium leading-none text-[#62748e] dark:text-muted-foreground">
+                  관리
+                </div>
+              ) : null}
             </div>
             {items.map((p) => {
               const selected = p.id === selectedId;

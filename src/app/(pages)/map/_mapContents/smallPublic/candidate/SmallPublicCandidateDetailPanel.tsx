@@ -77,7 +77,7 @@ function CandidateEvalList({
           <col className="w-[4.25rem]" />
           <col className="w-[3.5rem]" />
         </colgroup>
-        <thead className="bg-muted">
+        <thead className="bg-slate-100 dark:bg-muted">
           <tr className="[&>th]:border-b [&>th]:border-border [&>th]:px-1.5 [&>th]:py-1 [&>th]:font-normal [&>th]:text-muted-foreground">
             <th>평가일</th>
             <th>평가자</th>
@@ -171,7 +171,7 @@ function SafetyDocList({
           <col className="w-[4.5rem]" />
           <col className="w-[3.5rem]" />
         </colgroup>
-        <thead className="bg-muted">
+        <thead className="bg-slate-100 dark:bg-muted">
           <tr className="[&>th]:border-b [&>th]:border-border [&>th]:px-1.5 [&>th]:py-1 [&>th]:font-normal [&>th]:text-muted-foreground">
             <th>일자</th>
             <th>작성</th>
@@ -492,7 +492,7 @@ function DamageTab({
               <col className="w-[4.5rem]" />
               <col className="w-[2.75rem]" />
             </colgroup>
-            <thead className="bg-muted">
+            <thead className="bg-slate-100 dark:bg-muted">
               <tr className="[&>th]:border-b [&>th]:border-border [&>th]:px-1.5 [&>th]:py-1 [&>th]:font-normal [&>th]:text-muted-foreground">
                 <th>발생일</th>
                 <th>피해 내용</th>

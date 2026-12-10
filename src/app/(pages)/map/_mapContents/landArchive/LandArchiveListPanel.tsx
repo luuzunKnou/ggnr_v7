@@ -1,7 +1,8 @@
-﻿'use client'
+'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpDown, Search, X } from 'lucide-react'
+import { Search, X } from 'lucide-react'
+import { SortArrowDown, SortArrowUp, SortArrowUpDown } from '../../_mapComponents/SortArrowIcons'
 import { call } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import {
@@ -163,7 +164,7 @@ export function LandArchiveListPanel({ onClose, selectedId, onSelect }: Props) {
               <tr>
                 {COLUMNS.map((col) => {
                   const active = sort.key === col.key
-                  const Icon = !active ? ArrowUpDown : sort.dir === 'asc' ? ArrowUp : ArrowDown
+                  const Icon = !active ? SortArrowUpDown : sort.dir === 'asc' ? SortArrowUp : SortArrowDown
                   return (
                     <th
                       key={col.key}

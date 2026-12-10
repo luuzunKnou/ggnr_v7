@@ -136,7 +136,7 @@ function textUnits(text: string): number {
 }
 const NARROW_ITEM = 'flex min-w-0 border-b border-r border-border';
 const NARROW_LABEL =
-  'w-[5.5rem] shrink-0 bg-muted px-2 py-1.5 text-left font-normal text-muted-foreground break-keep';
+  'w-[5.5rem] shrink-0 bg-slate-100 px-2 py-1.5 text-left font-medium text-slate-500 break-keep dark:bg-muted dark:text-muted-foreground';
 const NARROW_VALUE = 'min-w-0 flex-1 bg-background px-2 py-1.5 text-left text-foreground break-all';
 
 function NarrowItem({ label, value, wide }: { label: string; value: React.ReactNode; wide: boolean }) {

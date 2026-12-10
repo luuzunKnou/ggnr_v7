@@ -1,8 +1,21 @@
 import type { NextConfig } from "next";
+import { createRequire } from "module";
 import path from "path";
 import webpack from "webpack";
 import { getProjectEnvVars } from "./scripts/load-project-env";
 import { resolveGeoServerInternalUrl } from "./scripts/resolve-geoserver-url";
+
+/** node_modules 에 oracledb 가 없으면 스텁으로 묶어 Module not found 오버레이를 막는다 */
+function resolveOracledbAlias(): string | null {
+  try {
+    createRequire(path.join(__dirname, "package.json")).resolve("oracledb");
+    return null;
+  } catch {
+    return path.join(__dirname, "src/lib/oracledbStub.ts");
+  }
+}
+
+const oracledbAlias = resolveOracledbAlias();
 
 /**
  * [project].env 의 [dev|demo|prod] 섹션 BASE_PATH → Next basePath.
@@ -87,7 +100,15 @@ const nextConfig: NextConfig = {
    * Turbopack은 orthophotoService 등 대형 Node 서비스 묶을 때 FATAL panic 이 난다.
    * 운영·빌드프로그램은 `next build --webpack` (package.json build 스크립트) 사용.
    */
-  turbopack: {},
+  turbopack: {
+    ...(oracledbAlias
+      ? {
+          resolveAlias: {
+            oracledb: oracledbAlias,
+          },
+        }
+      : {}),
+  },
   /** conda env 등 대량 파일이 Turbopack 파일 추적에 잡히지 않게 */
   outputFileTracingExcludes: {
     '*': [...HEAVY_TRACE_DIRS.map((g) => `./${g}`), './.next/**'],
@@ -135,6 +156,7 @@ const nextConfig: NextConfig = {
     config.resolve.alias = {
       ...(config.resolve.alias as Record<string, unknown>),
       "pg-native": false,
+      ...(oracledbAlias ? { oracledb: oracledbAlias } : {}),
     };
     config.plugins.push(
       new webpack.IgnorePlugin({ resourceRegExp: /^pg-native$/ })

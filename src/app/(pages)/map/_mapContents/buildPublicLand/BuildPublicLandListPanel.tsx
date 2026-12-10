@@ -199,7 +199,7 @@ export function BuildPublicLandListPanel({
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="검색 (국유/공유, 필지, 소재지, 일자 등)"
-            className="w-full rounded-md border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-sm outline-none ring-offset-2 focus:border-slate-300 focus:ring-2 focus:ring-slate-200"
+            className="standard-search-input"
           />
         </div>
       </div>

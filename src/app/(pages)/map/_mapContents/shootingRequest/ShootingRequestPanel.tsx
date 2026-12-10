@@ -5,6 +5,7 @@ import { Plus, Search, X } from 'lucide-react';
 import { Button } from '@/app/shadcnComponents/ui/button';
 import { Input } from '@/app/shadcnComponents/ui/input';
 import { cn } from '@/lib/utils';
+import { MapAttachedList, MapAttachedListItem } from '../../_mapComponents/MapAttachedListCard';
 import {
   REQUEST_STATUS_LABEL,
   SHOOT_TYPE_LABEL,
@@ -258,7 +259,7 @@ export function ShootingRequestPanel({
         {countLabel}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2">
+      <div className="min-h-0 flex-1 overflow-y-auto">
         {filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 px-3 py-12 text-center">
             <p className="text-xs text-muted-foreground">
@@ -276,39 +277,28 @@ export function ShootingRequestPanel({
             ) : null}
           </div>
         ) : (
-          <ul className="space-y-2">
+          <MapAttachedList>
             {filtered.map((row) => {
-              const active = row.id === selectedDetailId;
+              const titleText = row.purpose || '(목적 없음)';
+              const subtitleText =
+                [row.applicantRankName, row.department].filter(Boolean).join(' · ') ||
+                row.address ||
+                '신청자 미입력';
               return (
-                <li key={row.id}>
-                  <button
-                    type="button"
-                    onClick={() => onSelectDetailId(row.id)}
-                    className={cn(
-                      'w-full rounded-lg border px-3 py-2 text-left transition-colors',
-                      active
-                        ? 'border-sky-300 bg-sky-50 shadow-sm ring-1 ring-sky-200/80'
-                        : 'border-border bg-background hover:border-border hover:bg-muted/50'
-                    )}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="rounded bg-muted/40 px-1.5 py-0.5 text-[10px] tabular-nums text-muted-foreground">
-                        {row.submittedAt}
-                      </span>
-                      <StatusBadge status={row.status} />
-                    </div>
-                    <p className="mt-1 truncate text-[12px] font-medium text-foreground">
-                      {row.purpose || '(목적 없음)'}
-                      <span className="font-normal text-muted-foreground">
-                        {' · '}
-                        {row.applicantRankName || row.department || '신청자 미입력'}
-                      </span>
-                    </p>
-                  </button>
-                </li>
+                <MapAttachedListItem
+                  key={row.id}
+                  selected={row.id === selectedDetailId}
+                  onClick={() => onSelectDetailId(row.id)}
+                  meta={row.submittedAt || undefined}
+                  badge={<StatusBadge status={row.status} />}
+                  title={titleText}
+                  titleTitle={titleText}
+                  subtitle={subtitleText}
+                  subtitleTitle={subtitleText}
+                />
               );
             })}
-          </ul>
+          </MapAttachedList>
         )}
       </div>
     </div>

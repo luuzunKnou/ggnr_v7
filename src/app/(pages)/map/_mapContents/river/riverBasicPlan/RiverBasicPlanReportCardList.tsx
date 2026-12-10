@@ -159,7 +159,7 @@ export function RiverBasicPlanReportCardList({
                 "focus-visible:ring-2 focus-visible:ring-ring",
                 opened && "rounded-b-none",
                 opened
-                  ? "border-primary/30 border-l-[3px] border-l-primary bg-primary/[0.11] pl-[10px] hover:bg-primary/[0.14] dark:bg-primary/20"
+                  ? "border-primary/30 bg-primary/[0.11] hover:bg-primary/[0.14] dark:bg-primary/20"
                   : selected
                     ? "border-primary/40 bg-background hover:bg-muted/50"
                     : "border-border bg-background hover:bg-muted/50"

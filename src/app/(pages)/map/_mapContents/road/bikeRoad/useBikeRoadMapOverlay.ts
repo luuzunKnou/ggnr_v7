@@ -71,7 +71,7 @@ function createStyle(getSelectedId: () => string | null) {
           color: `rgba(255,255,255,${0.85 * opacity})`,
           width: width + 3,
         }),
-        zIndex: selected ? 4 : 2,
+        zIndex: 2,
       }),
       new Style({
         stroke: new Stroke({
@@ -80,7 +80,7 @@ function createStyle(getSelectedId: () => string | null) {
           lineCap: "round",
           lineJoin: "round",
         }),
-        zIndex: selected ? 5 : 3,
+        zIndex: 3,
       }),
     ];
   };

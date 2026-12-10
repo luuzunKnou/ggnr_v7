@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, Layers, Search, X } from "lucide-react";
+import { Layers, Search, X } from "lucide-react";
+import { SortArrowDown, SortArrowUp, SortArrowUpDown } from "../../../_mapComponents/SortArrowIcons";
 import { call } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import {
@@ -15,6 +16,7 @@ import { MAP_AUTO_NAV_MAX_ZOOM } from "../../../_mapComponents/config/mapDefault
 import { scheduleFitMapToExtent3857 } from "../../../_mapComponents/config/mapAutoNavigation";
 import {
   LAYER_ROW_NEW_ID,
+  LAYER_ROW_PANEL_BUTTON_ACTIVE_CLASS,
   LayerRowAddButton,
   LayerRowPanelButton,
 } from "../../../_mapComponents/layerRowEdit";
@@ -284,8 +286,7 @@ export function UsageDataAsListPanel({
             onClick={() =>
               toggleUseFeeWmsLayer(mapContext?.setVisibleLayerNames, 'river')
             }
-            style={useFeeLayerOn ? occupationLayerToggleActiveStyle("useFee") : undefined}
-            className={useFeeLayerOn ? "hover:opacity-90" : undefined}
+            className={useFeeLayerOn ? LAYER_ROW_PANEL_BUTTON_ACTIVE_CLASS : undefined}
           >
             <Layers className="h-3 w-3 shrink-0" aria-hidden />
             점사용료
@@ -317,7 +318,7 @@ export function UsageDataAsListPanel({
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="검색 (점용명, 장소, 기간 등)"
-            className="w-full rounded-md border border-border bg-background py-1.5 pl-8 pr-3 text-sm outline-none ring-offset-2 focus:border-border focus:ring-2 focus:ring-border"
+            className="standard-search-input"
           />
         </div>
       </div>
@@ -334,17 +335,17 @@ export function UsageDataAsListPanel({
               <col className="w-[88px]" />
               <col className="w-[88px]" />
             </colgroup>
-            <thead className="sticky top-0 z-[1] bg-muted shadow-[0_1px_0_0_var(--border)]">
+            <thead className="sticky top-0 z-[1] bg-slate-100 shadow-[0_1px_0_0_var(--border)] dark:bg-muted">
               <tr>
                 {SORT_COLUMNS.map((col) => {
                   const sortIdx = sorts.findIndex((s) => s.key === col.key);
                   const active = sortIdx >= 0;
                   const sortDir = active ? sorts[sortIdx].dir : null;
                   const Icon = !active
-                    ? ArrowUpDown
+                    ? SortArrowUpDown
                     : sortDir === "asc"
-                      ? ArrowUp
-                      : ArrowDown;
+                      ? SortArrowUp
+                      : SortArrowDown;
                   const initial = initialOccupationLedgerSortDir(col.key);
                   const alignLeft = HEADER_ALIGN_LEFT.has(col.key);
                   return (

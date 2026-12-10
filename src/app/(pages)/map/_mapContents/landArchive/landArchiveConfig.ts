@@ -1,9 +1,9 @@
-﻿/** serviceList.ser_eng / systemList 메뉴 키와 동일 */
+/** serviceList.ser_eng / systemList 메뉴 키와 동일 */
 export const LAND_ARCHIVE_OPENED_KEY = 'landArchive'
 
-export const LAND_ARCHIVE_PANEL_DEFAULT_WIDTH = 400
-export const LAND_ARCHIVE_PANEL_MIN_WIDTH = 320
-export const LAND_ARCHIVE_PANEL_MAX_WIDTH = 640
+export const LAND_ARCHIVE_PANEL_DEFAULT_WIDTH = 340
+export const LAND_ARCHIVE_PANEL_MIN_WIDTH = 300
+export const LAND_ARCHIVE_PANEL_MAX_WIDTH = 400
 export const LAND_ARCHIVE_DETAIL_DEFAULT_WIDTH = 440
 export const LAND_ARCHIVE_DETAIL_MIN_WIDTH = 360
 export const LAND_ARCHIVE_DETAIL_MAX_WIDTH = 720

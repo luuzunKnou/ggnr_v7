@@ -1,7 +1,8 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpDown, Search, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Search, X } from 'lucide-react'
+import { SortArrowDown, SortArrowUp, SortArrowUpDown } from '../../_mapComponents/SortArrowIcons'
 import { call } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import {
@@ -33,18 +34,44 @@ type ListRow = {
 }
 
 type SortDir = GroundwaterPermitListSortSpec['dir']
+type StatusFilter = '' | GroundwaterPermitStatusCode
+
+const STATUS_FILTER_OPTIONS: { value: StatusFilter; label: string }[] = [
+  { value: '', label: '전체' },
+  { value: 'inUse', label: '사용중' },
+  { value: 'pendingCompletion', label: '준공대기' },
+  { value: 'expired', label: '유효기간만료' },
+  { value: 'ended', label: '종료' },
+  { value: 'abandoned', label: '폐공' },
+  { value: 'cancelled', label: '허가취소' },
+]
 
 const SORT_COLUMNS: {
   key: GroundwaterPermitListSortKey
   label: string
   align?: 'left' | 'center'
 }[] = [
+  { key: 'statusLabel', label: '상태', align: 'left' },
   { key: 'nameOrTrade', label: '상호또는성명' },
   { key: 'developLocation', label: '개발위치' },
   { key: 'permitStartDate', label: '허가유효시작일' },
   { key: 'permitEndDate', label: '허가유효종료일' },
-  { key: 'statusLabel', label: '상태', align: 'center' },
 ]
+
+/** 열 폭 계산 — 한글 12·그 밖 7 + 여백 */
+function listTextMinPx(text: string, extraPx = 16): number {
+  let w = 0
+  for (const ch of String(text ?? '')) {
+    w += /[\u3131-\uD79D]/.test(ch) ? 12 : 7
+  }
+  return Math.ceil(w + extraPx)
+}
+
+const STATUS_COL_PX = 96
+const DATE_COL_PX = 112
+/** 줄일 때도 개발위치가 너무 안 죽지 않게 남기는 최소 폭 */
+const LOC_MIN_RESERVE_PX = 140
+const NAME_COL_MIN_PX = listTextMinPx('상호또는성명', 40)
 
 type Props = {
   onClose: () => void
@@ -62,11 +89,24 @@ export function GroundwaterPermitListPanel({
 
   const [keyword, setKeyword] = useState('')
   const [debouncedKeyword, setDebouncedKeyword] = useState('')
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('')
   const [sorts, setSorts] = useState<GroundwaterPermitListSortSpec[]>([])
   const [rows, setRows] = useState<ListRow[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [listWidthPx, setListWidthPx] = useState(0)
+  const listScrollRef = useRef<HTMLDivElement | null>(null)
   const { clearHighlight } = useGroundwaterPermitMapHighlight()
+
+  useEffect(() => {
+    const el = listScrollRef.current
+    if (!el) return
+    const sync = () => setListWidthPx(Math.round(el.clientWidth))
+    sync()
+    const ro = new ResizeObserver(sync)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   useGroundwaterPermitMapClick({
     enabled: true,
@@ -133,10 +173,31 @@ export function GroundwaterPermitListPanel({
     }
   }, [debouncedKeyword])
 
-  const sortedRows = useMemo(
-    () => sortGroundwaterPermitListRows(rows, sorts),
-    [rows, sorts]
+  const filteredRows = useMemo(
+    () => (statusFilter ? rows.filter((row) => row.statusCode === statusFilter) : rows),
+    [rows, statusFilter]
   )
+
+  const sortedRows = useMemo(
+    () => sortGroundwaterPermitListRows(filteredRows, sorts),
+    [filteredRows, sorts]
+  )
+
+  /** 상호명 상한(가장 긴 상호). 패널이 좁으면 이보다 줄여 … 표시 */
+  const nameColMaxPx = useMemo(() => {
+    let nameW = NAME_COL_MIN_PX
+    for (const r of rows) {
+      nameW = Math.max(nameW, listTextMinPx(String(r.nameOrTrade || '—').trim() || '—', 16))
+    }
+    return nameW
+  }, [rows])
+
+  const nameColWidthPx = useMemo(() => {
+    if (listWidthPx <= 0) return nameColMaxPx
+    const room =
+      listWidthPx - STATUS_COL_PX - DATE_COL_PX * 2 - LOC_MIN_RESERVE_PX
+    return Math.max(NAME_COL_MIN_PX, Math.min(nameColMaxPx, room))
+  }, [listWidthPx, nameColMaxPx])
 
   const toggleSort = (key: GroundwaterPermitListSortKey) => {
     const initial = initialGroundwaterPermitSortDir(key)
@@ -179,6 +240,27 @@ export function GroundwaterPermitListPanel({
             className="standard-search-input"
           />
         </div>
+        <div className="standard-filter-chips" role="group" aria-label="상태 필터">
+          {STATUS_FILTER_OPTIONS.map((opt) => {
+            const active = statusFilter === opt.value
+            return (
+              <button
+                key={opt.value || '__all__'}
+                type="button"
+                onClick={() => setStatusFilter(opt.value)}
+                className={cn(
+                  'standard-filter-chip',
+                  active &&
+                    (opt.value === ''
+                      ? 'standard-filter-chip-active-all'
+                      : cn(groundwaterPermitStatusClass(opt.value)))
+                )}
+              >
+                {opt.label}
+              </button>
+            )
+          })}
+        </div>
       </div>
 
       <div className="standard-list-body">
@@ -187,31 +269,37 @@ export function GroundwaterPermitListPanel({
             {error}
           </div>
         ) : null}
-        <div className="standard-list-scroll">
-          <table className="standard-list-table min-w-[640px]">
+        <div ref={listScrollRef} className="standard-list-scroll">
+          <table className="standard-list-table min-w-0 w-full table-fixed">
+            <colgroup>
+              <col style={{ width: STATUS_COL_PX }} />
+              <col style={{ width: nameColWidthPx }} />
+              <col />
+              <col style={{ width: DATE_COL_PX }} />
+              <col style={{ width: DATE_COL_PX }} />
+            </colgroup>
             <thead className="standard-table-thead">
               <tr>
                 {SORT_COLUMNS.map((col) => {
                   const sortIdx = sorts.findIndex((s) => s.key === col.key)
                   const active = sortIdx >= 0
                   const sortDir: SortDir | null = active ? sorts[sortIdx].dir : null
-                  const Icon = !active ? ArrowUpDown : sortDir === 'asc' ? ArrowUp : ArrowDown
+                  const Icon = !active ? SortArrowUpDown : sortDir === 'asc' ? SortArrowUp : SortArrowDown
                   const initial = initialGroundwaterPermitSortDir(col.key)
-                  const alignRight = col.align === 'center'
+                  const isStatus = col.key === 'statusLabel'
                   return (
                     <th
                       key={col.key}
                       className={cn(
-                        'standard-table-th',
-                        alignRight ? 'standard-table-th-center' : 'standard-table-th-left'
+                        'standard-table-th standard-table-th-left',
+                        isStatus && '!pl-3'
                       )}
                     >
                       <button
                         type="button"
                         onClick={() => toggleSort(col.key)}
                         className={cn(
-                          'standard-sort-button',
-                          alignRight ? 'standard-sort-button-center' : 'standard-sort-button-left',
+                          'standard-sort-button standard-sort-button-left',
                           active && 'standard-sort-button-active'
                         )}
                         title={
@@ -263,22 +351,24 @@ export function GroundwaterPermitListPanel({
                         isSelected && 'standard-list-row-selected'
                       )}
                     >
-                      <td className="standard-table-td-text font-medium">{row.nameOrTrade || '—'}</td>
-                      <td className="standard-table-td-text max-w-[220px] truncate" title={row.developLocation}>
-                        {row.developLocation || '—'}
-                      </td>
-                      <td className="standard-table-td-date">{row.permitStartDate || '—'}</td>
-                      <td className="standard-table-td-date">{row.permitEndDate || '—'}</td>
-                      <td className="standard-table-td-compact text-center">
+                      <td className="standard-table-td-compact !pl-3 text-left">
                         <span
                           className={cn(
-                            'inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ring-inset',
+                            'inline-block max-w-full truncate whitespace-nowrap rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-4',
                             groundwaterPermitStatusClass(row.statusCode)
                           )}
                         >
                           {row.statusLabel}
                         </span>
                       </td>
+                      <td className="standard-table-td-text" title={row.nameOrTrade}>
+                        {row.nameOrTrade || '—'}
+                      </td>
+                      <td className="standard-table-td-text" title={row.developLocation}>
+                        {row.developLocation || '—'}
+                      </td>
+                      <td className="standard-table-td-date">{row.permitStartDate || '—'}</td>
+                      <td className="standard-table-td-date">{row.permitEndDate || '—'}</td>
                     </tr>
                   )
                 })
@@ -286,7 +376,10 @@ export function GroundwaterPermitListPanel({
             </tbody>
           </table>
         </div>
-        <div className="standard-list-footer">{sortedRows.length.toLocaleString()}건</div>
+        <div className="standard-list-footer">
+          {sortedRows.length.toLocaleString()}건
+          {statusFilter ? ` / 전체 ${rows.length.toLocaleString()}건` : ''}
+        </div>
       </div>
     </div>
   )

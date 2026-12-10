@@ -284,7 +284,7 @@ export function WaterComplaintListPanel({
               placeholder="접수번호, 민원인, 주소 검색..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="h-8 rounded-lg border-transparent bg-muted/50 pl-8 text-xs focus:border-border focus:bg-background"
+              className="standard-search-input"
             />
           </div>
         </div>

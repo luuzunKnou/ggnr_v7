@@ -449,7 +449,7 @@ export function QgisLayerControlPanel({ onClose }: { onClose?: () => void }) {
                 value={userFilter}
                 onChange={(e) => setUserFilter(e.target.value)}
                 placeholder="이름·아이디·부서·키 검색"
-                className="h-8 w-full rounded-md border border-border bg-background py-1.5 pl-8 pr-3 text-xs text-foreground outline-none ring-0 placeholder:text-muted-foreground focus:border-border focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0"
+                className="h-8 w-full rounded-md border border-border/60 bg-muted/50 py-1.5 pl-8 pr-3 text-xs text-foreground outline-none ring-0 placeholder:text-muted-foreground outline-none focus:border-primary focus:ring-0 focus-visible:outline-none"
               />
             </div>
           </div>
@@ -604,7 +604,7 @@ export function QgisLayerControlPanel({ onClose }: { onClose?: () => void }) {
                 onChange={(e) => setLayerFilter(e.target.value)}
                 placeholder="레이어 검색"
                 disabled={!selectedUsrId}
-                className="h-8 w-full rounded-md border border-border bg-background py-1.5 pl-8 pr-3 text-xs text-foreground outline-none ring-0 placeholder:text-muted-foreground focus:border-border focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-50"
+                className="h-8 w-full rounded-md border border-border/60 bg-muted/50 py-1.5 pl-8 pr-3 text-xs text-foreground outline-none ring-0 placeholder:text-muted-foreground outline-none focus:border-primary focus:ring-0 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
               />
             </div>
           </div>

@@ -241,7 +241,7 @@ export function SmallPublicPlanSheet({
             value={filter.keyword}
             onChange={(e) => onFilterChange({ keyword: e.target.value })}
             placeholder="시설명·리명 검색"
-            className="h-8 w-full rounded-md border border-border bg-background pl-8 pr-3 text-xs outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
+            className="h-8 w-full rounded-md border border-border/60 bg-muted/50 pl-8 pr-3 text-xs outline-none placeholder:text-muted-foreground outline-none focus:border-primary focus:ring-0"
           />
         </div>
         <div className="ml-auto flex flex-wrap gap-x-4 text-[12px] text-muted-foreground">

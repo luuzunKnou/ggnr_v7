@@ -38,6 +38,7 @@ import { scrubUseFeeFromMapSearchParams } from '@/lib/useFeeBinding';
 import { scrubMapSearchParamsOnSystemSwitch } from '@/lib/mapSystemSwitch';
 import { MapAdminToolsMenu } from './mapAdminTools/MapAdminToolsMenu';
 import { scheduleAnimateMapToCenter3857 } from './config/mapAutoNavigation';
+import { MAP_SIDEBAR_WIDTH as SIDEBAR_WIDTH } from '@/lib/mapSidebarLayout';
 import { MAP_LOCAL_VIEW_MIN_ZOOM } from './config/mapDefaults';
 
 /** 검색바 아이콘 버튼 — 우측 메뉴와 동일: 바깥=패널 배경, 안=투명+hover만 */
@@ -94,7 +95,6 @@ type SystemOption = {
   sys_is_private?: boolean | null;
 };
 
-const SIDEBAR_WIDTH = 65;
 const SEARCH_BAR_MARGIN = 20;
 /** 지도가 넓을 때 주소검색 칸 최대 너비 (이전 고정 w-[350px]과 동일) */
 const ADDRESS_SEARCH_WIDTH_MAX_PX = 350;
@@ -106,6 +106,7 @@ const ADDRESS_SEARCH_COMPACT_BELOW_PX = 200;
 const SEARCH_BAR_RIGHT_RESERVE_FULL_PX = 380;
 /** 컴팩트 시 우측 아이콘만 예약 */
 const SEARCH_BAR_RIGHT_RESERVE_COMPACT_PX = 120;
+/** 전체 레이어 끄기 */
 const SEARCH_BAR_EYE_BTN_PX = 38;
 const SEARCH_BAR_ICON_BTN_PX = 30;
 /** 결과 패널이 뷰포트 가장자리에 붙지 않도록 두는 여백 */

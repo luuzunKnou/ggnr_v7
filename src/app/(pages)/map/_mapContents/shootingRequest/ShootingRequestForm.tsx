@@ -69,7 +69,7 @@ type Props = {
 
 const cellBorder = 'border border-border';
 const labelCell =
-  'bg-muted/30 px-2 py-1.5 text-[10px] font-medium text-foreground align-middle whitespace-nowrap';
+  'bg-slate-100 px-2 py-1.5 text-[10px] font-medium text-slate-500 align-middle whitespace-nowrap dark:bg-muted dark:text-muted-foreground';
 const valueCell = 'bg-background px-1.5 py-1 align-middle';
 const field =
   'h-8 border-0 bg-transparent px-1 text-[11px] shadow-none focus-visible:ring-0';

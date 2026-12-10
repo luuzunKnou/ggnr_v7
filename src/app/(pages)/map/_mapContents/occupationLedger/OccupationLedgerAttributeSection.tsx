@@ -15,7 +15,7 @@ import { isOccupationLedgerAttrFullWidth } from './occupationLedgerAttrLayout';
 
 /** 보상편입용지 속성정보와 같은 입력칸(행 h-7 안에 맞춤) */
 const fieldClass =
-  'box-border h-[22px] w-full min-w-0 rounded border border-border bg-background px-1.5 text-[11px] leading-none outline-none focus:border-primary focus:ring-1 focus:ring-primary/25';
+  'box-border h-[22px] w-full min-w-0 rounded border border-border bg-background px-1.5 text-[11px] leading-none outline-none focus:border-primary focus:ring-0';
 const readonlyFieldClass =
   'box-border h-[22px] w-full min-w-0 cursor-default rounded border border-border bg-muted px-1.5 text-[11px] leading-none text-foreground/90 outline-none';
 const btnAutoCalc =

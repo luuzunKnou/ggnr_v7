@@ -214,7 +214,7 @@ function AttachmentThumbGrid({
   if (items.length === 0) {
     return (
       <div className="flex h-full min-h-[6rem] items-center justify-center">
-        <p className="text-center text-[11px] text-muted-foreground">{emptyLabel}</p>
+        <p className="px-2 py-8 text-center text-[11px] text-[#8a8a8a]">{emptyLabel}</p>
       </div>
     );
   }
@@ -469,27 +469,32 @@ export function UsageDataAsAttachmentSection({
 
         {key ? (
           <>
-            <div className="mb-2 flex shrink-0 flex-wrap gap-0.5 rounded border border-border bg-muted/50 p-0.5">
+            <div className="mb-2 flex shrink-0 flex-wrap gap-1.5">
               {(attachmentFolders.length > 0 ? attachmentFolders : [ATTACH_ROOT_FOLDER]).map(
-                (folder) => (
-                  <button
-                    key={folder}
-                    type="button"
-                    className={cn(
-                      "min-w-0 flex-1 rounded px-1 py-1 text-[10px] font-medium transition-colors",
-                      attachmentTab === folder
-                        ? "bg-background text-foreground shadow-sm"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                    onClick={() => {
-                      setAttachmentTab(folder);
-                      attachScrollRef.current?.scrollTo({ top: 0 });
-                    }}
-                  >
-                    {folder}
-                    {attachmentTab === folder ? ` (${attachments.length})` : ""}
-                  </button>
-                )
+                (folder) => {
+                  const selected = attachmentTab === folder;
+                  const countLabel =
+                    selected && !filesLoading ? `(${attachments.length})` : "";
+                  return (
+                    <button
+                      key={folder}
+                      type="button"
+                      className={cn(
+                        "flex h-7 min-w-0 flex-1 items-center justify-center rounded-[5px] border px-2.5 text-[11px] font-medium transition-colors",
+                        selected
+                          ? "border-[#e5e5e5] bg-white text-black"
+                          : "border-transparent bg-transparent text-muted-foreground hover:border-[#e5e5e5] hover:bg-white hover:text-foreground"
+                      )}
+                      onClick={() => {
+                        setAttachmentTab(folder);
+                        attachScrollRef.current?.scrollTo({ top: 0 });
+                      }}
+                    >
+                      {folder}
+                      {countLabel}
+                    </button>
+                  );
+                }
               )}
             </div>
 
@@ -498,7 +503,7 @@ export function UsageDataAsAttachmentSection({
               className="min-h-[8rem] max-h-[16rem] overflow-y-auto overscroll-contain scrollbar-thin"
             >
               {!attachmentsReady || filesLoading ? (
-                <p className="py-3 text-center text-[11px] text-muted-foreground">
+                <p className="px-2 py-8 text-center text-[11px] text-muted-foreground">
                   첨부 목록 불러오는 중…
                 </p>
               ) : (
@@ -509,7 +514,7 @@ export function UsageDataAsAttachmentSection({
                   onPreview={openPreview}
                   onDownload={downloadAttachment}
                   onDelete={(att) => void handleDeleteAttachment(att)}
-                  emptyLabel={`등록된 ${attachmentTab} 첨부파일이 없습니다.`}
+                  emptyLabel={`등록된 ${attachmentTab} 첨부 파일이 없습니다.`}
                 />
               )}
             </div>

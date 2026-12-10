@@ -52,17 +52,17 @@ type Props = {
 const ATTRS_SECTION_TITLE = '속성보기';
 
 const DETAIL_ATTR_LABEL_CLASS =
-  'bg-slate-100 font-semibold text-slate-500 dark:bg-muted dark:text-muted-foreground';
+  'bg-slate-100 font-medium text-slate-500 dark:bg-muted dark:text-muted-foreground';
 
 const DETAIL_ATTR_ROW_COMMON = {
   labelClassName: DETAIL_ATTR_LABEL_CLASS,
 } as const;
 
 const FIELD_INPUT_CLASS =
-  'h-8 w-full rounded border border-border bg-background px-2 text-[11px] focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
+  'h-8 w-full rounded border border-border bg-background px-2 text-[11px] focus:border-primary focus:outline-none focus:ring-0';
 
 const FIELD_TEXTAREA_CLASS =
-  'min-h-[4rem] w-full resize-none rounded border border-border bg-background px-2 py-1.5 text-[11px] focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
+  'min-h-[4rem] w-full resize-none rounded border border-border bg-background px-2 py-1.5 text-[11px] focus:border-primary focus:outline-none focus:ring-0';
 
 function emptyFormFromFields(fields: DefineFieldLike[]): Record<string, string> {
   const next: Record<string, string> = {};

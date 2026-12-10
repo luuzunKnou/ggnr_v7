@@ -148,7 +148,7 @@ export function WorkUnitListPanel({
             value={keyword}
             onChange={(e) => onKeywordChange(e.target.value)}
             placeholder="작업명 · 작업일 검색"
-            className="h-9 border-border bg-muted/50 pl-8 text-xs focus-visible:bg-background"
+            className="standard-search-input"
           />
         </div>
 

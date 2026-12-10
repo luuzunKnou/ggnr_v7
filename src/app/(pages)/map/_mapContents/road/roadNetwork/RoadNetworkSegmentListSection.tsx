@@ -19,7 +19,7 @@ const SEGMENT_FIT_PADDING = [80, 80, 80, 80] as const;
 const SEGMENT_FIT_MAX_ZOOM = Math.min(16, MAP_AUTO_NAV_MAX_ZOOM);
 
 const headCellClass =
-  "bg-muted px-1.5 py-1 text-[11px] font-normal leading-snug text-muted-foreground";
+  "bg-slate-100 px-1.5 py-1 text-[11px] font-medium leading-snug text-slate-500 dark:bg-muted dark:text-muted-foreground";
 const bodyCellClass = "px-1.5 py-1 text-[11px] leading-snug";
 
 type Props = {
@@ -87,12 +87,12 @@ export function RoadNetworkSegmentListSection({ row, disabled = false }: Props) 
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
-          className="flex min-w-0 flex-1 items-center gap-1 text-left text-xs font-semibold text-foreground/90"
+          className="flex min-w-0 flex-1 items-center gap-1 text-left text-xs font-semibold text-[#1a1a1a] dark:text-foreground"
         >
           {open ? (
-            <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#1a1a1a] dark:text-foreground" />
           ) : (
-            <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#1a1a1a] dark:text-foreground" />
           )}
           구간
         </button>
@@ -159,16 +159,35 @@ export function RoadNetworkSegmentListSection({ row, disabled = false }: Props) 
                             : "cursor-pointer text-muted-foreground hover:bg-muted/50"
                       )}
                     >
-                      <td className={cn(bodyCellClass, "text-center tabular-nums")}>{i + 1}</td>
+                      <td
+                        className={cn(
+                          bodyCellClass,
+                          "text-center tabular-nums text-[#8a8a8a]"
+                        )}
+                      >
+                        {i + 1}
+                      </td>
                       {showPlace ? (
                         <td className={cn(bodyCellClass, "truncate")} title={place || undefined}>
                           {place || "—"}
                         </td>
                       ) : null}
-                      <td className={cn(bodyCellClass, "text-right tabular-nums")}>
+                      <td
+                        className={cn(
+                          bodyCellClass,
+                          "text-right tabular-nums text-[#1a1a1a] dark:text-foreground"
+                        )}
+                      >
                         {formatRoadNetworkLengthKm(Number(seg.lengthM))}
                       </td>
-                      <td className={cn(bodyCellClass, "text-center")}>{seg.openStatus ?? "—"}</td>
+                      <td
+                        className={cn(
+                          bodyCellClass,
+                          "text-center text-[#1a1a1a] dark:text-foreground"
+                        )}
+                      >
+                        {seg.openStatus ?? "—"}
+                      </td>
                     </tr>
                   );
                 })}

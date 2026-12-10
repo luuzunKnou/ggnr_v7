@@ -1,7 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpDown, Search, X } from 'lucide-react'
+import { Search, X } from 'lucide-react'
+import { SortArrowDown, SortArrowUp, SortArrowUpDown } from '../../_mapComponents/SortArrowIcons'
 import { cn } from '@/lib/utils'
 import {
   DEVELOPMENT_CHARGE_STATUSES,
@@ -181,7 +182,7 @@ export function DevelopmentChargeListPanel({ onClose, selectedId, onSelect }: Pr
               <tr>
                 {COLUMNS.map((col) => {
                   const active = sort.key === col.key
-                  const Icon = !active ? ArrowUpDown : sort.dir === 'asc' ? ArrowUp : ArrowDown
+                  const Icon = !active ? SortArrowUpDown : sort.dir === 'asc' ? SortArrowUp : SortArrowDown
                   const center = col.align === 'center'
                   return (
                     <th

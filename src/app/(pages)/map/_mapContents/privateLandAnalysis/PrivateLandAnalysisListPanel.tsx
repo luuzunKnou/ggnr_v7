@@ -141,15 +141,16 @@ function SummaryTable({ rows }: { rows: SummaryRow[] }) {
           key={row.label}
           className={cn('flex items-stretch', index !== rows.length - 1 && 'border-b border-border')}
         >
-          <div className="flex w-[64px] shrink-0 items-start bg-muted px-2.5 py-1.5">
-            <span className="text-[11px] leading-snug text-muted-foreground">{row.label}</span>
+          <div className="flex w-[64px] shrink-0 items-start bg-slate-100 px-2.5 py-1.5 dark:bg-muted">
+            <span className="text-[11px] font-medium leading-snug text-slate-500 dark:text-muted-foreground">{row.label}</span>
           </div>
-          <div className="flex min-w-0 flex-1 items-start px-2.5 py-1.5">
+          <div className="flex min-w-0 flex-1 items-start px-2.5 py-1.5" style={{ color: '#1a1a1a' }}>
             <span
-              className={cn(
-                'break-words text-[11px] leading-snug',
-                row.highlight ? 'font-medium text-primary' : 'text-muted-foreground'
-              )}
+              className={cn('break-words text-[11px] leading-snug', row.highlight && 'font-medium')}
+              style={{ color: '#1a1a1a' }}
+              ref={(el) => {
+                el?.style.setProperty('color', '#1a1a1a', 'important');
+              }}
             >
               {row.value}
             </span>
@@ -267,14 +268,16 @@ export function PrivateLandAnalysisListPanel({ onClose }: Props) {
 
       <div className="shrink-0 border-b border-border">
         <div className="px-4 py-2">
-          <span className="text-[12px] font-semibold text-muted-foreground">분석 영역</span>
+          <span className="text-[12px] font-semibold text-foreground">분석 영역</span>
         </div>
         <div className="px-3 pb-3">
           {confirmed ? (
             <SummaryTable rows={summaryRows} />
           ) : rangingText ? (
             <div className="rounded border border-border bg-muted/30 px-2.5 py-1.5 text-[11px] leading-snug text-muted-foreground">
-              <p className="font-medium text-foreground/80">{layer?.label}</p>
+              <p className="font-medium" style={{ color: '#1a1a1a' }}>
+                {layer?.label}
+              </p>
               <p className="mt-0.5 flex items-center gap-1">
                 {phase === 'loadingBase' || phase === 'applying' ? (
                   <Loader2 className="h-3 w-3 shrink-0 animate-spin" aria-hidden />
@@ -328,7 +331,7 @@ export function PrivateLandAnalysisListPanel({ onClose }: Props) {
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
               placeholder="주소·소유구분·지목·건물명"
-              className="h-8 w-full rounded border border-border pl-7 pr-2.5 text-xs outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+              className="standard-search-input"
             />
           </div>
           <div className="overflow-hidden rounded border border-border">
@@ -345,7 +348,7 @@ export function PrivateLandAnalysisListPanel({ onClose }: Props) {
                     className={cn(
                       'flex w-1/2 items-center justify-center px-2 py-1.5 text-xs font-medium transition-colors',
                       selected
-                        ? 'border-b-2 border-primary bg-primary/5 text-primary'
+                        ? 'border-b-2 border-primary text-primary'
                         : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
                     )}
                   >
@@ -441,8 +444,8 @@ export function PrivateLandAnalysisListPanel({ onClose }: Props) {
                     className={cn(
                       'cursor-pointer border-b border-border align-middle transition-colors',
                       isSelected
-                        ? 'border-l-[3px] border-l-primary bg-primary/[0.11] ring-1 ring-inset ring-primary/20 hover:bg-primary/[0.14]'
-                        : 'border-l-[3px] border-l-transparent hover:bg-muted/50'
+                        ? 'bg-primary/[0.11] hover:bg-primary/[0.14]'
+                        : 'hover:bg-muted/50'
                     )}
                   >
                     <td className="min-w-0 overflow-hidden px-3 py-1.5">

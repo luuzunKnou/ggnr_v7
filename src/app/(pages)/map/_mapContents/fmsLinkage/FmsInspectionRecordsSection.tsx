@@ -30,7 +30,7 @@ const DEFAULT_INSPECTION_PAGE_SIZE = 10;
 const FMS_ATTR_GROUP_LABEL_CLASS =
   'mb-1 text-[11px] font-semibold tracking-wide text-slate-600 dark:text-muted-foreground';
 const FMS_ATTR_LABEL_CLASS =
-  'flex h-full shrink-0 items-center whitespace-nowrap border-b border-border bg-slate-100 px-2 py-1.5 align-middle font-semibold text-slate-500 dark:bg-muted dark:text-muted-foreground';
+  'flex h-full shrink-0 items-center whitespace-nowrap border-b border-border bg-slate-100 px-2 py-1.5 align-middle font-medium text-slate-500 dark:bg-muted dark:text-muted-foreground';
 const FMS_ATTR_VALUE_CLASS =
   'flex min-w-0 items-start break-words border-b border-border bg-background px-2 py-1.5 text-slate-900 dark:text-foreground';
 
@@ -248,13 +248,13 @@ export function FmsInspectionRecordsSection({
             </colgroup>
             <thead className="bg-slate-100 dark:bg-muted">
               <tr>
-                <th className="border-b border-border px-2 py-1.5 align-middle font-semibold text-slate-500 dark:text-muted-foreground">
+                <th className="border-b border-border px-2 py-1.5 align-middle font-medium text-slate-500 dark:text-muted-foreground">
                   구분
                 </th>
-                <th className="border-b border-border px-2 py-1.5 align-middle font-semibold text-slate-500 dark:text-muted-foreground">
+                <th className="border-b border-border px-2 py-1.5 align-middle font-medium text-slate-500 dark:text-muted-foreground">
                   기간
                 </th>
-                <th className="border-b border-border px-2 py-1.5 text-center align-middle font-semibold text-slate-500 dark:text-muted-foreground">
+                <th className="border-b border-border px-2 py-1.5 text-center align-middle font-medium text-slate-500 dark:text-muted-foreground">
                   등급
                 </th>
               </tr>

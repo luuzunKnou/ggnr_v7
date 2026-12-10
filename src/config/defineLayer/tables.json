@@ -1,7 +1,7 @@
 [
   {
     "define_table_name": "20260419_ad_sgm_2025",
-    "define_table_kor_name": "20260419_ad_sgm_2025",
+    "define_table_kor_name": "행정경계(2025)",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -13,7 +13,7 @@
   },
   {
     "define_table_name": "20260419_ad_sgm_2026",
-    "define_table_kor_name": "20260419_ad_sgm_2026",
+    "define_table_kor_name": "행정경계(2026)",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -25,7 +25,7 @@
   },
   {
     "define_table_name": "20260420_ad_junghwajo",
-    "define_table_kor_name": "20260420_ad_junghwajo",
+    "define_table_kor_name": "중화조",
     "define_table_shp_type": "POINT",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -37,7 +37,7 @@
   },
   {
     "define_table_name": "20260420_ad_junghwajo_02",
-    "define_table_kor_name": "20260420_ad_junghwajo",
+    "define_table_kor_name": "중화조(2)",
     "define_table_shp_type": "POINT",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -49,7 +49,7 @@
   },
   {
     "define_table_name": "20260421_resident_infra_project",
-    "define_table_kor_name": "20260421_resident_infra_project",
+    "define_table_kor_name": "주민생활인프라 사업",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -181,7 +181,7 @@
   },
   {
     "define_table_name": "20260422_junghwajo",
-    "define_table_kor_name": "20260422_junghwajo",
+    "define_table_kor_name": "중화조",
     "define_table_shp_type": "POINT",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -205,7 +205,7 @@
   },
   {
     "define_table_name": "aa",
-    "define_table_kor_name": "aa",
+    "define_table_kor_name": "테스트 레이어",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -217,7 +217,7 @@
   },
   {
     "define_table_name": "aa_mulgunji",
-    "define_table_kor_name": "aa_mulgunji",
+    "define_table_kor_name": "테스트 레이어 물건지",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -229,7 +229,7 @@
   },
   {
     "define_table_name": "d0023372_1",
-    "define_table_kor_name": "d0023372_1",
+    "define_table_kor_name": "가로수",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -301,7 +301,7 @@
   },
   {
     "define_table_name": "rdl_occ_as_mgj",
-    "define_table_kor_name": "rdl_occ_as_mgj",
+    "define_table_kor_name": "도로점용대장 물건지",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -313,7 +313,7 @@
   },
   {
     "define_table_name": "re_02",
-    "define_table_kor_name": "re_02",
+    "define_table_kor_name": "주민생활인프라",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -325,7 +325,7 @@
   },
   {
     "define_table_name": "re_03",
-    "define_table_kor_name": "re_02",
+    "define_table_kor_name": "주민생활인프라(2)",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -337,7 +337,7 @@
   },
   {
     "define_table_name": "resident_infra_project_01",
-    "define_table_kor_name": "20260316_resident_infra_project",
+    "define_table_kor_name": "주민생활인프라 사업",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -385,7 +385,7 @@
   },
   {
     "define_table_name": "road_use_ledger_mulgunji",
-    "define_table_kor_name": "road_use_ledger_mulgunji",
+    "define_table_kor_name": "도로점용허가 물건지",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -421,7 +421,7 @@
   },
   {
     "define_table_name": "swl_cons_as_solo",
-    "define_table_kor_name": "swl_cons_as_solo",
+    "define_table_kor_name": "하수공사 필지목록",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -781,7 +781,7 @@
   },
   {
     "define_table_name": "wtl_gupsu_ps",
-    "define_table_kor_name": "wtl_gupsu_ps",
+    "define_table_kor_name": "급수전",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -793,7 +793,7 @@
   },
   {
     "define_table_name": "wtl_outage",
-    "define_table_kor_name": "wtl_outage",
+    "define_table_kor_name": "단수",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -1045,7 +1045,7 @@
   },
   {
     "define_table_name": "wtl_cons_as_solo",
-    "define_table_kor_name": "wtl_cons_as_solo",
+    "define_table_kor_name": "상수공사 필지목록",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -2197,7 +2197,7 @@
   },
   {
     "define_table_name": "rdl_network_ls",
-    "define_table_kor_name": "rdl_network_ls",
+    "define_table_kor_name": "도로망(선)",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -2209,7 +2209,7 @@
   },
   {
     "define_table_name": "rdl_network_ps",
-    "define_table_kor_name": "rdl_network_ps",
+    "define_table_kor_name": "도로망(점)",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -10468,7 +10468,7 @@
   },
   {
     "define_table_name": "bike",
-    "define_table_kor_name": "bike",
+    "define_table_kor_name": "자전거도로",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -10948,7 +10948,7 @@
   },
   {
     "define_table_name": "cons_data_as_solo",
-    "define_table_kor_name": "cons_data_as_solo",
+    "define_table_kor_name": "하천공사 필지목록",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11566,7 +11566,7 @@
   },
   {
     "define_table_name": "gcp",
-    "define_table_kor_name": "gcp",
+    "define_table_kor_name": "지적기준점",
     "define_table_shp_type": "POINT",
     "define_table_read_share": "P",
     "define_table_write_share": "P",

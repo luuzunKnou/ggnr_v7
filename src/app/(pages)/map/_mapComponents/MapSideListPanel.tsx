@@ -4,8 +4,7 @@ import React, { useRef, useCallback, useEffect } from 'react';
 import { GripVertical } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SerWriteAccessProvider } from '@/hooks/useSerWriteAccess';
-
-const SIDEBAR_WIDTH = 65;
+import { MAP_SIDEBAR_WIDTH as SIDEBAR_WIDTH } from '@/lib/mapSidebarLayout';
 
 export type MapSideListPanelProps = {
   width: number;
@@ -79,24 +78,36 @@ export function MapSideListPanel({
     };
   }, [handleResize, handleResizeEnd]);
 
+  /** 빈 목록·헤더 버튼 등 내용 min-content가 패널을 밀어 넓히지 않도록 클램프 */
+  const clampedWidth = Math.min(maxWidth, Math.max(minWidth, width));
+
+  useEffect(() => {
+    if (clampedWidth !== width) onWidthChangeRef.current(clampedWidth);
+  }, [clampedWidth, width]);
+
   const panel = (
     <div
       ref={panelRef}
       className={cn(
-        'relative flex h-full shrink-0 flex-col overflow-hidden border-r border-border bg-background shadow-lg',
+        'relative flex h-full min-w-0 shrink-0 flex-col overflow-hidden border-r border-border bg-background shadow-lg',
         className
       )}
-      style={{ width: `${width}px` }}
+      style={{
+        width: `${clampedWidth}px`,
+        maxWidth: `${clampedWidth}px`,
+        minWidth: 0,
+      }}
     >
       {resizable ? (
         <div
           role="separator"
           aria-label="패널 너비 조절"
           onMouseDown={handleResizeStart}
-          className="absolute right-0 top-0 bottom-0 z-20 flex w-2.5 cursor-col-resize items-center justify-center group hover:bg-muted/50"
+          // 얇은 히트영역만 — 목록 스크롤바를 거의 가리지 않음
+          className="group absolute right-0 top-0 bottom-0 z-20 flex w-1 cursor-col-resize items-center justify-center"
           title="너비 조절"
         >
-          <span className="pointer-events-none text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">
+          <span className="pointer-events-none -ml-1.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">
             <GripVertical className="h-4 w-4" />
           </span>
         </div>
@@ -105,10 +116,9 @@ export function MapSideListPanel({
       <div
         className={cn(
           'flex min-h-0 flex-1 flex-col',
-          // 목록 스크롤 ↔ 패널 너비 조절 구분: 목록만 오른쪽 10px 고정.
-          // 상세 본문(MapSideDetailScroll)은 제외 — 넘칠 때만 자체 여유.
-          '[&_.standard-list-scroll]:mr-[10px]',
-          '[&_.scrollbar-thin:not(.map-side-detail-scroll)]:mr-[10px]',
+          // 목록 스크롤바는 패널 오른끝에 붙임. 상세 본문은 MapSideDetailScroll 자체 처리.
+          '[&_.standard-list-scroll]:mr-0',
+          '[&_.scrollbar-thin:not(.map-side-detail-scroll)]:mr-0',
           contentClassName ?? 'overflow-hidden',
         )}
       >

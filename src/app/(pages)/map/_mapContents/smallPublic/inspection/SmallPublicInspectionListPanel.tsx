@@ -84,7 +84,7 @@ export function SmallPublicInspectionListPanel({
             value={keyword}
             onChange={(e) => onKeywordChange(e.target.value)}
             placeholder="보고서명·작성자 검색"
-            className="h-7 w-full rounded-md border border-border bg-background pl-7 pr-2 text-[12px] outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
+            className="standard-search-input"
           />
         </div>
       </div>
@@ -97,8 +97,8 @@ export function SmallPublicInspectionListPanel({
             <col className="w-[64px]" />
             <col className="w-[80px]" />
           </colgroup>
-          <thead className="sticky top-0 z-[1] bg-muted">
-            <tr className="[&>th]:whitespace-nowrap [&>th]:px-1.5 [&>th]:py-1.5 [&>th]:font-semibold [&>th]:text-foreground/90 [&>th]:[box-shadow:inset_0_-2px_0_0_var(--border)]">
+          <thead className="sticky top-0 z-[1] bg-slate-100 dark:bg-muted">
+            <tr className="[&>th]:whitespace-nowrap [&>th]:px-1.5 [&>th]:py-1.5 [&>th]:font-medium [&>th]:text-slate-500 [&>th]:dark:text-muted-foreground [&>th]:[box-shadow:inset_0_-2px_0_0_var(--border)]">
               <SmallPublicSortTh sort={sort} sortKey="year" label="연도" className="px-1.5 py-1.5 pl-3" />
               <SmallPublicSortTh sort={sort} sortKey="title" label="보고서명" className="px-1.5 py-1.5" />
               <SmallPublicSortTh sort={sort} sortKey="targets" label="대상" align="center" className="px-1.5 py-1.5" />

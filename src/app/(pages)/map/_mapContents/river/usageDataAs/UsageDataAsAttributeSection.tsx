@@ -100,7 +100,9 @@ export function UsageDataAsAttributeSection({
 
   return (
     <>
-      <DetailAttrSectionTitle>상세 속성</DetailAttrSectionTitle>
+      <DetailAttrSectionTitle className="text-[12px] font-semibold text-[#1a1a1a] dark:text-foreground">
+        상세 속성
+      </DetailAttrSectionTitle>
       <DetailAttrTable empty={attributes.length === 0 ? "표시할 속성이 없습니다." : null}>
         {attributes.map((row, idx) => {
             const fieldLower = row.field.toLowerCase();

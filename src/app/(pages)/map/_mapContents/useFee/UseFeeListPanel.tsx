@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type UIEvent } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { ArrowDown, ArrowUp, ArrowUpDown, Layers, Search, X } from 'lucide-react'
+import { Layers, Search, X } from 'lucide-react'
+import { SortArrowDown, SortArrowUp, SortArrowUpDown } from '../../_mapComponents/SortArrowIcons'
 import { call } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { getUseFeeBinding } from '@/lib/useFeeBinding'
@@ -399,45 +400,17 @@ export function UseFeeListPanel({ onClose, selectedId, onSelectId, serEng }: Lis
       </div>
 
       <div className="shrink-0 space-y-2 border-b border-border px-3 py-2">
-        <div className="flex items-stretch gap-1.5">
-          <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="search"
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-              placeholder="검색 (대장번호, 부서명, 납부자, 상태)"
-              className="h-8 w-full rounded-md border border-border bg-background py-1.5 pl-8 pr-3 text-sm outline-none ring-offset-2 focus:border-border focus:ring-2 focus:ring-border"
-            />
-          </div>
-          <div
-            className="flex shrink-0 rounded-md border border-border bg-muted/50 p-0.5"
-            role="group"
-            aria-label="미납·수납 필터"
-            title="미납·수납"
-          >
-            {FEE_STATUS_FILTERS.map((filter) => {
-              const active = feeStatusFilter === filter
-              return (
-                <button
-                  key={filter}
-                  type="button"
-                  onClick={() => setFeeStatusFilter(filter)}
-                  className={cn(
-                    'rounded px-1.5 py-1 text-[10px] font-medium transition-colors',
-                    active
-                      ? 'bg-background text-primary shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground'
-                  )}
-                  aria-pressed={active}
-                >
-                  {filter}
-                </button>
-              )
-            })}
-          </div>
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <input
+            type="search"
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            placeholder="검색 (대장번호, 부서명, 납부자, 상태)"
+            className="standard-search-input"
+          />
         </div>
-        <div className="flex flex-wrap gap-1">
+        <div className="standard-filter-chips">
           {(
             [
               { value: '', label: '전체' },
@@ -452,16 +425,45 @@ export function UseFeeListPanel({ onClose, selectedId, onSelectId, serEng }: Lis
                 onClick={() => setDptNm(opt.value)}
                 title={opt.label}
                 className={cn(
-                  'max-w-full truncate rounded border px-2 py-1 text-[11px] font-medium transition-colors',
-                  active
-                    ? 'border-primary bg-primary/10 text-foreground'
-                    : 'border-border bg-background text-muted-foreground hover:border-border hover:text-foreground'
+                  'standard-filter-chip max-w-full truncate',
+                  active &&
+                    (opt.value === ''
+                      ? 'standard-filter-chip-active-all'
+                      : 'standard-filter-chip-active')
                 )}
               >
                 {opt.label}
               </button>
             )
           })}
+          <div
+            className="ml-auto flex flex-wrap justify-end gap-1"
+            role="group"
+            aria-label="미납·수납 필터"
+          >
+            {FEE_STATUS_FILTERS.map((filter) => {
+              const active = feeStatusFilter === filter
+              return (
+                <button
+                  key={filter}
+                  type="button"
+                  onClick={() => setFeeStatusFilter(filter)}
+                  className={cn(
+                    'standard-filter-chip',
+                    active &&
+                      (filter === '전체'
+                        ? 'standard-filter-chip-active-all'
+                        : filter === '미납'
+                          ? 'border-destructive/40 bg-destructive/10 text-destructive hover:border-destructive/40 hover:text-destructive'
+                          : 'border-primary/40 bg-primary/10 text-primary hover:border-primary/40 hover:text-primary')
+                  )}
+                  aria-pressed={active}
+                >
+                  #{filter}
+                </button>
+              )
+            })}
+          </div>
         </div>
       </div>
 
@@ -480,29 +482,40 @@ export function UseFeeListPanel({ onClose, selectedId, onSelectId, serEng }: Lis
               <col className="w-[90px]" />
               <col className="w-[80px]" />
             </colgroup>
-            <thead className="sticky top-0 z-[1] bg-muted shadow-[0_1px_0_0_var(--border)]">
+            <thead className="sticky top-0 z-[1] bg-[#F1F5F9] dark:bg-muted">
               <tr>
                 {SORT_COLUMNS.map((col) => {
                   const sortIdx = sorts.findIndex((s) => s.key === col.key)
                   const active = sortIdx >= 0
                   const sortDir = active ? sorts[sortIdx].dir : null
                   const Icon = !active
-                    ? ArrowUpDown
+                    ? SortArrowUpDown
                     : sortDir === 'asc'
-                      ? ArrowUp
-                      : ArrowDown
+                      ? SortArrowUp
+                      : SortArrowDown
                   const initial = initialSortDir(col.key)
+                  /** 상태 가운데 · 금액 오른쪽 · 나머지(납기일 포함) 왼쪽 — 셀 정렬과 동일 */
+                  const headerAlign =
+                    col.key === 'status' ? 'center' : col.key === 'amount' ? 'right' : 'left'
                   return (
                     <th
                       key={col.key}
-                      className="whitespace-nowrap border-b-0 px-1.5 py-1.5 text-center font-semibold text-foreground/90 [box-shadow:inset_0_-2px_0_0_var(--border)]"
+                      className={cn(
+                        'whitespace-nowrap border-b-0 px-1.5 py-1.5 font-semibold text-[#62748e] [box-shadow:inset_0_-1px_0_0_var(--border)] dark:text-muted-foreground',
+                        headerAlign === 'center' && 'text-center',
+                        headerAlign === 'right' && 'text-right',
+                        headerAlign === 'left' && 'text-left'
+                      )}
                     >
                       <button
                         type="button"
                         onClick={() => toggleSort(col.key)}
                         className={cn(
-                          'inline-flex max-w-full items-center justify-center gap-0.5 rounded px-0.5 py-0.5 transition-colors hover:bg-muted',
-                          active ? 'text-primary' : 'text-foreground/90'
+                          'inline-flex max-w-full items-center gap-0.5 rounded px-0.5 py-0.5 transition-colors hover:bg-muted',
+                          headerAlign === 'center' && 'justify-center',
+                          headerAlign === 'right' && 'justify-end',
+                          headerAlign === 'left' && 'justify-start',
+                          active ? 'text-primary' : 'text-[#62748e] dark:text-muted-foreground'
                         )}
                         title={
                           !active
@@ -565,39 +578,40 @@ export function UseFeeListPanel({ onClose, selectedId, onSelectId, serEng }: Lis
                         }
                       }}
                       className={cn(
-                        'cursor-pointer border-b border-border transition-colors hover:bg-muted/50',
-                        isSelected && 'bg-primary/10'
+                        'cursor-pointer border-b border-border transition-colors hover:bg-slate-50/70',
+                        isSelected &&
+                          'bg-primary/[0.08] shadow-[inset_0_1px_2px_color-mix(in_oklab,var(--primary)_28%,transparent)]'
                       )}
                     >
                       <td className="px-1.5 py-1.5 text-center">
                         <span
                           className={cn(
-                            'inline-block rounded-full px-1.5 py-0.5 text-[11px] font-semibold',
+                            'inline-block rounded-full border px-1.5 py-0.5 text-[11px] font-semibold leading-4',
                             row.status === '미납'
-                              ? 'bg-destructive/10 text-destructive'
-                              : 'bg-primary/10 text-primary'
+                              ? 'border-destructive/25 bg-destructive/10 text-destructive'
+                              : 'border-primary/25 bg-primary/10 text-primary'
                           )}
                         >
                           {row.status}
                         </span>
                       </td>
-                      <td className="truncate px-1.5 py-1.5 text-foreground" title={row.ledgerNo}>
+                      <td className="truncate px-2 py-1.5 text-foreground" title={row.ledgerNo}>
                         {row.ledgerNo || '—'}
                       </td>
-                      <td className="truncate px-1.5 py-1.5 text-foreground/90" title={row.dptNm}>
+                      <td className="truncate px-2 py-1.5 text-foreground/90" title={row.dptNm}>
                         {row.dptNm || '—'}
                       </td>
-                      <td className="truncate px-1.5 py-1.5 text-foreground/90" title={row.payer}>
+                      <td className="truncate px-2 py-1.5 text-foreground/90" title={row.payer}>
                         {row.payer || '—'}
                       </td>
                       <td
-                        className="truncate px-1 py-1.5 text-right tabular-nums text-foreground/90"
+                        className="truncate px-2 py-1.5 text-right tabular-nums text-foreground/90"
                         title={row.amount}
                       >
                         {row.amount}
                       </td>
                       <td
-                        className="truncate px-1 py-1.5 tabular-nums text-foreground/90"
+                        className="truncate px-2 py-1.5 tabular-nums text-foreground/90"
                         title={row.dueDate}
                       >
                         {row.dueDate}

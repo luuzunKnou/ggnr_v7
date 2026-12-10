@@ -223,7 +223,7 @@ export function SmallPublicInspectionReportDetailPanel({
                   value={keyword}
                   onChange={(e) => setKeyword(e.target.value)}
                   placeholder="시설명·관리번호·읍면·리명"
-                  className="h-7 w-full rounded-md border border-border bg-background pl-7 pr-2 text-[12px] outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
+                  className="h-7 w-full rounded-md border border-border/60 bg-muted/50 pl-7 pr-2 text-[12px] outline-none placeholder:text-muted-foreground outline-none focus:border-primary focus:ring-0"
                 />
               </div>
               <LayerRowPanelButton onClick={onAddFacility}>
@@ -280,8 +280,8 @@ export function SmallPublicInspectionReportDetailPanel({
                 <col className="w-[3.5rem]" />
                 <col className="w-[4rem]" />
               </colgroup>
-              <thead className="sticky top-0 z-[1] bg-muted">
-                <tr className="[&>th]:whitespace-nowrap [&>th]:px-1.5 [&>th]:py-1.5 [&>th]:font-semibold [&>th]:text-foreground/90 [&>th]:[box-shadow:inset_0_-2px_0_0_var(--border)]">
+              <thead className="sticky top-0 z-[1] bg-slate-100 dark:bg-muted">
+                <tr className="[&>th]:whitespace-nowrap [&>th]:px-1.5 [&>th]:py-1.5 [&>th]:font-medium [&>th]:text-slate-500 [&>th]:dark:text-muted-foreground [&>th]:[box-shadow:inset_0_-2px_0_0_var(--border)]">
                   <SmallPublicSortTh sort={sort} sortKey="name" label="시설명" className="px-1.5 py-1.5 pl-3" />
                   <SmallPublicSortTh sort={sort} sortKey="emd" label="읍면" className="px-1.5 py-1.5" />
                   <SmallPublicSortTh sort={sort} sortKey="date" label="점검일" className="px-1.5 py-1.5" />

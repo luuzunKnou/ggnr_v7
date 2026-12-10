@@ -101,10 +101,10 @@ type Props = {
 /** 촬영신청서와 동일 톤·여백 (패널 폭 ~520px 기준) */
 const cellBorder = 'border border-border';
 const labelCell =
-  'bg-muted px-2 py-0.5 text-center text-[10px] font-medium leading-snug text-foreground align-middle';
+  'bg-slate-100 px-2 py-0.5 text-center text-[10px] font-medium leading-snug text-slate-500 align-middle dark:bg-muted dark:text-muted-foreground';
 const valueCell = 'bg-background px-1.5 py-0 align-middle';
 const subLabel =
-  'bg-muted/50 px-1.5 py-0.5 text-center text-[10px] font-medium leading-snug text-muted-foreground align-middle';
+  'bg-slate-100/80 px-1.5 py-0.5 text-center text-[10px] font-medium leading-snug text-slate-500 align-middle dark:bg-muted/50 dark:text-muted-foreground';
 const field =
   '!h-6 !min-h-0 border-0 bg-transparent px-1 py-0 text-[11px] shadow-none focus-visible:ring-0';
 const checkRow = 'flex h-6 items-center gap-x-3 text-[11px] text-foreground';

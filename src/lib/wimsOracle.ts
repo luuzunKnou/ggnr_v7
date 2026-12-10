@@ -87,7 +87,7 @@ export function isWimsConnectionFailure(err: unknown): boolean {
   if (err instanceof WimsUnreachableError) return true;
   if (err instanceof WimsNotConfiguredError) return false;
   const msg = err instanceof Error ? err.message : String(err ?? '');
-  return /NJS-|DPI-|ORA-12170|ORA-12541|ORA-12514|ORA-12505|ORA-01017|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|connect timed out|connection|접속/i.test(
+  return /NJS-|DPI-|ORA-12170|ORA-12541|ORA-12514|ORA-12505|ORA-01017|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|connect timed out|connection|접속|oracledb/i.test(
     msg
   );
 }

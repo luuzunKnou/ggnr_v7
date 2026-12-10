@@ -34,7 +34,7 @@ import {
 } from './useRoadFrontageMarkerMapHighlight';
 
 const fieldClass =
-  'h-7 w-full min-w-0 rounded border border-border bg-background px-1.5 text-[11px] text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary/25';
+  'h-7 w-full min-w-0 rounded border border-border bg-background px-1.5 text-[11px] text-foreground outline-none focus:border-primary focus:ring-0';
 const btnPrimary =
   'inline-flex h-7 items-center gap-1 rounded border border-primary bg-primary px-2 text-[11px] font-medium text-white hover:bg-primary/90 disabled:opacity-50';
 const btnGhost =
@@ -774,16 +774,23 @@ export function RoadFrontageMarkerDetailPanel({
             <div className="w-full overflow-hidden rounded border border-border text-[11px]">
               <div
                 className={cn(
-                  'grid h-7 items-center border-b border-border bg-muted',
+                  'grid h-8 items-center bg-[#F1F5F9] dark:bg-muted',
                   canEditMarkers ? MARKER_ROW_COLS_EDIT : MARKER_ROW_COLS
                 )}
+                style={{ boxShadow: 'inset 0 -1px 0 0 var(--border)' }}
               >
-                <div className="min-w-0 px-1.5 text-left font-semibold text-foreground">설치 위치</div>
-                <div className="px-1 text-center font-semibold text-foreground">지목</div>
-                <div className="px-1 text-center font-semibold whitespace-nowrap text-foreground">
+                <div className="min-w-0 truncate px-1.5 text-left text-[11px] font-medium leading-none text-[#62748e] dark:text-muted-foreground">
+                  설치 위치
+                </div>
+                <div className="truncate px-1 text-center text-[11px] font-medium leading-none text-[#62748e] dark:text-muted-foreground">
+                  지목
+                </div>
+                <div className="truncate px-1 text-center text-[11px] font-medium leading-none whitespace-nowrap text-[#62748e] dark:text-muted-foreground">
                   지점거리
                 </div>
-                <div className="min-w-0 px-1 text-left font-semibold text-foreground">소유자</div>
+                <div className="min-w-0 truncate px-1 text-left text-[11px] font-medium leading-none text-[#62748e] dark:text-muted-foreground">
+                  소유자
+                </div>
                 {canEditMarkers ? <div aria-hidden /> : null}
               </div>
               {markers.map((m) => {

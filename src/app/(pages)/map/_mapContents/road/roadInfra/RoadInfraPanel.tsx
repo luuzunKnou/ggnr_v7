@@ -13,13 +13,11 @@ import {
   DraftingCompass,
   Landmark,
   Package,
-  Palette,
   Pentagon,
   Plus,
   RefreshCw,
   Search,
   Shield,
-  SlidersHorizontal,
   Square,
   Waves,
   Warehouse,
@@ -31,6 +29,7 @@ import { canStartMapDrawInteraction } from "../../../_mapComponents/mapDrawInter
 import { transformCoordinate } from "../../../_mapComponents/services/coordinateService";
 import type { IdentifyLayerResult } from "../../../_mapComponents/hooks/useFeatureIdentify";
 import { getLegendGraphicUrl } from "../../../_mapComponents/layerFactory/serviceLayerFactory";
+import { DataQueryLayerStylePanel } from "../../../_mapComponents/standard/DataQueryLayerStylePanel";
 import {
   ROAD_LEDGER_DOC_LAYERS,
   ROAD_LEDGER_DOC_LABELS_WITH_LAYER_COUNT,
@@ -202,6 +201,11 @@ export function RoadInfraPanel({
   const [existingDocLayerIds, setExistingDocLayerIds] = useState<Set<string> | null>(null);
   const [korByTable, setKorByTable] = useState<Record<string, string>>({});
   const [failedLegendLayers, setFailedLegendLayers] = useState<Set<string>>(new Set());
+  const [legendBust, setLegendBust] = useState(0);
+  const [stylePanelTableName, setStylePanelTableName] = useState<string | null>(null);
+  const [layerGeometryTypes, setLayerGeometryTypes] = useState<
+    Record<string, "POINT" | "LINE" | "POLYGON">
+  >({});
   const [layerTotals, setLayerTotals] = useState<Record<string, number>>({});
   const [expandedGroups, setExpandedGroups] = useState<string[]>(() => ["주요시설"]);
   const [searchTab, setSearchTab] = useState<RoadInfraSearchTab>(() => {
@@ -246,6 +250,39 @@ export function RoadInfraPanel({
     if (persisted.dataSelectField) setDataSelectField(persisted.dataSelectField);
     if (persisted.dataSelectValue) setDataSelectValue(persisted.dataSelectValue);
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all([
+      call("", "POST", {
+        service: "devTestService",
+        action: "getLayerTableGeometryTypes",
+        params: { schema: "layer" },
+      }),
+      call("", "POST", {
+        service: "devTestService",
+        action: "getLayerTableGeometryTypes",
+        params: { schema: "public_layer" },
+      }),
+    ])
+      .then(([a, b]) => {
+        if (cancelled) return;
+        setLayerGeometryTypes({
+          ...((a?.data ?? a)?.types ?? {}),
+          ...((b?.data ?? b)?.types ?? {}),
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setLayerGeometryTypes({});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!activeTableName) setStylePanelTableName(null);
+  }, [activeTableName]);
 
   useEffect(() => {
     savePersistedRoadInfraSpatialForm({
@@ -860,9 +897,11 @@ export function RoadInfraPanel({
   const handleLayerClick = (layer: RoadInfraLayerItem) => {
     const t = layer.tableName;
     if (activeTableName === t) {
+      setStylePanelTableName(null);
       setIdentifyResultList?.(null);
       onClearDataSelection?.();
     } else {
+      setStylePanelTableName(t);
       setIdentifyResultList?.(null);
       setSearchHadNoResults(false);
       onOpenDataPanelRef.current(t);
@@ -1243,82 +1282,101 @@ export function RoadInfraPanel({
               </div>
 
               {isGroupOpen && (
-              <div className="bg-muted/50">
+              <div className="bg-background">
                   {filteredLayers.map((layer) => {
                     const isVisible = visibleLayerNames.has(layer.tableName);
                     const totalCount = layerTotals[layer.tableName];
 
+                    const styleOpen = stylePanelTableName === layer.tableName;
+                    const legendSrc = `${getLegendGraphicUrl(layer.tableName, layer.tableName)}${
+                      legendBust ? `&t=${legendBust}` : ""
+                    }`;
+
                     return (
                       <div
                         key={layer.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => handleLayerClick(layer)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            handleLayerClick(layer);
-                          }
-                        }}
-                        className="flex w-full cursor-pointer items-center gap-1 border-b border-border py-1.5 pl-3.5 pr-2 transition-colors last:border-b-0 hover:bg-background"
+                        className="border-b border-border last:border-b-0"
                       >
-                        {failedLegendLayers.has(layer.tableName) ? (
-                          <span
-                            className="h-5 w-5 shrink-0 rounded border border-border bg-muted"
-                            aria-hidden
-                          />
-                        ) : (
-                          <img
-                            src={getLegendGraphicUrl(layer.tableName, layer.tableName)}
-                            alt=""
-                            className="h-5 w-5 shrink-0 rounded border border-border object-contain"
-                            onError={() => onLegendError(layer.tableName)}
-                          />
-                        )}
-                        <div className="flex min-h-[1.0rem] min-w-0 flex-1 items-center gap-1 text-left">
-                          <span className="truncate text-[11px] font-normal text-foreground/90">{layer.name}</span>
-                          <span className="shrink-0 text-[11px] text-muted-foreground">
-                            ({totalCount != null ? `${totalCount.toLocaleString()}건` : "..."})
-                          </span>
-                        </div>
                         <div
-                          className="flex shrink-0 items-center gap-1"
-                          onClick={(e) => e.stopPropagation()}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => handleLayerClick(layer)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              handleLayerClick(layer);
+                            }
+                          }}
+                          className={cn(
+                            "flex w-full cursor-pointer items-center gap-1 py-1.5 pl-3.5 pr-2 transition-colors hover:bg-background",
+                            styleOpen && "bg-background/80"
+                          )}
                         >
-                          <button
-                            type="button"
-                            className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-primary"
-                            title="필터 추가"
+                          {failedLegendLayers.has(layer.tableName) ? (
+                            <span
+                              className="h-5 w-5 shrink-0 rounded border border-border bg-muted"
+                              aria-hidden
+                            />
+                          ) : (
+                            <img
+                              src={legendSrc}
+                              alt=""
+                              className="h-5 w-5 shrink-0 rounded border border-border object-contain"
+                              onError={() => onLegendError(layer.tableName)}
+                            />
+                          )}
+                          <div className="flex min-h-[1.0rem] min-w-0 flex-1 items-center gap-1 text-left">
+                            <span className="truncate text-[11px] font-normal text-foreground/90">
+                              {layer.name}
+                            </span>
+                            <span className="shrink-0 text-[11px] text-muted-foreground">
+                              ({totalCount != null ? `${totalCount.toLocaleString()}건` : "..."})
+                            </span>
+                          </div>
+                          <div
+                            className="flex shrink-0 items-center gap-1"
                             onClick={(e) => e.stopPropagation()}
                           >
-                            <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.5} />
-                          </button>
-                          <button
-                            type="button"
-                            className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-primary"
-                            title="스타일 설정"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <Palette className="h-3.5 w-3.5" strokeWidth={1.5} />
-                          </button>
-                          <input
-                            type="checkbox"
-                            checked={isVisible}
-                            onChange={(e) => {
-                              e.stopPropagation();
-                              if (!setVisibleLayerNames) return;
-                              setVisibleLayerNames((prev) => {
+                            <input
+                              type="checkbox"
+                              checked={isVisible}
+                              onChange={(e) => {
+                                e.stopPropagation();
+                                if (!setVisibleLayerNames) return;
+                                setVisibleLayerNames((prev) => {
+                                  const next = new Set(prev);
+                                  if (e.target.checked) next.add(layer.tableName);
+                                  else next.delete(layer.tableName);
+                                  return next;
+                                });
+                              }}
+                              onClick={(e) => e.stopPropagation()}
+                              className="h-3.5 w-3.5 shrink-0 cursor-pointer rounded border-border text-primary focus:ring-primary/30"
+                              title="지도에 표시"
+                            />
+                          </div>
+                        </div>
+                        {styleOpen ? (
+                          <DataQueryLayerStylePanel
+                            tableName={layer.tableName}
+                            layerLabel={layer.name}
+                            geometryTypeHint={
+                              layerGeometryTypes[layer.tableName] ??
+                              Object.entries(layerGeometryTypes).find(
+                                ([k]) => k.toLowerCase() === layer.tableName.toLowerCase()
+                              )?.[1]
+                            }
+                            onClose={() => setStylePanelTableName(null)}
+                            onApplied={() => {
+                              setFailedLegendLayers((prev) => {
                                 const next = new Set(prev);
-                                if (e.target.checked) next.add(layer.tableName);
-                                else next.delete(layer.tableName);
+                                next.delete(layer.tableName);
                                 return next;
                               });
+                              setLegendBust(Date.now());
                             }}
-                            onClick={(e) => e.stopPropagation()}
-                            className="h-3.5 w-3.5 shrink-0 cursor-pointer rounded border-border text-primary focus:ring-primary/30"
-                            title="레이어 켜기/끄기"
                           />
-                        </div>
+                        ) : null}
                       </div>
                     );
                   })}

@@ -88,7 +88,7 @@ type Props = {
 
 /** 공사대장 속성정보와 같은 입력칸(행 h-7 안에 맞춤)·버튼 */
 const fieldClass =
-  "box-border h-[22px] w-full min-w-0 rounded border border-border bg-background px-1.5 text-[11px] leading-none outline-none focus:border-primary focus:ring-1 focus:ring-primary/25";
+  "box-border h-[22px] w-full min-w-0 rounded border border-border bg-background px-1.5 text-[11px] leading-none outline-none focus:border-primary focus:ring-0";
 const actionBtn = "standard-detail-action-btn inline-flex h-7 items-center gap-1";
 const actionBtnPrimary =
   "inline-flex h-7 items-center gap-1 rounded border border-primary bg-primary px-2 text-[11px] font-medium text-white hover:bg-primary/90 disabled:opacity-50";

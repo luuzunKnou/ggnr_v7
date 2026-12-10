@@ -512,7 +512,7 @@ export function MeterBulkAddModal({ open, onClose, onAdd, existingKeys }: Props)
 
         <div className="min-h-0 flex-1 overflow-auto rounded border border-border bg-background">
           <table className="w-full border-collapse text-xs text-foreground">
-            <thead className="sticky top-0 bg-muted">
+            <thead className="sticky top-0 bg-slate-100 dark:bg-muted">
               <tr className="border-b border-border text-left text-muted-foreground">
                 <th className="w-9 px-2 py-1.5">
                   <input

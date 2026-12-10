@@ -47,7 +47,7 @@ export function WtlFacilityPlantView({
       <div className={cn('flex min-h-0 flex-col overflow-hidden', selected ? 'flex-[3]' : 'flex-1')}>
         <div className="min-h-0 flex-1 overflow-auto">
           <table className="w-full table-fixed border-collapse text-left text-xs">
-            <thead className="sticky top-0 bg-muted">
+            <thead className="sticky top-0 bg-slate-100 dark:bg-muted">
               <tr className="border-b border-border">
                 <th className="px-2 py-1.5 font-medium text-muted-foreground">시설명</th>
                 <th className="w-[28%] px-2 py-1.5 font-medium text-muted-foreground">용량</th>
@@ -80,7 +80,7 @@ export function WtlFacilityPlantView({
       </div>
 
       {selected && (
-        <div className="flex min-h-0 flex-[7] flex-col overflow-hidden border-t-2 border-primary/30 bg-background">
+        <div className="flex min-h-0 flex-[7] flex-col overflow-hidden border-t border-border bg-background">
           <div className="min-h-0 flex-1 overflow-auto">
             <AttrRows
               rows={[

@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, Layers, MapPin, Search, X } from 'lucide-react';
+import { Layers, MapPin, Search, X } from 'lucide-react';
+import { SortArrowDown, SortArrowUp, SortArrowUpDown } from '../../_mapComponents/SortArrowIcons';
 import { call } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import {
@@ -56,6 +57,8 @@ type SortKey = OccupationLedgerListSortKey;
 type SortSpec = OccupationLedgerListSortSpec;
 
 const STATUS_COLUMN = { key: 'status', label: '상태' } as const;
+/** «전체»와 맞춘 pl-3 + «진행중» 칩. 점용명과 간격 안 벌어지게 최소로 */
+const STATUS_COL_WIDTH_PX = 68;
 /** 점용장소 도형 채우기 단추 — 당분간 숨김 */
 const SHOW_OCCUP_PLACE_GEOM_BUTTON = false;
 
@@ -273,11 +276,20 @@ export function OccupationLedgerListPanel({
     return sortOccupationLedgerListRows(byStatus, sorts, listColumns);
   }, [items, statusFilter, sorts, listColumns]);
 
-  /** 열 폭 — 기본 폭, 제목이 더 길면 제목이 다 보이는 폭 */
-  const columnWidths = useMemo(
-    () => listColumns.map((c) => Math.max(c.edge ? 88 : 120, listHeaderMinPx(c.label))),
-    [listColumns]
-  );
+  /** 날짜 열 고정 — YYYY-MM-DD·헤더(+정렬아이콘)가 한 줄로 맞게. 점용명·장소는 남는 폭 균등 */
+  const dateColWidthPx = useMemo(() => {
+    const dateCols = listColumns.filter((c) => c.edge);
+    return Math.max(108, ...dateCols.map((c) => listHeaderMinPx(c.label, 28)), 0);
+  }, [listColumns]);
+  const textColMinPx = useMemo(() => {
+    const textCols = listColumns.filter((c) => !c.edge);
+    return Math.max(112, ...textCols.map((c) => listHeaderMinPx(c.label, 28)), 0);
+  }, [listColumns]);
+  const tableMinWidthPx = useMemo(() => {
+    let sum = STATUS_COL_WIDTH_PX;
+    for (const c of listColumns) sum += c.edge ? dateColWidthPx : textColMinPx;
+    return sum;
+  }, [listColumns, dateColWidthPx, textColMinPx]);
 
   const headerColumns = useMemo(
     () => [
@@ -400,10 +412,10 @@ export function OccupationLedgerListPanel({
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="검색 (점용명, 장소, 시작일·종료일 등)"
-            className="w-full rounded-md border border-border bg-background py-1.5 pl-8 pr-3 text-sm outline-none ring-offset-2 focus:border-border focus:ring-2 focus:ring-ring"
+            className="standard-search-input"
           />
         </div>
-        <div className="flex flex-wrap gap-1">
+        <div className="standard-filter-chips">
           {STATUS_FILTER_OPTIONS.map((opt) => {
             const active = statusFilter === opt.value;
             return (
@@ -412,10 +424,13 @@ export function OccupationLedgerListPanel({
                 type="button"
                 onClick={() => setStatusFilter(opt.value)}
                 className={cn(
-                  'rounded border px-2 py-1 text-[11px] font-medium transition-colors',
-                  active
-                    ? 'border-primary bg-primary/10 text-foreground'
-                    : 'border-border bg-background text-muted-foreground hover:border-border hover:text-foreground'
+                  'standard-filter-chip',
+                  active &&
+                    (opt.value === ''
+                      ? 'standard-filter-chip-active-all'
+                      : opt.value === OCCUPATION_PERIOD_STATE_ENDED
+                        ? 'border-destructive/40 bg-destructive/10 text-destructive hover:border-destructive/40 hover:text-destructive'
+                        : 'border-primary/40 bg-primary/10 text-primary hover:border-primary/40 hover:text-primary')
                 )}
               >
                 {opt.label}
@@ -439,42 +454,47 @@ export function OccupationLedgerListPanel({
         <div ref={listScrollRef} className="min-h-0 flex-1 overflow-auto scrollbar-thin">
           <table
             className="w-full table-fixed border-collapse text-left text-xs"
-            style={{ minWidth: 60 + columnWidths.reduce((sum, w) => sum + w, 0) }}
+            style={{ minWidth: tableMinWidthPx }}
           >
             <colgroup>
-              <col className="w-[60px]" />
-              {listColumns.map((c, i) => (
-                <col key={c.field} style={{ width: columnWidths[i] }} />
-              ))}
+              <col style={{ width: STATUS_COL_WIDTH_PX }} />
+              {listColumns.map((c) =>
+                c.edge ? (
+                  <col key={c.field} style={{ width: dateColWidthPx }} />
+                ) : (
+                  <col key={c.field} />
+                )
+              )}
             </colgroup>
-            <thead className="sticky top-0 z-[1] bg-muted shadow-[0_1px_0_0_var(--border)]">
+            <thead className="sticky top-0 z-[1] bg-[#F1F5F9] dark:bg-muted">
               <tr>
                 {headerColumns.map((col) => {
                   const sortIdx = sorts.findIndex((s) => s.key === col.key);
                   const active = sortIdx >= 0;
                   const sortDir = active ? sorts[sortIdx].dir : null;
                   const Icon = !active
-                    ? ArrowUpDown
+                    ? SortArrowUpDown
                     : sortDir === 'asc'
-                      ? ArrowUp
-                      : ArrowDown;
+                      ? SortArrowUp
+                      : SortArrowDown;
                   const initial = initialOccupationLedgerSortDir(col.key, listColumns);
-                  const alignLeft = col.key !== 'status' && !('edge' in col && col.edge);
+                  /** 상태 열만 «전체» 칩과 같은 왼쪽(pl-3). 정렬 아이콘은 라벨 바로 옆 */
+                  const isStatus = col.key === 'status';
                   return (
                     <th
                       key={col.key}
                       className={cn(
-                        'whitespace-nowrap border-b-0 px-1.5 py-1.5 font-semibold text-foreground/90 [box-shadow:inset_0_-2px_0_0_var(--border)]',
-                        alignLeft ? 'text-left' : 'text-center'
+                        'whitespace-nowrap border-b-0 py-1.5 text-left font-semibold text-[#62748e] [box-shadow:inset_0_-1px_0_0_var(--border)] dark:text-muted-foreground',
+                        isStatus ? 'pl-3 pr-1.5' : 'px-1.5'
                       )}
                     >
                       <button
                         type="button"
                         onClick={() => toggleSort(col.key)}
                         className={cn(
-                          'inline-flex max-w-full items-center gap-0.5 rounded px-0.5 py-0.5 transition-colors hover:bg-muted',
-                          alignLeft ? 'justify-start' : 'justify-center',
-                          active ? 'text-primary' : 'text-foreground/90'
+                          // px 없음 — 헤더 글자 왼쪽을 셀(날짜) 왼쪽과 동일하게
+                          'inline-flex max-w-full items-center justify-start gap-0.5 rounded py-0.5 transition-colors hover:bg-muted',
+                          active ? 'text-primary' : 'text-[#62748e] dark:text-muted-foreground'
                         )}
                         title={
                           !active
@@ -484,7 +504,7 @@ export function OccupationLedgerListPanel({
                               : `${col.label} 정렬 해제`
                         }
                       >
-                        <span className="whitespace-nowrap">{col.label}</span>
+                        <span className="min-w-0 whitespace-nowrap">{col.label}</span>
                         <Icon className="h-3 w-3 shrink-0 opacity-70" aria-hidden />
                       </button>
                     </th>
@@ -530,17 +550,18 @@ export function OccupationLedgerListPanel({
                         }
                       }}
                       className={cn(
-                        'cursor-pointer border-b border-border transition-colors hover:bg-muted/50',
-                        isSelected && 'bg-primary/10'
+                        'cursor-pointer border-b border-border transition-colors hover:bg-slate-50/70',
+                        isSelected &&
+                          'bg-primary/[0.08] shadow-[inset_0_1px_2px_color-mix(in_oklab,var(--primary)_28%,transparent)]'
                       )}
                     >
-                      <td className="px-1.5 py-1.5">
+                      <td className="overflow-hidden py-1.5 pl-3 pr-1.5 text-left">
                         <span
                           className={cn(
-                            'inline-block rounded-full px-1.5 py-0.5 text-[11px] font-semibold',
+                            'inline-block max-w-full truncate whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[11px] font-semibold',
                             row.status === OCCUPATION_PERIOD_STATE_ENDED
-                              ? 'bg-destructive/10 text-destructive'
-                              : 'bg-primary/10 text-primary'
+                              ? 'border-destructive/25 bg-destructive/10 text-destructive'
+                              : 'border-primary/25 bg-primary/10 text-primary'
                           )}
                         >
                           {row.status || OCCUPATION_PERIOD_STATE_IN_PROGRESS}
@@ -552,8 +573,10 @@ export function OccupationLedgerListPanel({
                           <td
                             key={c.field}
                             className={cn(
-                              'max-w-0 truncate px-2 py-1.5 text-foreground/90',
-                              c.edge && 'tabular-nums'
+                              'px-1.5 py-1.5 text-foreground/90',
+                              c.edge
+                                ? 'whitespace-nowrap tabular-nums'
+                                : 'max-w-0 truncate'
                             )}
                             title={v || undefined}
                           >

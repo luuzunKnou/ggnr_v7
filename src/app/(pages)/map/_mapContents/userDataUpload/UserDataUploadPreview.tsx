@@ -63,7 +63,7 @@ export function UserDataUploadPreview({ summary, table, rowLimit, loading, warni
         ) : (
           <div className="max-h-[320px] overflow-auto rounded-md border border-border">
             <table className="w-max min-w-full border-collapse text-[11px]">
-              <thead className="sticky top-0 z-[1] bg-muted">
+              <thead className="sticky top-0 z-[1] bg-slate-100 dark:bg-muted">
                 <tr>
                   <th className="border-b border-border px-2 py-1.5 text-right font-medium text-muted-foreground">#</th>
                   {table.columns.map((c) => (

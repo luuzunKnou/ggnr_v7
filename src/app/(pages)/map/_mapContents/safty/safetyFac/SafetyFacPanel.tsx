@@ -591,7 +591,7 @@ export function SafetyFacPanel({ onClose, selectedFacility, onSelectFacility }: 
                   placeholder="시설명·주소"
                   aria-label="시설명·주소 검색"
                   className={cn(
-                    'standard-search-input min-h-[2rem] rounded-[5px] py-1.5 text-[12px] placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden',
+                    'standard-search-input min-h-[2rem] rounded-[5px] py-1.5 text-[12px] placeholder:text-muted-foreground focus:border-primary focus:ring-0 [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden',
                     showSearchClear ? 'pr-7' : 'pr-3'
                   )}
                 />
@@ -841,8 +841,8 @@ export function SafetyFacPanel({ onClose, selectedFacility, onSelectFacility }: 
                         className={cn(
                           'cursor-pointer border-b border-border align-middle transition-colors',
                           isSelected
-                            ? 'border-l-[3px] border-l-primary bg-primary/[0.11] ring-1 ring-inset ring-primary/20 hover:bg-primary/[0.14] dark:bg-primary/20 dark:hover:bg-primary/25'
-                            : 'border-l-[3px] border-l-transparent hover:bg-muted/50'
+                            ? 'bg-primary/[0.11] hover:bg-primary/[0.14] dark:bg-primary/20 dark:hover:bg-primary/25'
+                            : 'hover:bg-muted/50'
                         )}
                       >
                         <td className="min-w-0 overflow-hidden px-3 py-2">

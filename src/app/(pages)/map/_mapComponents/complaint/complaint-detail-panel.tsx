@@ -144,7 +144,7 @@ export function ComplaintDetailPanel({
               className={cn(
                 'flex shrink-0 cursor-pointer items-center justify-center gap-1.5 py-2.5 px-3 text-xs font-medium transition-colors',
                 activeTab === 'history'
-                  ? 'border-b-2 border-primary text-primary bg-primary/5'
+                  ? 'border-b-2 border-primary text-primary'
                   : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
               )}
             >
@@ -158,7 +158,7 @@ export function ComplaintDetailPanel({
               className={cn(
                 'flex shrink-0 cursor-pointer items-center justify-center gap-1.5 py-2.5 px-3 text-xs font-medium transition-colors',
                 activeTab === 'files'
-                  ? 'border-b-2 border-primary text-primary bg-primary/5'
+                  ? 'border-b-2 border-primary text-primary'
                   : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
               )}
             >
@@ -172,7 +172,7 @@ export function ComplaintDetailPanel({
               className={cn(
                 'flex shrink-0 cursor-pointer items-center justify-center gap-1.5 py-2.5 px-3 text-xs font-medium transition-colors',
                 activeTab === 'parcel'
-                  ? 'border-b-2 border-primary text-primary bg-primary/5'
+                  ? 'border-b-2 border-primary text-primary'
                   : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
               )}
             >
@@ -186,7 +186,7 @@ export function ComplaintDetailPanel({
               className={cn(
                 'flex shrink-0 cursor-pointer items-center justify-center gap-1.5 py-2.5 px-3 text-xs font-medium transition-colors',
                 activeTab === 'building'
-                  ? 'border-b-2 border-primary text-primary bg-primary/5'
+                  ? 'border-b-2 border-primary text-primary'
                   : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
               )}
             >
@@ -202,7 +202,7 @@ export function ComplaintDetailPanel({
                   className={cn(
                     'flex shrink-0 cursor-pointer items-center justify-center gap-1.5 py-2.5 px-3 text-xs font-medium transition-colors',
                     activeTab === 'consumer'
-                      ? 'border-b-2 border-primary text-primary bg-primary/5'
+                      ? 'border-b-2 border-primary text-primary'
                       : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
                   )}
                 >
@@ -216,7 +216,7 @@ export function ComplaintDetailPanel({
                   className={cn(
                     'flex shrink-0 cursor-pointer items-center justify-center gap-1.5 py-2.5 px-3 text-xs font-medium transition-colors',
                     activeTab === 'metering'
-                      ? 'border-b-2 border-primary text-primary bg-primary/5'
+                      ? 'border-b-2 border-primary text-primary'
                       : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
                   )}
                 >

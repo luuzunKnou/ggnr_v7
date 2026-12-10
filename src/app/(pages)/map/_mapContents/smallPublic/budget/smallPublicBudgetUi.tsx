@@ -179,7 +179,7 @@ export type BudgetAttrRow =
   | { kind: 'full'; label: string; value: ReactNode }
 
 const thClass =
-  'w-[7.5rem] shrink-0 border border-border bg-slate-100 px-2.5 py-2 text-left align-middle text-[12px] font-medium text-muted-foreground dark:bg-slate-900/50'
+  'w-[7.5rem] shrink-0 border border-border bg-slate-100 px-2.5 py-2 text-left align-middle text-[12px] font-medium text-slate-500 dark:bg-muted dark:text-muted-foreground'
 const tdClass = 'min-w-0 border border-border bg-background px-2.5 py-2 align-middle text-[12px] break-keep [overflow-wrap:anywhere]'
 
 /** 계약·발주계획 기본정보형 속성표 */

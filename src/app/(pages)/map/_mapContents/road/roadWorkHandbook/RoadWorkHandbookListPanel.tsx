@@ -123,7 +123,7 @@ export function RoadWorkHandbookListPanel({
         value={keyword}
         onChange={(e) => setKeyword(e.target.value)}
         placeholder={searchPlaceholder}
-        className="w-full rounded-md border border-border bg-background py-1.5 pl-8 pr-3 text-sm outline-none ring-offset-2 focus:border-border focus:ring-2 focus:ring-ring"
+        className="standard-search-input"
       />
     </div>
   )
@@ -152,12 +152,10 @@ export function RoadWorkHandbookListPanel({
                 title={proc.name}
                 onClick={() => onSelect(isSelected ? null : next)}
                 className={cn(
-                  "flex w-full cursor-pointer flex-col gap-0.5 border-b border-border/60 px-3 py-2.5 text-left transition-colors",
+                  "flex w-full cursor-pointer flex-col gap-0.5 border-b border-border/60 px-3 py-2.5 text-left transition-colors hover:bg-slate-50/70",
                   isSelected && status === "unmet"
                     ? "bg-destructive/5"
-                    : isSelected
-                      ? "bg-primary/5 dark:bg-primary/15"
-                      : "hover:bg-muted/50",
+                    : isSelected && "standard-list-row-selected",
                   status === "met" && "shadow-[inset_3px_0_0_0] shadow-primary",
                   status === "unmet" && "shadow-[inset_3px_0_0_0] shadow-destructive"
                 )}
@@ -224,7 +222,7 @@ export function RoadWorkHandbookListPanel({
               className={cn(
                 "relative -mb-px border-b-2 px-3 py-2 text-[12px] font-medium transition-colors",
                 mode === "target"
-                  ? "border-foreground text-foreground"
+                  ? "border-primary text-primary"
                   : "border-transparent text-muted-foreground hover:text-foreground"
               )}
             >
@@ -238,7 +236,7 @@ export function RoadWorkHandbookListPanel({
               className={cn(
                 "relative -mb-px border-b-2 px-3 py-2 text-[12px] font-medium transition-colors",
                 mode === "ref"
-                  ? "border-foreground text-foreground"
+                  ? "border-primary text-primary"
                   : "border-transparent text-muted-foreground hover:text-foreground"
               )}
             >
@@ -286,9 +284,11 @@ export function RoadWorkHandbookListPanel({
                 type="button"
                 onClick={() => setMatchFilter(opt.id)}
                 className={cn(
-                  "rounded border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                  "rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors",
                   matchFilter === opt.id
-                    ? "border-primary bg-primary/10 text-foreground"
+                    ? opt.id === "all"
+                      ? "border-[#1a1a1a] bg-[#1a1a1a] text-white"
+                      : "border-primary bg-primary/10 text-foreground"
                     : "border-border bg-background text-muted-foreground hover:text-foreground"
                 )}
               >

@@ -132,7 +132,7 @@ const ATTR_KEY_TO_COLUMN: Record<string, string> = {
 };
 
 const fieldClass =
-  "box-border h-[22px] w-full min-w-0 rounded border border-border bg-background px-1.5 text-[11px] leading-none outline-none focus:border-primary focus:ring-1 focus:ring-primary/25";
+  "box-border h-[22px] w-full min-w-0 rounded border border-border bg-background px-1.5 text-[11px] leading-none outline-none focus:border-primary focus:ring-0";
 const btnPrimary =
   "inline-flex h-7 items-center gap-1 rounded border border-primary bg-primary px-2 text-[11px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50";
 const btnSecondary =
@@ -545,14 +545,14 @@ function AttrLabelCell({
     <div
       className={cn(
         // 조회·수정 공통 행 높이 — 조회 기준(h-7), 수정 입력은 이 안에 맞춤
-        "flex h-7 items-center bg-muted px-2",
+        "flex h-7 items-center bg-slate-100 px-2 dark:bg-muted",
         borderBottom && "border-b border-border",
         borderRight && "border-r border-border",
         roundedCorner === "tl" && "rounded-tl-[5px]",
         roundedCorner === "bl" && "rounded-bl-[5px]"
       )}
     >
-      <span className="whitespace-nowrap text-[11px] font-medium leading-snug text-muted-foreground">
+      <span className="whitespace-nowrap text-[11px] font-medium leading-snug text-slate-500 dark:text-muted-foreground">
         {label}
       </span>
     </div>

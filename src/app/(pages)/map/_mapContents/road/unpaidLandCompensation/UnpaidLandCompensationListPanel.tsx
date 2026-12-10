@@ -510,7 +510,7 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="소재지·지번·소유자·수수료"
-            className="h-8 w-full rounded border border-border pl-7 pr-2.5 text-xs outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+            className="standard-search-input"
           />
         </div>
         <div className="flex flex-wrap items-center gap-1" role="group" aria-label="연도 필터">
@@ -764,8 +764,8 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
                     <tr
                       key={line.key}
                       className={cn(
-                        "border-b border-border bg-muted/30 text-foreground",
-                        selectedParcelId === line.parcelId && "bg-primary/10"
+                        "standard-list-row bg-muted/30 text-foreground",
+                        selectedParcelId === line.parcelId && "standard-list-row-selected"
                       )}
                       onClick={() => selectParcel(line.parcelId)}
                       onContextMenu={(e) => openRowMenu(e, line.parcelId)}
@@ -953,8 +953,8 @@ export function UnpaidLandCompensationListPanel({ onClose }: Props) {
                   <tr
                     key={line.key}
                     className={cn(
-                      "cursor-pointer border-b border-border text-foreground hover:bg-muted/40",
-                      selected && "bg-primary/10"
+                      "standard-list-row text-foreground",
+                      selected && "standard-list-row-selected"
                     )}
                     onClick={goMap}
                     onContextMenu={(e) => openRowMenu(e, line.parcelId)}

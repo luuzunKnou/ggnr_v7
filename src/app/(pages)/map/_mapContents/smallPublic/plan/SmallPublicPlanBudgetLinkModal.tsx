@@ -279,7 +279,7 @@ export function SmallPublicPlanBudgetLinkModal({
               <col className="w-[11rem]" />
               <col className="w-[5rem]" />
             </colgroup>
-            <thead className="sticky top-0 z-[1] bg-muted">
+            <thead className="sticky top-0 z-[1] bg-slate-100 dark:bg-muted">
               <tr className="[&>th]:border-b [&>th]:border-border [&>th]:px-2 [&>th]:py-1.5 [&>th]:font-medium [&>th]:text-muted-foreground">
                 <th>시설명</th>
                 <th>위치</th>

@@ -1,14 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState, type UIEvent } from 'react'
-import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
-  FileSpreadsheet,
-  Loader2,
-  MapPinned,
-} from 'lucide-react'
+import { FileSpreadsheet, Loader2, MapPinned,  } from 'lucide-react'
+import { SortArrowDown, SortArrowUp, SortArrowUpDown } from '../../../_mapComponents/SortArrowIcons'
 import { formatDefineFieldDisplayValue } from '@/lib/defineLayerCodeDisplay'
 import { cn } from '@/lib/utils'
 import {
@@ -262,10 +256,10 @@ export function WtlFacilityListView({
                     const active = sortIdx >= 0
                     const sortDir = active ? sorts[sortIdx]!.dir : null
                     const Icon = !active
-                      ? ArrowUpDown
+                      ? SortArrowUpDown
                       : sortDir === 'asc'
-                        ? ArrowUp
-                        : ArrowDown
+                        ? SortArrowUp
+                        : SortArrowDown
                     const initial = initialFacilityListSortDir(key)
                     return (
                       <th

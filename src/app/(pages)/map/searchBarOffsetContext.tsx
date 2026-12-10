@@ -1,8 +1,8 @@
 'use client';
 
 import { createContext, useContext } from 'react';
+import { MAP_SIDEBAR_WIDTH as SIDEBAR_WIDTH } from '@/lib/mapSidebarLayout';
 
-const SIDEBAR_WIDTH = 65;
 const SEARCH_BAR_MARGIN = 20;
 const SEARCH_BAR_TOP_PX = 16;
 /** map-search-bar 주소검색 입력 한 줄(측정 전 fallback) */

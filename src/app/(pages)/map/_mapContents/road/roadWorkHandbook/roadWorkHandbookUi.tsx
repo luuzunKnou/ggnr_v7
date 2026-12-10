@@ -70,7 +70,7 @@ function GuideLineRow({ line }: { line: HandbookGuideLine }) {
 }
 
 const fieldControlClass =
-  "h-7 w-full rounded border border-border bg-background px-2 text-[12px] outline-none ring-offset-1 focus:border-border focus:ring-2 focus:ring-ring"
+  "h-7 w-full rounded border border-border bg-background px-2 text-[12px] outline-none ring-offset-1 outline-none focus:border-primary focus:ring-0"
 
 function mapKindForField(field: HandbookExampleNumberField): HandbookMapDrawKind | null {
   if (field.unit === "km") return "line"

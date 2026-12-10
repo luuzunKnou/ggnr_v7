@@ -16,7 +16,7 @@ const fieldViewMultilineClass =
   "min-h-[2.75rem] w-full whitespace-pre-wrap break-all text-xs text-foreground";
 const modalTableClass = "w-full table-fixed border-collapse text-[11px]";
 const modalThClass =
-  "border border-border bg-muted px-2 py-1.5 text-left align-middle font-medium text-muted-foreground break-keep";
+  "border border-border bg-slate-100 px-2 py-1.5 text-left align-middle font-medium text-slate-500 break-keep dark:bg-muted dark:text-muted-foreground";
 const modalTdClass = "border border-border bg-background px-1.5 py-0.5 align-middle";
 const modalSearchWrapClass = "relative z-20 min-w-0 overflow-visible";
 const btnPrimary =

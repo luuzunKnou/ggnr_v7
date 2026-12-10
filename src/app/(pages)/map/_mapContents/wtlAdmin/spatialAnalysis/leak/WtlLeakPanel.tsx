@@ -213,7 +213,7 @@ export function WtlLeakPanel({ active = true, mapLeftPx = 0, onHandoffToOutage }
               </p>
             ) : (
               <table className="w-full table-fixed border-collapse text-left text-[11px]">
-                <thead className="bg-muted">
+                <thead className="bg-slate-100 dark:bg-muted">
                   <tr className="h-7 border-b border-border">
                     <th className="w-[7rem] px-1.5 font-medium text-muted-foreground">일시</th>
                     <th className="w-[6.25rem] px-1.5 font-medium text-muted-foreground">위치</th>
@@ -327,7 +327,7 @@ export function WtlLeakPanel({ active = true, mapLeftPx = 0, onHandoffToOutage }
               </p>
             ) : (
               <table className="w-full table-fixed border-collapse text-left text-[11px]">
-                <thead className="sticky top-0 bg-muted/50">
+                <thead className="sticky top-0 bg-slate-100/80 dark:bg-muted/50">
                   <tr className="border-b border-border">
                     <th className="w-[28%] px-2 py-1.5 font-medium text-muted-foreground">제수변</th>
                     <th className="w-[22%] px-2 py-1.5 font-medium text-muted-foreground">구경</th>

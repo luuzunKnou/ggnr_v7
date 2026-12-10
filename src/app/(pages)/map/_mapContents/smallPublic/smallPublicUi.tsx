@@ -1,7 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpDown, Download, FileText, Loader2, Pencil, Save, Trash2, X } from 'lucide-react'
+import { Download, FileText, Loader2, Pencil, Save, Trash2, X } from 'lucide-react'
+import { SortArrowDown, SortArrowUp, SortArrowUpDown } from '../../_mapComponents/SortArrowIcons'
 import { cn } from '@/lib/utils'
 import { smallPublicBtnDanger, smallPublicBtnGhost, smallPublicBtnPrimary } from './smallPublicConfig'
 import {
@@ -290,7 +291,7 @@ export function SmallPublicSortTh<K extends string>({
   className?: string
 }) {
   const spec = sort.sorts.find((s) => s.key === sortKey)
-  const Icon = !spec ? ArrowUpDown : spec.dir === 'asc' ? ArrowUp : ArrowDown
+  const Icon = !spec ? SortArrowUpDown : spec.dir === 'asc' ? SortArrowUp : SortArrowDown
   return (
     <th className={cn(align === 'center' ? 'text-center' : 'text-left', className)}>
       <button
@@ -358,7 +359,7 @@ export function SmallPublicInspectionTable({
           <col className="w-[3.75rem]" />
           <col className="w-[4.25rem]" />
         </colgroup>
-        <thead className="bg-muted">
+        <thead className="bg-slate-100 dark:bg-muted">
           <tr className="[&>th]:border-b [&>th]:border-border [&>th]:px-1.5 [&>th]:py-1 [&>th]:font-normal [&>th]:text-muted-foreground">
             <th>점검일</th>
             <th>점검자</th>
@@ -475,8 +476,10 @@ export function SmallPublicAttrTable({
   }
   const cell = (e: (typeof entries)[number]) => (
     <div className="flex min-w-0 items-stretch">
-      <div className="flex w-[6.5rem] shrink-0 items-center bg-muted px-1.5 py-1">
-        <span className="whitespace-nowrap text-[11px] leading-snug text-muted-foreground">{e.label}</span>
+      <div className="flex w-[6.5rem] shrink-0 items-center bg-slate-100 px-1.5 py-1 dark:bg-muted">
+        <span className="whitespace-nowrap text-[11px] font-medium leading-snug text-slate-500 dark:text-muted-foreground">
+          {e.label}
+        </span>
       </div>
       <div className="min-w-0 flex-1 px-1.5 py-1">
         {typeof e.value === 'string' ? (
@@ -998,7 +1001,7 @@ export function SmallPublicClassHistoryTable({
           <col className="w-[3.5rem]" />
           <col className="w-[4.25rem]" />
         </colgroup>
-        <thead className="bg-muted">
+        <thead className="bg-slate-100 dark:bg-muted">
           <tr className="[&>th]:whitespace-nowrap [&>th]:border-b [&>th]:border-border [&>th]:px-1.5 [&>th]:py-1 [&>th]:font-normal [&>th]:text-muted-foreground">
             <th>연도</th>
             <th>평가일</th>

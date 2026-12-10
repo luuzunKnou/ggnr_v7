@@ -1019,7 +1019,7 @@ export function WtlTopologyPanel({
               </p>
             ) : (
               <table className="w-full table-fixed border-collapse text-left text-[11px]">
-                <thead className="sticky top-0 bg-muted">
+                <thead className="sticky top-0 bg-slate-100 dark:bg-muted">
                   <tr className="border-b border-border">
                     <th className="w-[24%] px-2 py-1 font-medium text-muted-foreground">구분</th>
                     <th className="w-[26%] px-2 py-1 font-medium text-muted-foreground">대상</th>

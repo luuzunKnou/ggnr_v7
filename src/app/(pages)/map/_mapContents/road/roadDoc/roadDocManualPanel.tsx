@@ -142,7 +142,7 @@ function tabBtnClass(active: boolean) {
   return cn(
     TAB_BTN,
     active
-      ? "border-foreground text-foreground"
+      ? "border-primary text-primary"
       : "border-transparent text-muted-foreground hover:text-foreground"
   );
 }

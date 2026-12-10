@@ -88,10 +88,18 @@ export const ROAD_NETWORK_OPEN_STATUS_BADGE: Record<
   미개설: { bg: "bg-destructive/10", text: "text-destructive", border: "border-destructive/30" },
 };
 
+/** 목록·상세 도로종류 칩 — 영양 접도 표주와 동일 크기·라운드 */
+export const ROAD_NETWORK_TYPE_CHIP_CLASS =
+  "inline-block max-w-full shrink-0 truncate whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[11px] font-semibold leading-4 outline-none shadow-none";
+
+/** 목록 칩 자리 — 제목 시작을 더 왼쪽으로 (칩+여백) */
+export const ROAD_NETWORK_TYPE_CHIP_SLOT_CLASS = "flex w-[50px] shrink-0 items-center";
+
 export const ROAD_NETWORK_TYPE_BADGE: Record<
   RoadNetworkType,
   { bg: string; text: string; border: string }
 > = {
+  /** 지도 rdl_network_ls 선색과 동일 — 국도 파랑·지방도·국지도 노랑·군도 하늘·농도 갈색, 연한 필·외곽선 */
   국도: { bg: "bg-[#1E4FA8]/10", text: "text-[#1E4FA8]", border: "border-[#1E4FA8]/40" },
   지방도: { bg: "bg-[#F5C400]/15", text: "text-[#8A6D00]", border: "border-[#F5C400]/60" },
   국지도: { bg: "bg-[#F5C400]/15", text: "text-[#8A6D00]", border: "border-[#F5C400]/60" },

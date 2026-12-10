@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, FileDown, Search, X } from "lucide-react";
+import { FileDown, Search, X } from "lucide-react";
+import { SortArrowDown, SortArrowUp, SortArrowUpDown } from "../../../_mapComponents/SortArrowIcons";
 import { cn } from "@/lib/utils";
 import { call } from "@/lib/api";
 import { formatAddressStripSidoSigungu } from "@/lib/formatAddressStripAdmin";
@@ -279,7 +280,7 @@ export function RiverIllegalOccupationListPanel({ selectedId, onSelectId, onClos
                   const sortIdx = sorts.findIndex((s) => s.key === col.key);
                   const active = sortIdx >= 0;
                   const dir = active ? sorts[sortIdx]!.dir : null;
-                  const Icon = !active ? ArrowUpDown : dir === "asc" ? ArrowUp : ArrowDown;
+                  const Icon = !active ? SortArrowUpDown : dir === "asc" ? SortArrowUp : SortArrowDown;
                   return (
                     <th
                       key={col.key}

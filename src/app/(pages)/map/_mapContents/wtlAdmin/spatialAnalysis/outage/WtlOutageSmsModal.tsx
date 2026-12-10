@@ -227,7 +227,7 @@ export function WtlOutageSmsModal({
                 </p>
               ) : (
                 <table className="w-full table-fixed border-collapse text-left text-[11px]">
-                  <thead className="sticky top-0 bg-muted">
+                  <thead className="sticky top-0 bg-slate-100 dark:bg-muted">
                     <tr className="border-b border-border">
                       <th className="w-8 px-1.5 py-1.5">
                         <input

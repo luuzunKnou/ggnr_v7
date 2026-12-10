@@ -15,7 +15,7 @@ import {
 import { call } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Input } from "@/app/shadcnComponents/ui/input";
-import { Button } from "@/app/shadcnComponents/ui/button";
+import { LayerRowPanelButton } from "../../_mapComponents/layerRowEdit";
 import { useMapContext } from "../../_mapComponents/MapContext";
 import { MAP_AUTO_NAV_MAX_ZOOM } from "../../_mapComponents/config/mapDefaults";
 import { scheduleFitMapToExtent3857 } from "../../_mapComponents/config/mapAutoNavigation";
@@ -120,20 +120,6 @@ export function MemoListPanel({
 
   useEffect(() => {
     setUiTheme(readMemoUiTheme());
-  }, []);
-
-  const toggleUiTheme = useCallback(() => {
-    setUiTheme((prev) => {
-      const next: MemoUiTheme = prev === "current" ? "category" : "current";
-      try {
-        window.sessionStorage.setItem(MEMO_UI_THEME_KEY, next);
-      } catch {
-        /* ignore */
-      }
-      return next;
-    });
-    setFilterCategory("전체");
-    setPage(1);
   }, []);
 
   const queryTables = useMemo(
@@ -439,31 +425,14 @@ export function MemoListPanel({
               </div>
             </div>
             <div className="flex items-center gap-1">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className={cn(
-                  "h-[26px] min-h-[26px] gap-1 px-2 text-[11px] font-medium rounded-lg",
-                  useCategoryUi
-                    ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15"
-                    : "border-border bg-muted/50 text-muted-foreground hover:bg-muted"
-                )}
-                onClick={toggleUiTheme}
-                title="임시: 기존 UI와 업무 분류 UI 전환"
-              >
-                {useCategoryUi ? "분류UI" : "기존UI"}
-              </Button>
               {canWrite ? (
-                <Button
-                  size="sm"
-                  className="h-[26px] min-h-[26px] gap-1 px-2.5 text-[12px] font-light border border-border bg-muted/50 text-muted-foreground hover:border-primary hover:bg-primary/15 hover:text-primary rounded-lg"
+                <LayerRowPanelButton
                   onClick={handleAdd}
                   disabled={tableOptions.length === 0}
                 >
-                  <Plus className="h-3 w-3" />
-                  메모 추가
-                </Button>
+                  <Plus className="h-3 w-3 shrink-0" aria-hidden />
+                  메모추가
+                </LayerRowPanelButton>
               ) : null}
               <button
                 type="button"
@@ -514,27 +483,27 @@ export function MemoListPanel({
                 placeholder="제목, 내용 검색..."
                 value={keyword}
                 onChange={(e) => setKeyword(e.target.value)}
-                className="pl-8 h-8 rounded-lg bg-muted/50 border-transparent focus:bg-background focus:border-border text-xs"
+                className="standard-search-input"
               />
             </div>
           </div>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
-          <div className="flex flex-col gap-2 py-3 pl-3 pr-0">
+          <div className="flex flex-col gap-2 px-3 py-3">
             {loading && (
-              <div className="flex items-center justify-center gap-2 py-12 pr-3 text-sm text-muted-foreground">
+              <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
                 로딩 중...
               </div>
             )}
             {!loading && error && (
-              <div className="mr-3 rounded border border-red-100 bg-red-50 px-2 py-2 text-xs text-red-700">
+              <div className="rounded border border-red-100 bg-red-50 px-2 py-2 text-xs text-red-700">
                 {error}
               </div>
             )}
             {!loading && !error && items.length === 0 && (
-              <div className="flex flex-col items-center justify-center py-16 pr-3 text-muted-foreground/80">
+              <div className="flex flex-col items-center justify-center py-16 text-muted-foreground/80">
                 <Search className="mb-3 h-10 w-10 opacity-25" />
                 <p className="text-sm font-medium text-foreground/70">검색 결과가 없습니다</p>
                 <p className="mt-1 text-xs">다른 검색어를 입력해보세요</p>
@@ -559,8 +528,8 @@ export function MemoListPanel({
                     className={cn(
                       "w-full rounded-lg border px-3 py-2 text-left transition-colors",
                       isSelected
-                        ? "border-primary/30 bg-primary/[0.03] ring-1 ring-primary/15"
-                        : "border-border/80 bg-card hover:border-border hover:bg-muted/20"
+                        ? "border-primary/22 bg-primary/[0.08] shadow-[inset_0_1px_2px_color-mix(in_oklab,var(--primary)_28%,transparent)]"
+                        : "border-border/80 bg-card hover:border-border hover:bg-slate-50/70"
                     )}
                   >
                     <div className="flex flex-col gap-1">

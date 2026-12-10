@@ -91,7 +91,7 @@ export function SmallPublicCheckSheet({
           ))}
           <col className="w-[3rem]" />
         </colgroup>
-        <thead className="bg-muted text-muted-foreground">
+        <thead className="bg-slate-100 text-slate-500 dark:bg-muted dark:text-muted-foreground">
           <tr className="[&>th]:border-b [&>th]:border-border [&>th]:px-1 [&>th]:py-1 [&>th]:font-normal">
             <th rowSpan={2} className="border-r border-border">
               점검항목
@@ -177,7 +177,7 @@ export function SmallPublicCheckSheet({
                         value={v ? String(v.score) : ''}
                         onChange={(e) => setScore(it.key, e.target.value)}
                         className={cn(
-                          'h-6 w-full rounded border bg-background px-1 text-center text-[11px] outline-none focus:border-primary focus:ring-1 focus:ring-primary/25',
+                          'h-6 w-full rounded border bg-background px-1 text-center text-[11px] outline-none focus:border-primary focus:ring-0',
                           invalid ? 'border-destructive' : 'border-border'
                         )}
                         aria-label={`${no}번 점수`}

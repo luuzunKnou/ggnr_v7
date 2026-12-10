@@ -19,21 +19,19 @@ import type { WaterComplaintListRow } from '@/service/waterAdminComplaintService
 import { useMapContext } from '../MapContext';
 import type { CompUI } from './types';
 import { Input } from '@/app/shadcnComponents/ui/input';
-import { Button } from '@/app/shadcnComponents/ui/button';
 import {
   Search,
   MapPin,
   Calendar,
+  Users,
   User,
   ChevronRight,
-  Plus,
-  Users,
   CheckCircle2,
   Wrench,
   CircleDot,
   ClipboardList,
   ClipboardCheck,
-  RefreshCw,
+  Plus,
   X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -48,6 +46,7 @@ import {
 } from './useComplaintMapClick';
 import { useComplaintMapHighlight } from './useComplaintMapHighlight';
 import { useSerWriteAccess } from '@/hooks/useSerWriteAccess';
+import { LayerRowPanelButton } from '../layerRowEdit';
 import {
   focusFromIdentifyGeom,
   type WaterPlaceFocus,
@@ -593,11 +592,9 @@ export default function ComplaintListPanel({
     const q = searchQuery.trim().toLowerCase();
     const qTag = q.startsWith('#') ? q.slice(1) : '';
     return complaints.filter((c) => {
-      if (useCommonListUi) {
-        const day = c.compDate ? c.compDate.slice(0, 10) : '';
-        if (dateFrom && day && day < dateFrom) return false;
-        if (dateTo && day && day > dateTo) return false;
-      }
+      const day = c.compDate ? c.compDate.slice(0, 10) : '';
+      if (dateFrom && day && day < dateFrom) return false;
+      if (dateTo && day && day > dateTo) return false;
       if (!q) return true;
       if (qTag) {
         const hay = [
@@ -616,7 +613,7 @@ export default function ComplaintListPanel({
         String(c.compKey).includes(q)
       );
     });
-  }, [complaints, searchQuery, useCommonListUi, dateFrom, dateTo]);
+  }, [complaints, searchQuery, dateFrom, dateTo]);
 
   /** 통합검색·접수일(작성일)은 서버. 여기선 민원분류만 클라이언트 필터 */
   const filteredWater = useMemo(() => {
@@ -658,9 +655,7 @@ export default function ComplaintListPanel({
             </div>
             <div className="flex items-center gap-1">
               {canWrite ? (
-                <Button
-                  size="sm"
-                  className="h-[26px] min-h-[26px] gap-1 px-2.5 text-[12px] font-light border border-border bg-muted/50 text-muted-foreground hover:border-primary hover:bg-primary/15 hover:text-primary rounded-lg"
+                <LayerRowPanelButton
                   onClick={() => {
                     if (useLedgerList) {
                       const table = defaultComplaintTableForCategory(scopedTableNames, '전체');
@@ -670,9 +665,9 @@ export default function ComplaintListPanel({
                     onRequestAdd?.();
                   }}
                 >
-                  <Plus className="h-3 w-3" />
-                  민원 추가
-                </Button>
+                  <Plus className="h-3 w-3 shrink-0" aria-hidden />
+                  민원추가
+                </LayerRowPanelButton>
               ) : null}
               {onClose ? (
                 <button
@@ -688,35 +683,15 @@ export default function ComplaintListPanel({
             </div>
           </div>
 
-          {useCommonListUi ? (
-            <div className="space-y-2 px-3 pb-2">
-              <div className="flex items-center gap-1.5">
-                <div className="relative min-w-0 flex-1">
-                  <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    placeholder="통합 검색"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="h-8 rounded-lg border-transparent bg-muted/50 pl-8 pr-2 text-xs focus:border-border focus:bg-background"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setDebouncedSearch('');
-                    setDateFrom('');
-                    setDateTo('');
-                    setCommonCategoryFilter(null);
-                    setFilterState(null);
-                    setPage(1);
-                  }}
-                  className="standard-detail-action-btn inline-flex h-8 shrink-0 cursor-pointer items-center gap-0.5 px-1.5 text-[11px]"
-                  title="검색·접수일·필터 초기화"
-                >
-                  <RefreshCw className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden />
-                  초기화
-                </button>
+          <div className="space-y-2 px-3 pb-2">
+              <div className="standard-search-wrap">
+                <Search className="standard-search-icon" />
+                <Input
+                  placeholder="접수번호, 민원인, 주소 검색..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="standard-search-input"
+                />
               </div>
               <div className="flex items-center gap-1.5">
                 <span className="shrink-0 text-[10px] text-muted-foreground">접수일</span>
@@ -742,44 +717,46 @@ export default function ComplaintListPanel({
                   title="종료일"
                 />
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCommonCategoryFilter(null);
-                    setPage(1);
-                  }}
-                  className={cn(
-                    'inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-normal transition-colors',
-                    commonCategoryFilter === null
-                      ? 'border-primary/35 bg-primary/10 font-medium text-primary'
-                      : 'border-transparent bg-muted text-muted-foreground hover:bg-muted/80'
-                  )}
-                >
-                  전체
-                </button>
-                {commonCategoryOptions.map((cat) => {
-                  const isActive = commonCategoryFilter === cat;
-                  return (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => {
-                        setCommonCategoryFilter(isActive ? null : cat);
-                        setPage(1);
-                      }}
-                      className={cn(
-                        'inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-normal transition-colors',
-                        isActive
-                          ? 'border-primary/35 bg-primary/10 font-medium text-primary'
-                          : 'border-transparent bg-muted text-muted-foreground hover:bg-muted/80'
-                      )}
-                    >
-                      #{cat}
-                    </button>
-                  );
-                })}
-              </div>
+              {useLedgerList && commonCategoryOptions.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCommonCategoryFilter(null);
+                      setPage(1);
+                    }}
+                    className={cn(
+                      'inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-normal transition-colors',
+                      commonCategoryFilter === null
+                        ? 'border-primary/35 bg-primary/10 font-medium text-primary'
+                        : 'border-transparent bg-muted text-muted-foreground hover:bg-muted/80'
+                    )}
+                  >
+                    전체
+                  </button>
+                  {commonCategoryOptions.map((cat) => {
+                    const isActive = commonCategoryFilter === cat;
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => {
+                          setCommonCategoryFilter(isActive ? null : cat);
+                          setPage(1);
+                        }}
+                        className={cn(
+                          'inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-normal transition-colors',
+                          isActive
+                            ? 'border-primary/35 bg-primary/10 font-medium text-primary'
+                            : 'border-transparent bg-muted text-muted-foreground hover:bg-muted/80'
+                        )}
+                      >
+                        #{cat}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
               <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
@@ -819,69 +796,13 @@ export default function ComplaintListPanel({
                   );
                 })}
               </div>
-            </div>
-          ) : (
-            <>
-              <div className="px-3 pb-2">
-                <div className="relative">
-                  <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    placeholder="접수번호, 민원인, 주소 검색..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="h-8 rounded-lg border-transparent bg-muted/50 pl-8 text-xs focus:border-border focus:bg-background"
-                  />
-                </div>
-              </div>
-              <div className="px-3 pb-2">
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFilterState(null);
-                      setPage(1);
-                    }}
-                    className={cn(
-                      'inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-normal transition-colors',
-                      filterState === null
-                        ? 'border-transparent bg-foreground text-background'
-                        : 'border-transparent bg-muted text-muted-foreground hover:bg-muted/80'
-                    )}
-                  >
-                    전체
-                  </button>
-                  {COMPLAINT_STATE_OPTIONS.map((state) => {
-                    const style = getStateStyle(state);
-                    const isActive = filterState === state;
-                    return (
-                      <button
-                        key={state}
-                        type="button"
-                        onClick={() => {
-                          setFilterState(isActive ? null : state);
-                          setPage(1);
-                        }}
-                        className={cn(
-                          'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-normal transition-colors',
-                          isActive
-                            ? `${style.bg} ${style.text} ${style.border}`
-                            : 'border-transparent bg-muted text-muted-foreground hover:bg-muted/80'
-                        )}
-                      >
-                        {state}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </>
-          )}
+          </div>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
-          <div className="flex flex-col gap-2 py-3 pl-3 pr-0">
+          <div className="flex flex-col gap-2 px-3 py-3">
             {filtered.length === 0 && (
-              <div className="flex flex-col items-center justify-center py-16 pr-3 text-muted-foreground/80">
+              <div className="flex flex-col items-center justify-center py-16 text-muted-foreground/80">
                 <Search className="h-10 w-10 mb-3 opacity-25" />
                 <p className="text-sm font-medium text-foreground/70">검색 결과가 없습니다</p>
                 <p className="text-xs mt-1">다른 검색어를 입력해보세요</p>
@@ -906,11 +827,10 @@ export default function ComplaintListPanel({
                   ? handleSelectWaterRow(waterRow)
                   : handleSelectComp(comp);
 
-              if (useCommonListUi) {
-                const catTags = parseComplaintCatTags(
-                  waterRow ? waterRow.compCat : null
-                );
-                return (
+              const catTags = parseComplaintCatTags(
+                waterRow ? waterRow.compCat : null
+              );
+              return (
                   <button
                     key={rowKey}
                     type="button"
@@ -920,136 +840,76 @@ export default function ComplaintListPanel({
                     }}
                     onClick={onSelectRow}
                     className={cn(
-                      'w-full text-left rounded-[10px] border px-3 py-2.5 transition-colors',
+                      'w-full rounded-lg border px-3 py-2 text-left transition-colors outline-none focus-visible:ring-0',
                       isSelected
-                        ? 'border-primary/45 bg-primary/[0.03] shadow-[0_0_0_2px_rgba(37,99,235,0.12)]'
-                        : 'border-border bg-card hover:border-primary/35 hover:bg-primary/[0.03]'
+                        ? 'border-primary/22 bg-primary/[0.08] shadow-[inset_0_1px_2px_color-mix(in_oklab,var(--primary)_28%,transparent)]'
+                        : 'border-border/80 bg-card hover:border-border hover:bg-slate-50/70'
                     )}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="truncate text-[13px] font-semibold text-foreground/90">
-                        {comp.compName || '-'}
-                      </span>
-                      <span
-                        className={cn(
-                          'inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold',
-                          stateStyle.bg,
-                          stateStyle.text,
-                          stateStyle.border
-                        )}
-                      >
-                        {stateStyle.icon}
-                        {latestState}
-                      </span>
-                    </div>
-                    <div className="mt-1.5 flex flex-col gap-0.5 text-[11px] text-muted-foreground">
-                      <span className="inline-flex min-w-0 items-center gap-1">
-                        <MapPin className="h-3 w-3 shrink-0" />
-                        <span className="truncate">{comp.compAdr || '-'}</span>
-                      </span>
-                      <span className="inline-flex min-w-0 items-center gap-1">
-                        <Calendar className="h-3 w-3 shrink-0" />
-                        <span className="shrink-0">
-                          {comp.compDate ? comp.compDate.slice(0, 10) : '-'}
-                        </span>
-                        <span className="text-muted-foreground/40" aria-hidden>
-                          ·
-                        </span>
-                        <span className="min-w-0 truncate text-foreground/85">
-                          {comp.compContent || '-'}
-                        </span>
-                      </span>
-                    </div>
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      {category ? (
-                        <span className="inline-flex items-center rounded border border-primary/20 bg-primary/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-primary">
-                          #{category}
-                        </span>
-                      ) : null}
-                      {catTags.map((tag) => (
-                        <span
-                          key={`cat-${tag}`}
-                          className="inline-flex items-center rounded border border-border bg-slate-50 px-1.5 py-0.5 text-[10px] text-slate-700"
-                        >
-                          #{tag}
-                        </span>
-                      ))}
-                      {waterRow?.compStat ? (
-                        <span className="inline-flex items-center rounded border border-border bg-slate-50 px-1.5 py-0.5 text-[10px] text-slate-700">
-                          #{waterRow.compStat}
-                        </span>
-                      ) : null}
-                      <span className="inline-flex items-center rounded border border-border bg-slate-50 px-1.5 py-0.5 text-[10px] text-slate-600">
-                        #{comp.compKey}
-                      </span>
-                    </div>
-                  </button>
-                );
-              }
-
-              return (
-                <button
-                  key={rowKey}
-                  type="button"
-                  ref={(el) => {
-                    if (el) listItemRefs.current.set(rowKey, el);
-                    else listItemRefs.current.delete(rowKey);
-                  }}
-                  onClick={onSelectRow}
-                  className={cn(
-                    'w-full text-left rounded-lg border px-3 py-2 transition-colors',
-                    isSelected
-                      ? 'border-primary/30 bg-primary/[0.03] ring-1 ring-primary/15'
-                      : 'border-border/80 bg-card hover:border-border hover:bg-muted/20'
-                  )}
-                >
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground/90">
-                      <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
-                        <span
-                          className={cn(
-                            'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium border shrink-0',
-                            stateStyle.bg,
-                            stateStyle.text,
-                            stateStyle.border
-                          )}
-                        >
-                          {stateStyle.icon}
-                          {latestState}
-                        </span>
-                        {category ? (
-                          <span className="inline-flex shrink-0 items-center rounded-full border border-border bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700">
-                            #{category}
+                    <div className="flex items-center gap-2">
+                      <div className="flex min-w-0 flex-1 flex-col gap-1">
+                        <div className="flex min-w-0 items-center gap-2.5 overflow-hidden text-xs text-muted-foreground/90">
+                          <span
+                            className={cn(
+                              'inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium',
+                              stateStyle.bg,
+                              stateStyle.text,
+                              stateStyle.border
+                            )}
+                          >
+                            {stateStyle.icon}
+                            {latestState}
                           </span>
-                        ) : null}
-                        <span className="text-[11px] font-mono shrink-0">#{comp.compKey}</span>
-                        <span className="inline-flex items-center gap-1 shrink-0 text-[11px]">
-                          <User className="h-3 w-3" />
-                          <span className="truncate max-w-[4rem]">{comp.compName || '-'}</span>
-                        </span>
-                        <span className="inline-flex items-center gap-1 shrink-0 text-[11px]">
-                          <Calendar className="h-3 w-3" />
-                          {comp.compDate ? comp.compDate.slice(0, 10) : '-'}
-                        </span>
+                          {category ? (
+                            <span className="inline-flex shrink-0 items-center rounded border border-primary/20 bg-primary/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                              #{category}
+                            </span>
+                          ) : (
+                            <span className="shrink-0 font-mono text-[11px]">#{comp.compKey}</span>
+                          )}
+                          {catTags.map((tag) => (
+                            <span
+                              key={`cat-${tag}`}
+                              className="inline-flex shrink-0 items-center rounded border border-border bg-slate-50 px-1.5 py-0.5 text-[10px] text-slate-700"
+                            >
+                              #{tag}
+                            </span>
+                          ))}
+                          {waterRow?.compStat ? (
+                            <span className="inline-flex shrink-0 items-center rounded border border-border bg-slate-50 px-1.5 py-0.5 text-[10px] text-slate-700">
+                              #{waterRow.compStat}
+                            </span>
+                          ) : null}
+                          <span className="inline-flex shrink-0 items-center gap-1 text-[11px]">
+                            <User className="h-3 w-3" />
+                            <span className="max-w-[4rem] truncate">{comp.compName || '-'}</span>
+                          </span>
+                          <span className="inline-flex shrink-0 items-center gap-1 text-[11px]">
+                            <Calendar className="h-3 w-3" />
+                            {comp.compDate ? comp.compDate.slice(0, 10) : '-'}
+                          </span>
+                        </div>
+                        <div className="min-w-0 truncate text-[11px] leading-snug text-foreground/90">
+                          {comp.compContent || '-'}
+                        </div>
+                        <div className="flex min-w-0 items-center gap-1 overflow-hidden text-[11px] text-muted-foreground/90">
+                          <MapPin className="h-3 w-3 shrink-0" />
+                          <span className="min-w-0 truncate">{comp.compAdr || '-'}</span>
+                          {category ? (
+                            <span className="ml-auto shrink-0 font-mono text-[10px] text-slate-600">
+                              #{comp.compKey}
+                            </span>
+                          ) : null}
+                        </div>
                       </div>
                       <ChevronRight
-                        className={cn('h-4 w-4 shrink-0 transition-colors', isSelected ? 'text-primary/80' : 'text-muted-foreground/40')}
+                        className={cn(
+                          'h-4 w-4 shrink-0 transition-colors',
+                          isSelected ? 'text-primary/80' : 'text-muted-foreground/40'
+                        )}
                       />
                     </div>
-                    <div className="flex min-w-0 items-center gap-1.5 overflow-hidden text-[11px] leading-snug">
-                      <MapPin className="h-3 w-3 shrink-0 text-muted-foreground/90" />
-                      <span className="shrink-0 text-muted-foreground/90">
-                        {comp.compAdr || '-'}
-                      </span>
-                      <span className="shrink-0 text-muted-foreground/35" aria-hidden>
-                        ·
-                      </span>
-                      <span className="min-w-0 flex-1 truncate text-foreground/90">
-                        {comp.compContent || '-'}
-                      </span>
-                    </div>
-                  </div>
-                </button>
+                  </button>
               );
             })}
           </div>

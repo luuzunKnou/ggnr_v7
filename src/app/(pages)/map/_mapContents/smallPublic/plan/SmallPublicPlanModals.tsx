@@ -76,7 +76,7 @@ export function SmallPublicPlanAnalyzePickModal({
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="시설명·읍면·리명 검색"
-            className="h-9 w-full rounded-md border border-border bg-background pl-8 pr-2 text-[13px] outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
+            className="h-9 w-full rounded-md border border-border/60 bg-muted/50 pl-8 pr-2 text-[13px] outline-none placeholder:text-muted-foreground outline-none focus:border-primary focus:ring-0"
           />
         </div>
       </div>
@@ -95,7 +95,7 @@ export function SmallPublicPlanAnalyzePickModal({
               <col className="w-[4.75rem]" />
               <col className="w-[6.75rem]" />
             </colgroup>
-            <thead className="sticky top-0 z-[1] bg-muted">
+            <thead className="sticky top-0 z-[1] bg-slate-100 dark:bg-muted">
               <tr className="[&>th]:whitespace-nowrap [&>th]:border-b [&>th]:border-border [&>th]:px-2 [&>th]:py-1.5 [&>th]:text-[12px] [&>th]:font-medium [&>th]:text-muted-foreground">
                 <th>시설명</th>
                 <th>유형</th>

@@ -49,8 +49,8 @@ import {
   type ParcelModalStep,
 } from './parcelAnalysis.types';
 
-export const PARCEL_ANALYSIS_PANEL_DEFAULT_WIDTH = 280;
-export const PARCEL_ANALYSIS_PANEL_MIN_WIDTH = 260;
+export const PARCEL_ANALYSIS_PANEL_DEFAULT_WIDTH = 340;
+export const PARCEL_ANALYSIS_PANEL_MIN_WIDTH = 300;
 export const PARCEL_ANALYSIS_PANEL_MAX_WIDTH = 400;
 
 type PanelProps = {
@@ -95,7 +95,7 @@ export function ParcelAnalysisPanel({
     <aside className="flex h-full min-h-0 w-full flex-col bg-background">
       <header className="shrink-0 border-b border-border bg-background px-4 py-2.5">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-foreground">필지분석</h3>
+          <h3 className="text-sm font-semibold text-[#1a1a1a]">필지분석</h3>
           <button
             type="button"
             onClick={onClose}
@@ -106,7 +106,7 @@ export function ParcelAnalysisPanel({
             <X className="h-4 w-4" />
           </button>
         </div>
-        <span className="text-[11px] text-muted-foreground">분석 영역·항목 선택</span>
+        <span className="text-[11px] text-[#1a1a1a]">분석 영역·항목 선택</span>
       </header>
 
       <ParcelAnalysisAreaSummary
@@ -243,10 +243,10 @@ export function ParcelAnalysisMethodModal({
                 <ArrowLeft className="size-4" />
               </button>
             )}
-            <DialogTitle className="flex min-w-0 items-baseline gap-2 text-lg font-medium leading-tight text-foreground">
+            <DialogTitle className="flex min-w-0 items-baseline gap-2 text-lg font-medium leading-tight text-[#1a1a1a]">
               <span className="truncate">분석 영역 지정</span>
               {step !== 'choose' && (
-                <span className="truncate text-sm font-normal text-muted-foreground">
+                <span className="truncate text-sm font-normal text-foreground">
                   · {STEP_SUBTITLE[step]}
                 </span>
               )}
@@ -278,8 +278,8 @@ export function ParcelAnalysisMethodModal({
                   <span className="flex size-12 items-center justify-center rounded-full bg-primary/15 text-primary transition-colors group-hover:bg-primary/25">
                     <Pencil className="size-6" />
                   </span>
-                  <span className="text-[15px] font-medium text-foreground">도형 그리기</span>
-                  <span className="text-sm leading-snug text-muted-foreground">사각형 · 다각형 · 원</span>
+                  <span className="text-[15px] font-medium text-[#1a1a1a]">도형 그리기</span>
+                  <span className="text-sm leading-snug text-[#1a1a1a]">사각형 · 다각형 · 원</span>
                 </button>
                 <button
                   type="button"
@@ -289,8 +289,8 @@ export function ParcelAnalysisMethodModal({
                   <span className="flex size-12 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 transition-colors group-hover:bg-emerald-500/25">
                     <MapPin className="size-6" />
                   </span>
-                  <span className="text-[15px] font-medium text-foreground">행정경계 선택</span>
-                  <span className="text-sm leading-snug text-muted-foreground">읍 · 면 · 동 · 리</span>
+                  <span className="text-[15px] font-medium text-[#1a1a1a]">행정경계 선택</span>
+                  <span className="text-sm leading-snug text-[#1a1a1a]">읍 · 면 · 동 · 리</span>
                 </button>
               </div>
             </>

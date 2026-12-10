@@ -123,7 +123,7 @@ export function WtlFacilityEquipPanel({ plant, equipment, onClose }: Props) {
                 className={cn(
                   'flex-1 py-2 text-center text-[11px] font-medium transition-colors',
                   historyTab === item.id
-                    ? 'border-b-2 border-primary bg-primary/5 text-primary'
+                    ? 'border-b-2 border-primary text-primary'
                     : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
                 )}
                 onClick={() => setHistoryTab(item.id)}
