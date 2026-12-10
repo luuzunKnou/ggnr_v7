@@ -8,6 +8,7 @@
  *   npx tsx scripts/run-street-light-sync-once.ts road_gs dev --set-checkpoint=981
  *
  * 일일 한도 ~1000회. 기본 page-budget=950. 한도(22)면 체크포인트만 남기고 중단.
+ * 매칭 행은 street_lamp 에 바로 upsert (stage 없음).
  */
 import fs from 'node:fs';
 import path from 'node:path';

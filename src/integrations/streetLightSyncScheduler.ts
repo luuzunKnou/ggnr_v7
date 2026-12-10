@@ -1,15 +1,19 @@
 /**
- * 공공 가로등 분량 적재 — 매일 05:00 슬롯, 매월 1·2·3일만 실행 (미완료면 ~5일까지 이어받기).
- * 1일: 새 회차 시작. 2·3일: 체크포인트 이어받기. 기동 직후 실행 없음.
+ * 공공 가로등 분량 적재 — 매일 슬롯(기본 05:00), 매월 1·2·3일만 실행 (미완료면 overflow 일까지 이어받기).
+ * 1일: 새 회차 시작. 그 외: in_progress 일 때만 이어받기. 기동 직후 실행 없음.
+ *
+ * 임시 이어받기 예 (road_gs.runtime.env):
+ *   STREET_LIGHT_SYNC_HOUR=1
+ *   STREET_LIGHT_SYNC_OVERFLOW_DAY=15
  */
 import { calendarSlotKey } from '@/integrations/integrationSchedule';
 import { shouldRunMonthChunkedSync } from '@/lib/chunkedSafetydataSyncSchedule';
 import { getStreetLightSyncCheckpoint, runStreetLightSync } from '@/integrations/streetLightSync';
 import {
   STREET_LIGHT_SYNC_MONTH_DAYS,
-  STREET_LIGHT_SYNC_OVERFLOW_DAY,
-  STREET_LIGHT_SYNC_SCHEDULE,
   describeStreetLightSyncMissing,
+  resolveStreetLightSyncOverflowDay,
+  resolveStreetLightSyncSchedule,
   resolveStreetLightSyncSettings,
 } from '@/integrations/streetLightSync.config';
 
@@ -28,10 +32,12 @@ export function startStreetLightSyncScheduler(): void {
     return;
   }
 
+  const sched = resolveStreetLightSyncSchedule();
+  const overflowDay = resolveStreetLightSyncOverflowDay();
   console.info(
     `${LOG} registered: 매일 ` +
-      `${String(STREET_LIGHT_SYNC_SCHEDULE.hour).padStart(2, '0')}:${String(STREET_LIGHT_SYNC_SCHEDULE.minute).padStart(2, '0')} KST ` +
-      `/ 매월 ${STREET_LIGHT_SYNC_MONTH_DAYS.join('·')}일 분량 (sgg=${settings.sggCode}), no run on startup`
+      `${String(sched.hour).padStart(2, '0')}:${String(sched.minute).padStart(2, '0')} KST ` +
+      `/ 매월 ${STREET_LIGHT_SYNC_MONTH_DAYS.join('·')}일·미완료~${overflowDay}일 (sgg=${settings.sggCode}), no run on startup`
   );
 
   let lastSlot: string | null = null;
@@ -40,7 +46,8 @@ export function startStreetLightSyncScheduler(): void {
   setInterval(() => {
     if (running) return;
     const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Seoul' }));
-    const slot = calendarSlotKey(STREET_LIGHT_SYNC_SCHEDULE, now);
+    const schedule = resolveStreetLightSyncSchedule();
+    const slot = calendarSlotKey(schedule, now);
     if (!slot || lastSlot === slot) return;
     lastSlot = slot;
     running = true;
@@ -48,7 +55,7 @@ export function startStreetLightSyncScheduler(): void {
       const state = await getStreetLightSyncCheckpoint();
       const gate = shouldRunMonthChunkedSync(now, state.status, {
         monthDays: STREET_LIGHT_SYNC_MONTH_DAYS,
-        overflowDay: STREET_LIGHT_SYNC_OVERFLOW_DAY,
+        overflowDay: resolveStreetLightSyncOverflowDay(),
       });
       if (!gate.run) {
         console.info(`${LOG} skip day=${now.getDate()} status=${state.status}`);

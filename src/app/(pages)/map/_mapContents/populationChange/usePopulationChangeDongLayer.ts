@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Feature from 'ol/Feature';
 import GeoJSON from 'ol/format/GeoJSON';
 import VectorLayer from 'ol/layer/Vector';
@@ -15,38 +15,51 @@ import '../../_mapComponents/config/projections';
 import {
   POPULATION_CHANGE_DATA_PROJECTION,
   POPULATION_CHANGE_DONG_GEOJSON_URL,
-  type PopulationChangeSpaceMode,
-  type PopulationChangeYearView,
+  type PopulationGridView,
+  type PopulationTopic,
 } from './populationChangeConfig';
-import { colorForChangeBreaks, colorForCountBreaks } from './populationChangeLegend';
+import {
+  colorForChange,
+  colorForDongCount,
+  colorForRate,
+} from './populationChangeLegend';
+import { DONG_STAT_ROWS, dongMetric } from './populationChangeMockData';
 
-const LAYER_ID = 'population-change-dong';
+export const POPULATION_CHANGE_DONG_LAYER_ID = 'population-change-dong';
+const GRID_LAYER_ID = 'population-change-grid';
+const TYPE_LAYER_ID = 'population-change-type';
 
 type Props = {
   enabled: boolean;
-  spaceMode: PopulationChangeSpaceMode;
-  yearView: PopulationChangeYearView;
-  selectedDong: string | null;
+  /** 윤곽만(격자 위) vs 행정동 면 색칠 */
+  choropleth: boolean;
+  topic: Exclude<PopulationTopic, 'settleType'> | null;
+  gridView: PopulationGridView;
+  selectedDongs: string[];
   onSelectDong: (name: string | null) => void;
+  /** 선택 행정동으로 지도 이동 (격자 선택 시에는 끔) */
+  autoFitSelected?: boolean;
 };
 
-function fieldForYearView(yearView: PopulationChangeYearView): string {
-  if (yearView === 'y2023') return '23말거주';
-  if (yearView === 'y2025') return '25거주수';
-  return '거주증감';
+function metricKey(view: PopulationGridView): '2023' | '2025' | 'delta' | 'rate' {
+  if (view === 'y2023') return '2023';
+  if (view === 'y2025') return '2025';
+  if (view === 'delta') return 'delta';
+  return 'rate';
 }
 
 /**
- * 행정동 경계.
- * - 행정동 모드: 단계색 채움 + 라벨
- * - 격자 모드: 테두리·동이름만 (격자가 색을 담당)
+ * 행정동 경계·이름. 기본 라인은 연하게, 선택 시 강조.
+ * 격자 모드에서도 클릭·패널 선택으로 강조 가능.
  */
 export function usePopulationChangeDongLayer({
   enabled,
-  spaceMode,
-  yearView,
-  selectedDong,
+  choropleth,
+  topic,
+  gridView,
+  selectedDongs,
   onSelectDong,
+  autoFitSelected = true,
 }: Props) {
   const mapContext = useMapContext();
   const mapRef = mapContext?.mapInstanceRef;
@@ -54,7 +67,11 @@ export function usePopulationChangeDongLayer({
   const layerRef = useRef<VectorLayer<VectorSource> | null>(null);
   const onSelectRef = useRef(onSelectDong);
   onSelectRef.current = onSelectDong;
+  const choroplethRef = useRef(choropleth);
+  choroplethRef.current = choropleth;
   const [loaded, setLoaded] = useState(false);
+  const lastFitChoroplethRef = useRef(false);
+  const selectedSet = useMemo(() => new Set(selectedDongs), [selectedDongs]);
 
   useEffect(() => {
     const map = mapRef?.current;
@@ -64,7 +81,9 @@ export function usePopulationChangeDongLayer({
       layerRef.current = new VectorLayer({
         source: sourceRef.current,
         zIndex: GEOM_STACK_UI_ZINDEX_MIN + 9,
-        properties: { id: LAYER_ID, geomStackSkip: true },
+        properties: { id: POPULATION_CHANGE_DONG_LAYER_ID, geomStackSkip: true },
+        updateWhileAnimating: false,
+        updateWhileInteracting: false,
       });
     }
     const layer = layerRef.current;
@@ -93,12 +112,6 @@ export function usePopulationChangeDongLayer({
         sourceRef.current.clear();
         sourceRef.current.addFeatures(features);
         setLoaded(true);
-        if (spaceMode === 'dong') {
-          const extent = sourceRef.current.getExtent();
-          if (extent && extent.every(Number.isFinite)) {
-            map.getView().fit(extent, { padding: [48, 48, 48, 48], maxZoom: 14, duration: 400 });
-          }
-        }
       } catch (e) {
         console.warn('[populationChange] dong geojson load failed', e);
       }
@@ -106,8 +119,20 @@ export function usePopulationChangeDongLayer({
     void load();
 
     const clickKey = map.on('singleclick', (evt) => {
-      if (spaceMode === 'grid') return;
-      const hit = map.forEachFeatureAtPixel(evt.pixel, (f, lyr) => (lyr === layer ? f : undefined));
+      const hitCell = map.forEachFeatureAtPixel(
+        evt.pixel,
+        (_f, lyr) => {
+          const id = lyr?.get?.('id');
+          return id === GRID_LAYER_ID || id === TYPE_LAYER_ID ? true : undefined;
+        },
+        { hitTolerance: 1 }
+      );
+      // 격자·유형 셀을 누른 경우 — 해당 레이어가 처리
+      if (hitCell && !choroplethRef.current) return;
+
+      const hit = map.forEachFeatureAtPixel(evt.pixel, (f, lyr) =>
+        lyr === layer ? f : undefined
+      );
       if (!hit) {
         onSelectRef.current(null);
         return;
@@ -121,54 +146,90 @@ export function usePopulationChangeDongLayer({
       unByKey(clickKey);
       map.removeLayer(layer);
     };
-  }, [enabled, mapRef, spaceMode]);
+  }, [enabled, mapRef]);
+
+  useEffect(() => {
+    if (!enabled || !loaded || !choropleth) {
+      if (!choropleth) lastFitChoroplethRef.current = false;
+      return;
+    }
+    if (lastFitChoroplethRef.current) return;
+    const map = mapRef?.current;
+    if (!map) return;
+    const extent = sourceRef.current.getExtent();
+    if (extent && extent.every(Number.isFinite)) {
+      map.getView().fit(extent, { padding: [56, 56, 56, 56], maxZoom: 14, duration: 400 });
+      lastFitChoroplethRef.current = true;
+    }
+  }, [enabled, loaded, choropleth, mapRef]);
+
+  useEffect(() => {
+    if (!autoFitSelected || !enabled || !loaded || selectedDongs.length === 0) return;
+    const map = mapRef?.current;
+    if (!map) return;
+    const feats = sourceRef.current
+      .getFeatures()
+      .filter((ft) => selectedSet.has(String(ft.get('행정동명') ?? '')));
+    if (!feats.length) return;
+    const tmp = new VectorSource({ features: feats });
+    const ext = tmp.getExtent();
+    if (ext && ext.every(Number.isFinite)) {
+      map.getView().fit(ext, { padding: [80, 80, 80, 80], maxZoom: 15, duration: 350 });
+    }
+  }, [autoFitSelected, enabled, loaded, selectedDongs, selectedSet, mapRef]);
 
   useEffect(() => {
     if (!enabled || !loaded) return;
-    const field = fieldForYearView(yearView);
     const layer = layerRef.current;
     if (!layer) return;
+
+    const byName = new Map(DONG_STAT_ROWS.map((r) => [r.name, r]));
 
     layer.setStyle((feature) => {
       const f = feature as Feature<Geometry>;
       const name = String(f.get('행정동명') ?? '');
-      const selected = selectedDong != null && selectedDong === name;
-      const raw = Number(f.get(field));
+      const selected = selectedSet.has(name);
+      const row = byName.get(name);
 
-      if (spaceMode === 'grid') {
-        return new Style({
-          fill: new Fill({ color: 'rgba(0,0,0,0)' }),
-          stroke: new Stroke({
-            color: 'rgba(80, 80, 80, 0.55)',
-            width: 1.1,
-          }),
-          text: new Text({
-            text: name,
-            font: '600 12px sans-serif',
-            fill: new Fill({ color: '#111827' }),
-            stroke: new Stroke({ color: 'rgba(255,255,255,0.95)', width: 3.5 }),
-            overflow: true,
-          }),
-        });
+      let fill = 'rgba(0,0,0,0)';
+      if (choropleth && topic && row) {
+        const key = metricKey(gridView);
+        const value = dongMetric(row, topic, key);
+        if (gridView === 'y2023' || gridView === 'y2025') {
+          fill = colorForDongCount(topic, value) ?? 'rgba(226,232,240,0.45)';
+        } else if (gridView === 'delta') {
+          fill = colorForChange(topic, value);
+        } else {
+          fill = colorForRate(value);
+        }
+      } else if (selected && !choropleth) {
+        fill = 'rgba(15, 23, 42, 0.08)';
       }
 
-      const fill =
-        yearView === 'compare' ? colorForChangeBreaks(raw) : colorForCountBreaks(raw);
       return new Style({
-        fill: new Fill({ color: fill ?? 'rgba(241, 245, 249, 0.35)' }),
+        fill: new Fill({ color: fill }),
         stroke: new Stroke({
-          color: selected ? '#0f172a' : 'rgba(15, 23, 42, 0.5)',
-          width: selected ? 2.5 : 1.2,
+          color: selected
+            ? 'rgba(15, 23, 42, 0.92)'
+            : choropleth
+              ? 'rgba(15, 23, 42, 0.35)'
+              : 'rgba(71, 85, 105, 0.22)',
+          width: selected ? 2.6 : choropleth ? 1 : 0.7,
         }),
         text: new Text({
           text: name,
-          font: selected ? '700 12px sans-serif' : '600 11px sans-serif',
-          fill: new Fill({ color: '#0f172a' }),
-          stroke: new Stroke({ color: 'rgba(255,255,255,0.92)', width: 3 }),
+          font: selected ? '700 12px sans-serif' : '500 11px sans-serif',
+          fill: new Fill({
+            color: selected ? '#0f172a' : 'rgba(15, 23, 42, 0.55)',
+          }),
+          stroke: new Stroke({
+            color: 'rgba(255,255,255,0.9)',
+            width: selected ? 3.5 : 2.5,
+          }),
           overflow: true,
         }),
       });
     });
     layer.changed();
-  }, [yearView, selectedDong, spaceMode, enabled, loaded]);
+  }, [enabled, loaded, choropleth, topic, gridView, selectedSet]);
 }

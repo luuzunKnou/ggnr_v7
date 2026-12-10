@@ -5912,9 +5912,7 @@ function MapLayoutContent({
             </div>
             <div className="absolute inset-0 pointer-events-none p-4">
               {populationChangeOpen && (
-                <div className="absolute bottom-16 left-4 z-20">
-                  <PopulationChangeMapLegend />
-                </div>
+                <PopulationChangeMapLegend mapPaddingLeft={mapPaddingLeft} />
               )}
               {riverBasicPlanOpen && <RiverBasicPlanMapDrawingFromMapHandler />}
               <RoadLedgerFacilityAttrModal

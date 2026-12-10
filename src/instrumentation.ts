@@ -9,8 +9,8 @@
  * 도로영상 위치 맞춤: 슈퍼 계정이 영상을 열 때 남긴 분석 요청을 1분마다 확인해 하나씩 이어서 모두 분석.
  * 데이터요청 ZIP 보관 삭제: runtime.env DATA_REQUEST_KEEP=일수(숫자, 빈값=끔). 매일 0시(KST), 달력 날짜만(시각 무시) n일 전 파일 삭제.
  * nssm 로그 백업: start 전용, 매일 00:00 (C:\\logs → backup). type=demo 이면 백업 후 GNMS 로그 연계.
- * 공공 보안등: SECURITY_LIGHT_SYNC=1 이면 매일 03:00 슬롯·매월 1·2·3일 분량(~950페이지) → safemap (미완료 시 ~5일 이어받기).
- * 공공 가로등: STREET_LIGHT_SYNC=1 이면 매일 05:00 슬롯·매월 1·2·3일 분량 → street_lamp (미완료 시 ~5일 이어받기).
+ * 공공 보안등: SECURITY_LIGHT_SYNC=1 이면 매일 03:00 슬롯·매월 1·2·3일 분량(~950페이지) → safemap 즉시 upsert (미완료 시 ~5일 이어받기).
+ * 공공 가로등: STREET_LIGHT_SYNC=1 이면 매일 05:00 슬롯·매월 1·2·3일 분량 → street_lamp 즉시 upsert (미완료 시 ~5일 이어받기).
  * interval(분)은 시계 격자(예 5분→:00,:05,…)에 맞춤. (next dev에서는 5분 interval만 daily 1회로 축소)
  * - process.env DISABLE_*_SCHEDULER=1 또는 runtime.env DISABLED_SCHEDULERS=useFeeSync,kais,…
  *

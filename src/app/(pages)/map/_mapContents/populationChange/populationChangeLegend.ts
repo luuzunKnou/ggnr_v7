@@ -1,106 +1,165 @@
-import type { PopulationChangeYearView } from './populationChangeConfig';
+import type { PopulationGridView, PopulationTopic } from './populationChangeConfig';
+import { SPATIAL_TYPES } from './populationChangeMockData';
 
 export type LegendBreak = {
   label: string;
   color: string;
-  /** return true if value belongs in this class */
   match: (value: number) => boolean;
 };
 
-/** 부록 A-1 전체인구(명) 7단계 — 초록 */
 export const POP_COUNT_BREAKS: LegendBreak[] = [
-  {
-    label: '0 초과 - 69',
-    color: 'rgba(198, 239, 206, 0.82)',
-    match: (v) => v > 0 && v <= 69,
-  },
-  {
-    label: '69 - 166',
-    color: 'rgba(160, 221, 170, 0.84)',
-    match: (v) => v > 69 && v <= 166,
-  },
-  {
-    label: '166 - 289',
-    color: 'rgba(115, 195, 130, 0.86)',
-    match: (v) => v > 166 && v <= 289,
-  },
-  {
-    label: '289 - 468',
-    color: 'rgba(74, 168, 95, 0.88)',
-    match: (v) => v > 289 && v <= 468,
-  },
-  {
-    label: '468 - 692',
-    color: 'rgba(46, 140, 70, 0.9)',
-    match: (v) => v > 468 && v <= 692,
-  },
-  {
-    label: '692 - 957',
-    color: 'rgba(28, 115, 55, 0.9)',
-    match: (v) => v > 692 && v <= 957,
-  },
-  {
-    label: '957 - 1,384',
-    color: 'rgba(16, 90, 42, 0.92)',
-    match: (v) => v > 957,
-  },
+  { label: '1 – 69', color: 'rgba(198, 239, 206, 0.82)', match: (v) => v > 0 && v <= 69 },
+  { label: '70 – 166', color: 'rgba(160, 221, 170, 0.84)', match: (v) => v > 69 && v <= 166 },
+  { label: '167 – 289', color: 'rgba(115, 195, 130, 0.86)', match: (v) => v > 166 && v <= 289 },
+  { label: '290 – 468', color: 'rgba(74, 168, 95, 0.88)', match: (v) => v > 289 && v <= 468 },
+  { label: '469 – 692', color: 'rgba(46, 140, 70, 0.9)', match: (v) => v > 468 && v <= 692 },
+  { label: '693 – 957', color: 'rgba(28, 115, 55, 0.9)', match: (v) => v > 692 && v <= 957 },
+  { label: '958 이상', color: 'rgba(16, 90, 42, 0.92)', match: (v) => v > 957 },
 ];
 
-/** 증감 범례 */
+/** 유동은 값이 커서 별도 구간 */
+export const FLOAT_COUNT_BREAKS: LegendBreak[] = [
+  { label: '1 – 200', color: 'rgba(191, 219, 254, 0.75)', match: (v) => v > 0 && v <= 200 },
+  { label: '201 – 500', color: 'rgba(147, 197, 253, 0.8)', match: (v) => v > 200 && v <= 500 },
+  { label: '501 – 1,000', color: 'rgba(96, 165, 250, 0.82)', match: (v) => v > 500 && v <= 1000 },
+  { label: '1,001 – 2,000', color: 'rgba(59, 130, 246, 0.85)', match: (v) => v > 1000 && v <= 2000 },
+  { label: '2,001 – 4,000', color: 'rgba(37, 99, 235, 0.88)', match: (v) => v > 2000 && v <= 4000 },
+  { label: '4,001 이상', color: 'rgba(30, 64, 175, 0.9)', match: (v) => v > 4000 },
+];
+
 export const POP_CHANGE_BREAKS: LegendBreak[] = [
-  { label: '-300 미만', color: 'rgba(37, 99, 235, 0.85)', match: (v) => v < -300 },
-  {
-    label: '-300 - -100',
-    color: 'rgba(96, 165, 250, 0.8)',
-    match: (v) => v >= -300 && v < -100,
-  },
-  {
-    label: '-100 - -10',
-    color: 'rgba(191, 219, 254, 0.75)',
-    match: (v) => v >= -100 && v < -10,
-  },
-  {
-    label: '-10 - 10 (미미)',
-    color: 'rgba(255, 255, 255, 0.45)',
-    match: (v) => v >= -10 && v <= 10,
-  },
-  {
-    label: '10 - 100',
-    color: 'rgba(254, 202, 202, 0.75)',
-    match: (v) => v > 10 && v <= 100,
-  },
-  {
-    label: '100 - 300',
-    color: 'rgba(248, 113, 113, 0.8)',
-    match: (v) => v > 100 && v <= 300,
-  },
+  { label: '−300 미만', color: 'rgba(37, 99, 235, 0.85)', match: (v) => v < -300 },
+  { label: '−300 – −100', color: 'rgba(96, 165, 250, 0.8)', match: (v) => v >= -300 && v < -100 },
+  { label: '−100 – −10', color: 'rgba(191, 219, 254, 0.75)', match: (v) => v >= -100 && v < -10 },
+  { label: '−10 – 10', color: 'rgba(255, 255, 255, 0.45)', match: (v) => v >= -10 && v <= 10 },
+  { label: '10 – 100', color: 'rgba(254, 202, 202, 0.75)', match: (v) => v > 10 && v <= 100 },
+  { label: '100 – 300', color: 'rgba(248, 113, 113, 0.8)', match: (v) => v > 100 && v <= 300 },
   { label: '300 이상', color: 'rgba(220, 38, 38, 0.85)', match: (v) => v > 300 },
 ];
 
-export function breaksForYearView(yearView: PopulationChangeYearView): {
-  title: string;
-  breaks: LegendBreak[];
-} {
-  if (yearView === 'compare') {
-    return { title: '거주인구 증감 (명)', breaks: POP_CHANGE_BREAKS };
-  }
-  if (yearView === 'y2023') {
-    return { title: '전체인구 (명)', breaks: POP_COUNT_BREAKS };
-  }
-  return { title: '전체인구 (명)', breaks: POP_COUNT_BREAKS };
-}
+export const FLOAT_CHANGE_BREAKS: LegendBreak[] = [
+  { label: '−2,000 미만', color: 'rgba(37, 99, 235, 0.85)', match: (v) => v < -2000 },
+  { label: '−2,000 – −500', color: 'rgba(96, 165, 250, 0.8)', match: (v) => v >= -2000 && v < -500 },
+  { label: '−500 – −50', color: 'rgba(191, 219, 254, 0.75)', match: (v) => v >= -500 && v < -50 },
+  { label: '−50 – 50', color: 'rgba(255, 255, 255, 0.45)', match: (v) => v >= -50 && v <= 50 },
+  { label: '50 – 500', color: 'rgba(254, 202, 202, 0.75)', match: (v) => v > 50 && v <= 500 },
+  { label: '500 – 2,000', color: 'rgba(248, 113, 113, 0.8)', match: (v) => v > 500 && v <= 2000 },
+  { label: '2,000 이상', color: 'rgba(220, 38, 38, 0.85)', match: (v) => v > 2000 },
+];
 
-export function colorForCountBreaks(value: number): string | null {
-  if (!Number.isFinite(value) || value <= 0) return null;
-  for (const b of POP_COUNT_BREAKS) {
+export const POP_RATE_BREAKS: LegendBreak[] = [
+  { label: '−20% 미만', color: 'rgba(30, 64, 175, 0.88)', match: (v) => v < -20 },
+  { label: '−20% – −10%', color: 'rgba(59, 130, 246, 0.82)', match: (v) => v >= -20 && v < -10 },
+  { label: '−10% – −3%', color: 'rgba(147, 197, 253, 0.78)', match: (v) => v >= -10 && v < -3 },
+  { label: '−3% – 3%', color: 'rgba(255, 255, 255, 0.45)', match: (v) => v >= -3 && v <= 3 },
+  { label: '3% – 10%', color: 'rgba(252, 165, 165, 0.78)', match: (v) => v > 3 && v <= 10 },
+  { label: '10% – 20%', color: 'rgba(248, 113, 113, 0.82)', match: (v) => v > 10 && v <= 20 },
+  { label: '20% 이상', color: 'rgba(185, 28, 28, 0.88)', match: (v) => v > 20 },
+];
+
+/** 행정동 합계 — 거주민 */
+export const DONG_RESIDENT_COUNT_BREAKS: LegendBreak[] = [
+  { label: '1 – 8,000', color: 'rgba(198, 239, 206, 0.82)', match: (v) => v > 0 && v <= 8000 },
+  { label: '8,001 – 12,000', color: 'rgba(160, 221, 170, 0.84)', match: (v) => v > 8000 && v <= 12000 },
+  { label: '12,001 – 16,000', color: 'rgba(115, 195, 130, 0.86)', match: (v) => v > 12000 && v <= 16000 },
+  { label: '16,001 – 20,000', color: 'rgba(74, 168, 95, 0.88)', match: (v) => v > 16000 && v <= 20000 },
+  { label: '20,001 – 28,000', color: 'rgba(46, 140, 70, 0.9)', match: (v) => v > 20000 && v <= 28000 },
+  { label: '28,001 이상', color: 'rgba(16, 90, 42, 0.92)', match: (v) => v > 28000 },
+];
+
+/** 행정동 합계 — 외국인 */
+export const DONG_FOREIGN_COUNT_BREAKS: LegendBreak[] = [
+  { label: '1 – 300', color: 'rgba(198, 239, 206, 0.82)', match: (v) => v > 0 && v <= 300 },
+  { label: '301 – 600', color: 'rgba(160, 221, 170, 0.84)', match: (v) => v > 300 && v <= 600 },
+  { label: '601 – 1,000', color: 'rgba(115, 195, 130, 0.86)', match: (v) => v > 600 && v <= 1000 },
+  { label: '1,001 – 2,000', color: 'rgba(74, 168, 95, 0.88)', match: (v) => v > 1000 && v <= 2000 },
+  { label: '2,001 – 4,000', color: 'rgba(46, 140, 70, 0.9)', match: (v) => v > 2000 && v <= 4000 },
+  { label: '4,001 이상', color: 'rgba(16, 90, 42, 0.92)', match: (v) => v > 4000 },
+];
+
+/** 행정동 합계 — 유동 */
+export const DONG_FLOAT_COUNT_BREAKS: LegendBreak[] = [
+  { label: '1 – 3만', color: 'rgba(191, 219, 254, 0.75)', match: (v) => v > 0 && v <= 30000 },
+  { label: '3만 – 4.5만', color: 'rgba(147, 197, 253, 0.8)', match: (v) => v > 30000 && v <= 45000 },
+  { label: '4.5만 – 6만', color: 'rgba(96, 165, 250, 0.82)', match: (v) => v > 45000 && v <= 60000 },
+  { label: '6만 – 8만', color: 'rgba(59, 130, 246, 0.85)', match: (v) => v > 60000 && v <= 80000 },
+  { label: '8만 – 10만', color: 'rgba(37, 99, 235, 0.88)', match: (v) => v > 80000 && v <= 100000 },
+  { label: '10만 이상', color: 'rgba(30, 64, 175, 0.9)', match: (v) => v > 100000 },
+];
+
+function colorFrom(breaks: LegendBreak[], value: number, allowZero = false): string | null {
+  if (!Number.isFinite(value)) return null;
+  if (!allowZero && value <= 0 && breaks === POP_COUNT_BREAKS) return null;
+  if (!allowZero && value <= 0 && breaks === FLOAT_COUNT_BREAKS) return null;
+  for (const b of breaks) {
     if (b.match(value)) return b.color;
   }
-  return POP_COUNT_BREAKS[POP_COUNT_BREAKS.length - 1].color;
+  return breaks[breaks.length - 1].color;
 }
 
-export function colorForChangeBreaks(value: number): string {
-  for (const b of POP_CHANGE_BREAKS) {
-    if (b.match(value)) return b.color;
+export function colorForCount(topic: PopulationTopic, value: number): string | null {
+  if (topic === 'floating') return colorFrom(FLOAT_COUNT_BREAKS, value);
+  return colorFrom(POP_COUNT_BREAKS, value);
+}
+
+export function colorForDongCount(topic: PopulationTopic, value: number): string | null {
+  if (topic === 'floating') return colorFrom(DONG_FLOAT_COUNT_BREAKS, value);
+  if (topic === 'foreigner') return colorFrom(DONG_FOREIGN_COUNT_BREAKS, value);
+  return colorFrom(DONG_RESIDENT_COUNT_BREAKS, value);
+}
+
+export function colorForChange(topic: PopulationTopic, value: number): string {
+  const breaks = topic === 'floating' ? FLOAT_CHANGE_BREAKS : POP_CHANGE_BREAKS;
+  return colorFrom(breaks, value, true) ?? breaks[3].color;
+}
+
+export function colorForRate(value: number): string {
+  return colorFrom(POP_RATE_BREAKS, value, true) ?? POP_RATE_BREAKS[3].color;
+}
+
+export function colorForTypeId(id: string | undefined): string {
+  return SPATIAL_TYPES.find((t) => t.id === id)?.color ?? 'rgba(148, 163, 184, 0.55)';
+}
+
+export function breaksForTopicView(
+  topic: PopulationTopic,
+  gridView: PopulationGridView,
+  mapUnit: 'grid' | 'dong' = 'grid'
+): { title: string; unit: string; breaks: LegendBreak[] } {
+  if (topic === 'settleType') {
+    return {
+      title: '정주유형',
+      unit: '',
+      breaks: SPATIAL_TYPES.map((t) => ({
+        label: t.label,
+        color: t.color,
+        match: () => false,
+      })),
+    };
   }
-  return POP_CHANGE_BREAKS[3].color;
+  if (gridView === 'delta') {
+    return {
+      title: '증감',
+      unit: '명',
+      breaks: topic === 'floating' ? FLOAT_CHANGE_BREAKS : POP_CHANGE_BREAKS,
+    };
+  }
+  if (gridView === 'rate') {
+    return { title: '증감율', unit: '%', breaks: POP_RATE_BREAKS };
+  }
+  const year = gridView === 'y2023' ? '2023' : '2025';
+  if (mapUnit === 'dong') {
+    const breaks =
+      topic === 'floating'
+        ? DONG_FLOAT_COUNT_BREAKS
+        : topic === 'foreigner'
+          ? DONG_FOREIGN_COUNT_BREAKS
+          : DONG_RESIDENT_COUNT_BREAKS;
+    return { title: year, unit: '명', breaks };
+  }
+  return {
+    title: year,
+    unit: '명',
+    breaks: topic === 'floating' ? FLOAT_COUNT_BREAKS : POP_COUNT_BREAKS,
+  };
 }

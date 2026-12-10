@@ -2,7 +2,7 @@
  * 공공 보안등 적재 — DSSP-IF-00083 전국 순회 후 시군구코드+주소(시군구명) 일치 행만 layer.safemap.
  *
  * 일일 한도(~1000) 때문에 하루분(기본 950페이지)만 받고 체크포인트에 저장.
- * 일치 행은 safemap_stage 에 누적, 완료 시 safemap 교체(user_insert='Y' 유지).
+ * 일치 행은 stage 없이 safemap 에 바로 upsert (user_insert='Y' 유지).
  * resultCode=22 는 재시도 없이 그날 중단.
  */
 import type { PoolClient } from 'pg';
@@ -18,7 +18,6 @@ import {
   SECURITY_LIGHT_SYNC_RETRY_MAX,
   SECURITY_LIGHT_SYNC_RETRY_MAX_MS,
   SECURITY_LIGHT_SYNC_SOURCE,
-  SECURITY_LIGHT_SYNC_STAGE_TABLE,
   SECURITY_LIGHT_SYNC_STATE_TABLE,
   SECURITY_LIGHT_SYNC_TABLE,
   describeSecurityLightSyncMissing,
@@ -50,11 +49,11 @@ export type SecurityLightSyncResult = {
   scanned: number;
   matchedThisRun: number;
   matchedTotal: number;
+  /** @deprecated upserted 와 동일 — 호환용 */
   insertedStage: number;
+  upserted: number;
   completed: boolean;
   stoppedReason: 'budget' | 'quota' | 'complete' | 'dry-run' | 'empty-page' | null;
-  inserted?: number;
-  deleted?: number;
 };
 
 type SyncRow = {
@@ -219,28 +218,6 @@ async function fetchPage(apiKey: string, page: number): Promise<ApiPage> {
 
 async function ensureMetaTables(client: PoolClient): Promise<void> {
   await client.query(`
-    CREATE TABLE IF NOT EXISTS layer.${SECURITY_LIGHT_SYNC_STAGE_TABLE} (
-      id serial PRIMARY KEY,
-      fclt_cd text,
-      fclt_type text,
-      addr text,
-      road_nm_addr text,
-      stdg_ctpv_cd text,
-      stdg_sgg_cd text,
-      stdg_emd_cd text,
-      xmap_crts text,
-      ymap_crts text,
-      sn text,
-      fclt_gvmnfc_nm text,
-      source text,
-      create_time timestamptz DEFAULT now(),
-      geom geometry(Point, 5181)
-    )
-  `);
-  await client.query(
-    `CREATE INDEX IF NOT EXISTS ${SECURITY_LIGHT_SYNC_STAGE_TABLE}_geom_gix ON layer.${SECURITY_LIGHT_SYNC_STAGE_TABLE} USING GIST (geom)`
-  );
-  await client.query(`
     CREATE TABLE IF NOT EXISTS layer.${SECURITY_LIGHT_SYNC_STATE_TABLE} (
       id int PRIMARY KEY DEFAULT 1 CHECK (id = 1),
       status text NOT NULL DEFAULT 'idle',
@@ -312,86 +289,114 @@ async function writeState(
   );
 }
 
-async function insertStageRows(client: PoolClient, rows: SyncRow[]): Promise<number> {
-  if (rows.length === 0) return 0;
-  let inserted = 0;
-  for (let i = 0; i < rows.length; i += INSERT_BATCH) {
-    const chunk = rows.slice(i, i + INSERT_BATCH);
-    const params: unknown[] = [];
-    const tuples: string[] = [];
-    for (const row of chunk) {
-      const ph: string[] = [];
-      for (const c of TEXT_COLUMNS) {
-        params.push(row[c]);
-        ph.push(`$${params.length}`);
-      }
-      params.push(SECURITY_LIGHT_SYNC_SOURCE);
-      ph.push(`$${params.length}`);
-      params.push(row.wkt);
-      const w = `$${params.length}::text`;
-      ph.push(
-        `CASE WHEN ${w} IS NULL THEN NULL ELSE ST_Transform(ST_GeomFromText(${w}, 3857), 5181) END`
-      );
-      tuples.push(`(${ph.join(', ')})`);
-    }
-    const colList = [...TEXT_COLUMNS, 'source', 'geom'].map((c) => `"${c}"`).join(', ');
+/** 연계분만 비움. 수동 등록(user_insert='Y') 유지 */
+async function clearSyncedSafemapRows(client: PoolClient, cols: Map<string, ColInfo>): Promise<void> {
+  if (cols.has('user_insert')) {
     await client.query(
-      `INSERT INTO layer.${SECURITY_LIGHT_SYNC_STAGE_TABLE} (${colList}) VALUES ${tuples.join(', ')}`,
-      params
+      `DELETE FROM layer."${SECURITY_LIGHT_SYNC_TABLE}"
+        WHERE user_insert IS NULL OR user_insert <> 'Y'`
     );
-    inserted += chunk.length;
+  } else {
+    await client.query(`DELETE FROM layer."${SECURITY_LIGHT_SYNC_TABLE}"`);
   }
-  return inserted;
 }
 
-/** stage → safemap 교체. user_insert='Y' 유지 */
-async function promoteStage(client: PoolClient): Promise<{ inserted: number; deleted: number }> {
-  const cols = await loadTableColumns(client, SECURITY_LIGHT_SYNC_TABLE);
-  if (cols.size === 0) throw new Error(`layer.${SECURITY_LIGHT_SYNC_TABLE} 테이블이 없습니다.`);
+/**
+ * 시설코드 기준 upsert.
+ * 같은 코드이면서 수동등록(Y)인 행은 건드리지 않음.
+ */
+async function upsertFinalRows(
+  client: PoolClient,
+  rows: SyncRow[],
+  cols: Map<string, ColInfo>
+): Promise<number> {
+  if (rows.length === 0) return 0;
   if (!cols.has('geom')) throw new Error(`layer.${SECURITY_LIGHT_SYNC_TABLE} 에 geom 컬럼이 없습니다.`);
 
   const textCols = TEXT_COLUMNS.filter((c) => cols.has(c));
   const hasSource = cols.has('source');
   const fillCreateTime = cols.has('create_time') && !cols.get('create_time')!.hasDefault;
+  const hasUserInsert = cols.has('user_insert');
 
-  const insertCols = [...textCols, 'geom'];
-  if (hasSource) insertCols.push('source');
-  if (fillCreateTime) insertCols.push('create_time');
-
-  await client.query('BEGIN');
-  try {
-    const del = cols.has('user_insert')
-      ? await client.query(
-          `DELETE FROM layer."${SECURITY_LIGHT_SYNC_TABLE}"
-            WHERE user_insert IS NULL OR user_insert <> 'Y'`
-        )
-      : await client.query(`DELETE FROM layer."${SECURITY_LIGHT_SYNC_TABLE}"`);
-
-    const selectCols = [
-      ...textCols.map((c) => `s."${c}"`),
-      `s.geom`,
-      ...(hasSource ? [`COALESCE(s.source, '${SECURITY_LIGHT_SYNC_SOURCE}')`] : []),
-      ...(fillCreateTime ? [`now()`] : []),
-    ].join(', ');
-
-    const ins = await client.query(
-      `INSERT INTO layer."${SECURITY_LIGHT_SYNC_TABLE}" (${insertCols.map((c) => `"${c}"`).join(', ')})
-       SELECT ${selectCols} FROM layer.${SECURITY_LIGHT_SYNC_STAGE_TABLE} s`
-    );
-
-    if (cols.has('seculight_key') && !cols.get('seculight_key')!.hasDefault && cols.has('id')) {
+  const codes = [
+    ...new Set(rows.map((r) => r.fclt_cd).filter((c): c is string => Boolean(c))),
+  ];
+  if (codes.length) {
+    if (hasUserInsert) {
       await client.query(
-        `UPDATE layer."${SECURITY_LIGHT_SYNC_TABLE}" SET seculight_key = id WHERE seculight_key IS NULL`
+        `DELETE FROM layer."${SECURITY_LIGHT_SYNC_TABLE}"
+          WHERE fclt_cd = ANY($1::text[])
+            AND (user_insert IS NULL OR user_insert <> 'Y')`,
+        [codes]
+      );
+    } else {
+      await client.query(
+        `DELETE FROM layer."${SECURITY_LIGHT_SYNC_TABLE}" WHERE fclt_cd = ANY($1::text[])`,
+        [codes]
       );
     }
-
-    await client.query(`TRUNCATE layer.${SECURITY_LIGHT_SYNC_STAGE_TABLE} RESTART IDENTITY`);
-    await client.query('COMMIT');
-    return { inserted: ins.rowCount ?? 0, deleted: del.rowCount ?? 0 };
-  } catch (e) {
-    await client.query('ROLLBACK').catch(() => undefined);
-    throw e;
   }
+
+  // 수동등록과 같은 시설코드는 스킵
+  let toInsert = rows;
+  if (hasUserInsert && codes.length) {
+    const keep = await client.query<{ fclt_cd: string }>(
+      `SELECT fclt_cd FROM layer."${SECURITY_LIGHT_SYNC_TABLE}"
+        WHERE fclt_cd = ANY($1::text[]) AND user_insert = 'Y'`,
+      [codes]
+    );
+    const protectedCodes = new Set(keep.rows.map((r) => r.fclt_cd));
+    if (protectedCodes.size) {
+      toInsert = rows.filter((r) => !r.fclt_cd || !protectedCodes.has(r.fclt_cd));
+    }
+  }
+  if (toInsert.length === 0) return 0;
+
+  let inserted = 0;
+  for (let i = 0; i < toInsert.length; i += INSERT_BATCH) {
+    const chunk = toInsert.slice(i, i + INSERT_BATCH);
+    const params: unknown[] = [];
+    const tuples: string[] = [];
+    for (const row of chunk) {
+      const ph: string[] = [];
+      for (const c of textCols) {
+        params.push(row[c]);
+        ph.push(`$${params.length}`);
+      }
+      params.push(row.wkt);
+      const w = `$${params.length}::text`;
+      ph.push(
+        `CASE WHEN ${w} IS NULL THEN NULL ELSE ST_Transform(ST_GeomFromText(${w}, 3857), 5181) END`
+      );
+      if (hasSource) {
+        params.push(SECURITY_LIGHT_SYNC_SOURCE);
+        ph.push(`$${params.length}`);
+      }
+      if (fillCreateTime) {
+        ph.push(`now()`);
+      }
+      tuples.push(`(${ph.join(', ')})`);
+    }
+    const insertCols = [
+      ...textCols,
+      'geom',
+      ...(hasSource ? (['source'] as const) : []),
+      ...(fillCreateTime ? (['create_time'] as const) : []),
+    ];
+    await client.query(
+      `INSERT INTO layer."${SECURITY_LIGHT_SYNC_TABLE}" (${insertCols.map((c) => `"${c}"`).join(', ')})
+       VALUES ${tuples.join(', ')}`,
+      params
+    );
+    inserted += chunk.length;
+  }
+
+  if (cols.has('seculight_key') && !cols.get('seculight_key')!.hasDefault && cols.has('id')) {
+    await client.query(
+      `UPDATE layer."${SECURITY_LIGHT_SYNC_TABLE}" SET seculight_key = id WHERE seculight_key IS NULL`
+    );
+  }
+  return inserted;
 }
 
 export async function getSecurityLightSyncCheckpoint(): Promise<SyncState> {
@@ -456,7 +461,7 @@ export async function runSecurityLightSync(
       }
 
       if (options.reset) {
-        await client.query(`TRUNCATE layer.${SECURITY_LIGHT_SYNC_STAGE_TABLE} RESTART IDENTITY`);
+        await clearSyncedSafemapRows(client, targetCols);
         await writeState(client, {
           status: 'in_progress',
           nextPage: 1,
@@ -465,7 +470,7 @@ export async function runSecurityLightSync(
           matched: 0,
           cycleYmd: todayYmdKst(),
         });
-        console.info(`${LOG} reset cycle`);
+        console.info(`${LOG} reset cycle (cleared synced ${SECURITY_LIGHT_SYNC_TABLE})`);
       }
 
       let state = await readState(client);
@@ -485,9 +490,10 @@ export async function runSecurityLightSync(
           `${dryRun ? ' (dry-run)' : ''} matchedSoFar=${state.matched}`
       );
 
-      const matchedRows: SyncRow[] = [];
       let pagesFetched = 0;
       let scannedThisRun = 0;
+      let matchedThisRun = 0;
+      let upserted = 0;
       let totalCount = state.totalCount;
       let nextPage = startPage;
       let stoppedReason: SecurityLightSyncResult['stoppedReason'] = 'budget';
@@ -501,26 +507,39 @@ export async function runSecurityLightSync(
           nextPage = page + 1;
           if (page === startPage || totalCount == null) totalCount = data.totalCount ?? totalCount;
           scannedThisRun += data.items.length;
+
+          const pageMatched: SyncRow[] = [];
           for (const item of data.items) {
             const row = toSyncRow(item);
-            if (matchesRegion(row, settings.sggCode, settings.sggName)) matchedRows.push(row);
+            if (matchesRegion(row, settings.sggCode, settings.sggName)) pageMatched.push(row);
           }
+          matchedThisRun += pageMatched.length;
+          if (!dryRun && pageMatched.length) {
+            upserted += await upsertFinalRows(client, pageMatched, targetCols);
+          }
+
           const maxPage =
             totalCount != null ? Math.ceil(totalCount / SECURITY_LIGHT_SYNC_PAGE_SIZE) : null;
           if (pagesFetched === 1 || pagesFetched % 50 === 0) {
             console.info(
-              `${LOG} page ${page}/${maxPage ?? '?'} scanned+=${scannedThisRun} matched+=${matchedRows.length}`
+              `${LOG} page ${page}/${maxPage ?? '?'} scanned+=${scannedThisRun} matched+=${matchedThisRun} upserted+=${upserted}`
             );
           }
-          if (data.items.length < SECURITY_LIGHT_SYNC_PAGE_SIZE) {
-            completed = true;
-            stoppedReason = 'empty-page';
-            break;
-          }
+
           if (maxPage != null && page >= maxPage) {
             completed = true;
             stoppedReason = 'complete';
             break;
+          }
+          if (maxPage == null && data.items.length < SECURITY_LIGHT_SYNC_PAGE_SIZE) {
+            completed = true;
+            stoppedReason = 'empty-page';
+            break;
+          }
+          if (data.items.length < SECURITY_LIGHT_SYNC_PAGE_SIZE) {
+            console.warn(
+              `${LOG} page ${page} short (${data.items.length}/${SECURITY_LIGHT_SYNC_PAGE_SIZE}) — continue toward ${maxPage}`
+            );
           }
           if (i < pageBudget - 1) await sleep(SECURITY_LIGHT_SYNC_PAGE_DELAY_MS);
         }
@@ -531,8 +550,7 @@ export async function runSecurityLightSync(
           console.warn(`${LOG} 일일 한도 도달 — 다음 페이지 ${nextPage} (${e.message})`);
         } else {
           const scanned = state.scanned + scannedThisRun;
-          const matched = state.matched + matchedRows.length;
-          if (!dryRun && matchedRows.length) await insertStageRows(client, matchedRows);
+          const matched = state.matched + matchedThisRun;
           if (!dryRun) {
             await writeState(client, {
               status: 'in_progress',
@@ -548,7 +566,7 @@ export async function runSecurityLightSync(
       }
 
       const scanned = state.scanned + scannedThisRun;
-      const matchedTotal = state.matched + matchedRows.length;
+      const matchedTotal = state.matched + matchedThisRun;
 
       if (dryRun) {
         return {
@@ -559,33 +577,16 @@ export async function runSecurityLightSync(
           pagesFetched,
           totalCount,
           scanned: scannedThisRun,
-          matchedThisRun: matchedRows.length,
+          matchedThisRun,
           matchedTotal,
           insertedStage: 0,
+          upserted: 0,
           completed: false,
           stoppedReason: stoppedReason === 'quota' ? 'quota' : 'dry-run',
         };
       }
 
-      const insertedStage = await insertStageRows(client, matchedRows);
-      let inserted = 0;
-      let deleted = 0;
-
       if (completed) {
-        if (matchedTotal === 0) {
-          await writeState(client, {
-            status: 'complete',
-            nextPage,
-            totalCount,
-            scanned,
-            matched: matchedTotal,
-            cycleYmd: state.cycleYmd ?? todayYmdKst(),
-          });
-          throw new Error('일치하는 행이 0건이라 기존 safemap 을 유지합니다.');
-        }
-        const promo = await promoteStage(client);
-        inserted = promo.inserted;
-        deleted = promo.deleted;
         await writeState(client, {
           status: 'complete',
           nextPage: 1,
@@ -594,9 +595,11 @@ export async function runSecurityLightSync(
           matched: matchedTotal,
           cycleYmd: state.cycleYmd ?? todayYmdKst(),
         });
-        console.info(
-          `${LOG} cycle complete inserted=${inserted} deleted=${deleted} matched=${matchedTotal}`
-        );
+        if (matchedTotal === 0) {
+          console.warn(`${LOG} cycle complete but matched=0 — ${SECURITY_LIGHT_SYNC_TABLE} 유지`);
+        } else {
+          console.info(`${LOG} cycle complete upserted=${upserted} matched=${matchedTotal}`);
+        }
         stoppedReason = 'complete';
       } else {
         await writeState(client, {
@@ -608,7 +611,7 @@ export async function runSecurityLightSync(
           cycleYmd: state.cycleYmd ?? todayYmdKst(),
         });
         console.info(
-          `${LOG} day chunk done next=${nextPage} reason=${stoppedReason} stage+=${insertedStage}`
+          `${LOG} day chunk done next=${nextPage} reason=${stoppedReason} upserted+=${upserted}`
         );
       }
 
@@ -620,13 +623,12 @@ export async function runSecurityLightSync(
         pagesFetched,
         totalCount,
         scanned: scannedThisRun,
-        matchedThisRun: matchedRows.length,
+        matchedThisRun,
         matchedTotal,
-        insertedStage,
+        insertedStage: upserted,
+        upserted,
         completed,
         stoppedReason,
-        inserted,
-        deleted,
       };
     } finally {
       client.release();

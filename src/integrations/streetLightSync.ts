@@ -2,7 +2,7 @@
  * 공공 가로등 적재 — DSSP-IF-00084 전국 순회 후 STDG_SGG_CD 일치 행만 layer.street_lamp.
  *
  * 일일 호출 한도(~1000) 때문에 하루분(기본 950페이지)만 받고 체크포인트에 다음 페이지를 저장한다.
- * 일치 행은 stage 테이블에 누적하고, 전 페이지가 끝나면 street_lamp 로 교체한다.
+ * 일치 행은 stage 없이 street_lamp 에 바로 upsert (시설코드 기준 교체).
  * resultCode=22(일일 한도)는 재시도하지 않고 그날 중단한다.
  */
 import type { PoolClient } from 'pg';
@@ -18,7 +18,6 @@ import {
   STREET_LIGHT_SYNC_RETRY_MAX,
   STREET_LIGHT_SYNC_RETRY_MAX_MS,
   STREET_LIGHT_SYNC_SOURCE,
-  STREET_LIGHT_SYNC_STAGE_TABLE,
   STREET_LIGHT_SYNC_STATE_TABLE,
   STREET_LIGHT_SYNC_TABLE,
   describeStreetLightSyncMissing,
@@ -45,7 +44,7 @@ export type StreetLightSyncOptions = {
   pageBudget?: number;
   /** 시작 페이지(1-based). 없으면 체크포인트 next_page 사용 */
   startPage?: number;
-  /** true 면 체크포인트·stage 를 초기하고 1페이지부터 */
+  /** true 면 체크포인트·최종 테이블을 비우고 1페이지부터 */
   reset?: boolean;
 };
 
@@ -59,7 +58,9 @@ export type StreetLightSyncResult = {
   scanned: number;
   matchedThisRun: number;
   matchedTotal: number;
+  /** @deprecated upserted 와 동일 — 호환용 */
   insertedStage: number;
+  upserted: number;
   completed: boolean;
   stoppedReason: 'budget' | 'quota' | 'complete' | 'dry-run' | 'empty-page' | null;
 };
@@ -228,8 +229,8 @@ const TEXT_COLUMNS = [
 ] as const;
 
 async function ensureTables(client: PoolClient): Promise<void> {
-  const ddl = (table: string) => `
-    CREATE TABLE IF NOT EXISTS layer.${table} (
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS layer.${STREET_LIGHT_SYNC_TABLE} (
       id serial PRIMARY KEY,
       fclt_cd text,
       fclt_type text,
@@ -248,14 +249,12 @@ async function ensureTables(client: PoolClient): Promise<void> {
       lat double precision,
       geom geometry(Point, 5181)
     )
-  `;
-  await client.query(ddl(STREET_LIGHT_SYNC_TABLE));
-  await client.query(ddl(STREET_LIGHT_SYNC_STAGE_TABLE));
+  `);
   await client.query(
     `CREATE INDEX IF NOT EXISTS ${STREET_LIGHT_SYNC_TABLE}_geom_gix ON layer.${STREET_LIGHT_SYNC_TABLE} USING GIST (geom)`
   );
   await client.query(
-    `CREATE INDEX IF NOT EXISTS ${STREET_LIGHT_SYNC_STAGE_TABLE}_geom_gix ON layer.${STREET_LIGHT_SYNC_STAGE_TABLE} USING GIST (geom)`
+    `CREATE INDEX IF NOT EXISTS ${STREET_LIGHT_SYNC_TABLE}_fclt_cd_idx ON layer.${STREET_LIGHT_SYNC_TABLE} (fclt_cd)`
   );
   await client.query(`
     CREATE TABLE IF NOT EXISTS layer.${STREET_LIGHT_SYNC_STATE_TABLE} (
@@ -320,8 +319,19 @@ async function writeState(
   );
 }
 
-async function insertStageRows(client: PoolClient, rows: SyncRow[]): Promise<number> {
+/** 시설코드 있으면 같은 코드 행 삭제 후 insert (=upsert). 코드 없으면 insert 만. */
+async function upsertFinalRows(client: PoolClient, rows: SyncRow[]): Promise<number> {
   if (rows.length === 0) return 0;
+  const codes = [
+    ...new Set(rows.map((r) => r.fclt_cd).filter((c): c is string => Boolean(c))),
+  ];
+  if (codes.length) {
+    await client.query(
+      `DELETE FROM layer.${STREET_LIGHT_SYNC_TABLE} WHERE fclt_cd = ANY($1::text[])`,
+      [codes]
+    );
+  }
+
   let inserted = 0;
   for (let i = 0; i < rows.length; i += INSERT_BATCH) {
     const chunk = rows.slice(i, i + INSERT_BATCH);
@@ -350,36 +360,12 @@ async function insertStageRows(client: PoolClient, rows: SyncRow[]): Promise<num
     }
     const colList = [...TEXT_COLUMNS, 'source', 'lon', 'lat', 'geom'].map((c) => `"${c}"`).join(', ');
     await client.query(
-      `INSERT INTO layer.${STREET_LIGHT_SYNC_STAGE_TABLE} (${colList}) VALUES ${tuples.join(', ')}`,
+      `INSERT INTO layer.${STREET_LIGHT_SYNC_TABLE} (${colList}) VALUES ${tuples.join(', ')}`,
       params
     );
     inserted += chunk.length;
   }
   return inserted;
-}
-
-/** stage → 최종 테이블 교체 (한 트랜잭션) */
-async function promoteStage(client: PoolClient): Promise<{ inserted: number; deleted: number }> {
-  await client.query('BEGIN');
-  try {
-    const del = await client.query(`DELETE FROM layer.${STREET_LIGHT_SYNC_TABLE}`);
-    const ins = await client.query(`
-      INSERT INTO layer.${STREET_LIGHT_SYNC_TABLE} (
-        fclt_cd, fclt_type, addr, road_nm_addr, stdg_ctpv_cd, stdg_sgg_cd, stdg_emd_cd,
-        xmap_crts, ymap_crts, sn, fclt_gvmnfc_nm, source, create_time, lon, lat, geom
-      )
-      SELECT
-        fclt_cd, fclt_type, addr, road_nm_addr, stdg_ctpv_cd, stdg_sgg_cd, stdg_emd_cd,
-        xmap_crts, ymap_crts, sn, fclt_gvmnfc_nm, source, create_time, lon, lat, geom
-      FROM layer.${STREET_LIGHT_SYNC_STAGE_TABLE}
-    `);
-    await client.query(`TRUNCATE layer.${STREET_LIGHT_SYNC_STAGE_TABLE} RESTART IDENTITY`);
-    await client.query('COMMIT');
-    return { inserted: ins.rowCount ?? 0, deleted: del.rowCount ?? 0 };
-  } catch (e) {
-    await client.query('ROLLBACK').catch(() => undefined);
-    throw e;
-  }
 }
 
 export async function ensureStreetLampTable(): Promise<void> {
@@ -425,8 +411,7 @@ export async function getStreetLightSyncCheckpoint(): Promise<SyncState> {
 }
 
 /**
- * 하루분(또는 pageBudget)만 받아서 stage·체크포인트 갱신.
- * 전 페이지 완료 시 street_lamp 교체.
+ * 하루분(또는 pageBudget)만 받아 street_lamp 에 바로 upsert·체크포인트 갱신.
  */
 export async function runStreetLightSync(
   options: StreetLightSyncOptions = {}
@@ -452,7 +437,7 @@ export async function runStreetLightSync(
       await ensureTables(client);
 
       if (options.reset) {
-        await client.query(`TRUNCATE layer.${STREET_LIGHT_SYNC_STAGE_TABLE} RESTART IDENTITY`);
+        await client.query(`TRUNCATE layer.${STREET_LIGHT_SYNC_TABLE} RESTART IDENTITY`);
         await writeState(client, {
           status: 'in_progress',
           nextPage: 1,
@@ -461,7 +446,7 @@ export async function runStreetLightSync(
           matched: 0,
           cycleYmd: todayYmdKst(),
         });
-        console.info(`${LOG} reset cycle`);
+        console.info(`${LOG} reset cycle (truncated ${STREET_LIGHT_SYNC_TABLE})`);
       }
 
       let state = await readState(client);
@@ -481,9 +466,10 @@ export async function runStreetLightSync(
           `${dryRun ? ' (dry-run)' : ''} matchedSoFar=${state.matched}`
       );
 
-      const matchedRows: SyncRow[] = [];
       let pagesFetched = 0;
       let scannedThisRun = 0;
+      let matchedThisRun = 0;
+      let upserted = 0;
       let totalCount = state.totalCount;
       let nextPage = startPage;
       let stoppedReason: StreetLightSyncResult['stoppedReason'] = 'budget';
@@ -498,28 +484,38 @@ export async function runStreetLightSync(
           if (page === startPage || totalCount == null) totalCount = data.totalCount ?? totalCount;
           scannedThisRun += data.items.length;
 
+          const pageMatched: SyncRow[] = [];
           for (const item of data.items) {
             const row = toSyncRow(item);
-            if (matchesRegion(row, settings.sggCode, settings.ctpvCode)) matchedRows.push(row);
+            if (matchesRegion(row, settings.sggCode, settings.ctpvCode)) pageMatched.push(row);
+          }
+          matchedThisRun += pageMatched.length;
+          if (!dryRun && pageMatched.length) {
+            upserted += await upsertFinalRows(client, pageMatched);
           }
 
           const maxPage =
             totalCount != null ? Math.ceil(totalCount / STREET_LIGHT_SYNC_PAGE_SIZE) : null;
           if (pagesFetched === 1 || pagesFetched % 50 === 0) {
             console.info(
-              `${LOG} page ${page}/${maxPage ?? '?'} scanned+=${scannedThisRun} matched+=${matchedRows.length}`
+              `${LOG} page ${page}/${maxPage ?? '?'} scanned+=${scannedThisRun} matched+=${matchedThisRun} upserted+=${upserted}`
             );
           }
 
-          if (data.items.length < STREET_LIGHT_SYNC_PAGE_SIZE) {
-            completed = true;
-            stoppedReason = 'empty-page';
-            break;
-          }
           if (maxPage != null && page >= maxPage) {
             completed = true;
             stoppedReason = 'complete';
             break;
+          }
+          if (maxPage == null && data.items.length < STREET_LIGHT_SYNC_PAGE_SIZE) {
+            completed = true;
+            stoppedReason = 'empty-page';
+            break;
+          }
+          if (data.items.length < STREET_LIGHT_SYNC_PAGE_SIZE) {
+            console.warn(
+              `${LOG} page ${page} short (${data.items.length}/${STREET_LIGHT_SYNC_PAGE_SIZE}) — continue toward ${maxPage}`
+            );
           }
           if (i < pageBudget - 1) await sleep(STREET_LIGHT_SYNC_PAGE_DELAY_MS);
         }
@@ -529,10 +525,8 @@ export async function runStreetLightSync(
           stoppedReason = 'quota';
           console.warn(`${LOG} 일일 한도 도달 — 다음 페이지 ${nextPage} 에서 이어감 (${e.message})`);
         } else {
-          // 실패해도 지금까지 받은 stage·체크포인트는 저장
           const scanned = state.scanned + scannedThisRun;
-          const matched = state.matched + matchedRows.length;
-          if (!dryRun && matchedRows.length) await insertStageRows(client, matchedRows);
+          const matched = state.matched + matchedThisRun;
           if (!dryRun) {
             await writeState(client, {
               status: 'in_progress',
@@ -548,8 +542,7 @@ export async function runStreetLightSync(
       }
 
       const scanned = state.scanned + scannedThisRun;
-      const matchedTotal = state.matched + matchedRows.length;
-      let insertedStage = 0;
+      const matchedTotal = state.matched + matchedThisRun;
 
       if (dryRun) {
         stoppedReason = stoppedReason === 'quota' ? 'quota' : 'dry-run';
@@ -561,29 +554,16 @@ export async function runStreetLightSync(
           pagesFetched,
           totalCount,
           scanned: scannedThisRun,
-          matchedThisRun: matchedRows.length,
+          matchedThisRun,
           matchedTotal,
           insertedStage: 0,
+          upserted: 0,
           completed: false,
           stoppedReason,
         };
       }
 
-      insertedStage = await insertStageRows(client, matchedRows);
-
       if (completed) {
-        if (matchedTotal === 0 && matchedRows.length === 0) {
-          await writeState(client, {
-            status: 'complete',
-            nextPage,
-            totalCount,
-            scanned,
-            matched: matchedTotal,
-            cycleYmd: state.cycleYmd ?? todayYmdKst(),
-          });
-          throw new Error('일치하는 행이 0건이라 기존 street_lamp 를 유지합니다.');
-        }
-        const { inserted, deleted } = await promoteStage(client);
         await writeState(client, {
           status: 'complete',
           nextPage: 1,
@@ -592,9 +572,11 @@ export async function runStreetLightSync(
           matched: matchedTotal,
           cycleYmd: state.cycleYmd ?? todayYmdKst(),
         });
-        console.info(
-          `${LOG} cycle complete promoted inserted=${inserted} deleted=${deleted} matched=${matchedTotal}`
-        );
+        if (matchedTotal === 0) {
+          console.warn(`${LOG} cycle complete but matched=0 — ${STREET_LIGHT_SYNC_TABLE} 유지`);
+        } else {
+          console.info(`${LOG} cycle complete upserted=${upserted} matched=${matchedTotal}`);
+        }
         stoppedReason = 'complete';
       } else {
         await writeState(client, {
@@ -606,7 +588,7 @@ export async function runStreetLightSync(
           cycleYmd: state.cycleYmd ?? todayYmdKst(),
         });
         console.info(
-          `${LOG} day chunk done next=${nextPage} reason=${stoppedReason} stage+=${insertedStage} matchedTotal=${matchedTotal}`
+          `${LOG} day chunk done next=${nextPage} reason=${stoppedReason} upserted+=${upserted} matchedTotal=${matchedTotal}`
         );
       }
 
@@ -618,9 +600,10 @@ export async function runStreetLightSync(
         pagesFetched,
         totalCount,
         scanned: scannedThisRun,
-        matchedThisRun: matchedRows.length,
+        matchedThisRun,
         matchedTotal,
-        insertedStage,
+        insertedStage: upserted,
+        upserted,
         completed,
         stoppedReason,
       };

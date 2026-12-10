@@ -1,156 +1,286 @@
-import type { PopulationChangeTab } from './populationChangeConfig';
+import type { PopulationSpatialTypeId, PopulationTopic } from './populationChangeConfig';
 
-/**
- * 거주민 통계 제목 = 부록도 A 41장.
- * UI는 긴 스크롤 목록 대신 분류별 Select(optgroup)로 고른다.
- */
-export type ResidentStatId = string;
-
-export type StatTitle = {
-  id: ResidentStatId;
-  /** 부록 번호 예: A-1 */
-  code: string;
-  label: string;
-  group: string;
-  basis: string;
-};
-
-const G_COUNT = '인원·연령';
-const G_RATIO = '비율·성비';
-const G_HOUSE = '세대·가구';
-const G_CHANGE = '시계열·증감(격자)';
-const G_DONG = '행정동';
-
-function t(
-  code: string,
-  label: string,
-  group: string,
-  basis = '부록도 거주인구'
-): StatTitle {
-  return { id: code, code, label: `${code}. ${label}`, group, basis };
-}
-
-/** 부록도 A. 거주인구 41장 */
-export const RESIDENT_STAT_TITLES: StatTitle[] = [
-  t('A-1', '2025년 전체 거주인구', G_COUNT),
-  t('A-2', '2025년 10세 미만 거주인구', G_COUNT),
-  t('A-3', '2025년 10대 거주인구', G_COUNT),
-  t('A-4', '2025년 20대 거주인구', G_COUNT),
-  t('A-5', '2025년 30대 거주인구', G_COUNT),
-  t('A-6', '2025년 60대 거주인구', G_COUNT),
-  t('A-7', '2025년 70세 이상 거주인구', G_COUNT),
-  t('A-8', '2025년 20세 미만 거주인구', G_COUNT),
-  t('A-9', '2025년 영유아(0~6세) 거주인구', G_COUNT),
-  t('A-10', '2025년 초등학령(6~11세) 거주인구', G_COUNT),
-  t('A-11', '2025년 학령(7~18세) 거주인구', G_COUNT),
-  t('A-12', '2025년 청년(20~34세) 거주인구', G_COUNT),
-  t('A-13', '2025년 핵심생산(35~49세) 거주인구', G_COUNT),
-  t('A-14', '2025년 장년(50~64세) 거주인구', G_COUNT),
-  t('A-15', '2025년 고령(65세 이상) 거주인구', G_COUNT),
-  t('A-16', '2025년 초고령(75세 이상) 거주인구', G_COUNT),
-  t('A-17', '2025년 후기고령(85세 이상) 거주인구', G_COUNT),
-  t('A-18', '2025년 피부양 연령 거주인구', G_COUNT),
-  t('A-19', '2025년 아동·청소년(0~19세) 비율', G_RATIO),
-  t('A-20', '2025년 청년(20~34세) 비율', G_RATIO),
-  t('A-21', '2025년 고령(65세 이상) 비율', G_RATIO),
-  t('A-22', '2025년 초고령(75세 이상) 비율', G_RATIO),
-  t('A-23', '2025년 부양부담비율', G_RATIO),
-  t('A-24', '2025년 성비(여성 100명당 남성)', G_RATIO),
-  t('A-25', '2025년 주민등록 세대수', G_HOUSE),
-  t('A-26', '2025년 1인가구', G_HOUSE),
-  t('A-27', '2025년 다인가구', G_HOUSE),
-  t('A-28', '2025년 1인가구 비율', G_HOUSE),
-  t('A-29', '2023년 전체 거주인구', G_CHANGE),
-  t('A-30', '거주인구 증감(2023→2025)', G_CHANGE),
-  t('A-31', '고령 거주인구 증감(2023→2025)', G_CHANGE),
-  t('A-32', '청년 거주인구 증감(2023→2025)', G_CHANGE),
-  t('A-33', '20세 미만 거주인구 증감(2023→2025)', G_CHANGE),
-  t('A-34', '2025년 행정동별 거주인구', G_DONG),
-  t('A-35', '2023년 행정동별 거주인구', G_DONG),
-  t('A-36', '행정동별 거주인구 증감(2023→2025)', G_DONG),
-  t('A-37', '행정동별 거주인구 증감률(2023→2025)', G_DONG),
-  t('A-38', '2025년 행정동별 거주인구 남성 비율', G_DONG),
-  t('A-39', '2023년 행정동별 거주인구 남성 비율', G_DONG),
-  t('A-40', '2025년 행정동별 합산 인구(거주+외국인)', G_DONG),
-  t('A-41', '행정동별 합산 인구 증감(2023→2025)', G_DONG),
-];
-
-export const RESIDENT_STAT_GROUPS = [G_COUNT, G_RATIO, G_HOUSE, G_CHANGE, G_DONG];
-
-export const TAB_STAT_TITLES: Record<PopulationChangeTab, StatTitle[]> = {
-  resident: RESIDENT_STAT_TITLES,
-  foreigner: [],
-  floating: [],
-};
-
-/** 표 요약-1 계열 */
-export const SUMMARY_KPI_ROWS = [
-  { label: '거주민(연말)', y2023: '152,287', y2025: '149,257', delta: '−3,030' },
-  { label: '외국인 체류', y2023: '7,485', y2025: '11,074', delta: '+3,589' },
-  { label: '합산 인구', y2023: '159,772', y2025: '160,331', delta: '+559' },
-  { label: '65세 이상 비중(%)', y2023: '16.6', y2025: '19.8', delta: '+3.2%p' },
-  { label: '일평균 유입', y2023: '485,297', y2025: '492,267', delta: '+6,970' },
-];
-
-/** 행정동별 거주 — SHP 배포값과 동일 */
-export type DongResidentRow = {
+export type DongStatRow = {
   name: string;
-  y2023: number;
-  y2025: number;
-  delta: number;
-  share2025: number;
+  r2023: number;
+  r2025: number;
+  rDelta: number;
+  rRate: number;
+  f2023: number;
+  f2025: number;
+  fDelta: number;
+  fRate: number;
+  fl2023: number;
+  fl2025: number;
+  flDelta: number;
+  flRate: number;
 };
 
-export const DONG_RESIDENT_ROWS: DongResidentRow[] = [
-  { name: '방어동', y2023: 37972, y2025: 36790, delta: -1182, share2025: 24.6 },
-  { name: '남목2동', y2023: 25847, y2025: 26413, delta: 566, share2025: 17.7 },
-  { name: '전하2동', y2023: 19353, y2025: 18977, delta: -376, share2025: 12.7 },
-  { name: '화정동', y2023: 18361, y2025: 17727, delta: -634, share2025: 11.9 },
-  { name: '전하1동', y2023: 15144, y2025: 15215, delta: 71, share2025: 10.2 },
-  { name: '남목3동', y2023: 11276, y2025: 10781, delta: -495, share2025: 7.2 },
-  { name: '대송동', y2023: 10805, y2025: 10379, delta: -426, share2025: 7.0 },
-  { name: '남목1동', y2023: 8221, y2025: 7889, delta: -332, share2025: 5.3 },
-  { name: '일산동', y2023: 5308, y2025: 5086, delta: -222, share2025: 3.4 },
+/** 행정동통계 + 유동 격자 동별 합산 */
+export const DONG_STAT_ROWS: DongStatRow[] = [
+  {
+    name: '방어동',
+    r2023: 37972,
+    r2025: 36790,
+    rDelta: -1182,
+    rRate: -3.11,
+    f2023: 4376,
+    f2025: 4793,
+    fDelta: 417,
+    fRate: 9.53,
+    fl2023: 101682,
+    fl2025: 101395,
+    flDelta: -287,
+    flRate: -0.28,
+  },
+  {
+    name: '남목2동',
+    r2023: 25847,
+    r2025: 26413,
+    rDelta: 566,
+    rRate: 2.19,
+    f2023: 652,
+    f2025: 1039,
+    fDelta: 387,
+    fRate: 59.36,
+    fl2023: 94087,
+    fl2025: 88094,
+    flDelta: -5993,
+    flRate: -6.37,
+  },
+  {
+    name: '전하2동',
+    r2023: 19353,
+    r2025: 18977,
+    rDelta: -376,
+    rRate: -1.94,
+    f2023: 415,
+    f2025: 934,
+    fDelta: 519,
+    fRate: 125.06,
+    fl2023: 50942,
+    fl2025: 42153,
+    flDelta: -8789,
+    flRate: -17.25,
+  },
+  {
+    name: '화정동',
+    r2023: 18361,
+    r2025: 17727,
+    rDelta: -634,
+    rRate: -3.45,
+    f2023: 357,
+    f2025: 669,
+    fDelta: 312,
+    fRate: 87.39,
+    fl2023: 37661,
+    fl2025: 35314,
+    flDelta: -2347,
+    flRate: -6.23,
+  },
+  {
+    name: '전하1동',
+    r2023: 15144,
+    r2025: 15215,
+    rDelta: 71,
+    rRate: 0.47,
+    f2023: 409,
+    f2025: 1757,
+    fDelta: 1348,
+    fRate: 329.58,
+    fl2023: 38786,
+    fl2025: 49347,
+    flDelta: 10561,
+    flRate: 27.23,
+  },
+  {
+    name: '남목3동',
+    r2023: 11276,
+    r2025: 10781,
+    rDelta: -495,
+    rRate: -4.39,
+    f2023: 762,
+    f2025: 734,
+    fDelta: -28,
+    fRate: -3.67,
+    fl2023: 25496,
+    fl2025: 29064,
+    flDelta: 3568,
+    flRate: 13.99,
+  },
+  {
+    name: '대송동',
+    r2023: 10805,
+    r2025: 10379,
+    rDelta: -426,
+    rRate: -3.94,
+    f2023: 215,
+    f2025: 439,
+    fDelta: 224,
+    fRate: 104.19,
+    fl2023: 41554,
+    fl2025: 33944,
+    flDelta: -7610,
+    flRate: -18.31,
+  },
+  {
+    name: '남목1동',
+    r2023: 8221,
+    r2025: 7889,
+    rDelta: -332,
+    rRate: -4.04,
+    f2023: 122,
+    f2025: 344,
+    fDelta: 222,
+    fRate: 181.97,
+    fl2023: 39645,
+    fl2025: 35104,
+    flDelta: -4541,
+    flRate: -11.45,
+  },
+  {
+    name: '일산동',
+    r2023: 5308,
+    r2025: 5086,
+    rDelta: -222,
+    rRate: -4.18,
+    f2023: 177,
+    f2025: 365,
+    fDelta: 188,
+    fRate: 106.21,
+    fl2023: 55444,
+    fl2025: 77852,
+    flDelta: 22408,
+    flRate: 40.42,
+  },
 ];
 
-/** 연령대 구성 목업(보고서 성격 프로토) */
-export const AGE_BAND_2025 = [
-  { label: '10세미만', value: 8 },
-  { label: '10대', value: 10 },
-  { label: '20대', value: 11 },
-  { label: '30대', value: 12 },
-  { label: '40대', value: 15 },
-  { label: '50대', value: 16 },
-  { label: '60대', value: 15 },
-  { label: '70세이상', value: 13 },
+export type SpatialTypeDef = {
+  id: PopulationSpatialTypeId;
+  label: string;
+  color: string;
+};
+
+export const SPATIAL_TYPES: SpatialTypeDef[] = [
+  { id: 'SETTLE', label: '정주유지·성장형', color: 'rgba(34, 197, 94, 0.78)' },
+  { id: 'ACTIVE', label: '활동거점형', color: 'rgba(37, 99, 235, 0.78)' },
+  { id: 'FOREIGN', label: '외국인 증가·전환형', color: 'rgba(147, 51, 234, 0.78)' },
+  { id: 'AGING', label: '고령화 진행형', color: 'rgba(234, 88, 12, 0.78)' },
+  { id: 'DECLINE', label: '인구감소 관리형', color: 'rgba(220, 38, 38, 0.78)' },
 ];
 
-export const GREEN_SCALE = [
-  'rgba(220, 252, 231, 0.85)',
-  'rgba(187, 247, 208, 0.85)',
-  'rgba(134, 239, 172, 0.85)',
-  'rgba(74, 222, 128, 0.85)',
-  'rgba(34, 197, 94, 0.85)',
-  'rgba(22, 163, 74, 0.9)',
-  'rgba(21, 128, 61, 0.92)',
+export type SpatialTypeCandidate = {
+  gridCd: string;
+  typeCd: PopulationSpatialTypeId;
+  typeNm: string;
+  rank: number;
+  score: number;
+  mainYn: boolean;
+  dong: string;
+  addr: string;
+  basis: string;
+  r23c: number | null;
+  r25c: number | null;
+  rchgc: number | null;
+  r23n: number | null;
+  r25n: number | null;
+  rchgn: number | null;
+  rchgrtn: number | null;
+  f23c: number | null;
+  f25c: number | null;
+  fchgc: number | null;
+  in23: number | null;
+  in25: number | null;
+  inchg: number | null;
+  ageRtn: number | null;
+  actRes: number | null;
+};
+
+export type RepresentativeMain = {
+  gridCd: string;
+  typeCd: PopulationSpatialTypeId;
+  dong: string;
+  addr: string;
+  plain: string;
+};
+
+export const REPRESENTATIVE_MAINS: RepresentativeMain[] = [
+  { gridCd: '마마750275', typeCd: 'SETTLE', dong: '남목2동', addr: '서부동 257-4', plain: '근린 거주 +1,736' },
+  { gridCd: '마마749272', typeCd: 'SETTLE', dong: '남목2동', addr: '서부동 1055', plain: '근린 거주 +1,031' },
+  { gridCd: '마마750263', typeCd: 'SETTLE', dong: '전하1동', addr: '전하동 312-12', plain: '근린 거주 +745' },
+  { gridCd: '마마745235', typeCd: 'SETTLE', dong: '화정동', addr: '화정동 949', plain: '근린 거주 +250' },
+  { gridCd: '마마746256', typeCd: 'SETTLE', dong: '전하2동', addr: '전하동 631-1', plain: '근린 거주 +307' },
+  { gridCd: '마마751268', typeCd: 'ACTIVE', dong: '남목2동', addr: '서부동 100-12', plain: '유입 4,535' },
+  { gridCd: '마마748242', typeCd: 'ACTIVE', dong: '일산동', addr: '일산동 577-1', plain: '유입 3,824' },
+  { gridCd: '마마749266', typeCd: 'ACTIVE', dong: '남목2동', addr: '서부동 1037-3', plain: '유입 1,739' },
+  { gridCd: '마마744287', typeCd: 'ACTIVE', dong: '남목1동', addr: '서부동 590-8', plain: '유입 2,436' },
+  { gridCd: '마마746290', typeCd: 'ACTIVE', dong: '남목3동', addr: '동부동 259-1', plain: '유입 2,025' },
+  { gridCd: '마마750262', typeCd: 'FOREIGN', dong: '전하1동', addr: '전하동 300-261', plain: '외국인 101' },
+  { gridCd: '마마736226', typeCd: 'FOREIGN', dong: '방어동', addr: '방어동 1151-2', plain: '외국인 45' },
+  { gridCd: '마마748252', typeCd: 'FOREIGN', dong: '전하2동', addr: '전하동 665-2', plain: '외국인 97' },
+  { gridCd: '마마734223', typeCd: 'FOREIGN', dong: '방어동', addr: '방어동 1004-13', plain: '외국인 67' },
+  { gridCd: '마마749258', typeCd: 'FOREIGN', dong: '전하1동', addr: '전하동 544-109', plain: '외국인 44' },
+  { gridCd: '마마748256', typeCd: 'AGING', dong: '전하2동', addr: '전하동 636-1', plain: '근린 고령률 높음' },
+  { gridCd: '마마749232', typeCd: 'AGING', dong: '방어동', addr: '방어동 60-1', plain: '근린 고령률 높음' },
+  { gridCd: '마마746238', typeCd: 'AGING', dong: '화정동', addr: '화정동 642-29', plain: '근린 고령률 높음' },
+  { gridCd: '마마743289', typeCd: 'AGING', dong: '남목1동', addr: '서부동 490', plain: '근린 고령률 높음' },
+  { gridCd: '마마746259', typeCd: 'AGING', dong: '전하1동', addr: '전하동 550-6', plain: '근린 고령률 높음' },
+  { gridCd: '마마748293', typeCd: 'DECLINE', dong: '남목3동', addr: '동부동 344', plain: '근린 −796' },
+  { gridCd: '마마745255', typeCd: 'DECLINE', dong: '전하2동', addr: '전하동 630-1', plain: '근린 −704' },
+  { gridCd: '마마744295', typeCd: 'DECLINE', dong: '남목1동', addr: '동부동 424-1', plain: '근린 −772' },
+  { gridCd: '마마741241', typeCd: 'DECLINE', dong: '화정동', addr: '화정동 850-3', plain: '근린 −529' },
+  { gridCd: '마마748270', typeCd: 'DECLINE', dong: '남목2동', addr: '서부동 238-29', plain: '근린 −594' },
 ];
 
-export function colorForCount(value: number, min: number, max: number): string {
-  if (!Number.isFinite(value) || max <= min) return GREEN_SCALE[0];
-  const t01 = Math.min(1, Math.max(0, (value - min) / (max - min)));
-  const idx = Math.min(GREEN_SCALE.length - 1, Math.floor(t01 * (GREEN_SCALE.length - 1)));
-  return GREEN_SCALE[idx];
+export function mainsForType(typeId: PopulationSpatialTypeId | null) {
+  if (!typeId) return [];
+  return REPRESENTATIVE_MAINS.filter((m) => m.typeCd === typeId);
 }
 
-export function colorForChange(value: number): string {
-  if (value < -300) return 'rgba(37, 99, 235, 0.85)';
-  if (value < -100) return 'rgba(96, 165, 250, 0.8)';
-  if (value < -10) return 'rgba(191, 219, 254, 0.75)';
-  if (value <= 10) return 'rgba(255, 255, 255, 0.55)';
-  if (value <= 100) return 'rgba(254, 202, 202, 0.75)';
-  if (value <= 300) return 'rgba(248, 113, 113, 0.8)';
-  return 'rgba(220, 38, 38, 0.85)';
+export function typeDef(id: PopulationSpatialTypeId | null) {
+  if (!id) return null;
+  return SPATIAL_TYPES.find((t) => t.id === id) ?? null;
 }
 
-/** 프로토: 행정동 지도에 바로 연결하는 부록 코드 */
-export const MAP_READY_STAT_IDS = new Set(['A-1', 'A-29', 'A-30', 'A-34', 'A-35', 'A-36']);
+export function dongMetric(
+  row: DongStatRow,
+  topic: Exclude<PopulationTopic, 'settleType'>,
+  key: '2023' | '2025' | 'delta' | 'rate'
+): number {
+  if (topic === 'resident') {
+    if (key === '2023') return row.r2023;
+    if (key === '2025') return row.r2025;
+    if (key === 'delta') return row.rDelta;
+    return row.rRate;
+  }
+  if (topic === 'foreigner') {
+    if (key === '2023') return row.f2023;
+    if (key === '2025') return row.f2025;
+    if (key === 'delta') return row.fDelta;
+    return row.fRate;
+  }
+  if (key === '2023') return row.fl2023;
+  if (key === '2025') return row.fl2025;
+  if (key === 'delta') return row.flDelta;
+  return row.flRate;
+}
+
+export function formatNum(n: number | null | undefined, digits = 0): string {
+  if (n == null || !Number.isFinite(n)) return '—';
+  return n.toLocaleString(undefined, {
+    maximumFractionDigits: digits,
+    minimumFractionDigits: digits,
+  });
+}
+
+export function formatSigned(n: number | null | undefined, digits = 0): string {
+  if (n == null || !Number.isFinite(n)) return '—';
+  const s = formatNum(Math.abs(n), digits);
+  return n > 0 ? `+${s}` : n < 0 ? `−${s}` : s;
+}
+
+export function formatRate(n: number | null | undefined): string {
+  if (n == null || !Number.isFinite(n)) return '—';
+  const rounded = Math.round(n * 10) / 10;
+  return `${rounded > 0 ? '+' : ''}${rounded.toFixed(1)}%`;
+}
