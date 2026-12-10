@@ -3339,8 +3339,7 @@ export function WtlNetworkMapShell({
                   <div className="grid grid-cols-3 gap-1">
                     {sourceButtons.map((src) => {
                       const on = mapSources.has(src.id)
-                      const srcLabel =
-                        domain === 'swl' ? src.label.replace(/상수/g, '하수') : src.label
+                      const srcLabel = src.label
                       return (
                         <button
                           key={src.id}
