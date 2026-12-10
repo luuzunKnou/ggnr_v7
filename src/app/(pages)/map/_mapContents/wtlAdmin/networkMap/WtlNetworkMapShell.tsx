@@ -3335,6 +3335,7 @@ export function WtlNetworkMapShell({
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               <div className="scrollbar-thin max-h-[58%] shrink-0 overflow-y-auto">
                 <div className="standard-filter-section border-b-0 pb-[13px]!">
+                  {domain === 'swl' ? null : (
                   <div className="grid grid-cols-3 gap-1">
                     {sourceButtons.map((src) => {
                       const on = mapSources.has(src.id)
@@ -3356,8 +3357,9 @@ export function WtlNetworkMapShell({
                       )
                     })}
                   </div>
+                  )}
                   {domain === 'swl' ? (
-                    <div className="mt-1 grid grid-cols-2 gap-1">
+                    <div className="grid grid-cols-2 gap-1">
                       {SWL_SYSTEM_PRESET_IDS.map((id) => {
                         const on = isSwlPresetOn(id)
                         return (
