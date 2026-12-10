@@ -14,6 +14,11 @@ import {
   type PublicPropertyDurationKind,
 } from './publicPropertyPermitMock';
 import { PublicPropertyMarkedText } from './PublicPropertyMarkedText';
+import {
+  PUBLIC_PROPERTY_STRUCK_BLOCK_CLASS,
+  PUBLIC_PROPERTY_STRUCK_ROW_CLASS,
+  PUBLIC_PROPERTY_STRUCK_TABLE_CLASS,
+} from './publicPropertyPermitConfig';
 import { stripHashMarks } from './publicPropertyPermitMarks';
 import {
   getPublicPropertyPermit,
@@ -189,8 +194,7 @@ export function PublicPropertyPermitDetailPanel({
       <div
         className={cn(
           'flex min-h-0 flex-1 flex-col overflow-auto p-2',
-          display.struck &&
-            '[&_td]:line-through [&_td]:decoration-red-600 [&_li]:line-through [&_li]:decoration-red-600'
+          display.struck && PUBLIC_PROPERTY_STRUCK_BLOCK_CLASS
         )}
       >
         {loading && !stored ? (
@@ -198,7 +202,10 @@ export function PublicPropertyPermitDetailPanel({
         ) : null}
         <Section
           title="허가정보"
-          className={cn(multi && 'order-2', !display.struck && selectedSolo?.struck && '[&_td]:line-through [&_td]:decoration-red-600')}
+          className={cn(
+            multi && 'order-2',
+            !display.struck && selectedSolo?.struck && PUBLIC_PROPERTY_STRUCK_TABLE_CLASS
+          )}
         >
           <table className="w-full border-collapse">
             <tbody>
@@ -495,9 +502,7 @@ export function PublicPropertyPermitDetailPanel({
                     className={cn(
                       multi && 'cursor-pointer',
                       picked ? 'bg-primary/10' : multi && 'hover:bg-muted/50',
-                      !display.struck &&
-                        s.struck &&
-                        '[&_td]:line-through [&_td]:decoration-red-600'
+                      !display.struck && s.struck && PUBLIC_PROPERTY_STRUCK_ROW_CLASS
                     )}
                   >
                     <Td>
@@ -516,7 +521,10 @@ export function PublicPropertyPermitDetailPanel({
 
         <Section
           title="사용료(당해)"
-          className={cn(multi && 'order-3', !display.struck && selectedSolo?.struck && '[&_td]:line-through [&_td]:decoration-red-600')}
+          className={cn(
+            multi && 'order-3',
+            !display.struck && selectedSolo?.struck && PUBLIC_PROPERTY_STRUCK_TABLE_CLASS
+          )}
         >
           <table className="w-full border-collapse">
             <tbody>
