@@ -17,7 +17,8 @@ import { SWL_SYSTEM_VALUES } from './swlSystemBadge'
 /** 하수맨홀 목록 위 계통 칩 (#4155) */
 const MANHOLE_FILTER = { field: '계통', label: '계통', options: SWL_SYSTEM_VALUES }
 /** 하수맨홀 목록 칸 — 상태·관리기관·읍면동은 상세에만 (#4157 #4158) */
-const MANHOLE_LIST_FIELDS = ['계통', '맨홀종류', '재질', '설치일자'] as const
+/** 칸 순서: 계통·설치일자·맨홀종류·재질 (#4159) */
+const MANHOLE_LIST_FIELDS = ['계통', '설치일자', '맨홀종류', '재질'] as const
 
 /** tables.json에 없는 목업 테이블(설비관리 처리장 설비 26종)은 목업 이름으로 */
 function swlTabLabel(name: string): string {

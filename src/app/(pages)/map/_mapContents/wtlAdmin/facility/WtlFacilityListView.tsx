@@ -76,8 +76,8 @@ function fallbackListFields(
   only?: readonly string[]
 ): DefineFieldLike[] {
   if (!record) return []
-  return Object.keys(record)
-    .filter((k) => !only || only.includes(k))
+  // only가 있으면 그 순서대로 (#4159)
+  return (only ? only.filter((k) => k in record) : Object.keys(record))
     .filter((k) => {
       const lower = k.toLowerCase()
       return lower !== 'geom' && lower !== 'geometry' && lower !== 'the_geom'
