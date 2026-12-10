@@ -277,36 +277,45 @@ const SWL_DISPLAY_GROUPS: { title: string; items: DisplayItem[] }[] = [
     title: '관로',
     items: [
       { define_table_name: 'swl_pipe_lm_sba004', define_table_kor_name: '오수관' },
+      { define_table_name: 'swl_pipe_lm_sba002', define_table_kor_name: '차집관' },
+      { define_table_name: 'swl_pipe_lm_sba001', define_table_kor_name: '합류관' },
       { define_table_name: 'swl_pipe_lm_sba003', define_table_kor_name: '우수관' },
-      { define_table_name: 'swl_pipe_lm_etc', define_table_kor_name: '하수관거(합류·기타)' },
+      { define_table_name: 'swl_pipe_lm_etc', define_table_kor_name: '하수관거(기타)' },
       { define_table_name: 'swl_conn_ls', define_table_kor_name: '하수연결관' },
       { define_table_name: 'swl_side_ls', define_table_kor_name: '측구' },
     ],
   },
   {
-    title: '하수시설',
+    title: '맨홀',
     items: [
       { define_table_name: 'swl_manh_ps_smu002', define_table_kor_name: '오수맨홀' },
+      { define_table_name: 'swl_manh_ps_smu005', define_table_kor_name: '차집맨홀' },
+      { define_table_name: 'swl_manh_ps_smu004', define_table_kor_name: '합류맨홀' },
       { define_table_name: 'swl_manh_ps_smu001', define_table_kor_name: '우수맨홀' },
       { define_table_name: 'swl_manh_ps_etc', define_table_kor_name: '하수맨홀(기타)' },
+    ],
+  },
+  {
+    title: '물받이',
+    items: [
       { define_table_name: 'swl_spot_ps_sbd002', define_table_kor_name: '오수받이' },
       { define_table_name: 'swl_spot_ps_sbd001', define_table_kor_name: '우수받이' },
       { define_table_name: 'swl_spot_ps_etc', define_table_kor_name: '물받이(기타)' },
+    ],
+  },
+  {
+    title: '부속시설',
+    items: [
       { define_table_name: 'swl_spew_ps', define_table_kor_name: '토구' },
+      { define_table_name: 'swl_clay_ps', define_table_kor_name: '우수토실' },
       { define_table_name: 'swl_rsph_ps', define_table_kor_name: '역사이펀' },
       { define_table_name: 'swl_vent_ps', define_table_kor_name: '환기구' },
-      { define_table_name: 'swl_clay_ps', define_table_kor_name: '우수토실' },
-    ],
-  },
-  {
-    title: '처리시설',
-    items: [
-      { define_table_name: 'swl_dran_ps', define_table_kor_name: '하수처리장' },
       { define_table_name: 'swl_pump_ps', define_table_kor_name: '하수펌프장' },
+      { define_table_name: 'swl_dran_ps', define_table_kor_name: '하수처리장' },
     ],
   },
   {
-    title: '처리구역',
+    title: '구역',
     items: [
       { define_table_name: 'swl_aodp_as', define_table_kor_name: '처리구역' },
       { define_table_name: 'swl_dodp_as', define_table_kor_name: '처리분구' },
@@ -330,8 +339,45 @@ const SWL_DISPLAY_GROUPS: { title: string; items: DisplayItem[] }[] = [
   },
 ]
 
+/**
+ * 하수 [오수계]·[우수계] — 업무 단위로 한 번에 켜는 레이어 (#4109).
+ * 오수계 = 처리장으로 가는 쪽, 우수계 = 하천으로 가는 쪽. 합류·연결관·펌프장·역사이펀은 양쪽 모두.
+ */
+const SWL_SYSTEM_PRESETS = {
+  sewage: {
+    label: '오수계',
+    keys: [
+      'swl_pipe_lm_sba004', 'swl_pipe_lm_sba002', 'swl_pipe_lm_sba001', 'swl_conn_ls',
+      'swl_manh_ps_smu002', 'swl_manh_ps_smu005', 'swl_manh_ps_smu004',
+      'swl_spot_ps_sbd002',
+      'swl_rsph_ps', 'swl_vent_ps', 'swl_pump_ps', 'swl_dran_ps',
+      'swl_aodp_as', 'swl_dodp_as',
+      'swl_bssb_ps', 'swl_bssb_as',
+    ],
+  },
+  rain: {
+    label: '우수계',
+    keys: [
+      'swl_pipe_lm_sba003', 'swl_pipe_lm_sba001', 'swl_conn_ls', 'swl_side_ls',
+      'swl_manh_ps_smu001', 'swl_manh_ps_smu004',
+      'swl_spot_ps_sbd001',
+      'swl_spew_ps', 'swl_clay_ps', 'swl_rsph_ps', 'swl_pump_ps',
+      'swl_aodr_as', 'swl_dodr_as',
+    ],
+  },
+} as const
+type SwlSystemPresetId = keyof typeof SWL_SYSTEM_PRESETS
+const SWL_SYSTEM_PRESET_IDS: SwlSystemPresetId[] = ['sewage', 'rain']
+
 /** 필터 범위(연도·관경·재질) 계산용 관로 키 */
-const SWL_FILTER_META_KEYS = ['swl_pipe_lm_sba004', 'swl_pipe_lm_sba003', 'swl_pipe_lm_etc', 'swl_conn_ls']
+const SWL_FILTER_META_KEYS = [
+  'swl_pipe_lm_sba004',
+  'swl_pipe_lm_sba002',
+  'swl_pipe_lm_sba001',
+  'swl_pipe_lm_sba003',
+  'swl_pipe_lm_etc',
+  'swl_conn_ls',
+]
 
 export type WtlNetworkDomain = 'wtl' | 'swl'
 
@@ -3116,6 +3162,24 @@ export function WtlNetworkMapShell({
       return next
     })
   }
+  /** 하수 계통 단추: 그 계통 레이어만 켬, 켜진 단추를 다시 누르면 전체 켬 */
+  const swlPresetKeys = (id: SwlSystemPresetId): string[] =>
+    layerButtonsLoading
+      ? []
+      : SWL_SYSTEM_PRESETS[id].keys.filter((k) => isLayerSelectable(k))
+  const isSwlPresetOn = (id: SwlSystemPresetId) => {
+    const keys = swlPresetKeys(id)
+    return keys.length > 0 && extraOn.size === keys.length && keys.every((k) => extraOn.has(k))
+  }
+  const applySwlPreset = (id: SwlSystemPresetId) => {
+    const keys = swlPresetKeys(id)
+    if (keys.length === 0) return
+    if (isSwlPresetOn(id)) {
+      setExtraOn(new Set(allKeysOfAllDisplayGroups().filter((k) => isLayerSelectable(k))))
+      return
+    }
+    setExtraOn(new Set(keys))
+  }
   const sourceButtons = availableSourceIds
     .map((id) => getWtlNetMapSource(id))
     .filter((s): s is NonNullable<typeof s> => Boolean(s))
@@ -3299,6 +3363,27 @@ export function WtlNetworkMapShell({
                       )
                     })}
                   </div>
+                  {domain === 'swl' ? (
+                    <div className="mt-1 grid grid-cols-2 gap-1">
+                      {SWL_SYSTEM_PRESET_IDS.map((id) => {
+                        const on = isSwlPresetOn(id)
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            aria-pressed={on}
+                            className={cn(
+                              'standard-layer-toggle-chip cursor-pointer truncate font-medium',
+                              on ? GROUP_BTN_ON : GROUP_BTN_OFF
+                            )}
+                            onClick={() => applySwlPreset(id)}
+                          >
+                            {SWL_SYSTEM_PRESETS[id].label}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  ) : null}
                   {visibleDisplayGroups.length > 0 ? (
                   <div className="flex border-b border-border">
                       {visibleDisplayGroups.map(({ title, items }) => {

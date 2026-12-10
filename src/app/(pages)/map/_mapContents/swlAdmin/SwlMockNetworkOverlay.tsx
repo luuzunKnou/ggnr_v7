@@ -36,12 +36,14 @@ const RES_FAR = 22
 const RES_MID = 5.6
 const RES_NEAR = 1.4
 
-const MAIN_PIPES = ['swl_pipe_lm_sba004', 'swl_pipe_lm_sba003', 'swl_pipe_lm_etc']
+const MAIN_PIPES = [
+  'swl_pipe_lm_sba004', 'swl_pipe_lm_sba002', 'swl_pipe_lm_sba001', 'swl_pipe_lm_sba003', 'swl_pipe_lm_etc',
+]
 const PLANTS = ['swl_dran_ps', 'swl_pump_ps']
 const ZONES = ['swl_aodp_as', 'swl_dodp_as', 'swl_aodr_as', 'swl_dodr_as']
 const MID_EXTRA = [
   'swl_conn_ls', 'swl_side_ls',
-  'swl_manh_ps_smu002', 'swl_manh_ps_smu001', 'swl_manh_ps_etc',
+  'swl_manh_ps_smu002', 'swl_manh_ps_smu005', 'swl_manh_ps_smu004', 'swl_manh_ps_smu001', 'swl_manh_ps_etc',
   'swl_spew_ps', 'swl_rsph_ps', 'swl_vent_ps', 'swl_clay_ps',
   'swl_bssb_as', 'swl_task_as',
 ]
@@ -62,6 +64,11 @@ const PIPE_COLOR: Record<string, string> = {
   SBA003: '#2563eb', // 우수 — 파랑
   SBA001: '#7c3aed', // 합류 — 보라
   SBA002: '#9333ea', // 차집 — 보라
+  SBA903: '#c2410c', // 압송(오수)
+  SBA904: '#c2410c', // 오수불탐
+  SBA906: '#2563eb', // 우수불탐
+  SBA907: '#9333ea', // 차집불탐
+  SBA913: '#7c3aed', // 합류불탐
 }
 const ZONE_COLOR: Record<string, string> = {
   swl_aodp_as: '#16a34a',
@@ -114,7 +121,8 @@ function styleOf(feature: FeatureLike, resolution: number): Style | Style[] {
     )
   }
   if (key.startsWith('swl_manh_ps')) {
-    const color = code === 'SMU002' ? '#c2410c' : code === 'SMU001' ? '#2563eb' : '#7c3aed'
+    const color =
+      code === 'SMU002' || code === 'SMU003' ? '#c2410c' : code === 'SMU001' ? '#2563eb' : code === 'SMU004' || code === 'SMU005' ? '#7c3aed' : '#6b7280'
     return cached(`manh|${color}`, () =>
       new Style({
         image: new CircleStyle({ radius: 3.5, fill: new Fill({ color }), stroke: new Stroke({ color: '#ffffff', width: 1 }) }),
@@ -123,7 +131,7 @@ function styleOf(feature: FeatureLike, resolution: number): Style | Style[] {
     )
   }
   if (key.startsWith('swl_spot_ps')) {
-    const color = code === 'SBD002' ? '#ea580c' : code === 'SBD001' ? '#3b82f6' : '#8b5cf6'
+    const color = code === 'SBD002' ? '#ea580c' : code === 'SBD001' || code === 'SBD003' ? '#3b82f6' : '#8b5cf6'
     return cached(`spot|${color}`, () =>
       new Style({
         image: new RegularShape({ points: 4, radius: 3.2, angle: Math.PI / 4, fill: new Fill({ color }), stroke: new Stroke({ color: '#ffffff', width: 0.8 }) }),

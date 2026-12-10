@@ -15,6 +15,8 @@ import { useMapContext } from '../../../_mapComponents/MapContext'
 /** 공간분석이 켜 두는 하수 배경 레이어 (지하시설물 visible) */
 export const SWL_SPATIAL_BG_LAYERS = [
   'swl_pipe_lm_sba004',
+  'swl_pipe_lm_sba002',
+  'swl_pipe_lm_sba001',
   'swl_pipe_lm_sba003',
   'swl_pipe_lm_etc',
   'swl_manh_ps',

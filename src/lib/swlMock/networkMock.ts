@@ -133,6 +133,11 @@ const SBA_LABELS: Record<string, string> = {
   SBA002: '차집관',
   SBA003: '우수관',
   SBA004: '오수관',
+  SBA903: '압송관',
+  SBA904: '오수불탐관로',
+  SBA906: '우수불탐관로',
+  SBA907: '차집불탐관로',
+  SBA913: '합류불탐관로',
   SBA999: '기타',
   미분류: '미분류',
 };
@@ -187,20 +192,21 @@ type Kind =
   | 'pipe' | 'conn' | 'side' | 'manh' | 'spot' | 'spew' | 'rsph' | 'vent' | 'clay'
   | 'dran' | 'pump' | 'aodp' | 'dodp' | 'aodr' | 'dodr' | 'bssb' | 'bssbA' | 'dept' | 'task';
 
-type Spec = { key: string; label: string; count: number; kind: Kind; code?: string };
+/** mix: 한 레이어에 든 분류 코드와 비율 (의성 실제 건수) */
+type Spec = { key: string; label: string; count: number; kind: Kind; code?: string; mix?: W<string> };
 
 /** 건수 = 의성 하수 실제 분포 규모 */
 const SPECS: readonly Spec[] = [
-  { key: 'swl_pipe_lm_sba004', label: '오수관', count: 8166, kind: 'pipe', code: 'SBA004' },
-  { key: 'swl_pipe_lm_sba003', label: '우수관', count: 4539, kind: 'pipe', code: 'SBA003' },
-  { key: 'swl_pipe_lm_etc', label: '하수관거(합류·기타)', count: 2055, kind: 'pipe' },
+  { key: 'swl_pipe_lm_sba004', label: '오수관', count: 8925, kind: 'pipe', mix: [['SBA004', 8166], ['SBA904', 402], ['SBA903', 357]] },
+  { key: 'swl_pipe_lm_sba003', label: '우수관', count: 4910, kind: 'pipe', mix: [['SBA003', 4539], ['SBA906', 371]] },
+  { key: 'swl_pipe_lm_etc', label: '하수관거(기타)', count: 13, kind: 'pipe', mix: [['SBA000', 13]] },
   { key: 'swl_conn_ls', label: '하수연결관', count: 3268, kind: 'conn' },
   { key: 'swl_side_ls', label: '측구', count: 1342, kind: 'side' },
-  { key: 'swl_manh_ps_smu002', label: '오수맨홀', count: 7420, kind: 'manh', code: 'SMU002' },
-  { key: 'swl_manh_ps_smu001', label: '우수맨홀', count: 4610, kind: 'manh', code: 'SMU001' },
-  { key: 'swl_manh_ps_etc', label: '하수맨홀(기타)', count: 1323, kind: 'manh' },
-  { key: 'swl_spot_ps_sbd002', label: '오수받이', count: 3982, kind: 'spot', code: 'SBD002' },
-  { key: 'swl_spot_ps_sbd001', label: '우수받이', count: 5608, kind: 'spot', code: 'SBD001' },
+  { key: 'swl_manh_ps_smu002', label: '오수맨홀', count: 8768, kind: 'manh', mix: [['SMU002', 8747], ['SMU003', 21]] },
+  { key: 'swl_manh_ps_smu001', label: '우수맨홀', count: 3745, kind: 'manh', code: 'SMU001' },
+  { key: 'swl_manh_ps_etc', label: '하수맨홀(기타)', count: 32, kind: 'manh', mix: [['SMU000', 30], ['SMU909', 2]] },
+  { key: 'swl_spot_ps_sbd002', label: '오수받이', count: 4484, kind: 'spot', code: 'SBD002' },
+  { key: 'swl_spot_ps_sbd001', label: '우수받이', count: 5733, kind: 'spot', mix: [['SBD001', 5722], ['SBD003', 11]] },
   { key: 'swl_spot_ps_etc', label: '물받이(기타)', count: 627, kind: 'spot' },
   { key: 'swl_spew_ps', label: '토구', count: 186, kind: 'spew' },
   { key: 'swl_rsph_ps', label: '역사이펀', count: 24, kind: 'rsph' },
@@ -216,16 +222,27 @@ const SPECS: readonly Spec[] = [
   { key: 'swl_bssb_as', label: '배수설비구역', count: 412, kind: 'bssbA' },
   { key: 'swl_dept_ps', label: '하수관거심도', count: 2380, kind: 'dept' },
   { key: 'swl_task_as', label: '하수 업데이트 내역', count: 58, kind: 'task' },
+  // #4109 관로·맨홀을 차집·합류로 더 나눔 (뒤에 붙여 기존 레이어 번호 유지)
+  { key: 'swl_pipe_lm_sba002', label: '차집관', count: 233, kind: 'pipe', mix: [['SBA002', 228], ['SBA907', 5]] },
+  { key: 'swl_pipe_lm_sba001', label: '합류관', count: 679, kind: 'pipe', code: 'SBA001' },
+  { key: 'swl_manh_ps_smu005', label: '차집맨홀', count: 219, kind: 'manh', code: 'SMU005' },
+  { key: 'swl_manh_ps_smu004', label: '합류맨홀', count: 589, kind: 'manh', code: 'SMU004' },
 ];
 
 const SPEC_INDEX = new Map(SPECS.map((s, i) => [s.key, i]));
 const SWL_KEYS = SPECS.map((s) => s.key);
-const PIPE_KEYS = ['swl_pipe_lm_sba004', 'swl_pipe_lm_sba003', 'swl_pipe_lm_etc', 'swl_conn_ls', 'swl_side_ls'];
+const PIPE_KEYS = [
+  'swl_pipe_lm_sba004', 'swl_pipe_lm_sba002', 'swl_pipe_lm_sba001', 'swl_pipe_lm_sba003',
+  'swl_pipe_lm_etc', 'swl_conn_ls', 'swl_side_ls',
+];
+/** 오수계(처리장행)·우수계 관종 — 관경·재질 분포 고를 때 */
+const SBA_SEWAGE = new Set(['SBA004', 'SBA904', 'SBA903', 'SBA905']);
+const SBA_RAIN = new Set(['SBA003', 'SBA906']);
 const SOURCE_ID = '하수';
 
 /** 현황 «시설 개수» — wtlNetworkService SWL_STATUS_FACILITY_LAYERS 와 같은 항목 */
 const STATUS_FACILITY_KEYS = [
-  'swl_manh_ps_smu002', 'swl_manh_ps_smu001', 'swl_manh_ps_etc',
+  'swl_manh_ps_smu002', 'swl_manh_ps_smu005', 'swl_manh_ps_smu004', 'swl_manh_ps_smu001', 'swl_manh_ps_etc',
   'swl_spot_ps_sbd002', 'swl_spot_ps_sbd001', 'swl_spot_ps_etc',
   'swl_spew_ps', 'swl_rsph_ps', 'swl_vent_ps', 'swl_clay_ps',
   'swl_dran_ps', 'swl_pump_ps', 'swl_bssb_ps',
@@ -360,7 +377,7 @@ function genLayer(si: number): Feat[] {
     let coords: SwlXY[] | null = null;
     let dia: number | null = null;
     let mop: string | null = null;
-    let code: string | null = spec.code ?? null;
+    let code: string | null = spec.mix ? pickW(rnd, spec.mix) : spec.code ?? null;
     let year: number | null = pickYear(rnd);
     let name = String(fid);
     let len: number | null = null;
@@ -373,8 +390,8 @@ function genLayer(si: number): Feat[] {
     switch (spec.kind) {
       case 'pipe': {
         if (!code) code = pickW(rnd, [['SBA001', 60], ['SBA002', 25], ['SBA999', 15]] as const);
-        const dTable = code === 'SBA004' ? DIA_SEWAGE : code === 'SBA003' ? DIA_RAIN : DIA_COMBINED;
-        const mTable = code === 'SBA004' ? MOP_SEWAGE : code === 'SBA003' ? MOP_RAIN : MOP_COMBINED;
+        const dTable = SBA_SEWAGE.has(code ?? '') ? DIA_SEWAGE : SBA_RAIN.has(code ?? '') ? DIA_RAIN : DIA_COMBINED;
+        const mTable = SBA_SEWAGE.has(code ?? '') ? MOP_SEWAGE : SBA_RAIN.has(code ?? '') ? MOP_RAIN : MOP_COMBINED;
         dia = pickW(rnd, dTable);
         mop = pickW(rnd, mTable);
         coords = walkLine(rnd, x, y, 14, 42, 3);
@@ -1925,7 +1942,7 @@ export const SWL_MOCK_NETWORK_LAYER_KEYS: readonly string[] = SWL_KEYS;
 /** 관망조회 패널이 닫혀 있을 때 지도에 기본으로 그리는 레이어 */
 export const SWL_MOCK_NETWORK_DEFAULT_KEYS: readonly string[] = [
   ...PIPE_KEYS,
-  'swl_manh_ps_smu002', 'swl_manh_ps_smu001', 'swl_manh_ps_etc',
+  'swl_manh_ps_smu002', 'swl_manh_ps_smu005', 'swl_manh_ps_smu004', 'swl_manh_ps_smu001', 'swl_manh_ps_etc',
   'swl_spot_ps_sbd002', 'swl_spot_ps_sbd001', 'swl_spot_ps_etc',
   'swl_dran_ps', 'swl_pump_ps', 'swl_bssb_ps',
 ];
