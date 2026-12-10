@@ -18,7 +18,13 @@ import {
   type ServiceFilePreviewItem,
 } from "../../../_mapComponents/standard/ServiceFileImagePreview";
 import { MapSideDetailScroll } from "../../../_mapComponents/MapSideDetailScroll";
-import { formatRoadLedgerAttrValue, pickRoadLedgerField, pickRoadLedgerOgcFid } from "./roadLedgerFormat";
+import { pickRoadLedgerField, pickRoadLedgerOgcFid } from "./roadLedgerFormat";
+import {
+  formatRoadLedgerDefineAttrValue,
+  loadRoadLedgerDefineDisplayBundle,
+  resolveRoadLedgerDefineFieldMeta,
+  type RoadLedgerDefineDisplayBundle,
+} from "./roadLedgerDefineDisplay";
 import {
   fetchRoadLedgerDrawingFieldInfo,
   type RoadLedgerDrawingFieldInfo,
@@ -70,6 +76,23 @@ function useDrawingFieldInfo(defineTableName: string): RoadLedgerDrawingFieldInf
   return state?.table === defineTableName ? state.info : null;
 }
 
+function useDrawingDisplayBundle(defineTableName: string): RoadLedgerDefineDisplayBundle | null {
+  const [state, setState] = useState<{
+    table: string;
+    bundle: RoadLedgerDefineDisplayBundle;
+  } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void loadRoadLedgerDefineDisplayBundle(defineTableName).then((bundle) => {
+      if (!cancelled) setState({ table: defineTableName, bundle });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [defineTableName]);
+  return state?.table === defineTableName ? state.bundle : null;
+}
+
 function rowKeyText(row: Record<string, unknown>): string {
   return String(pickRoadLedgerField(row, ROAD_LEDGER_DRAWING_FILE_KEY_FIELD) ?? "").trim();
 }
@@ -86,6 +109,7 @@ export function RoadLedgerDrawingSection({
   onBack,
 }: Props) {
   const fieldInfo = useDrawingFieldInfo(table.defineTableName);
+  const displayBundle = useDrawingDisplayBundle(table.defineTableName);
   const [page, setPage] = useState(1);
 
   const items = useMemo(() => {
@@ -173,7 +197,12 @@ export function RoadLedgerDrawingSection({
                     {busy ? <Loader2 className="mx-auto h-3.5 w-3.5 animate-spin" aria-hidden /> : no}
                   </td>
                   {columns.map((c) => {
-                    const text = formatRoadLedgerAttrValue(c.name, pickRoadLedgerField(row, c.name)) || "—";
+                    const text =
+                      formatRoadLedgerDefineAttrValue(
+                        c.name,
+                        pickRoadLedgerField(row, c.name),
+                        resolveRoadLedgerDefineFieldMeta(displayBundle, c.name)
+                      ) || "—";
                     return (
                       <td
                         key={c.name}
@@ -224,6 +253,7 @@ export function RoadLedgerDrawingSection({
                 table={table}
                 row={selectedRow}
                 fieldInfo={fieldInfo}
+                displayBundle={displayBundle}
                 onBack={onBack}
               />
             );
@@ -238,11 +268,13 @@ function RoadLedgerDrawingDetail({
   table,
   row,
   fieldInfo,
+  displayBundle,
   onBack,
 }: {
   table: RoadLedgerDrawingTable;
   row: Record<string, unknown>;
   fieldInfo: RoadLedgerDrawingFieldInfo | null;
+  displayBundle: RoadLedgerDefineDisplayBundle | null;
   onBack: () => void;
 }) {
   const layer = table.defineTableName;
@@ -293,9 +325,14 @@ function RoadLedgerDrawingDetail({
             .map((k) => ({ key: k, label: k }));
     return list.map((f) => ({
       ...f,
-      value: formatRoadLedgerAttrValue(f.key, pickRoadLedgerField(row, f.key)) || "—",
+      value:
+        formatRoadLedgerDefineAttrValue(
+          f.key,
+          pickRoadLedgerField(row, f.key),
+          resolveRoadLedgerDefineFieldMeta(displayBundle, f.key)
+        ) || "—",
     }));
-  }, [fieldInfo, row]);
+  }, [fieldInfo, displayBundle, row]);
 
   const thumbState = keyValue == null ? "분할코드 값 없음" : (fileQuery.error ?? undefined);
 

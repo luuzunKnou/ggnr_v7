@@ -3,7 +3,6 @@
 export const SMALL_PUBLIC_CANDIDATE_OPENED_KEY = 'smallPublicCandidate'
 export const SMALL_PUBLIC_INSPECTION_OPENED_KEY = 'smallPublicInspection'
 export const SMALL_PUBLIC_PLAN_OPENED_KEY = 'smallPublicPlan'
-export const SMALL_PUBLIC_BUDGET_OPENED_KEY = 'smallPublicBudget'
 
 export const SMALL_PUBLIC_FAC_TYPES = ['세천', '소교량', '취입보', '마을진입로', '농로', '낙차공'] as const
 export type SmallPublicFacType = (typeof SMALL_PUBLIC_FAC_TYPES)[number]

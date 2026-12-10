@@ -8,7 +8,6 @@ import type {
   SmallPublicCandidateEval,
   SmallPublicFacility,
   SmallPublicInspection,
-  SmallPublicSafetyDoc,
 } from '../smallPublicMock'
 import {
   fetchSpfFacDefineFields,
@@ -26,6 +25,7 @@ import {
   smallPublicFacilitiesFromListRows,
   useSmallPublicStore,
 } from '../smallPublicStore'
+import { useSmallPublicOpenFacilityRequest } from '../smallPublicOpenFacility'
 import { useSmallPublicFacilityLayer } from '../useSmallPublicFacilityLayer'
 import { SmallPublicCandidateDetailPanel } from './SmallPublicCandidateDetailPanel'
 import { SmallPublicCandidateEvalFormModal } from './SmallPublicCandidateEvalFormModal'
@@ -33,7 +33,6 @@ import { SmallPublicClassEvalFormModal } from './SmallPublicClassEvalFormModal'
 import { SmallPublicClassEvalModal } from './SmallPublicClassEvalModal'
 import { SmallPublicCandidateForm } from './SmallPublicCandidateForm'
 import { SmallPublicCandidateListPanel, type SmallPublicCandidateFilter } from './SmallPublicCandidateListPanel'
-import { SmallPublicSafetyDocFormModal } from './SmallPublicSafetyDocFormModal'
 
 const LIST_DEFAULT_WIDTH = 440
 const LIST_MIN_WIDTH = 380
@@ -88,8 +87,6 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
   const [classEvalId, setClassEvalId] = useState<string | null>(null)
   /** 후보지 평가 등록·수정 */
   const [candidateEvalForm, setCandidateEvalForm] = useState<SmallPublicCandidateEval | null | 'new'>(null)
-  /** 안전점검 등록·수정 */
-  const [safetyDocForm, setSafetyDocForm] = useState<SmallPublicSafetyDoc | null | 'new'>(null)
   /** 일반·관리 평가 등록·수정(그해 점검이 있으면 그 기록) */
   const [classEvalForm, setClassEvalForm] = useState<SmallPublicInspection | null | 'new'>(null)
   /** 위험도 평가 수정 */
@@ -275,7 +272,7 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
   listPageRef.current = listPage
 
   /** 지도·목록에서 선택 — 상세 열고, 목록은 해당 행이 있는 페이지로 맞춤 */
-  const select = (id: string) => {
+  const select = useCallback((id: string) => {
     setCreating(false)
     setEditing(false)
     setFacilityDraft(null)
@@ -331,7 +328,16 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
       }
       jump(again.page)
     })
-  }
+  }, [mapFacilities, listRows, facilities])
+
+  const openFacilityReq = useSmallPublicOpenFacilityRequest()
+  const handledOpenSeqRef = useRef(0)
+  useEffect(() => {
+    if (!openFacilityReq) return
+    if (openFacilityReq.seq === handledOpenSeqRef.current) return
+    handledOpenSeqRef.current = openFacilityReq.seq
+    select(openFacilityReq.facilityId)
+  }, [openFacilityReq, select])
 
   const { fitTo } = useSmallPublicFacilityLayer({
     facilities: layerFacilities,
@@ -492,20 +498,6 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
           onCancel={() => setCandidateEvalForm(null)}
           onSaved={() => {
             setCandidateEvalForm(null)
-            bumpList()
-          }}
-        />
-      ) : null}
-      {safetyDocForm != null && detail ? (
-        <SmallPublicSafetyDocFormModal
-          key={safetyDocForm === 'new' ? 'new' : safetyDocForm.id}
-          facility={detail}
-          initial={safetyDocForm === 'new' ? null : safetyDocForm}
-          overlayLeftPx={leftOffsetPx}
-          overlayWidthPx={panelTotal}
-          onCancel={() => setSafetyDocForm(null)}
-          onSaved={() => {
-            setSafetyDocForm(null)
             bumpList()
           }}
         />

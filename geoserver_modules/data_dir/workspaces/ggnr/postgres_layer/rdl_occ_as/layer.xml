@@ -1,0 +1,19 @@
+<layer>
+  <name>rdl_occ_as</name>
+  <id>LayerInfoImpl--6d609995:1a2542d11ce:-7eb3</id>
+  <type>VECTOR</type>
+  <defaultStyle>
+    <id>StyleInfoImpl--6d609995:1a2542d11ce:-7eae</id>
+  </defaultStyle>
+  <resource class="featureType">
+    <id>FeatureTypeInfoImpl--6d609995:1a2542d11ce:-7eb4</id>
+  </resource>
+  <queryable>true</queryable>
+  <opaque>false</opaque>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-12-08 06:29:26.324 UTC</dateCreated>
+  <dateModified>2026-12-08 06:29:33.383 UTC</dateModified>
+</layer>
