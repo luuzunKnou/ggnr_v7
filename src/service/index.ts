@@ -58,6 +58,7 @@ import * as roadRewardService from './roadRewardService';
 import * as unpaidLandCompensationService from './unpaidLandCompensationService';
 import * as roadUseAndongService from './roadUseAndongService';
 import * as buildPublicLandService from './buildPublicLandService';
+import * as publicPropertyPermitService from './publicPropertyPermitService';
 import * as fileDataUploadService from './fileDataUploadService';
 import * as integrationService from './integrationService';
 import * as fileConverterService from './fileConverterService';
@@ -180,6 +181,7 @@ export {
   unpaidLandCompensationService,
   roadUseAndongService,
   buildPublicLandService,
+  publicPropertyPermitService,
   fileDataUploadService,
   integrationService,
   fileConverterService,

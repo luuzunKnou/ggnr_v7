@@ -3,16 +3,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import Overlay from 'ol/Overlay';
+import { createEmpty, extend, isEmpty } from 'ol/extent';
+import { fromLonLat } from 'ol/proj';
 import { call } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useMapContext } from '../../../_mapComponents/MapContext';
-import type { StreetLightListItem, StreetLightSourceFilter } from './streetLightTypes';
+import type { PanelBoxListItem } from '../panelBox/panelBoxTypes';
+import {
+  parseStreetLightKey,
+  type StreetLightListItem,
+  type StreetLightSourceFilter,
+} from './streetLightTypes';
 import { SecurityLightHitPopup } from '../securityLight/SecurityLightHitPopup';
 import {
   flyToStreetLight,
   useStreetLightMapHighlight,
   type StreetLightMapHit,
 } from './useStreetLightMapHighlight';
+import { useStreetLightLinkedPanelBox } from './useStreetLightLinkedPanelBox';
 
 const SOURCE_TABS: { key: StreetLightSourceFilter; label: string }[] = [
   { key: 'all', label: '전체' },
@@ -24,9 +32,19 @@ type Props = {
   onClose: () => void;
   selectedKey: string | null;
   onSelectKey: (key: string | null) => void;
+  /** 도로조명 탭 안에 넣을 때 제목·닫기 줄을 숨긴다 */
+  embedded?: boolean;
+  /** 연결 분전함 점 클릭. null이면 상세만 닫는다 */
+  onOpenPanelBox?: (key: string | null) => void;
 };
 
-export function StreetLightListPanel({ onClose, selectedKey, onSelectKey }: Props) {
+export function StreetLightListPanel({
+  onClose,
+  selectedKey,
+  onSelectKey,
+  embedded = false,
+  onOpenPanelBox,
+}: Props) {
   const mapContext = useMapContext();
   const map = mapContext?.mapInstanceRef?.current ?? null;
   const applyMapViewPaddingRef = mapContext?.applyMapViewPaddingRef;
@@ -39,6 +57,9 @@ export function StreetLightListPanel({ onClose, selectedKey, onSelectKey }: Prop
   const [error, setError] = useState<string | null>(null);
   const [sourceFilter, setSourceFilter] = useState<StreetLightSourceFilter>('all');
   const [keyword, setKeyword] = useState('');
+  const [showLinkedBox, setShowLinkedBox] = useState(false);
+  const [linkedBox, setLinkedBox] = useState<PanelBoxListItem | null>(null);
+  const [linkedBoxReady, setLinkedBoxReady] = useState(false);
   const [mapHits, setMapHits] = useState<StreetLightMapHit[]>([]);
   const overlayRef = useRef<Overlay | null>(null);
   const popupElRef = useRef<HTMLDivElement | null>(null);
@@ -80,6 +101,91 @@ export function StreetLightListPanel({ onClose, selectedKey, onSelectKey }: Prop
   useEffect(() => {
     clearMapHitPopup();
   }, [sourceFilter, keyword, clearMapHitPopup]);
+
+  const selectedSupplyId = useMemo(() => {
+    const parsed = parseStreetLightKey(selectedKey);
+    return parsed?.source === 'supply' ? parsed.id : '';
+  }, [selectedKey]);
+
+  useEffect(() => {
+    if (!showLinkedBox || !selectedSupplyId) {
+      setLinkedBox(null);
+      setLinkedBoxReady(false);
+      return;
+    }
+    let cancel = false;
+    setLinkedBox(null);
+    setLinkedBoxReady(false);
+    void (async () => {
+      try {
+        const detailRes = await call('', 'POST', {
+          service: 'streetLightService',
+          action: 'getSupply',
+          params: { id: selectedSupplyId },
+        });
+        const detailData = detailRes?.data ?? detailRes;
+        const panelName = String(detailData?.item?.panelBox ?? '').trim();
+        if (!panelName || panelName === '-' || cancel) {
+          if (!cancel) {
+            setLinkedBox(null);
+            setLinkedBoxReady(true);
+          }
+          return;
+        }
+        const boxRes = await call('', 'POST', {
+          service: 'panelBoxService',
+          action: 'getByManageNo',
+          params: { manageNo: panelName },
+        });
+        const boxData = boxRes?.data ?? boxRes;
+        const item = (boxData?.item ?? null) as PanelBoxListItem | null;
+        if (!cancel) {
+          setLinkedBox(item);
+          setLinkedBoxReady(true);
+        }
+      } catch {
+        if (!cancel) {
+          setLinkedBox(null);
+          setLinkedBoxReady(true);
+        }
+      }
+    })();
+    return () => {
+      cancel = true;
+    };
+  }, [showLinkedBox, selectedSupplyId]);
+
+  const openLinkedPanelBox = useCallback(
+    (key: string) => {
+      onOpenPanelBox?.(key);
+    },
+    [onOpenPanelBox]
+  );
+
+  useStreetLightLinkedPanelBox(map, linkedBox, showLinkedBox ? openLinkedPanelBox : undefined);
+
+  useEffect(() => {
+    if (showLinkedBox) return;
+    onOpenPanelBox?.(null);
+  }, [showLinkedBox, onOpenPanelBox]);
+
+  useEffect(() => {
+    if (!map || !showLinkedBox || !linkedBox) return;
+    if (linkedBox.lon == null || linkedBox.lat == null) return;
+    const extent = createEmpty();
+    extend(extent, fromLonLat([linkedBox.lon, linkedBox.lat]));
+    const lamp = items.find((row) => row.key === selectedKey);
+    if (lamp?.lon != null && lamp.lat != null && Number.isFinite(lamp.lon) && Number.isFinite(lamp.lat)) {
+      extend(extent, fromLonLat([lamp.lon, lamp.lat]));
+    }
+    if (isEmpty(extent)) return;
+    applyMapViewPadding();
+    map.getView().fit(extent, {
+      padding: [48, 48, 48, 48],
+      duration: 400,
+      maxZoom: 17,
+    });
+  }, [map, showLinkedBox, linkedBox, items, selectedKey, applyMapViewPadding]);
 
   useEffect(() => {
     if (!map) return;
@@ -156,18 +262,20 @@ export function StreetLightListPanel({ onClose, selectedKey, onSelectKey }: Prop
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
-        <span className="text-sm font-semibold text-foreground">가로등</span>
-        <button
-          type="button"
-          onClick={onClose}
-          className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          title="닫기"
-          aria-label="닫기"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
+      {!embedded && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+          <span className="text-sm font-semibold text-foreground">가로등</span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            title="닫기"
+            aria-label="닫기"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       <div className="shrink-0 space-y-2 border-b border-border px-2.5 py-2">
         <div className="relative min-w-0">
@@ -204,8 +312,30 @@ export function StreetLightListPanel({ onClose, selectedKey, onSelectKey }: Prop
         </div>
 
         <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-          <span>목록 {filtered.length.toLocaleString('ko-KR')}건</span>
-          {loading ? <span>조회 중…</span> : null}
+          <span>
+            목록 {filtered.length.toLocaleString('ko-KR')}건
+            {showLinkedBox && selectedKey
+              ? !selectedSupplyId || (linkedBoxReady && !linkedBox)
+                ? ' · 연결 분전함 없음'
+                : linkedBox
+                  ? ` · 분전함 ${linkedBox.manageNo}`
+                  : ''
+              : ''}
+          </span>
+          <button
+            type="button"
+            aria-pressed={showLinkedBox}
+            title="선택한 가로등의 소속분전함을 지도에 표시"
+            onClick={() => setShowLinkedBox((on) => !on)}
+            className={cn(
+              'shrink-0 rounded border px-2 py-1 text-[11px] font-medium leading-tight transition-colors',
+              showLinkedBox
+                ? 'border-primary bg-primary/10 text-primary'
+                : 'border-border bg-background text-muted-foreground hover:bg-muted/50'
+            )}
+          >
+            연결 분전함
+          </button>
         </div>
       </div>
 

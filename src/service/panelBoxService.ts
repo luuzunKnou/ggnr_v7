@@ -112,6 +112,36 @@ export async function list(
   return { items, total: items.length };
 }
 
+/** 가로등 소속분전함 이름과 같은 관리번호의 분전함 */
+export async function getByManageNo(
+  p: Params
+): Promise<{ item: PanelBoxListItem | null }> {
+  const manageNo = tx(p.manageNo);
+  if (!manageNo || manageNo === '-') return { item: null };
+  if (!(await tableExists())) return { item: null };
+
+  const res = await pool.query<Record<string, unknown>>(
+    `SELECT t.id::text AS row_id, t.manage_no, t.hangdong, t.detail_area, t.addr, t.lon, t.lat
+     FROM layer.${TABLE} t
+     WHERE btrim(t.manage_no) = $1
+     LIMIT 1`,
+    [manageNo]
+  );
+  const row = res.rows[0];
+  if (!row) return { item: null };
+  const id = tx(row.row_id);
+  return {
+    item: {
+      key: id,
+      id,
+      location: locationOf(tx(row.hangdong), tx(row.detail_area), tx(row.addr)),
+      manageNo: tx(row.manage_no) || id,
+      lon: toNum(row.lon),
+      lat: toNum(row.lat),
+    },
+  };
+}
+
 export async function get(p: Params): Promise<{ item: PanelBoxDetail | null }> {
   const id = tx(p.id);
   if (!id) return { item: null };

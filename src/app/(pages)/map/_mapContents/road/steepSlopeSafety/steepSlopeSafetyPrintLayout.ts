@@ -4,8 +4,8 @@
  */
 import {
   STEEP_SLOPE_ATTACHMENT_MAX,
-  STEEP_SLOPE_CHECK_GROUPS,
   STEEP_SLOPE_CHECK_VALUE_LABEL,
+  steepSlopeCheckLayout,
   type SteepSlopeCheckValue,
 } from "./steepSlopeSafetyConfig";
 import {
@@ -40,41 +40,18 @@ function box(v: SteepSlopeCheckValue, want: Exclude<SteepSlopeCheckValue, "">) {
   return v === want ? "☑" : "□";
 }
 
-type PrintBand = {
-  band: string;
-  groupKeys: readonly string[];
-  showGroupTitle: boolean;
-};
-
-/** 한글 원본 구간 배치 */
-const PRINT_BANDS: readonly PrintBand[] = [
-  {
-    band: "인공 비탈면",
-    groupKeys: ["surround", "slope"],
-    showGroupTitle: true,
-  },
-  {
-    band: "비탈면 시설물<br/>(옹벽, 낙석방지책 등)",
-    groupKeys: ["facility"],
-    showGroupTitle: false,
-  },
-  {
-    band: "기 타",
-    groupKeys: ["sign", "alert"],
-    showGroupTitle: true,
-  },
-];
-
-function groupByKey(key: string) {
-  return STEEP_SLOPE_CHECK_GROUPS.find((g) => g.key === key);
+function printBandTitle(key: string, title: string): string {
+  if (key === "facility") return esc(title).replace(" (", "<br/>(");
+  return esc(title);
 }
 
 function checkRowsHtml(card: SteepSlopeSafetyCard): string {
+  const layout = steepSlopeCheckLayout(card.checkType);
   const blocks: string[] = [];
-  for (const band of PRINT_BANDS) {
+  for (const band of layout.bands) {
     blocks.push(
       `<tr class="band">
-        <td class="band-q">${band.band}</td>
+        <td class="band-q">${printBandTitle(band.key, band.title)}</td>
         <td class="band-c"></td>
         <td class="band-c"></td>
         <td class="band-c"></td>
@@ -82,7 +59,7 @@ function checkRowsHtml(card: SteepSlopeSafetyCard): string {
       </tr>`
     );
     for (const gk of band.groupKeys) {
-      const g = groupByKey(gk);
+      const g = layout.groups.find((x) => x.key === gk);
       if (!g) continue;
       if (band.showGroupTitle) {
         blocks.push(
@@ -95,10 +72,10 @@ function checkRowsHtml(card: SteepSlopeSafetyCard): string {
           </tr>`
         );
       }
-      g.items.forEach((it, i) => {
+      g.items.forEach((it) => {
         const row = card.checks[it.key] ?? { value: "" as const, note: "" };
         blocks.push(`<tr class="item">
-        <td class="q"><span class="num">${i + 1}.</span> ${esc(it.label)}</td>
+        <td class="q"><span class="num">${it.no}.</span> ${esc(it.label)}</td>
         <td class="c">${box(row.value, "yes")}</td>
         <td class="c">${box(row.value, "no")}</td>
         <td class="c">${box(row.value, "na")}</td>
@@ -143,11 +120,18 @@ function photoCellFull(label: string, url: string): string {
   </td>`;
 }
 
+/** 첨부 인쇄 이름표 — 올린 파일명 */
+function attachmentFileCaption(a: { fileName?: string; label?: string }): string {
+  const name = String(a.fileName ?? "").trim();
+  if (name) return name;
+  return steepSlopeAttachmentCaption(a);
+}
+
 /**
  * 한글 원본 배치:
- * - 시설물 전경 2장: 위·아래 전폭
+ * - 위: 위치도, 아래: 시설물 전경 (전폭)
  * - 시점부·종점부: 좌·우 칸 유지
- * - 첨부(최대 6): 2열
+ * - 첨부(최대 6): 2열, 이름표는 파일명
  */
 function photosTableHtml(card: SteepSlopeSafetyCard): string {
   const photos = card.photos ?? [];
@@ -156,7 +140,7 @@ function photosTableHtml(card: SteepSlopeSafetyCard): string {
   const start = photos[2];
   const end = photos[3];
   const facilityRows = `<tr>
-    ${photoCellFull(o1?.label || "시설물 전경", o1?.url ?? "")}
+    ${photoCellFull("위치도", o1?.url ?? "")}
   </tr>
   <tr>
     ${photoCellFull(o2?.label || "시설물 전경", o2?.url ?? "")}
@@ -175,10 +159,10 @@ function photosTableHtml(card: SteepSlopeSafetyCard): string {
     const a = atts[i]!;
     const b = atts[i + 1];
     attachRows.push(`<tr>
-      ${photoCell(steepSlopeAttachmentCaption(a), a.url)}
+      ${photoCell(attachmentFileCaption(a), a.url)}
       ${
         b
-          ? photoCell(steepSlopeAttachmentCaption(b), b.url)
+          ? photoCell(attachmentFileCaption(b), b.url)
           : emptyPhotoCell()
       }
     </tr>`);

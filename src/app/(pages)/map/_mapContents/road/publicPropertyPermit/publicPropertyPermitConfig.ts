@@ -2,6 +2,9 @@
 
 export const PUBLIC_PROPERTY_PERMIT_OPENED_KEY = 'publicPropertyPermit';
 
+/** 허가 도형 레이어 (HGDJ_AS) */
+export const PUBLIC_PROPERTY_PERMIT_WMS_LAYER_ID = 'hgdj_as';
+
 export const PUBLIC_PROPERTY_PERMIT_PANEL_DEFAULT_WIDTH = 420;
 export const PUBLIC_PROPERTY_PERMIT_PANEL_MIN_WIDTH = 320;
 export const PUBLIC_PROPERTY_PERMIT_PANEL_MAX_WIDTH = 560;

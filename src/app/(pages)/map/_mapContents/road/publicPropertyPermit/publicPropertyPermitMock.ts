@@ -1,5 +1,7 @@
 /** 국공유재산 사용허가 대장 — 프로토타입 목업 (경산 엑셀 표본) */
 
+import { stripHashMarks } from './publicPropertyPermitMarks';
+
 export const PUBLIC_PROPERTY_PERMIT_NEW_ID = '__new_public_property_permit__';
 
 export function isNewPublicPropertyPermitId(id: string | null | undefined): boolean {
@@ -36,11 +38,52 @@ export type PublicPropertyFee = {
   noticeIssued: string;
 };
 
+export type PublicPropertySolo = {
+  soloId: string;
+  addr: string;
+  purpose: string;
+  landArea: string;
+  useArea: string;
+  /** 필지 행 삭제줄 */
+  struck?: boolean;
+  rate?: string;
+  firstPermitYmd?: string;
+  periodStart?: string;
+  periodEnd?: string;
+  renewStart?: string;
+  renewEnd?: string;
+  userName?: string;
+  userPhone?: string;
+  userAddr?: string;
+  remark?: string;
+  chargeStart?: string;
+  chargeEnd?: string;
+  days?: string;
+  adjLand?: string;
+  adjJibun?: string;
+  officialPrice?: string;
+  prevYearFee?: string;
+  assessedAmount?: string;
+  changeRate?: string;
+  adjustFactor?: string;
+  totalCharge?: string;
+  useFee?: string;
+  vat?: string;
+  nationalShare?: string;
+  cityShare?: string;
+  noticeIssued?: string;
+};
+
 export type PublicPropertyPermit = {
   id: string;
   permitNo: string;
   ownership: PublicPropertyOwnership;
-  durationKind: PublicPropertyDurationKind;
+  /** 영구·일시. 원본 구분값이 그 외면 그 값을 그대로 둔다 */
+  durationKind: PublicPropertyDurationKind | string;
+  /** 허가 도형의 소재지 */
+  address?: string;
+  solos?: PublicPropertySolo[];
+  extent3857?: [number, number, number, number];
   purpose: string;
   useArea: string;
   rate: string;
@@ -58,6 +101,8 @@ export type PublicPropertyPermit = {
   /** 지도 강조용 WGS84 */
   lon: number;
   lat: number;
+  /** 허가 전체 삭제줄 */
+  struck?: boolean;
 };
 
 export function formatParcelAddress(p: PublicPropertyParcel): string {
@@ -68,7 +113,7 @@ export function formatParcelAddress(p: PublicPropertyParcel): string {
 }
 
 export function derivePermitStatus(endYmd: string, now = new Date()): '진행중' | '종료' {
-  const s = String(endYmd ?? '').trim().slice(0, 10);
+  const s = stripHashMarks(endYmd).slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '진행중';
   const end = new Date(`${s}T23:59:59`);
   if (Number.isNaN(end.getTime())) return '진행중';
