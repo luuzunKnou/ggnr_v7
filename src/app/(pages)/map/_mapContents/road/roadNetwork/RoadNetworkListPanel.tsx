@@ -98,6 +98,8 @@ export function RoadNetworkListPanel({ onClose }: Props) {
     "미확인";
 
   const mapContext = useMapContext();
+  const mapContextRef = useRef(mapContext);
+  mapContextRef.current = mapContext;
   const rows = mapContext?.roadNetworkRows ?? EMPTY_ROWS;
   const selectedId = mapContext?.roadNetworkSelectedId ?? null;
   const setSpatialDrawRequest = mapContext?.setSpatialDrawRequest;
@@ -265,16 +267,24 @@ export function RoadNetworkListPanel({ onClose }: Props) {
     setServiceWmsCqlByLayer,
   ]);
 
+  /** 언마운트 시에만 — 버튼 ON이면 망도 레이어는 그대로 두고 필터 CQL만 해제 */
   useEffect(() => {
     return () => {
-      clearRoadNetworkWmsLayers(setVisibleLayerNames);
-      clearRoadNetworkUnifiedCql(setServiceWmsCqlByLayer);
+      const c = mapContextRef.current;
+      const setVisible = c?.setVisibleLayerNames;
+      const setCql = c?.setServiceWmsCqlByLayer;
+      clearRoadNetworkUnifiedCql(setCql);
       syncRoadNetworkLayerCql(
-        setServiceWmsCqlByLayer,
+        setCql,
         buildRoadNetworkSharedTableCql(EMPTY_ROWS, [])
       );
+      const keepDefaults =
+        c?.systemDefaultLayersOn !== false &&
+        c?.systemDefaultLayersKind === "road";
+      if (keepDefaults) return;
+      clearRoadNetworkWmsLayers(setVisible);
     };
-  }, [setVisibleLayerNames, setServiceWmsCqlByLayer]);
+  }, []);
 
   /** 지도 WMS 클릭 → 목록 선택(같은 노선번호 구간 전체 강조·화면 맞춤) */
   useEffect(() => {

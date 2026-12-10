@@ -3,20 +3,19 @@
 /**
  * 소규모 공공시설 — 후보지·안전점검(·정비계획)이 함께 쓰는 화면 캐시.
  * 자료의 기준은 DB(layer.spf_*)이며, 보고서·점검·후보지 삭제는 서버에 저장한 뒤 캐시를 맞춘다.
- * DB 테이블이 아직 없는 항목(후보지 평가 첨부, 피해이력, 안전자료, 정비계획 첨부)은 이 세션 메모리에만 둔다.
+ * 첨부(후보지·점검·기타)는 디스크 API, 목록·이력은 DB. 변경이력 UI는 이후 단계.
  */
 
 import { useSyncExternalStore } from 'react'
 import { call } from '@/lib/api'
 import type { SmallPublicCandidate, SmallPublicClass } from './smallPublicConfig'
 import {
-  type SmallPublicCandidateEval,
   type SmallPublicDamageEvent,
   type SmallPublicFacility,
   type SmallPublicFile,
   type SmallPublicFileKind,
   type SmallPublicInspection,
-  type SmallPublicSafetyDoc,
+  type SmallPublicCandidateEval,
 } from './smallPublicMock'
 import type { SmallPublicInspectionReport } from './inspection/smallPublicInspectionReport'
 
@@ -24,16 +23,15 @@ type State = {
   facilities: SmallPublicFacility[]
   inspections: SmallPublicInspection[]
   candidateEvals: SmallPublicCandidateEval[]
-  safetyDocs: SmallPublicSafetyDoc[]
   /** 안전점검 보고서 */
   reports: SmallPublicInspectionReport[]
   /** 시설별 부속·상위(세천↔소교량·낙차공) — 상세 로드 시 */
   relatedByFacilityId: Record<string, SmallPublicFacility[]>
   /** 시설별 변경이력 조회 키(cons·ogc_fid·시설명|연도) — 상세 로드 시 */
   historyLogKeysByFacilityId: Record<string, string[]>
-  /** dbf 시드 로딩 중 */
+  /** 목록 로딩 중 */
   loading: boolean
-  /** 시드 로드 완료(실패 포함) */
+  /** 초기화 완료 */
   ready: boolean
   /** 보고서·점검 저장·삭제 때마다 올라감 — 보고서 목록(건수)을 다시 읽는 신호 */
   reportsVersion: number
@@ -44,7 +42,6 @@ function emptyState(): State {
     facilities: [],
     inspections: [],
     candidateEvals: [],
-    safetyDocs: [],
     reports: [],
     relatedByFacilityId: {},
     historyLogKeysByFacilityId: {},
@@ -468,12 +465,6 @@ export function candidateEvalsOfFacility(
     .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
 }
 
-export function safetyDocsOfFacility(docs: SmallPublicSafetyDoc[], facilityId: string): SmallPublicSafetyDoc[] {
-  return docs
-    .filter((d) => d.facilityId === facilityId)
-    .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
-}
-
 /**
  * 시설 구분 다시 맞추기 — 최근 후보지 평가가 선정제외면 제외, 그 밖에는 최근 점검의 평가구분.
  * 위험이 되면 위험시설 지정일(비어 있을 때)을 점검일로 채우고 계속 점검 대상으로 둔다.
@@ -615,7 +606,7 @@ export const smallPublicActions = {
   },
 
   /**
-   * 후보지 평가 저장(DB spf_eval) — 시설당 평가일 연도마다 한 건. 파일은 호출 측이 후보지_{연도}/ 에 먼저 올린다.
+   * 후보지 평가 저장 — 시설 행 eval_* 및 연도 첨부. 파일은 호출 측이 후보지_{연도}/ 에 먼저 올린다.
    * 최근 평가면 선정·선정제외를 시설 구분에 반영
    */
   async saveCandidateEval(
@@ -655,42 +646,12 @@ export const smallPublicActions = {
     return { success: true }
   },
 
-  saveSafetyDoc(next: SmallPublicSafetyDoc) {
-    const s = getState()
-    const exists = s.safetyDocs.some((d) => d.id === next.id)
-    setState({
-      ...s,
-      safetyDocs: exists ? s.safetyDocs.map((d) => (d.id === next.id ? next : d)) : [...s.safetyDocs, next],
-    })
-  },
-
-  deleteSafetyDoc(id: string) {
-    const s = getState()
-    setState({ ...s, safetyDocs: s.safetyDocs.filter((d) => d.id !== id) })
-  },
-
   addPlanFiles(facilityId: string, files: SmallPublicFile[]) {
     patchFacility(facilityId, (f) => ({ ...f, planFiles: [...f.planFiles, ...files.map((x) => ({ ...x, kind: 'other' as const }))] }))
   },
 
   removePlanFile(facilityId: string, fileId: string) {
     patchFacility(facilityId, (f) => ({ ...f, planFiles: f.planFiles.filter((p) => p.id !== fileId) }))
-  },
-
-  saveDamageEvent(facilityId: string, event: SmallPublicDamageEvent) {
-    patchFacility(facilityId, (f) => {
-      const exists = f.damageEvents.some((e) => e.id === event.id)
-      return {
-        ...f,
-        damageEvents: exists
-          ? f.damageEvents.map((e) => (e.id === event.id ? event : e))
-          : [...f.damageEvents, event],
-      }
-    })
-  },
-
-  deleteDamageEvent(facilityId: string, eventId: string) {
-    patchFacility(facilityId, (f) => ({ ...f, damageEvents: f.damageEvents.filter((e) => e.id !== eventId) }))
   },
 
   /** 서버 저장 결과 반영 — id(관리번호) 기준 upsert */

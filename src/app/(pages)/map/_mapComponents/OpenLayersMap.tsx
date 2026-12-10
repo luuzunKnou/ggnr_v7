@@ -2961,44 +2961,55 @@ export default function OpenLayersMap({
         }
       }
 
-      /** 공통 점용대장·하천 기본보기: occupationLedger* ser_eng → 목록·상세 선택 */
+      /** 공통 점용대장·하천/건설 기본보기: occupationLedger* → 왼쪽 상세 */
       if (
-        (mapContext?.occupationLedgerPanelOpen || mapContext?.riverDefaultViewActive) &&
+        (mapContext?.occupationLedgerPanelOpen ||
+          mapContext?.riverDefaultViewActive ||
+          mapContext?.buildDefaultViewActive) &&
         mapContext.applyOccupationLedgerMapPickRef
       ) {
         const openedRaw = searchParamsRef.current.get('opened')?.split(',').filter(Boolean) || [];
-        const serEng =
-          findOpenedOccupationLedgerSerEng(openedRaw) ??
-          (mapContext.riverDefaultViewActive ? 'waterOccupationLedger' : null);
-        const binding = getOccupationLedgerBinding({ serEng });
-        if (binding) {
+        const openedSerEng = findOpenedOccupationLedgerSerEng(openedRaw);
+        const candidateSerEngs: string[] = [];
+        if (openedSerEng) candidateSerEngs.push(openedSerEng);
+        else if (mapContext.riverDefaultViewActive) {
+          candidateSerEngs.push('waterOccupationLedger');
+        } else if (mapContext.buildDefaultViewActive) {
+          candidateSerEngs.push('roadOccupationLedger', 'publicOccupationLedger');
+        }
+        let handledOccupation = false;
+        for (const serEng of candidateSerEngs) {
+          const binding = getOccupationLedgerBinding({ serEng });
+          if (!binding) continue;
           const hits = collectOccupationIdentifyHits(withFeat, binding);
-          if (hits.length > 0) {
-            const overlapOptions: IdentifyOverlapOption[] = hits.map((h) => ({
-              value: h.rowKey,
-              label: h.permitNo || h.rowKey,
-              extent3857: h.extent3857,
-            }));
-            const first = overlapOptions[0];
-            if (!first) {
-              if (!cancelled) {
-                window.alert('클릭한 점용 도형의 대장번호를 읽을 수 없습니다.');
-              }
-              clearIdentifyIntake();
-              return;
+          if (hits.length === 0) continue;
+          const overlapOptions: IdentifyOverlapOption[] = hits.map((h) => ({
+            value: h.rowKey,
+            label: h.permitNo || h.rowKey,
+            extent3857: h.extent3857,
+          }));
+          const first = overlapOptions[0];
+          if (!first) {
+            if (!cancelled) {
+              window.alert('클릭한 점용 도형의 대장번호를 읽을 수 없습니다.');
             }
-            mapContext.setOccupationLedgerMapHitOptions?.(
-              overlapOptions.length > 1 ? overlapOptions : []
-            );
-            mapContext.applyOccupationLedgerMapPickRef.current?.({
-              rowKey: first.value,
-              extent3857: first.extent3857,
-              overlapOptions,
-            });
             clearIdentifyIntake();
             return;
           }
+          mapContext.setOccupationLedgerMapHitOptions?.(
+            overlapOptions.length > 1 ? overlapOptions : []
+          );
+          mapContext.applyOccupationLedgerMapPickRef.current?.({
+            rowKey: first.value,
+            extent3857: first.extent3857,
+            overlapOptions,
+            serEng: binding.serEng,
+          });
+          clearIdentifyIntake();
+          handledOccupation = true;
+          break;
         }
+        if (handledOccupation) return;
       }
 
       /** 점사용료: 본표 + 점용 오버레이(공통점용과 동일 겹침 목록) */
@@ -3449,6 +3460,7 @@ export default function OpenLayersMap({
           roadLedgerPanelOpen: mapContext.roadLedgerPanelOpen,
           roadDefaultViewActive: mapContext.roadDefaultViewActive,
           riverDefaultViewActive: mapContext.riverDefaultViewActive,
+          buildDefaultViewActive: mapContext.buildDefaultViewActive,
           fmsLinkagePanelOpen: mapContext.fmsLinkagePanelOpen,
         });
         const otherBlocked = hasNonMatchCloseBlockedOpened(openedTokens);

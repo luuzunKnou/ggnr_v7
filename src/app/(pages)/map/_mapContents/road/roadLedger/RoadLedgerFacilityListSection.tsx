@@ -15,9 +15,12 @@ import {
 import { RoadLedgerDrawingSection } from "./RoadLedgerDrawingSection";
 import { pickRoadLedgerField, pickRoadLedgerOgcFid } from "./roadLedgerFormat";
 import {
-  fetchRoadLedgerDefineFieldLabels,
-  resolveRoadLedgerFieldLabel,
-} from "./roadLedgerDefineFieldLabels";
+  loadRoadLedgerDefineDisplayBundle,
+  resolveRoadLedgerDefineFieldMeta,
+  roadLedgerFieldLabelByName,
+  type RoadLedgerDefineDisplayBundle,
+} from "./roadLedgerDefineDisplay";
+import { resolveRoadLedgerFieldLabel } from "./roadLedgerDefineFieldLabels";
 import {
   formatRoadLedgerFacilityCellValue,
   getRoadLedgerFacilityColumnKeys,
@@ -35,13 +38,15 @@ function facilityTableExpandKey(groupKey: string, defineTableName: string): stri
 /** 미리보기 행 기준 열 비율 — 더보기(말줄임) 시에만 적용해 접힌 열 비율에 맞춤 */
 function facilityColumnWidthPercents(
   columnKeys: string[],
-  rows: Record<string, unknown>[]
+  rows: Record<string, unknown>[],
+  bundle?: RoadLedgerDefineDisplayBundle | null
 ): number[] {
   const sample = rows.slice(0, FACILITY_LIST_PREVIEW_ROWS);
   const weights = columnKeys.map((col) => {
     let maxLen = Math.max(col.length, 1);
+    const meta = resolveRoadLedgerDefineFieldMeta(bundle, col);
     for (const r of sample) {
-      maxLen = Math.max(maxLen, formatRoadLedgerFacilityCellValue(col, r).length);
+      maxLen = Math.max(maxLen, formatRoadLedgerFacilityCellValue(col, r, meta).length);
     }
     return maxLen;
   });
@@ -109,9 +114,9 @@ export function RoadLedgerFacilityListSection({
   const [expandedFacilityTableKeys, setExpandedFacilityTableKeys] = useState<Set<string>>(
     () => new Set()
   );
-  /** defineTableName(소문자) → field(소문자) → 한글 라벨 */
-  const [fieldLabelsByTable, setFieldLabelsByTable] = useState<
-    Record<string, Record<string, string>>
+  /** defineTableName(소문자) → 필드·CODE 번들 */
+  const [displayByTable, setDisplayByTable] = useState<
+    Record<string, RoadLedgerDefineDisplayBundle>
   >({});
 
   const handleFacilityRowClick = useCallback(
@@ -244,20 +249,20 @@ export function RoadLedgerFacilityListSection({
       ),
     ];
     if (tables.length === 0) {
-      setFieldLabelsByTable({});
+      setDisplayByTable({});
       return;
     }
     let cancelled = false;
     void Promise.all(
       tables.map(async (tn) => {
-        const labels = await fetchRoadLedgerDefineFieldLabels(tn);
-        return [tn, labels] as const;
+        const bundle = await loadRoadLedgerDefineDisplayBundle(tn);
+        return [tn, bundle] as const;
       })
     ).then((entries) => {
       if (cancelled) return;
-      const next: Record<string, Record<string, string>> = {};
-      for (const [tn, labels] of entries) next[tn] = labels;
-      setFieldLabelsByTable(next);
+      const next: Record<string, RoadLedgerDefineDisplayBundle> = {};
+      for (const [tn, bundle] of entries) next[tn] = bundle;
+      setDisplayByTable(next);
     });
     return () => {
       cancelled = true;
@@ -392,12 +397,15 @@ export function RoadLedgerFacilityListSection({
           ) : (
             <div className="space-y-2">
               {selectedSection.tables.map((t) => {
+                const tableLc = String(t.defineTableName).trim().toLowerCase();
+                const tableBundle = displayByTable[tableLc] ?? null;
+                const tableLabels = roadLedgerFieldLabelByName(tableBundle?.fields);
                 const columnKeys =
                   t.rows.length > 0 ? getRoadLedgerFacilityColumnKeys(t.defineTableName, t.rows[0]!) : [];
                 const colWidthPercents =
-                  columnKeys.length > 0 ? facilityColumnWidthPercents(columnKeys, t.rows) : [];
-                const tableLabels =
-                  fieldLabelsByTable[String(t.defineTableName).trim().toLowerCase()] ?? {};
+                  columnKeys.length > 0
+                    ? facilityColumnWidthPercents(columnKeys, t.rows, tableBundle)
+                    : [];
                 const tableExpandKey = facilityTableExpandKey(
                   selectedSection.groupKey,
                   t.defineTableName
@@ -490,7 +498,6 @@ export function RoadLedgerFacilityListSection({
                                 ? `${t.defineTableName}:${ogcNum}`
                                 : `${t.defineTableName}:i${rowIdx}`;
                             const rowBusy = loadingFacilityRowKey === rowKey;
-                            const tableLc = String(t.defineTableName).trim().toLowerCase();
                             const isModalRow =
                               modalTableLc != null &&
                               modalOgc != null &&
@@ -520,7 +527,11 @@ export function RoadLedgerFacilityListSection({
                               }}
                             >
                                 {columnKeys.map((col) => {
-                                  const cellText = formatRoadLedgerFacilityCellValue(col, r);
+                                  const cellText = formatRoadLedgerFacilityCellValue(
+                                    col,
+                                    r,
+                                    resolveRoadLedgerDefineFieldMeta(tableBundle, col)
+                                  );
                                   return (
                                   <td
                                     key={col}

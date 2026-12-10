@@ -32,6 +32,11 @@ export type ClearServiceMenuLayerOptions = {
   nextServiceMenuKey?: string;
   /** CCTV 통행 모드 등으로 총괄 레이어를 켜지 않을 때 */
   skipRoadLedgerSummary?: boolean;
+  /**
+   * 검색바 시스템 기본 레이어 등 — clear 후에도 켤 상태로 남길 레이어 id
+   * (소문자·원문 모두 prev에 있으면 그대로 유지)
+   */
+  preserveLayerIds?: readonly string[];
 };
 
 function setsEqual(a: Set<string>, b: Set<string>): boolean {
@@ -42,11 +47,21 @@ function setsEqual(a: Set<string>, b: Set<string>): boolean {
   return true;
 }
 
-function pickPreservedVisibleLayerNames(prev: Set<string>): Set<string> {
+/**
+ * clear 시에도 끄지 않을 레이어만 prev에서 골라 남긴다.
+ * (없던 id를 새로 넣지 않음 — 끄기→다시켜기 깜빡임 방지)
+ */
+function pickPreservedVisibleLayerNames(
+  prev: Set<string>,
+  extraPreserveIds?: readonly string[]
+): Set<string> {
+  const extra = new Set(
+    (extraPreserveIds ?? []).map((id) => String(id ?? '').trim().toLowerCase()).filter(Boolean)
+  );
   const next = new Set<string>();
   for (const name of prev) {
     const key = String(name ?? '').trim().toLowerCase();
-    if (UNDERGROUND_FACILITY_VISIBLE_NAMES.has(key)) next.add(name);
+    if (UNDERGROUND_FACILITY_VISIBLE_NAMES.has(key) || extra.has(key)) next.add(name);
   }
   return next;
 }
@@ -66,7 +81,7 @@ function resolveClearedVisibleLayerNames(
 ): Set<string> {
   const summaryId = ROAD_LEDGER_SUMMARY_LAYER_ID.toLowerCase();
   const keepSummary = shouldKeepRoadLedgerSummaryLayer(options?.nextServiceMenuKey, options);
-  const preserved = pickPreservedVisibleLayerNames(prev);
+  const preserved = pickPreservedVisibleLayerNames(prev, options?.preserveLayerIds);
 
   if (keepSummary) {
     const next = new Set<string>(preserved);
@@ -75,7 +90,7 @@ function resolveClearedVisibleLayerNames(
     return next;
   }
 
-  if (prev.size === 0) return prev;
+  if (prev.size === 0 && preserved.size === 0) return prev;
   if (setsEqual(prev, preserved)) return prev;
   return preserved;
 }
