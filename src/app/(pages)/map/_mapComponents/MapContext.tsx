@@ -355,6 +355,8 @@ export type MapContextValue = {
         rowKey: string;
         extent3857?: [number, number, number, number] | null;
         overlapOptions?: MapHitOverlapOption[];
+        /** 건설 기본보기 등 — 목록 opened 없이 도로/국공유지 구분 */
+        serEng?: string | null;
       }) => void)
     | null
   >;
@@ -388,7 +390,19 @@ export type MapContextValue = {
    */
   roadDefaultViewActive: boolean;
   setRoadDefaultViewActive: Dispatch<SetStateAction<boolean>>;
-  /** 시스템 기본 레이어 묶음 모드 (메뉴 없음) */
+  /**
+   * 하천 시스템 기본 합쳐보기(메뉴 없이 기본계획·점용 WMS).
+   * 목록 opened 없이도 지도 클릭 → 왼쪽 상세.
+   */
+  riverDefaultViewActive: boolean;
+  setRiverDefaultViewActive: Dispatch<SetStateAction<boolean>>;
+  /**
+   * 건설 시스템 기본 합쳐보기(메뉴 없이 도로점용·국공유지점용 WMS).
+   * 목록 opened 없이도 지도 클릭 → 왼쪽 상세.
+   */
+  buildDefaultViewActive: boolean;
+  setBuildDefaultViewActive: Dispatch<SetStateAction<boolean>>;
+  /** 시스템 기본 레이어 묶음 모드 — 검색바 버튼 노출(업무 메뉴와 무관) */
   systemDefaultLayersActive: boolean;
   setSystemDefaultLayersActive: Dispatch<SetStateAction<boolean>>;
   /** 현재 기본 묶음 종류 — 검색바 아이콘·툴팁 */
@@ -420,6 +434,25 @@ export type MapContextValue = {
       defineTableTitle: string;
       pickFromMap?: boolean;
       inline?: boolean;
+    } | null>
+  >;
+  /** 영덕 로컬 도로대장(p_*) 패널 열림 */
+  localRoadLedgerPanelOpen: boolean;
+  setLocalRoadLedgerPanelOpen: Dispatch<SetStateAction<boolean>>;
+  localRoadLedgerIdentifyRow: Record<string, unknown> | null;
+  setLocalRoadLedgerIdentifyRow: Dispatch<SetStateAction<Record<string, unknown> | null>>;
+  localRoadLedgerFacilityModal: {
+    row: Record<string, unknown>;
+    defineTableName: string;
+    defineTableTitle: string;
+    pickFromMap?: boolean;
+  } | null;
+  setLocalRoadLedgerFacilityModal: Dispatch<
+    SetStateAction<{
+      row: Record<string, unknown>;
+      defineTableName: string;
+      defineTableTitle: string;
+      pickFromMap?: boolean;
     } | null>
   >;
   /** 도로망도 임시 목록(CRUD 반영) */
@@ -877,6 +910,7 @@ export function MapContextProvider({ children }: { children: React.ReactNode }) 
         rowKey: string;
         extent3857?: [number, number, number, number] | null;
         overlapOptions?: MapHitOverlapOption[];
+        serEng?: string | null;
       }) => void)
     | null
   >(null);
@@ -895,6 +929,8 @@ export function MapContextProvider({ children }: { children: React.ReactNode }) 
   const [useFeeMapHitOptions, setUseFeeMapHitOptions] = useState<MapHitOverlapOption[]>([]);
   const [roadLedgerPanelOpen, setRoadLedgerPanelOpen] = useState(false);
   const [roadDefaultViewActive, setRoadDefaultViewActive] = useState(false);
+  const [riverDefaultViewActive, setRiverDefaultViewActive] = useState(false);
+  const [buildDefaultViewActive, setBuildDefaultViewActive] = useState(false);
   const [systemDefaultLayersActive, setSystemDefaultLayersActive] = useState(false);
   const [systemDefaultLayersKind, setSystemDefaultLayersKind] = useState<
     "road" | "river" | "build" | null
@@ -907,6 +943,16 @@ export function MapContextProvider({ children }: { children: React.ReactNode }) 
     defineTableTitle: string;
     pickFromMap?: boolean;
     inline?: boolean;
+  } | null>(null);
+  const [localRoadLedgerPanelOpen, setLocalRoadLedgerPanelOpen] = useState(false);
+  const [localRoadLedgerIdentifyRow, setLocalRoadLedgerIdentifyRow] = useState<
+    Record<string, unknown> | null
+  >(null);
+  const [localRoadLedgerFacilityModal, setLocalRoadLedgerFacilityModal] = useState<{
+    row: Record<string, unknown>;
+    defineTableName: string;
+    defineTableTitle: string;
+    pickFromMap?: boolean;
   } | null>(null);
   const [roadNetworkRows, setRoadNetworkRows] = useState<RoadNetworkRow[]>([]);
   const [roadNetworkSelectedId, setRoadNetworkSelectedId] = useState<string | null>(null);
@@ -1204,6 +1250,10 @@ export function MapContextProvider({ children }: { children: React.ReactNode }) 
         setRoadLedgerPanelOpen,
         roadDefaultViewActive,
         setRoadDefaultViewActive,
+        riverDefaultViewActive,
+        setRiverDefaultViewActive,
+        buildDefaultViewActive,
+        setBuildDefaultViewActive,
         systemDefaultLayersActive,
         setSystemDefaultLayersActive,
         systemDefaultLayersKind,
@@ -1214,6 +1264,12 @@ export function MapContextProvider({ children }: { children: React.ReactNode }) 
         setRoadLedgerIdentifyRow,
         roadLedgerFacilityModal,
         setRoadLedgerFacilityModal,
+        localRoadLedgerPanelOpen,
+        setLocalRoadLedgerPanelOpen,
+        localRoadLedgerIdentifyRow,
+        setLocalRoadLedgerIdentifyRow,
+        localRoadLedgerFacilityModal,
+        setLocalRoadLedgerFacilityModal,
         roadNetworkRows,
         setRoadNetworkRows,
         roadNetworkSelectedId,

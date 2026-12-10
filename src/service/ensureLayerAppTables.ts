@@ -8,7 +8,7 @@
  * - 공통점용: 하천 usage_data_as·도로 rdl_occ_as(공통 칸, +필지·물건지) + 국공유지 public_occupationledger(+_jijuk|_mgj) — 9개
  * - 점사용료: water|road|public_ngl_fee_list — 3개
  * - FMS: road_fms_facility + road_fms_inspection — 2개 (상하수도·건축물도 시설물구분으로 함께)
- * - 소규모 공공시설: 유형 후보지 6(spf_creek…)·spf_eval·spf_report·spf_check·spf_plan·spf_plan_fac
+ * - 소규모 공공시설: 유형 시설 6(spf_creek…)·spf_plan_fac·spf_insp_year(+ *_latest 뷰)
  * - 차세대 연계: next_gen_linkage.ngl_error_log, ngl_query_table
  * - 토지행정망 파일: land_linkage (목록·토지기본·공시지가)
  * - 메모: memo 및 memo_* 계열
@@ -2130,8 +2130,9 @@ COMMENT ON COLUMN layer.spf_plan.end_year IS '종료연도';
 
 COMMENT ON TABLE layer.spf_plan_fac IS '정비계획 목록';
 COMMENT ON COLUMN layer.spf_plan_fac.id IS '키';
-COMMENT ON COLUMN layer.spf_plan_fac.plan_id IS '정비연도키';
-COMMENT ON COLUMN layer.spf_plan_fac.cons_code IS '관리번호(소교량은 묶음 관리번호)';
+COMMENT ON COLUMN layer.spf_plan_fac.sisul_name IS '시설명(매핑키, 소교량은 통합명)';
+COMMENT ON COLUMN layer.spf_plan_fac.start_year IS '시작연도';
+COMMENT ON COLUMN layer.spf_plan_fac.end_year IS '종료연도';
 COMMENT ON COLUMN layer.spf_plan_fac.final_rank IS '최종(우선순위)';
 COMMENT ON COLUMN layer.spf_plan_fac.workload_m IS '사업량(m)';
 COMMENT ON COLUMN layer.spf_plan_fac.cost_mil IS '사업비';
@@ -2148,10 +2149,11 @@ COMMENT ON COLUMN layer.spf_plan_fac.y4_qty IS '4년차 사업량';
 COMMENT ON COLUMN layer.spf_plan_fac.y4_cost_mil IS '4년차 사업비';
 COMMENT ON COLUMN layer.spf_plan_fac.y5_qty IS '5년차 사업량';
 COMMENT ON COLUMN layer.spf_plan_fac.y5_cost_mil IS '5년차 사업비';
-COMMENT ON COLUMN layer.spf_plan_fac.effect_people IS '수혜자';
-COMMENT ON COLUMN layer.spf_plan_fac.effect_farm_ha IS '농경지ha';
-COMMENT ON COLUMN layer.spf_plan_fac.effect_building IS '건물동';
-COMMENT ON COLUMN layer.spf_plan_fac.status IS '상태';
+COMMENT ON COLUMN layer.spf_plan_fac.effect_pp IS '수혜자';
+COMMENT ON COLUMN layer.spf_plan_fac.effect_farm_ha IS '농경지';
+COMMENT ON COLUMN layer.spf_plan_fac.effect_building IS '건물';
+COMMENT ON COLUMN layer.spf_plan_fac.sisul_fac_name IS '통합시설물명';
+COMMENT ON COLUMN layer.spf_plan_fac.sisul_list IS '통합시설물 목록(시설명 쉼표 구분)';
 
 COMMENT ON TABLE layer.spf_bridge_group IS '소교량 리 묶음 매핑';
 COMMENT ON COLUMN layer.spf_bridge_group.id IS '키';
@@ -2243,9 +2245,35 @@ async function ensureSpfCheckPendingColumns(out: EnsureResult): Promise<void> {
   }
 }
 
-/** 소규모는 SHP 공통 업로드로 재구성. 옛 spf_* 자동 생성·보강 중지. */
+/** 중기계획 — 통합시설물명·목록 컬럼 보강(파괴적 변경 없음). 통합 행은 시설명 NULL 가능 */
+async function ensureSpfPlanFacBridgeColumns(out: EnsureResult): Promise<void> {
+  try {
+    if ((await tableExists('layer', 'spf_plan_fac')) !== 'BASE TABLE') return;
+    await db.execute(sql.raw(`ALTER TABLE layer.spf_plan_fac ADD COLUMN IF NOT EXISTS sisul_fac_name text`));
+    await db.execute(sql.raw(`ALTER TABLE layer.spf_plan_fac ADD COLUMN IF NOT EXISTS sisul_list text`));
+    await db.execute(sql.raw(`ALTER TABLE layer.spf_plan_fac ALTER COLUMN sisul_name DROP NOT NULL`));
+    await db.execute(sql.raw(`COMMENT ON COLUMN layer.spf_plan_fac.sisul_fac_name IS '통합시설물명'`));
+    await db.execute(sql.raw(`COMMENT ON COLUMN layer.spf_plan_fac.sisul_list IS '통합시설물 목록(시설명 쉼표 구분)'`));
+    await db.execute(
+      sql.raw(`
+CREATE UNIQUE INDEX IF NOT EXISTS spf_plan_fac_fac_period_key
+ON layer.spf_plan_fac (sisul_fac_name, start_year, end_year)
+WHERE NULLIF(btrim(sisul_fac_name), '') IS NOT NULL
+`)
+    );
+    await db.execute(sql.raw(`CREATE INDEX IF NOT EXISTS spf_plan_fac_fac_idx ON layer.spf_plan_fac (sisul_fac_name)`));
+    out.existed.push('layer.spf_plan_fac.sisul_fac_name', 'layer.spf_plan_fac.sisul_list');
+  } catch (e: unknown) {
+    out.errors.push(`spf_plan_fac bridge cols: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+/** 소규모 부가 보강 — 중기계획 통합 컬럼 등 */
 export async function ensureSpfReportExtras(result?: EnsureResult): Promise<EnsureResult> {
-  return result ?? { created: [], moved: [], existed: [], errors: [] };
+  const out: EnsureResult = result ?? { created: [], moved: [], existed: [], errors: [] };
+  await ensureSchemaLayer();
+  await ensureSpfPlanFacBridgeColumns(out);
+  return out;
 }
 
 /**
@@ -2290,6 +2318,26 @@ ORDER BY
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     out.errors.push(`spf_latest_geoserver: ${msg}`);
+  }
+  await ensureSpfPlanFacBridgeColumns(out);
+  try {
+    await db.execute(
+      sql.raw(`
+CREATE TABLE IF NOT EXISTS layer.spf_insp_year (
+  year integer PRIMARY KEY,
+  write_date text,
+  title text,
+  agency text,
+  author text,
+  summary text
+);
+COMMENT ON TABLE layer.spf_insp_year IS '안전점검 연도 메타(보고서명)';
+`)
+    );
+    out.existed.push('layer.spf_insp_year');
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    out.errors.push(`layer.spf_insp_year: ${msg}`);
   }
   return out;
 }

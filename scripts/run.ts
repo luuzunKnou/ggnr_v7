@@ -504,12 +504,15 @@ function spawnNext(cmd: NextCmd): void {
   // Windows + cwd 공백: shell:true 일 때 미인용 경로가 잘림 → next.cmd 인용
   const bin =
     process.platform === 'win32' && /[\s()]/.test(nextBin) ? `"${nextBin}"` : nextBin;
-  // Windows: Turbopack이 instrumentation 컴파일에서 멈추는 경우가 있어 webpack 고정
-  const args =
-    cmd === 'dev' && (process.platform === 'win32' || /\s/.test(process.cwd()))
-      ? [cmd, '--webpack']
-      : [cmd];
-  console.log(`[run] starting Next.js (${cmd})...`);
+  // 개발: 기본 Turbopack (메모리·HMR). 예전처럼 webpack이 필요하면 GGNR_DEV_WEBPACK=1
+  // 빌드(npm run build)는 package.json 에서 next build --webpack 유지 (Turbopack panic 회피)
+  const forceDevWebpack =
+    cmd === 'dev' &&
+    /^(1|true|yes)$/i.test((process.env.GGNR_DEV_WEBPACK ?? '').trim());
+  const args = forceDevWebpack ? [cmd, '--webpack'] : [cmd];
+  console.log(
+    `[run] starting Next.js (${cmd}${forceDevWebpack ? ', webpack' : cmd === 'dev' ? ', turbopack' : ''})...`
+  );
   const proc = spawn(bin, args, {
     cwd: process.cwd(),
     stdio: 'inherit',
@@ -656,6 +659,13 @@ async function main(): Promise<void> {
 
   loadProjectEnv(PROJECT, TYPE);
   loadRuntimeEnv(PROJECT);
+  {
+    const { syncGeoServerPortFromEnv } = await import('../src/lib/syncGeoServerPort');
+    const sync = syncGeoServerPortFromEnv();
+    if (sync.changed || process.env.GEOSERVER_PORT?.trim()) {
+      console.log(`[run] GeoServer port sync: ${sync.message}`);
+    }
+  }
   if (!process.env.GEOSERVER_URL?.trim()) {
     process.env.GEOSERVER_URL = resolveGeoServerInternalUrl();
   }

@@ -359,11 +359,11 @@ export function SmallPublicInspectionShell({ leftOffsetPx, onTotalWidthChange, o
     }
   }
 
-  /** 이관 — 서버가 시설명 기준으로 점검연도가 속한 5개년 구간에 시설당 1건씩 넣는다 */
+  /** 이관 — 일반은 시설당 1건, 소교량은 읍면·리 통합 행에 시설명 목록으로 넣는다 */
   const confirmTransfer = (rowIds: string[]) => {
     setTransferOpen(false)
     if (rowIds.length === 0) return
-    /** 묶음 행은 소속 소교량 시설로 풀어서 보낸다 */
+    /** 묶음 행은 소속 소교량 시설로 풀어서 보낸다(서버가 통합 행·목록으로 합침) */
     const facilityIds = rowIds.flatMap((id) => (groupCodeOfRowId(id) ? (bridgeMembers.get(id) ?? []) : [id]))
     void call('', 'POST', {
       service: 'smallPublicPlanService',

@@ -3,13 +3,14 @@
  *
  * - 시계열(네트워크): \\192.168.127.14\ftp_안동시\2011~2023 …\{year}
  * - 2025(로컬): F:\20260729안동정사영상(2025) → satellite_2025_5187
- * 결과: F:\안동 정사영상\tiles_jpg\satellite_{year}_5187\
+ * - 2012만 EPSG:5186, 그 외 기본 5187
+ * 결과: E:\안동 정사영상\tiles_jpg\satellite_{year}_{crs}\
  *
  * 사용:
  *   npx tsx scripts/ortho-batch-andong.ts
  *   npx tsx scripts/ortho-batch-andong.ts --dry-run
- *   npx tsx scripts/ortho-batch-andong.ts --year=2025
- *   npx tsx scripts/ortho-batch-andong.ts --year=2017 --force
+ *   npx tsx scripts/ortho-batch-andong.ts --year=2012
+ *   npx tsx scripts/ortho-batch-andong.ts --year=2012 --force
  *   또는 scripts/ortho-batch-remote.example.bat
  */
 import { spawn } from 'node:child_process';
@@ -25,12 +26,33 @@ const SERIES_ROOT =
 const LOCAL_YEAR_SOURCES: Record<string, string> = {
   '2025': 'F:\\20260729안동정사영상(2025)',
 };
-const DATA = 'F:\\안동 정사영상';
-const WORK = 'F:\\temp\\ortho_work';
-/** 파일명·국토지리 25cm east 계열 → EPSG:5187 */
-const CRS = '5187';
+const DATA = 'E:\\안동 정사영상';
+const WORK = 'E:\\temp\\ortho_work';
+/** 기본 CRS. 2012는 TFW 좌표대가 Central Belt(5186) */
+const DEFAULT_CRS = '5187';
+const YEAR_CRS: Record<string, string> = {
+  '2012': '5186',
+};
+/**
+ * 같은 연도 안에서 도엽 묶음별 CRS가 다른 경우 (토큰=EPSG).
+ * 2019: 파일명 `25cm_2019_0004_…` 묶음은 중부원점(5186), 나머지 `0003_…` 는 기본 5187.
+ * → 서비스가 GGNR_ORTHO_FILE_CRS_OVERRIDE 로 받아 구역별 warp 후 합본
+ */
+const FILE_CRS_OVERRIDE: Record<string, string> = {
+  '2019': '0004=5186',
+};
 
-type YearJob = { year: string; src: string; group: string };
+type YearJob = {
+  year: string;
+  src: string;
+  group: string;
+  crs: string;
+  fileCrsOverride?: string;
+};
+
+function crsForYear(year: string): string {
+  return YEAR_CRS[year] ?? DEFAULT_CRS;
+}
 
 function parseExtra(argv: string[]): { years: string[]; passthrough: string[] } {
   const years: string[] = [];
@@ -60,10 +82,13 @@ function listYearJobs(): YearJob[] {
     const entries = fs.readdirSync(SERIES_ROOT, { withFileTypes: true });
     for (const e of entries) {
       if (!e.isDirectory() || !/^\d{4}$/.test(e.name)) continue;
+      const crs = crsForYear(e.name);
       byYear.set(e.name, {
         year: e.name,
         src: path.join(SERIES_ROOT, e.name),
-        group: `satellite_${e.name}_${CRS}`,
+        crs,
+        group: `satellite_${e.name}_${crs}`,
+        fileCrsOverride: FILE_CRS_OVERRIDE[e.name],
       });
     }
   } catch (e) {
@@ -72,10 +97,12 @@ function listYearJobs(): YearJob[] {
   }
 
   for (const [year, src] of Object.entries(LOCAL_YEAR_SOURCES)) {
+    const crs = crsForYear(year);
     byYear.set(year, {
       year,
       src,
-      group: `satellite_${year}_${CRS}`,
+      crs,
+      group: `satellite_${year}_${crs}`,
     });
   }
 
@@ -97,14 +124,17 @@ function runYear(job: YearJob, passthrough: string[]): Promise<number> {
     ...passthrough,
   ];
 
-  console.log(`\n${LOG} ========== ${job.year} → ${job.group} ==========`);
+  console.log(`\n${LOG} ========== ${job.year} → ${job.group} (EPSG:${job.crs}) ==========`);
   console.log(`${LOG} SRC=${job.src}`);
 
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, args, {
       cwd: projectRoot,
       stdio: 'inherit',
-      env: process.env,
+      env: {
+        ...process.env,
+        ...(job.fileCrsOverride ? { GGNR_ORTHO_FILE_CRS_OVERRIDE: job.fileCrsOverride } : {}),
+      },
       windowsHide: true,
     });
     child.on('error', reject);

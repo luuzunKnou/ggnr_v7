@@ -1,6 +1,6 @@
 # GeoServer 설치 스크립트
 # PowerShell: .\geoserver_modules\scripts\install-geoserver.ps1
-# GeoServer 2.28.2 (Platform Independent Binary) - Java 17 or 21 required
+# GeoServer 2.28.6 (Platform Independent Binary) - Java 17 or 21 required
 
 $ErrorActionPreference = "Stop"
 
@@ -38,11 +38,11 @@ if (-not (Test-Path $geoserverDir)) {
 }
 
 Write-Host ""
-Write-Host "GeoServer 2.28.2 downloading (about 124MB)..." -ForegroundColor Cyan
-$geoserverZip = Join-Path $env:TEMP "geoserver-2.28.2-bin.zip"
+Write-Host "GeoServer 2.28.6 downloading (about 124MB)..." -ForegroundColor Cyan
+$geoserverZip = Join-Path $env:TEMP "geoserver-2.28.6-bin.zip"
 
 try {
-    $geoserverUrlDirect = "https://sourceforge.net/projects/geoserver/files/GeoServer/2.28.2/geoserver-2.28.2-bin.zip/download"
+    $geoserverUrlDirect = "https://sourceforge.net/projects/geoserver/files/GeoServer/2.28.6/geoserver-2.28.6-bin.zip/download"
     Write-Host "Downloading via curl..." -ForegroundColor Cyan
     Start-Process -FilePath "curl.exe" -ArgumentList "-L", "-s", "-S", "-o", $geoserverZip, $geoserverUrlDirect -Wait -PassThru -NoNewWindow | Out-Null
     if (-not (Test-Path $geoserverZip) -or (Get-Item $geoserverZip).Length -lt 50000000) {

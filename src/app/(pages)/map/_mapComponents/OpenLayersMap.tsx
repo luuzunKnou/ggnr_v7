@@ -147,6 +147,7 @@ import {
 import { useOfficialLandPriceMapLayer } from './hooks/useOfficialLandPriceMapLayer';
 import { useAddressParcelHighlight, parseParcelGeomField } from './hooks/useAddressParcelHighlight';
 import { useRoadLedgerMapHighlight } from './hooks/useRoadLedgerMapHighlight';
+import { useLocalRoadLedgerMapHighlight } from './hooks/useLocalRoadLedgerMapHighlight';
 import { useRoadNetworkMapHighlight } from './hooks/useRoadNetworkMapHighlight';
 import { useRoadNetworkOverlayLayer } from './hooks/useRoadNetworkOverlayLayer';
 import { useRoadFrontageMarkerPointPickLayer } from './hooks/useRoadFrontageMarkerPointPickLayer';
@@ -165,12 +166,21 @@ import {
 } from '../_mapContents/road/roadLedger/roadLedgerDocLayerMap';
 import { pickRoadLedgerField } from '../_mapContents/road/roadLedger/roadLedgerFormat';
 import {
+  getAllLocalRoadLedgerFacilityLayerIds,
+  LOCAL_ROAD_LEDGER_SUMMARY_LAYER_ID,
+} from '../_mapContents/road/localRoadLedger/localRoadLedgerConfig';
+import {
+  pickLocalRoadLedgerField,
+  pickLocalRoadLedgerGid,
+} from '../_mapContents/road/localRoadLedger/localRoadLedgerFormat';
+import {
   USAGE_DATA_AS_WMS_LAYER_ID,
   USAGE_DATA_AS_WMS_LAYER_IDS,
   isUsageDataAsWmsLayerId,
 } from '../_mapContents/river/usageDataAs/usageDataAsLayerId';
 import {
   buildRoadNetworkRowId,
+  isRoadNetworkSignPointLayerId,
   isRoadNetworkWmsLayerId,
 } from '../_mapContents/road/roadNetwork/roadNetworkLayerId';
 import {
@@ -1843,6 +1853,7 @@ export default function OpenLayersMap({
   const addressInfoDetail = mapContext?.addressInfoDetail ?? null;
   useAddressParcelHighlight(mapReady, addressInfoDetail);
   useRoadLedgerMapHighlight(mapReady);
+  useLocalRoadLedgerMapHighlight(mapReady);
   useRoadNetworkMapHighlight(mapReady);
   useRoadNetworkOverlayLayer(mapReady);
   useRoadFrontageMarkerPointPickLayer(mapReady);
@@ -1892,6 +1903,8 @@ export default function OpenLayersMap({
     offRef.current = () => {
       setActiveControls((prev) => prev.filter((id) => !LAYER_IDS_OFF_ON_ALL_OFF.includes(id)));
       mapContextRef.current?.setVisibleLayerNames?.(new Set());
+      /** 검색바 기본 레이어 토글과 지도 상태를 맞춤 (눈가림만 하고 버튼은 켜짐으로 남는 것 방지) */
+      mapContextRef.current?.setSystemDefaultLayersOn?.(false);
       // 우측 컨트롤 패널 체크박스 상태 (null=전체표시, 빈 Set=전체숨김)
       setVisibleJimokLayerNames(new Set());
       setVisibleLandownLayerNames(new Set());
@@ -2178,14 +2191,39 @@ export default function OpenLayersMap({
             }
           }
 
+          // 지번·도로명: 내부 DB(필지번호·건물·도로구간) 조합 우선, 비는 값만 브이월드로 보완
+          if (coord3857) {
+            try {
+              const addrRes = await call('', 'POST', {
+                service: 'standardService',
+                action: 'getAddressAtPoint',
+                params: { x: coord3857[0], y: coord3857[1], pnu: pnu ?? '' },
+              });
+              const addrPayload = (addrRes?.data ?? addrRes) as {
+                road?: string | null;
+                jibun?: string | null;
+              };
+              const dbRoad = addrPayload?.road?.trim() || '';
+              const dbJibun = addrPayload?.jibun?.trim() || '';
+              if (dbRoad) road = dbRoad;
+              if (dbJibun) jibun = dbJibun;
+            } catch {
+              // DB 주소 조합 실패 시 브이월드로 이어감
+            }
+          }
+
           const [lon, lat] = wgs84;
           const apiKey = mapContext?.vworldApiKey?.trim();
-          if (!apiKey) {
+          // 지적 지번·필지번호·DB 도로명이 모두 있으면 브이월드 호출 생략
+          const needVworld = !road || !jibun || !pnu;
+          if (!needVworld) {
+            // 외부 주소 조회 불필요
+          } else if (!apiKey) {
             addressError = true;
           } else {
             try {
               const result = await getAddressFromCoord(lon, lat, { apiKey });
-              let roadText = result?.road?.trim() || '';
+              let roadText = road?.trim() || result?.road?.trim() || '';
               if (!roadText) {
                 const roadOnly = await getAddressFromCoord(lon, lat, { apiKey, type: 'ROAD' });
                 roadText = roadOnly?.road?.trim() || '';
@@ -2444,8 +2482,8 @@ export default function OpenLayersMap({
 
       const hitOpenScan = withFeat.some((r) => openScanLayers.has(String(r.tableName ?? '').trim()));
 
-      /** 패널 열림: 색인도 + AS + 종·횡단 + 구조물 — 겹치면 포인트 → 라인 → 폴리곤. 구조물 분할은 open_scan 미등록이어도 식별되면 처리 */
-      if (mapContext?.riverBasicPlanPanelOpen) {
+      /** 패널·하천 기본보기: 색인도 + AS + 종·횡단 + 구조물 — 겹치면 포인트 → 라인 → 폴리곤 */
+      if (mapContext?.riverBasicPlanPanelOpen || mapContext?.riverDefaultViewActive) {
         type RbpHit = (typeof withFeat)[number];
         const cands: { tableName: string; rank: number; wi: number; layer: RbpHit }[] = [];
         for (let wi = 0; wi < withFeat.length; wi++) {
@@ -2696,6 +2734,7 @@ export default function OpenLayersMap({
       /**
        * 도로망도: 목록 패널만 열림(기본 합쳐보기 아님).
        * 기본 합쳐보기는 아래에서 대장 우선 후 망도로 처리.
+       * 표지 점(rdl_network_ps)은 짝 선으로 풀어 왼쪽 상세 패널을 연다.
        */
       if (
         mapContext?.roadNetworkPanelOpen &&
@@ -2724,6 +2763,51 @@ export default function OpenLayersMap({
             rowId: buildRoadNetworkRowId(tableName, ogc),
             extent3857: pickIdentifyExtent3857(roadHit.features[0]?.data),
           });
+          clearIdentifyIntake();
+          return;
+        }
+        const signHit = withFeat.find((r) => {
+          const tn = String(r.tableName ?? '')
+            .trim()
+            .toLowerCase();
+          return isRoadNetworkSignPointLayerId(tn) && r.features.length > 0;
+        });
+        if (signHit) {
+          const ogc = pickIdentifyOgcFid(signHit.features[0]?.data);
+          if (ogc == null) {
+            if (!cancelled) {
+              window.alert('클릭한 노선번호 표지의 고유 ID를 읽을 수 없습니다.');
+            }
+            clearIdentifyIntake();
+            return;
+          }
+          try {
+            const pickRes = await call('', 'POST', {
+              service: 'roadNetworkService',
+              action: 'resolveRoadNetworkLineFromSignPoint',
+              params: { ogcFid: ogc },
+            });
+            if (cancelled) return;
+            const pdata = pickRes?.data ?? pickRes;
+            const rowId = String(pdata?.rowId ?? '').trim();
+            if (!rowId) {
+              if (!cancelled) {
+                window.alert('이 노선번호 표지와 짝이 되는 도로망 선을 찾지 못했습니다.');
+              }
+              clearIdentifyIntake();
+              return;
+            }
+            mapContext.applyRoadNetworkMapPickRef.current?.({
+              rowId,
+              extent3857: pickIdentifyExtent3857(signHit.features[0]?.data),
+            });
+          } catch (e) {
+            if (!cancelled) {
+              window.alert(
+                e instanceof Error ? e.message : '노선번호 표지 정보를 불러오지 못했습니다.'
+              );
+            }
+          }
           clearIdentifyIntake();
           return;
         }
@@ -2914,42 +2998,55 @@ export default function OpenLayersMap({
         }
       }
 
-      /** 공통 점용대장: occupationLedger* ser_eng → 목록·상세 선택 */
+      /** 공통 점용대장·하천/건설 기본보기: occupationLedger* → 왼쪽 상세 */
       if (
-        mapContext?.occupationLedgerPanelOpen &&
+        (mapContext?.occupationLedgerPanelOpen ||
+          mapContext?.riverDefaultViewActive ||
+          mapContext?.buildDefaultViewActive) &&
         mapContext.applyOccupationLedgerMapPickRef
       ) {
         const openedRaw = searchParamsRef.current.get('opened')?.split(',').filter(Boolean) || [];
-        const serEng = findOpenedOccupationLedgerSerEng(openedRaw);
-        const binding = getOccupationLedgerBinding({ serEng });
-        if (binding) {
+        const openedSerEng = findOpenedOccupationLedgerSerEng(openedRaw);
+        const candidateSerEngs: string[] = [];
+        if (openedSerEng) candidateSerEngs.push(openedSerEng);
+        else if (mapContext.riverDefaultViewActive) {
+          candidateSerEngs.push('waterOccupationLedger');
+        } else if (mapContext.buildDefaultViewActive) {
+          candidateSerEngs.push('roadOccupationLedger', 'publicOccupationLedger');
+        }
+        let handledOccupation = false;
+        for (const serEng of candidateSerEngs) {
+          const binding = getOccupationLedgerBinding({ serEng });
+          if (!binding) continue;
           const hits = collectOccupationIdentifyHits(withFeat, binding);
-          if (hits.length > 0) {
-            const overlapOptions: IdentifyOverlapOption[] = hits.map((h) => ({
-              value: h.rowKey,
-              label: h.permitNo || h.rowKey,
-              extent3857: h.extent3857,
-            }));
-            const first = overlapOptions[0];
-            if (!first) {
-              if (!cancelled) {
-                window.alert('클릭한 점용 도형의 대장번호를 읽을 수 없습니다.');
-              }
-              clearIdentifyIntake();
-              return;
+          if (hits.length === 0) continue;
+          const overlapOptions: IdentifyOverlapOption[] = hits.map((h) => ({
+            value: h.rowKey,
+            label: h.permitNo || h.rowKey,
+            extent3857: h.extent3857,
+          }));
+          const first = overlapOptions[0];
+          if (!first) {
+            if (!cancelled) {
+              window.alert('클릭한 점용 도형의 대장번호를 읽을 수 없습니다.');
             }
-            mapContext.setOccupationLedgerMapHitOptions?.(
-              overlapOptions.length > 1 ? overlapOptions : []
-            );
-            mapContext.applyOccupationLedgerMapPickRef.current?.({
-              rowKey: first.value,
-              extent3857: first.extent3857,
-              overlapOptions,
-            });
             clearIdentifyIntake();
             return;
           }
+          mapContext.setOccupationLedgerMapHitOptions?.(
+            overlapOptions.length > 1 ? overlapOptions : []
+          );
+          mapContext.applyOccupationLedgerMapPickRef.current?.({
+            rowKey: first.value,
+            extent3857: first.extent3857,
+            overlapOptions,
+            serEng: binding.serEng,
+          });
+          clearIdentifyIntake();
+          handledOccupation = true;
+          break;
         }
+        if (handledOccupation) return;
       }
 
       /** 점사용료: 본표 + 점용 오버레이(공통점용과 동일 겹침 목록) */
@@ -3209,6 +3306,144 @@ export default function OpenLayersMap({
             clearIdentifyIntake();
             return;
           }
+
+          const signHit = withFeat.find((r) => {
+            const tn = String(r.tableName ?? '')
+              .trim()
+              .toLowerCase();
+            return isRoadNetworkSignPointLayerId(tn) && r.features.length > 0;
+          });
+          if (signHit) {
+            const ogc = pickIdentifyOgcFid(signHit.features[0]?.data);
+            if (ogc == null) {
+              if (!cancelled) {
+                window.alert('클릭한 노선번호 표지의 고유 ID를 읽을 수 없습니다.');
+              }
+              clearIdentifyIntake();
+              return;
+            }
+            try {
+              const pickRes = await call('', 'POST', {
+                service: 'roadNetworkService',
+                action: 'resolveRoadNetworkLineFromSignPoint',
+                params: { ogcFid: ogc },
+              });
+              if (cancelled) return;
+              const pdata = pickRes?.data ?? pickRes;
+              const rowId = String(pdata?.rowId ?? '').trim();
+              if (!rowId) {
+                if (!cancelled) {
+                  window.alert('이 노선번호 표지와 짝이 되는 도로망 선을 찾지 못했습니다.');
+                }
+                clearIdentifyIntake();
+                return;
+              }
+              mapContext.setRoadLedgerIdentifyRow(null);
+              mapContext.setRoadLedgerFacilityModal?.(null);
+              mapContext.applyRoadNetworkMapPickRef.current?.({
+                rowId,
+                extent3857: pickIdentifyExtent3857(signHit.features[0]?.data),
+              });
+            } catch (e) {
+              if (!cancelled) {
+                window.alert(
+                  e instanceof Error
+                    ? e.message
+                    : '노선번호 표지 정보를 불러오지 못했습니다.'
+                );
+              }
+            }
+            clearIdentifyIntake();
+            return;
+          }
+        }
+      }
+
+      /** 영덕 로컬 도로대장: p_* 시설 → 모달 / p_mroad 노선 → 상세 */
+      if (mapContext?.localRoadLedgerPanelOpen && mapContext.setLocalRoadLedgerIdentifyRow) {
+        const facilityIdSet = new Set(getAllLocalRoadLedgerFacilityLayerIds());
+        const facilityHit = withFeat.find((r) => {
+          const tn = String(r.tableName ?? '')
+            .trim()
+            .toLowerCase();
+          return facilityIdSet.has(tn) && r.features.length > 0;
+        });
+        if (facilityHit && mapContext.setLocalRoadLedgerFacilityModal) {
+          const shouldOpenRouteDetail = !mapContext.localRoadLedgerIdentifyRow;
+          const tableName = String(facilityHit.tableName ?? '')
+            .trim()
+            .toLowerCase();
+          const raw = facilityHit.features[0]?.data;
+          const dataRow =
+            raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+          const gid = pickLocalRoadLedgerGid(dataRow) ?? pickIdentifyOgcFid(dataRow ?? undefined);
+          if (gid != null) {
+            try {
+              const pickRes = await call('', 'POST', {
+                service: 'localRoadLedgerService',
+                action: 'getLocalRoadLedgerFacilityFeatureByGid',
+                params: { tableName, gid },
+              });
+              if (cancelled) return;
+              const pdata = pickRes?.data ?? pickRes;
+              const fullRow = pdata?.row as Record<string, unknown> | null | undefined;
+              const kor = String(pdata?.tableKorName ?? '').trim();
+              if (fullRow && typeof fullRow === 'object') {
+                if (shouldOpenRouteDetail && mapContext.setLocalRoadLedgerIdentifyRow) {
+                  const rNo = String(pickLocalRoadLedgerField(fullRow, 'r_no') ?? '').trim();
+                  const gNo = String(pickLocalRoadLedgerField(fullRow, 'g_no') ?? '').trim();
+                  if (rNo && gNo) {
+                    try {
+                      const masterRes = await call('', 'POST', {
+                        service: 'localRoadLedgerService',
+                        action: 'getLocalRoadLedgerMasterRowForFacilityRoute',
+                        params: { rNo, gNo },
+                      });
+                      if (!cancelled) {
+                        const mdata = masterRes?.data ?? masterRes;
+                        const masterRow = mdata?.row as Record<string, unknown> | null | undefined;
+                        if (masterRow && typeof masterRow === 'object') {
+                          mapContext.setLocalRoadLedgerIdentifyRow(masterRow);
+                        }
+                      }
+                    } catch {
+                      // 노선 상세 없이 시설 모달만
+                    }
+                  }
+                }
+                mapContext.setLocalRoadLedgerFacilityModal({
+                  row: fullRow,
+                  defineTableName: tableName,
+                  defineTableTitle: kor || tableName,
+                  pickFromMap: true,
+                });
+              }
+            } catch (e) {
+              if (!cancelled) {
+                window.alert(
+                  e instanceof Error ? e.message : '시설 정보를 불러오지 못했습니다.',
+                );
+              }
+            }
+            clearIdentifyIntake();
+            return;
+          }
+        }
+
+        const localRoadHit = withFeat.find(
+          (r) =>
+            String(r.tableName ?? '')
+              .trim()
+              .toLowerCase() === LOCAL_ROAD_LEDGER_SUMMARY_LAYER_ID && r.features.length > 0
+        );
+        if (localRoadHit) {
+          mapContext.setLocalRoadLedgerFacilityModal?.(null);
+          const row = localRoadHit.features[0]?.data;
+          if (row && typeof row === 'object') {
+            mapContext.setLocalRoadLedgerIdentifyRow(row as Record<string, unknown>);
+          }
+          clearIdentifyIntake();
+          return;
         }
       }
 
@@ -3348,7 +3583,10 @@ export default function OpenLayersMap({
           occupationLedgerPanelOpen: mapContext.occupationLedgerPanelOpen,
           useFeePanelOpen: mapContext.useFeePanelOpen,
           roadLedgerPanelOpen: mapContext.roadLedgerPanelOpen,
+          localRoadLedgerPanelOpen: mapContext.localRoadLedgerPanelOpen,
           roadDefaultViewActive: mapContext.roadDefaultViewActive,
+          riverDefaultViewActive: mapContext.riverDefaultViewActive,
+          buildDefaultViewActive: mapContext.buildDefaultViewActive,
           fmsLinkagePanelOpen: mapContext.fmsLinkagePanelOpen,
         });
         const otherBlocked = hasNonMatchCloseBlockedOpened(openedTokens);
@@ -4480,6 +4718,46 @@ export default function OpenLayersMap({
                 });
                 return;
               }
+              if (isRoadNetworkSignPointLayerId(tn)) {
+                const ogc = pickIdentifyOgcFid(feature);
+                if (ogc == null) {
+                  window.alert('클릭한 노선번호 표지의 고유 ID를 읽을 수 없습니다.');
+                  dismissIdentifyChoosers();
+                  return;
+                }
+                dismissIdentifyChoosers();
+                closeLayerClickAllRef.current?.();
+                void (async () => {
+                  try {
+                    const pickRes = await call('', 'POST', {
+                      service: 'roadNetworkService',
+                      action: 'resolveRoadNetworkLineFromSignPoint',
+                      params: { ogcFid: ogc },
+                    });
+                    const pdata = pickRes?.data ?? pickRes;
+                    const rowId = String(pdata?.rowId ?? '').trim();
+                    if (!rowId) {
+                      window.alert(
+                        '이 노선번호 표지와 짝이 되는 도로망 선을 찾지 못했습니다.'
+                      );
+                      return;
+                    }
+                    mapContext?.setRoadLedgerIdentifyRow?.(null);
+                    mapContext?.setRoadLedgerFacilityModal?.(null);
+                    mapContext?.applyRoadNetworkMapPickRef?.current?.({
+                      rowId,
+                      extent3857: pickIdentifyExtent3857(feature),
+                    });
+                  } catch (e) {
+                    window.alert(
+                      e instanceof Error
+                        ? e.message
+                        : '노선번호 표지 정보를 불러오지 못했습니다.'
+                    );
+                  }
+                })();
+                return;
+              }
               const layer =
                 popupState.results.find((r) => r.tableName === tableName) ?? null;
               const singlePopup = {
@@ -4544,6 +4822,7 @@ export default function OpenLayersMap({
                 minimized={layerClickDetail.minimized}
                 onMinimizedChange={layerClickDetail.setMinimized}
                 focusToken={layerClickDetail.focusToken}
+                placementAsTopLeft
                 anchorLeftPx={
                   layerClickDetail.anchor?.left ?? mapPaddingLeft + 56
                 }

@@ -31,6 +31,7 @@ import { withBasePath } from '@/lib/basePath';
 const SERVICE_ICON_ALIASES: Record<string, string> = {
   radiationShelter: 'radiation',
   roadLighting: 'streetLight',
+  localRoadLedger: 'roadLedger',
 };
 
 type ServiceItem = {

@@ -2202,7 +2202,10 @@ export function LayerDataPanel({
       const cellTexts: string[] = [];
       for (const row of rows) {
         const display = useFacilityCols
-          ? formatRoadLedgerFacilityCellValue(fieldName, row as Record<string, unknown>)
+          ? formatRoadLedgerFacilityCellValue(fieldName, row as Record<string, unknown>, {
+              fieldType: f.define_field_type,
+              codes: codesByField[fieldName.trim().toLowerCase()],
+            })
           : (() => {
               const v = getRowValueByField(row as Record<string, unknown>, fieldName);
               const meta =
@@ -2553,7 +2556,10 @@ export function LayerDataPanel({
                           const colPx =
                             listColDisplayWidthsPx[colIndex] ?? getListColMinPx(fieldName, korName);
                           const display = useFacilityCols
-                            ? formatRoadLedgerFacilityCellValue(fieldName, row)
+                            ? formatRoadLedgerFacilityCellValue(fieldName, row, {
+                                fieldType: f.define_field_type,
+                                codes: codesByField[fieldName.trim().toLowerCase()],
+                              })
                             : (() => {
                                 const v = getRowValueByField(row, fieldName);
                                 const meta =

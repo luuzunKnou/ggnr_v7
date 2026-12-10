@@ -30,6 +30,7 @@ import * as riverIndexOrientationService from './riverIndexOrientationService';
 import * as riverIllegalOccupationService from './riverIllegalOccupationService';
 import * as privateLandAnalysisService from './privateLandAnalysisService';
 import * as roadLedgerService from './roadLedgerService';
+import * as localRoadLedgerService from './localRoadLedgerService';
 import * as roadVideoTrackService from './roadVideoTrackService';
 import * as roadNetworkService from './roadNetworkService';
 import * as bikeRoadNetService from './bikeRoadNetService';
@@ -54,6 +55,7 @@ import * as usageDataAsService from './usageDataAsService';
 import * as occupationLedgerService from './occupationLedgerService';
 import * as consDataAsService from './consDataAsService';
 import * as roadRewardService from './roadRewardService';
+import * as unpaidLandCompensationService from './unpaidLandCompensationService';
 import * as roadUseAndongService from './roadUseAndongService';
 import * as buildPublicLandService from './buildPublicLandService';
 import * as publicPropertyPermitService from './publicPropertyPermitService';
@@ -151,6 +153,7 @@ export {
   riverIllegalOccupationService,
   privateLandAnalysisService,
   roadLedgerService,
+  localRoadLedgerService,
   roadVideoTrackService,
   roadNetworkService,
   bikeRoadNetService,
@@ -175,6 +178,7 @@ export {
   occupationLedgerService,
   consDataAsService,
   roadRewardService,
+  unpaidLandCompensationService,
   roadUseAndongService,
   buildPublicLandService,
   publicPropertyPermitService,
