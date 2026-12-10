@@ -37,7 +37,7 @@ const RES_MID = 5.6
 const RES_NEAR = 1.4
 
 const MAIN_PIPES = [
-  'swl_pipe_lm_sba004', 'swl_pipe_lm_sba002', 'swl_pipe_lm_sba001', 'swl_pipe_lm_sba003', 'swl_pipe_lm_etc',
+  'swl_pipe_lm_sba004', 'swl_pipe_lm_sba903', 'swl_pipe_lm_sba002', 'swl_pipe_lm_sba001', 'swl_pipe_lm_sba003', 'swl_pipe_lm_etc',
 ]
 const PLANTS = ['swl_dran_ps', 'swl_pump_ps']
 const ZONES = ['swl_aodp_as', 'swl_dodp_as', 'swl_aodr_as', 'swl_dodr_as']
@@ -45,7 +45,7 @@ const MID_EXTRA = [
   'swl_conn_ls', 'swl_side_ls',
   'swl_manh_ps_smu002', 'swl_manh_ps_smu005', 'swl_manh_ps_smu004', 'swl_manh_ps_smu001', 'swl_manh_ps_smu003', 'swl_manh_ps_etc',
   'swl_spew_ps', 'swl_rsph_ps', 'swl_vent_ps', 'swl_clay_ps',
-  'swl_bssb_as', 'swl_task_as',
+  'swl_bssb_as', 'swl_task_as', 'swl_pipe_as',
 ]
 const NEAR_EXTRA = [
   'swl_spot_ps_sbd002', 'swl_spot_ps_sbd001', 'swl_spot_ps_etc',
@@ -64,7 +64,7 @@ const PIPE_COLOR: Record<string, string> = {
   SBA003: '#2563eb', // 우수 — 파랑
   SBA001: '#7c3aed', // 합류 — 보라
   SBA002: '#9333ea', // 차집 — 보라
-  SBA903: '#c2410c', // 압송(오수)
+  SBA903: '#db2777', // 압송 — 분홍 (#4123)
   SBA904: '#c2410c', // 오수불탐
   SBA906: '#2563eb', // 우수불탐
   SBA907: '#9333ea', // 차집불탐
@@ -77,6 +77,7 @@ const ZONE_COLOR: Record<string, string> = {
   swl_dodr_as: '#38bdf8',
   swl_bssb_as: '#84cc16',
   swl_task_as: '#f97316',
+  swl_pipe_as: '#a16207',
 }
 
 const styleCache = new Map<string, Style>()
@@ -115,7 +116,7 @@ function styleOf(feature: FeatureLike, resolution: number): Style | Style[] {
     return cached(`zone|${key}`, () =>
       new Style({
         stroke: new Stroke({ color, width: 1.5, lineDash: dashed ? [8, 6] : undefined }),
-        fill: new Fill({ color: hexA(color, key === 'swl_task_as' || key === 'swl_bssb_as' ? 0.18 : 0.06) }),
+        fill: new Fill({ color: hexA(color, key === 'swl_pipe_as' ? 0.45 : key === 'swl_task_as' || key === 'swl_bssb_as' ? 0.18 : 0.06) }),
         zIndex: 1,
       })
     )

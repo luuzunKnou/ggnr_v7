@@ -190,14 +190,14 @@ const RIVERS = ['남대천', '쌍계천', '위천', '미천', '안계천', '봉�
 
 type Kind =
   | 'pipe' | 'conn' | 'side' | 'manh' | 'spot' | 'spew' | 'rsph' | 'vent' | 'clay'
-  | 'dran' | 'pump' | 'aodp' | 'dodp' | 'aodr' | 'dodr' | 'bssb' | 'bssbA' | 'dept' | 'task';
+  | 'dran' | 'pump' | 'aodp' | 'dodp' | 'aodr' | 'dodr' | 'bssb' | 'bssbA' | 'dept' | 'task' | 'pipeA';
 
 /** mix: 한 레이어에 든 분류 코드와 비율 (의성 실제 건수) */
 type Spec = { key: string; label: string; count: number; kind: Kind; code?: string; mix?: W<string> };
 
 /** 건수 = 의성 하수 실제 분포 규모 */
 const SPECS: readonly Spec[] = [
-  { key: 'swl_pipe_lm_sba004', label: '오수관', count: 8925, kind: 'pipe', mix: [['SBA004', 8166], ['SBA904', 402], ['SBA903', 357]] },
+  { key: 'swl_pipe_lm_sba004', label: '오수관', count: 8568, kind: 'pipe', mix: [['SBA004', 8166], ['SBA904', 402]] },
   { key: 'swl_pipe_lm_sba003', label: '우수관', count: 4910, kind: 'pipe', mix: [['SBA003', 4539], ['SBA906', 371]] },
   { key: 'swl_pipe_lm_etc', label: '하수관거(기타)', count: 13, kind: 'pipe', mix: [['SBA000', 13]] },
   { key: 'swl_conn_ls', label: '하수연결관', count: 3268, kind: 'conn' },
@@ -227,6 +227,9 @@ const SPECS: readonly Spec[] = [
   { key: 'swl_pipe_lm_sba001', label: '합류관', count: 679, kind: 'pipe', code: 'SBA001' },
   { key: 'swl_manh_ps_smu005', label: '차집맨홀', count: 219, kind: 'manh', code: 'SMU005' },
   { key: 'swl_manh_ps_smu004', label: '합류맨홀', count: 589, kind: 'manh', code: 'SMU004' },
+  // #4123 압송관 분리, 면형하수관거(의성 156건: SB901 133·SB902 23, 평균 약 130㎡) 추가
+  { key: 'swl_pipe_lm_sba903', label: '압송관', count: 357, kind: 'pipe', code: 'SBA903' },
+  { key: 'swl_pipe_as', label: '면형하수관거', count: 156, kind: 'pipeA', mix: [['SB901', 133], ['SB902', 23]] },
   // #4117 집수맨홀은 오수·우수가 정해지지 않아 따로 뗌
   { key: 'swl_manh_ps_smu003', label: '집수맨홀', count: 21, kind: 'manh', code: 'SMU003' },
 ];
@@ -234,7 +237,7 @@ const SPECS: readonly Spec[] = [
 const SPEC_INDEX = new Map(SPECS.map((s, i) => [s.key, i]));
 const SWL_KEYS = SPECS.map((s) => s.key);
 const PIPE_KEYS = [
-  'swl_pipe_lm_sba004', 'swl_pipe_lm_sba002', 'swl_pipe_lm_sba001', 'swl_pipe_lm_sba003',
+  'swl_pipe_lm_sba004', 'swl_pipe_lm_sba903', 'swl_pipe_lm_sba002', 'swl_pipe_lm_sba001', 'swl_pipe_lm_sba003',
   'swl_pipe_lm_etc', 'swl_conn_ls', 'swl_side_ls',
 ];
 /** 오수계(처리장행)·우수계 관종 — 관경·재질 분포 고를 때 */
@@ -496,6 +499,16 @@ function genLayer(si: number): Feat[] {
       case 'dept':
         year = null;
         break;
+      case 'pipeA': {
+        // 박스형 관거: 길이 30~60m, 폭 2~4m 가늘고 긴 면
+        year = null;
+        const hl = 15 + rnd() * 15;
+        const hw = 1 + rnd();
+        coords = rnd() < 0.5
+          ? jitterRing(rnd, { minX: x - hl, minY: y - hw, maxX: x + hl, maxY: y + hw }, 0.01)
+          : jitterRing(rnd, { minX: x - hw, minY: y - hl, maxX: x + hw, maxY: y + hl }, 0.01);
+        break;
+      }
       case 'task': {
         year = pickYear(rnd, 2015, 2024);
         const s = 120 + rnd() * 260;
@@ -997,6 +1010,9 @@ function buildRecord(f: Feat): Record<string, unknown> {
       break;
     case 'dept':
       Object.assign(rec, { ftr_cde: 'SB901', pip_dep: round(1 + rnd() * 3.5, 2) });
+      break;
+    case 'pipeA':
+      Object.assign(rec, { ftr_cde: f.code ?? 'SB901', ftr_idn: f.fid });
       break;
     case 'task':
       Object.assign(rec, {

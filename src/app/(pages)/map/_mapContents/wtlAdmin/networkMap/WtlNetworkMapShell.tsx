@@ -277,9 +277,11 @@ const SWL_DISPLAY_GROUPS: { title: string; items: DisplayItem[] }[] = [
     title: '관로',
     items: [
       { define_table_name: 'swl_pipe_lm_sba004', define_table_kor_name: '오수관' },
+      { define_table_name: 'swl_pipe_lm_sba903', define_table_kor_name: '압송관' },
       { define_table_name: 'swl_pipe_lm_sba002', define_table_kor_name: '차집관' },
       { define_table_name: 'swl_pipe_lm_sba001', define_table_kor_name: '합류관' },
       { define_table_name: 'swl_pipe_lm_sba003', define_table_kor_name: '우수관' },
+      { define_table_name: 'swl_pipe_as', define_table_kor_name: '면형하수관거' },
       { define_table_name: 'swl_conn_ls', define_table_kor_name: '하수연결관' },
       { define_table_name: 'swl_side_ls', define_table_kor_name: '측구' },
     ],
@@ -340,7 +342,7 @@ const SWL_SYSTEM_PRESETS = {
   sewage: {
     label: '오수계',
     keys: [
-      'swl_pipe_lm_sba004', 'swl_pipe_lm_sba002', 'swl_pipe_lm_sba001', 'swl_conn_ls',
+      'swl_pipe_lm_sba004', 'swl_pipe_lm_sba903', 'swl_pipe_lm_sba002', 'swl_pipe_lm_sba001', 'swl_pipe_as', 'swl_conn_ls',
       'swl_manh_ps_smu002', 'swl_manh_ps_smu005', 'swl_manh_ps_smu004', 'swl_manh_ps_smu003',
       'swl_rsph_ps', 'swl_vent_ps', 'swl_pump_ps', 'swl_dran_ps',
       'swl_aodp_as', 'swl_dodp_as',
@@ -350,7 +352,7 @@ const SWL_SYSTEM_PRESETS = {
   rain: {
     label: '우수계',
     keys: [
-      'swl_pipe_lm_sba003', 'swl_pipe_lm_sba001', 'swl_conn_ls', 'swl_side_ls',
+      'swl_pipe_lm_sba003', 'swl_pipe_lm_sba001', 'swl_pipe_as', 'swl_conn_ls', 'swl_side_ls',
       'swl_manh_ps_smu001', 'swl_manh_ps_smu004', 'swl_manh_ps_smu003',
       'swl_spot_ps_sbd001',
       'swl_spew_ps', 'swl_clay_ps', 'swl_rsph_ps', 'swl_pump_ps',
@@ -366,6 +368,7 @@ const swlPresetLabel = (id: SwlSystemPresetId) => (id === 'all' ? '전체' : SWL
 /** 필터 범위(연도·관경·재질) 계산용 관로 키 */
 const SWL_FILTER_META_KEYS = [
   'swl_pipe_lm_sba004',
+  'swl_pipe_lm_sba903',
   'swl_pipe_lm_sba002',
   'swl_pipe_lm_sba001',
   'swl_pipe_lm_sba003',
