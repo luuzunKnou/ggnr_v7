@@ -24,6 +24,7 @@ import {
   type WtlDefineDisplayBundle,
 } from '../networkMap/wtlNetworkDefineDisplayCache'
 import { WtlFacilityTableLoadingRow } from './WtlFacilityTableLoadingRow'
+import { isSwlSystemValue, SwlSystemBadge } from '../../swlAdmin/swlSystemBadge'
 
 export type WtlFacilityListRow = {
   id: string
@@ -350,7 +351,11 @@ export function WtlFacilityListView({
                           className="standard-table-td-compact"
                           title={value}
                         >
-                          {value}
+                          {key === '계통' && isSwlSystemValue(raw) ? (
+                            <SwlSystemBadge value={raw} />
+                          ) : (
+                            value
+                          )}
                         </td>
                       )
                     })}

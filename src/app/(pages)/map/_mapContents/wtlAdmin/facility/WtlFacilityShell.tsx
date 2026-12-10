@@ -85,6 +85,8 @@ export type WtlFacilityShellCatalog = {
   emptyNoTab?: string
   emptyNoLayer?: string
   emptyNoQuery?: string
+  /** 목록 위 값 거르기 칩(하수맨홀 계통 등) — 속성 칸 이름과 값 */
+  valueFilter?: { field: string; label: string; options: readonly string[] }
 }
 
 type Props = {
@@ -167,6 +169,12 @@ export function WtlFacilityShell({
   const [group, setGroup] = useState<string>('')
   const [keywordDraft, setKeywordDraft] = useState('')
   const [keyword, setKeyword] = useState('')
+  const [valueFilter, setValueFilter] = useState('')
+  const valueFilterField = catalog.valueFilter?.field ?? ''
+  const fieldEquals = useMemo(
+    () => (valueFilterField && valueFilter ? { field: valueFilterField, value: valueFilter } : null),
+    [valueFilterField, valueFilter]
+  )
   const [emdSelected, setEmdSelected] = useState('')
   const [riSelected, setRiSelected] = useState('')
   const [supplyBlock, setSupplyBlock] = useState('')
@@ -1031,6 +1039,7 @@ export function WtlFacilityShell({
           table: selectedSource.tableName,
           schema: selectedSource.schema,
           keyword,
+          fieldEquals,
           areaWkts5181:
             showLocationFilter && effectiveAreaWkts5181.length > 0
               ? effectiveAreaWkts5181
@@ -1074,7 +1083,7 @@ export function WtlFacilityShell({
     } finally {
       setLoading(false)
     }
-  }, [effectiveAreaWkts5181, keyword, selectedSource, showLocationFilter, sorts])
+  }, [effectiveAreaWkts5181, fieldEquals, keyword, selectedSource, showLocationFilter, sorts])
 
   const loadMoreRows = useCallback(() => {
     if (!selectedSource) return
@@ -1090,6 +1099,7 @@ export function WtlFacilityShell({
         table: selectedSource.tableName,
         schema: selectedSource.schema,
         keyword,
+        fieldEquals,
         areaWkts5181:
           showLocationFilter && effectiveAreaWkts5181.length > 0
             ? effectiveAreaWkts5181
@@ -1134,6 +1144,7 @@ export function WtlFacilityShell({
       })
   }, [
     effectiveAreaWkts5181,
+    fieldEquals,
     keyword,
     loading,
     selectedSource,
@@ -1157,6 +1168,7 @@ export function WtlFacilityShell({
             table: selectedSource.tableName,
             schema: selectedSource.schema,
             keyword,
+            fieldEquals,
             areaWkts5181:
               showLocationFilter && effectiveAreaWkts5181.length > 0
                 ? effectiveAreaWkts5181
@@ -1208,6 +1220,7 @@ export function WtlFacilityShell({
     excelExporting,
     selectedSource,
     keyword,
+    fieldEquals,
     showLocationFilter,
     effectiveAreaWkts5181,
     sorts,
@@ -1257,6 +1270,7 @@ export function WtlFacilityShell({
     setGroup(first)
     setKeywordDraft('')
     setKeyword('')
+    setValueFilter('')
     setSorts([])
     setSelectedId(null)
     setSelectedRow(null)
@@ -1341,6 +1355,39 @@ export function WtlFacilityShell({
                       )
                     })}
                 </div>
+                {catalog.valueFilter ? (
+                  <div className="mb-2 flex items-center gap-1" aria-label={catalog.valueFilter.label}>
+                    <span className="standard-detail-hit-label w-16 shrink-0 text-foreground!">
+                      {catalog.valueFilter.label}
+                    </span>
+                    <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+                      {['', ...catalog.valueFilter.options].map((opt) => {
+                        const on = valueFilter === opt
+                        const label = opt || '전체'
+                        return (
+                          <button
+                            key={label}
+                            type="button"
+                            title={label}
+                            aria-pressed={on}
+                            className={cn(
+                              RELATED_BTN,
+                              'w-auto! min-w-0! max-w-none! px-2.5',
+                              on ? RELATED_BTN_ON : RELATED_BTN_OFF
+                            )}
+                            onClick={() => {
+                              setValueFilter(opt)
+                              setSelectedId(null)
+                              setSelectedRow(null)
+                            }}
+                          >
+                            <span className="break-keep">{label}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                ) : null}
                 {tab && isTabEnabled(tab) && groupOptions.length > 0 ? (
                   <div className="space-y-1.5">
                     <div className="flex items-center gap-1">
@@ -1658,6 +1705,7 @@ export function WtlFacilityShell({
                 schema: selectedSource.schema,
                 tableKorName: facilityKorName,
                 keyword,
+                fieldEquals,
                 areaWkts5181:
                   showLocationFilter && effectiveAreaWkts5181.length > 0
                     ? effectiveAreaWkts5181

@@ -728,23 +728,19 @@ const SPECS: Record<string, TableSpec> = {
     make: (i, rnd) => {
       const emd = pickEmd(rnd);
       const ftr = String(100000 + i + 1);
-      const top = fmtNum(40 + rnd() * 155, 2);
-      const depth = fmtNum(0.9 + rnd() * 3.3, 2);
       const v = rnd();
       return {
         ftr,
         name: `맨홀 ${ftr}`,
         emd,
         pt: pointNear(emd, rnd, emd === '의성읍' ? 1200 : 800),
+        // #4155 목록 칸: 계통(뱃지)·맨홀종류·재질·설치일자 앞으로, 관리번호·지반고·관저고 뺌
         record: {
-          관리번호: ftr,
-          '행정읍/면/동': emd,
-          맨홀종류: pick(rnd, ['1호', '1호', '1호', '소형(조립식)', '특수', '2호', '4호']),
           계통: v < 0.55 ? '오수' : v < 0.85 ? '우수' : v < 0.95 ? '합류' : '차집',
-          '지반고(m)': top,
-          '관저고(m)': fmtNum(top - depth, 2),
-          뚜껑재질: pick(rnd, ['주철', '주철', '덕타일주철', '콘크리트']),
+          맨홀종류: pick(rnd, ['1호', '1호', '1호', '소형(조립식)', '특수', '2호', '4호']),
+          재질: pick(rnd, ['콘크리트', '콘크리트', '콘크리트', '조립식 콘크리트', 'PE', '레진콘크리트', 'FRP']),
           설치일자: ymd(rnd, 1990, 2025),
+          '행정읍/면/동': emd,
           상태: rnd() < 0.9 ? '양호' : pick(rnd, ['파손', '침하', '뚜껑 소음']),
           관리기관: MGR,
         },
@@ -948,6 +944,12 @@ function listFacilityRows(params: Record<string, unknown>): {
   if (ftrIdn) {
     list = list.filter((r) => r.ftr.toLowerCase() === ftrIdn || r.name.toLowerCase() === ftrIdn);
   }
+
+  // 목록 위 값 거르기 칩 (하수맨홀 계통 #4155)
+  const fe = params.fieldEquals as { field?: unknown; value?: unknown } | null | undefined;
+  const feField = str(fe?.field);
+  const feValue = str(fe?.value);
+  if (feField && feValue) list = list.filter((r) => str(r.record[feField]) === feValue);
 
   const keyword = str(params.keyword).toLowerCase();
   if (keyword) {

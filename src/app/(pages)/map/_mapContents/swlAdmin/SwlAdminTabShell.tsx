@@ -12,6 +12,10 @@ import {
   listFacilityGroupOptions,
 } from '../wtlAdmin/facility/wtlFacilityCatalog'
 import { swlMockTableKor } from '@/lib/swlMock/facilityMock'
+import { SWL_SYSTEM_VALUES } from './swlSystemBadge'
+
+/** 하수맨홀 목록 위 계통 칩 (#4155) */
+const MANHOLE_FILTER = { field: '계통', label: '계통', options: SWL_SYSTEM_VALUES }
 
 /** tables.json에 없는 목업 테이블(설비관리 처리장 설비 26종)은 목업 이름으로 */
 function swlTabLabel(name: string): string {
@@ -86,8 +90,9 @@ export function SwlAdminTabShell({ tabKey, title, noun, ...props }: Props) {
       emptyNoTab: `활성화된 ${noun} 레이어가 없습니다.`,
       emptyNoLayer: `선택한 탭에 등록된 ${noun} 레이어가 없습니다.`,
       emptyNoQuery: `${noun}을(를) 조회할 수 없습니다.`,
+      valueFilter: tabKey === 'swlManhole' ? MANHOLE_FILTER : undefined,
     }),
-    [enabledSet, tabs, tabsLoading, noun]
+    [enabledSet, tabs, tabsLoading, noun, tabKey]
   )
 
   return <WtlFacilityShell {...props} title={title} catalog={catalog} layerGroupsMode="facility" />
