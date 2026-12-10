@@ -292,7 +292,6 @@ const SWL_DISPLAY_GROUPS: { title: string; items: DisplayItem[] }[] = [
       { define_table_name: 'swl_manh_ps_smu004', define_table_kor_name: '합류맨홀' },
       { define_table_name: 'swl_manh_ps_smu001', define_table_kor_name: '우수맨홀' },
       { define_table_name: 'swl_manh_ps_smu003', define_table_kor_name: '집수맨홀' },
-      { define_table_name: 'swl_manh_ps_etc', define_table_kor_name: '하수맨홀(기타)' },
     ],
   },
   {
