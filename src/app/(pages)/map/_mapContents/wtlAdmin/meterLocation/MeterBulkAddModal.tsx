@@ -2,9 +2,16 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { X } from 'lucide-react'
+import { Loader2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { call } from '@/lib/api'
+
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === 'AbortError') ||
+    (err instanceof Error && err.name === 'AbortError')
+  )
+}
 
 export type MeterBulkCandidate = {
   meterNo: string
@@ -18,7 +25,11 @@ type BlockOpt = { value: string; label: string }
 type Props = {
   open: boolean
   onClose: () => void
-  onAdd: (meters: MeterBulkCandidate[]) => void
+  /** 선택 항목 반영. signal Abort 시 중단 */
+  onAdd: (
+    meters: MeterBulkCandidate[],
+    signal?: AbortSignal
+  ) => void | Promise<void>
   /** 이미 목록에 있는 계량기번호(중복 표시용) */
   existingKeys: Set<string>
 }
@@ -43,21 +54,37 @@ export function MeterBulkAddModal({ open, onClose, onAdd, existingKeys }: Props)
   const [checked, setChecked] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(false)
   const [searching, setSearching] = useState(false)
+  const [adding, setAdding] = useState(false)
   const [searchText, setSearchText] = useState('')
   const [error, setError] = useState('')
   const listReqRef = useRef(0)
+  const inflightAbortRef = useRef<AbortController | null>(null)
 
-  // 다시 열 때 조건·목록을 유지한다. 닫을 때 진행 중 요청만 무효화.
+  const abortInflight = () => {
+    inflightAbortRef.current?.abort()
+    inflightAbortRef.current = null
+    listReqRef.current += 1
+    setSearching(false)
+    setLoading(false)
+    setAdding(false)
+  }
+
+  const handleClose = () => {
+    abortInflight()
+    onClose()
+  }
+
+  // 다시 열 때 조건·목록을 유지한다. 닫을 때 진행 중 요청 Abort.
   useEffect(() => {
     if (!open) {
-      listReqRef.current += 1
+      abortInflight()
       return
     }
     setSize({ width: 560, height: 480 })
   }, [open])
 
   const handleResetFilters = () => {
-    listReqRef.current += 1
+    abortInflight()
     setEmdSelected('')
     setRiSelected('')
     setBlockSelected('')
@@ -65,11 +92,9 @@ export function MeterBulkAddModal({ open, onClose, onAdd, existingKeys }: Props)
     setChecked(new Set())
     setSearchText('')
     setError('')
-    setLoading(false)
-    setSearching(false)
   }
 
-  /** 개행으로 나눈 계량기번호 검색 → 모달 목록에 추가(체크). 빈 줄은 제외. */
+  /** 개행으로 나눈 계량기번호·주소 검색 → 모달 목록을 이번 결과로 교체(체크). */
   const handleSearchAdd = async () => {
     const lines = [
       ...new Set(
@@ -83,27 +108,10 @@ export function MeterBulkAddModal({ open, onClose, onAdd, existingKeys }: Props)
       setError('계량기 번호 또는 주소를 입력해주세요.')
       return
     }
-    const pending = lines.filter(
-      (q) => !rows.some((r) => r.meterNo.replace(/\s+/g, '') === q.replace(/\s+/g, ''))
-    )
-    const alreadyNos = lines.filter((q) =>
-      rows.some((r) => r.meterNo.replace(/\s+/g, '') === q.replace(/\s+/g, ''))
-    )
-    if (alreadyNos.length > 0) {
-      setChecked((prev) => {
-        const next = new Set(prev)
-        for (const q of alreadyNos) {
-          const hit = rows.find((r) => r.meterNo.replace(/\s+/g, '') === q.replace(/\s+/g, ''))
-          if (hit) next.add(hit.meterNo)
-        }
-        return next
-      })
-    }
-    if (pending.length === 0) {
-      setSearchText('')
-      setError('')
-      return
-    }
+    abortInflight()
+    const abort = new AbortController()
+    inflightAbortRef.current = abort
+    const signal = abort.signal
     setSearching(true)
     setError('')
     try {
@@ -136,24 +144,34 @@ export function MeterBulkAddModal({ open, onClose, onAdd, existingKeys }: Props)
         }
       }
 
-      const numRes = await call('', 'POST', {
-        service: 'wtlMeterLocationService',
-        action: 'locateMetersByNumbers',
-        params: { numbers: pending },
-      })
+      const numRes = await call(
+        '',
+        'POST',
+        {
+          service: 'wtlMeterLocationService',
+          action: 'locateMetersByNumbers',
+          params: { numbers: lines },
+        },
+        { signal }
+      )
       const numHits = parseHits(numRes)
       const byQuery = new Map<string, MeterBulkCandidate & { found: boolean }>()
-      pending.forEach((q, index) => {
+      lines.forEach((q, index) => {
         byQuery.set(q, toCandidate(q, numHits[index] ?? null))
       })
 
-      const addressPending = pending.filter((q) => !byQuery.get(q)?.found)
+      const addressPending = lines.filter((q) => !byQuery.get(q)?.found)
       if (addressPending.length > 0) {
-        const addrRes = await call('', 'POST', {
-          service: 'wtlMeterLocationService',
-          action: 'locateMetersByAddresses',
-          params: { addresses: addressPending },
-        })
+        const addrRes = await call(
+          '',
+          'POST',
+          {
+            service: 'wtlMeterLocationService',
+            action: 'locateMetersByAddresses',
+            params: { addresses: addressPending },
+          },
+          { signal }
+        )
         const addrHits = parseHits(addrRes)
         addressPending.forEach((q, index) => {
           const next = toCandidate(q, addrHits[index] ?? null)
@@ -161,40 +179,33 @@ export function MeterBulkAddModal({ open, onClose, onAdd, existingKeys }: Props)
         })
       }
 
-      const added: MeterBulkCandidate[] = []
+      if (signal.aborted) return
+
+      const nextRows: MeterBulkCandidate[] = []
       let miss = 0
-      for (const q of pending) {
+      for (const q of lines) {
         const hit = byQuery.get(q) ?? toCandidate(q, null)
         if (!hit.found) miss += 1
-        added.push({
+        nextRows.push({
           meterNo: hit.meterNo,
           address: hit.address,
           point: hit.point,
         })
       }
-      setRows((prev) => {
-        const next = [...prev]
-        for (const item of added) {
-          if (next.some((r) => r.meterNo.replace(/\s+/g, '') === item.meterNo.replace(/\s+/g, ''))) {
-            continue
-          }
-          next.push(item)
-        }
-        return next
-      })
-      setChecked((prev) => {
-        const next = new Set(prev)
-        for (const item of added) next.add(item.meterNo)
-        return next
-      })
+      setRows(nextRows)
+      setChecked(new Set(nextRows.map((item) => item.meterNo)))
       setSearchText('')
       if (miss > 0) {
-        setError('위치를 찾지 못한 항목도 목록에 추가했습니다.')
+        setError('위치를 찾지 못한 항목도 목록에 넣었습니다.')
       }
-    } catch {
+    } catch (err) {
+      if (isAbortError(err) || signal.aborted) return
       setError('계량기 검색에 실패했습니다.')
     } finally {
-      setSearching(false)
+      if (inflightAbortRef.current === abort) {
+        inflightAbortRef.current = null
+      }
+      if (!signal.aborted) setSearching(false)
     }
   }
 
@@ -278,21 +289,29 @@ export function MeterBulkAddModal({ open, onClose, onAdd, existingKeys }: Props)
       setLoading(false)
       return
     }
+    inflightAbortRef.current?.abort()
+    const abort = new AbortController()
+    inflightAbortRef.current = abort
     const reqId = listReqRef.current + 1
     listReqRef.current = reqId
     setLoading(true)
     setError('')
-    void call('', 'POST', {
-      service: 'wtlMeterLocationService',
-      action: 'listMetersByArea',
-      params: {
-        emdCode: emd || null,
-        riCode: ri || null,
-        block: block || null,
+    void call(
+      '',
+      'POST',
+      {
+        service: 'wtlMeterLocationService',
+        action: 'listMetersByArea',
+        params: {
+          emdCode: emd || null,
+          riCode: ri || null,
+          block: block || null,
+        },
       },
-    })
+      { signal: abort.signal }
+    )
       .then((res) => {
-        if (listReqRef.current !== reqId) return
+        if (listReqRef.current !== reqId || abort.signal.aborted) return
         const data =
           (res as { data?: { rows?: MeterBulkCandidate[]; error?: string } })?.data ?? res
         const body = data as { rows?: MeterBulkCandidate[]; error?: string }
@@ -319,14 +338,15 @@ export function MeterBulkAddModal({ open, onClose, onAdd, existingKeys }: Props)
         setChecked(new Set(next.map((r) => r.meterNo)))
         setError(typeof body?.error === 'string' && body.error.trim() ? body.error : '')
       })
-      .catch(() => {
-        if (listReqRef.current !== reqId) return
+      .catch((err) => {
+        if (listReqRef.current !== reqId || isAbortError(err) || abort.signal.aborted) return
         setRows([])
         setChecked(new Set())
         setError('계량기 목록을 불러오지 못했습니다.')
       })
       .finally(() => {
-        if (listReqRef.current === reqId) setLoading(false)
+        if (inflightAbortRef.current === abort) inflightAbortRef.current = null
+        if (listReqRef.current === reqId && !abort.signal.aborted) setLoading(false)
       })
   }, [open, emdSelected, riSelected, blockSelected])
 
@@ -396,14 +416,28 @@ export function MeterBulkAddModal({ open, onClose, onAdd, existingKeys }: Props)
     })
   }
 
-  const handleAdd = () => {
+  const handleAdd = async () => {
     const selected = rows.filter((r) => checked.has(r.meterNo))
     if (selected.length === 0) {
       setError('추가할 계량기를 선택하세요.')
       return
     }
-    onAdd(selected)
-    onClose()
+    abortInflight()
+    const abort = new AbortController()
+    inflightAbortRef.current = abort
+    setAdding(true)
+    setError('')
+    try {
+      await onAdd(selected, abort.signal)
+      if (abort.signal.aborted) return
+      onClose()
+    } catch (err) {
+      if (isAbortError(err) || abort.signal.aborted) return
+      setError('목록 추가에 실패했습니다.')
+    } finally {
+      if (inflightAbortRef.current === abort) inflightAbortRef.current = null
+      if (!abort.signal.aborted) setAdding(false)
+    }
   }
 
   if (!open || typeof document === 'undefined') return null
@@ -427,7 +461,7 @@ export function MeterBulkAddModal({ open, onClose, onAdd, existingKeys }: Props)
         <span className="truncate text-[13px] font-semibold text-foreground">일괄 입력</span>
         <button
           type="button"
-          onClick={onClose}
+          onClick={handleClose}
           className="cursor-pointer rounded p-1 text-muted-foreground/70 hover:bg-muted hover:text-foreground/90"
           title="닫기"
           aria-label="닫기"
@@ -485,11 +519,22 @@ export function MeterBulkAddModal({ open, onClose, onAdd, existingKeys }: Props)
           </div>
           <button
             type="button"
-            title="조건 초기화"
-            onClick={handleResetFilters}
-            className="inline-flex h-8 shrink-0 cursor-pointer items-center rounded border border-border bg-background px-2 text-[11px] font-medium text-foreground hover:bg-muted"
+            title="검색"
+            disabled={loading || searching || adding}
+            onClick={() => void handleSearchAdd()}
+            aria-busy={searching}
+            className={cn(
+              'inline-flex h-8 w-14 shrink-0 cursor-pointer items-center justify-center rounded border border-primary bg-primary px-0 text-[11px] font-medium text-primary-foreground hover:bg-primary/90',
+              /* 검색 중에도 배경색·크기 유지 — 라벨 자리에 스피너만 */
+              searching && 'disabled:cursor-wait disabled:opacity-100',
+              !searching && 'disabled:opacity-50'
+            )}
           >
-            초기화
+            {searching ? (
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />
+            ) : (
+              '검색'
+            )}
           </button>
         </div>
 
@@ -512,12 +557,11 @@ export function MeterBulkAddModal({ open, onClose, onAdd, existingKeys }: Props)
           </div>
           <button
             type="button"
-            title="검색"
-            disabled={loading || searching}
-            onClick={() => void handleSearchAdd()}
-            className="inline-flex h-8 shrink-0 cursor-pointer items-center rounded border border-primary bg-primary px-2.5 text-[11px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            title="조건 초기화"
+            onClick={handleResetFilters}
+            className="inline-flex h-8 w-14 shrink-0 cursor-pointer items-center justify-center rounded border border-border bg-background px-0 text-[11px] font-medium text-foreground hover:bg-muted"
           >
-            {searching ? '검색 중' : '검색'}
+            초기화
           </button>
         </div>
 
@@ -619,20 +663,33 @@ export function MeterBulkAddModal({ open, onClose, onAdd, existingKeys }: Props)
         <div className="flex shrink-0 items-center justify-end gap-1.5">
           <button
             type="button"
-            title="취소"
-            onClick={onClose}
-            className="inline-flex h-8 cursor-pointer items-center rounded border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted"
+            title="추가"
+            disabled={loading || searching || adding || checkedCount === 0}
+            onClick={() => void handleAdd()}
+            aria-busy={adding}
+            className={cn(
+              'inline-flex h-8 min-w-[5.75rem] cursor-pointer items-center justify-center gap-1 rounded border border-primary bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90',
+              /* 추가 중에도 색·크기 유지 — 라벨에 스피너만 */
+              adding && 'disabled:cursor-wait disabled:opacity-100',
+              !adding && 'disabled:opacity-50'
+            )}
           >
-            취소
+            {adding ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />
+                <span>추가</span>
+              </>
+            ) : (
+              `추가 (${checkedCount})`
+            )}
           </button>
           <button
             type="button"
-            title="추가"
-            disabled={loading || checkedCount === 0}
-            onClick={handleAdd}
-            className="inline-flex h-8 cursor-pointer items-center rounded border border-primary bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            title="닫기"
+            onClick={handleClose}
+            className="inline-flex h-8 cursor-pointer items-center rounded border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted"
           >
-            추가 ({checkedCount})
+            닫기
           </button>
         </div>
       </div>
