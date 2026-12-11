@@ -167,15 +167,34 @@ export function loadWtlDefineDisplayBundle(
   return task
 }
 
-/** 관망조회에서 쓸 테이블 묶음을 백그라운드로 미리 채움 */
-export function prefetchWtlDefineDisplayBundles(tables: readonly string[]): void {
+/**
+ * 관망조회에서 쓸 테이블 묶음을 백그라운드로 미리 채움.
+ * 지도 이미지·통계와 같은 연결을 쓰므로 동시에 concurrency개 테이블씩만 받는다.
+ * 아직 시작하지 않은 테이블은 사용자가 먼저 요청하면 그 즉시 따로 받는다(대기열을 기다리지 않음).
+ */
+export function prefetchWtlDefineDisplayBundles(
+  tables: readonly string[],
+  concurrency = 2
+): void {
   const seen = new Set<string>()
+  const queue: string[] = []
   for (const raw of tables) {
     const t = String(raw ?? '').trim()
     if (!t) continue
     const k = t.toLowerCase()
     if (seen.has(k)) continue
     seen.add(k)
-    void loadWtlDefineDisplayBundle(t)
+    queue.push(t)
   }
+  const worker = async () => {
+    for (let t = queue.shift(); t !== undefined; t = queue.shift()) {
+      try {
+        await loadWtlDefineDisplayBundle(t)
+      } catch {
+        /* 미리 받기 실패는 무시 — 사용할 때 다시 시도 */
+      }
+    }
+  }
+  const n = Math.max(1, Math.min(concurrency, queue.length))
+  for (let i = 0; i < n; i++) void worker()
 }

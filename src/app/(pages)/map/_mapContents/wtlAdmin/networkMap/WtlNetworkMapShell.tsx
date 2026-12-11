@@ -1185,6 +1185,51 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
     return () => window.clearTimeout(t)
   }, [availableLayerKeys])
 
+  /**
+   * 통계는 화면 범위(bbox)가 있을 때만 조회한다.
+   * bbox 없이 나간 요청은 서버가 빈 값만 돌려주고, bbox가 정해지면 취소 후 다시 나가기 때문.
+   * 대기 중에는 통계 패널이 «현황 집계 중…»을 보여 준다. bbox가 끝내 안 오면 3초 뒤 조회를 허용한다.
+   */
+  const [statsBboxWaitExpired, setStatsBboxWaitExpired] = useState(false)
+  useEffect(() => {
+    if (!heavyQueryReady || !onlyInView || statsBbox != null) {
+      setStatsBboxWaitExpired(false)
+      return
+    }
+    const t = window.setTimeout(() => setStatsBboxWaitExpired(true), 3000)
+    return () => window.clearTimeout(t)
+  }, [heavyQueryReady, onlyInView, statsBbox])
+  const statsQueryReady =
+    heavyQueryReady &&
+    queriesArmed &&
+    (!onlyInView || statsBbox != null || statsBboxWaitExpired)
+  /**
+   * 상세 CODE 한글화용 정의 미리 받기 — 지도 이미지·통계 조회와 같은 연결을 쓰므로
+   * 통계 첫 조회가 끝나고 지도 렌더가 끝난 뒤(최대 1.5초 대기)에 시작한다.
+   */
+  const [prefetchTables, setPrefetchTables] = useState<string[] | null>(null)
+  const [statsFirstLoaded, setStatsFirstLoaded] = useState(false)
+  const handleStatsInitialLoaded = useCallback(() => setStatsFirstLoaded(true), [])
+  useEffect(() => {
+    if (!queriesArmed || !statsFirstLoaded || !prefetchTables?.length) return
+    const map = mapContext?.mapInstanceRef?.current ?? null
+    let started = false
+    let timer = 0
+    const start = () => {
+      if (started) return
+      started = true
+      window.clearTimeout(timer)
+      map?.un('rendercomplete', start)
+      prefetchWtlDefineDisplayBundles(prefetchTables)
+    }
+    timer = window.setTimeout(start, 1500)
+    map?.on('rendercomplete', start)
+    return () => {
+      started = true
+      window.clearTimeout(timer)
+      map?.un('rendercomplete', start)
+    }
+  }, [queriesArmed, statsFirstLoaded, prefetchTables, mapContext?.mapInstanceRef])
   useEffect(() => {
     if (!queriesArmed || !heavyQueryReady || filterMetaFetchedRef.current) return
     const ac = new AbortController()
@@ -1289,7 +1334,8 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
             tables.add(item.define_table_name)
           }
         }
-        prefetchWtlDefineDisplayBundles([...tables])
+        // 지도 이미지·통계가 끝난 뒤 받도록 대상만 보관한다(아래 effect에서 시작)
+        setPrefetchTables([...tables])
       } catch {
         if (!ac.signal.aborted) {
           setWtlNetMapSources([])
@@ -3433,8 +3479,9 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
                   mapSources={statusMapSources}
                   listFilter={statusListFilter}
                   filterMeta={meta}
-                  queryEnabled={heavyQueryReady && queriesArmed}
+                  queryEnabled={statsQueryReady}
                   abortSignal={sessionSignal}
+                  onInitialLoaded={handleStatsInitialLoaded}
                 />
               </div>
             </div>
