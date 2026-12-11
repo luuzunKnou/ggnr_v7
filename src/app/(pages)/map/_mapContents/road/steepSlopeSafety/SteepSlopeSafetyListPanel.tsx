@@ -4,12 +4,15 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { LayerRowAddButton } from "../../../_mapComponents/layerRowEdit";
+import { useMapContext } from "../../../_mapComponents/MapContext";
 import {
   STEEP_SLOPE_SAFETY_NEW_ID,
   formatSteepSlopeInspectors,
   type SteepSlopeSafetyCard,
 } from "./steepSlopeSafetyMock";
+import { STEEP_SLOPE_SAFETY_WMS_LAYER_ID } from "./steepSlopeSafetyLayerId";
 import { useSteepSlopeSafetyCards } from "./steepSlopeSafetyStore";
+import { useSteepSlopeEndpointMapLayer } from "./useSteepSlopeEndpointMapLayer";
 import { useSteepSlopeSafetyMapHighlight } from "./useSteepSlopeSafetyMapHighlight";
 
 type SortKey = "serialNo" | "siteName" | "inspectYmd";
@@ -61,9 +64,24 @@ export function SteepSlopeSafetyListPanel({
   onClose,
 }: Props) {
   const cards = useSteepSlopeSafetyCards();
+  const mapContext = useMapContext();
+  const setVisibleLayerNames = mapContext?.setVisibleLayerNames;
   const [keyword, setKeyword] = useState("");
   const [sorts, setSorts] = useState<SortSpec[]>([]);
   const { highlightCard, clearHighlight } = useSteepSlopeSafetyMapHighlight();
+  useSteepSlopeEndpointMapLayer(true, selectedId, onSelectId);
+
+  /** 패널이 열려 있으면 급경사지 선 레이어를 켠다. 닫을 때 끄지 않는다. */
+  useEffect(() => {
+    if (!setVisibleLayerNames) return;
+    const lid = STEEP_SLOPE_SAFETY_WMS_LAYER_ID.toLowerCase();
+    setVisibleLayerNames((prev) => {
+      for (const n of prev) {
+        if (n.toLowerCase() === lid) return prev;
+      }
+      return new Set(prev).add(lid);
+    });
+  }, [setVisibleLayerNames]);
 
   const items = useMemo(() => {
     const q = keyword.trim().toLowerCase();

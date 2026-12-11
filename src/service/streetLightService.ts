@@ -122,12 +122,7 @@ export function parseStreetLightKey(
   return { source, id };
 }
 
-async function listSupply(
-  keyword: string,
-  limit: number
-): Promise<StreetLightListItem[]> {
-  if (!(await tableExists(SUPPLY_TABLE))) return [];
-
+function supplyWhere(keyword: string): { whereSql: string; params: unknown[] } {
   const params: unknown[] = [];
   const whereParts: string[] = ['t.geom IS NOT NULL'];
   if (keyword) {
@@ -137,14 +132,58 @@ async function listSupply(
       `(t.manage_no ILIKE $${i} OR t.addr ILIKE $${i} OR t.hangdong ILIKE $${i} OR t.detail_area ILIKE $${i})`
     );
   }
-  params.push(limit);
+  return { whereSql: whereParts.join(' AND '), params };
+}
+
+function publicWhere(keyword: string): { whereSql: string; params: unknown[] } {
+  const params: unknown[] = [];
+  const whereParts: string[] = ['t.geom IS NOT NULL'];
+  if (keyword) {
+    params.push(`%${keyword}%`);
+    const i = params.length;
+    whereParts.push(
+      `(t.fclt_cd ILIKE $${i} OR t.sn ILIKE $${i} OR t.addr ILIKE $${i} OR t.road_nm_addr ILIKE $${i} OR t.fclt_gvmnfc_nm ILIKE $${i} OR t.stdg_emd_cd ILIKE $${i})`
+    );
+  }
+  return { whereSql: whereParts.join(' AND '), params };
+}
+
+async function countSupply(keyword: string): Promise<number> {
+  if (!(await tableExists(SUPPLY_TABLE))) return 0;
+  const { whereSql, params } = supplyWhere(keyword);
+  const res = await pool.query<{ c: string }>(
+    `SELECT COUNT(*)::text AS c FROM layer.${SUPPLY_TABLE} t WHERE ${whereSql}`,
+    params
+  );
+  return Number(res.rows[0]?.c ?? 0) || 0;
+}
+
+async function countPublic(keyword: string): Promise<number> {
+  if (!(await tableExists(PUBLIC_TABLE))) return 0;
+  const { whereSql, params } = publicWhere(keyword);
+  const res = await pool.query<{ c: string }>(
+    `SELECT COUNT(*)::text AS c FROM layer.${PUBLIC_TABLE} t WHERE ${whereSql}`,
+    params
+  );
+  return Number(res.rows[0]?.c ?? 0) || 0;
+}
+
+async function listSupply(
+  keyword: string,
+  limit: number,
+  offset: number
+): Promise<StreetLightListItem[]> {
+  if (!(await tableExists(SUPPLY_TABLE))) return [];
+
+  const { whereSql, params } = supplyWhere(keyword);
+  params.push(limit, offset);
 
   const res = await pool.query<Record<string, unknown>>(
     `SELECT t.id::text AS row_id, t.manage_no, t.hangdong, t.detail_area, t.addr, t.lon, t.lat
      FROM layer.${SUPPLY_TABLE} t
-     WHERE ${whereParts.join(' AND ')}
+     WHERE ${whereSql}
      ORDER BY t.id ASC
-     LIMIT $${params.length}`,
+     LIMIT $${params.length - 1} OFFSET $${params.length}`,
     params
   );
 
@@ -165,27 +204,20 @@ async function listSupply(
 
 async function listPublic(
   keyword: string,
-  limit: number
+  limit: number,
+  offset: number
 ): Promise<StreetLightListItem[]> {
   if (!(await tableExists(PUBLIC_TABLE))) return [];
 
-  const params: unknown[] = [];
-  const whereParts: string[] = ['t.geom IS NOT NULL'];
-  if (keyword) {
-    params.push(`%${keyword}%`);
-    const i = params.length;
-    whereParts.push(
-      `(t.fclt_cd ILIKE $${i} OR t.sn ILIKE $${i} OR t.addr ILIKE $${i} OR t.road_nm_addr ILIKE $${i} OR t.fclt_gvmnfc_nm ILIKE $${i} OR t.stdg_emd_cd ILIKE $${i})`
-    );
-  }
-  params.push(limit);
+  const { whereSql, params } = publicWhere(keyword);
+  params.push(limit, offset);
 
   const res = await pool.query<Record<string, unknown>>(
     `SELECT t.id::text AS row_id, t.fclt_cd, t.sn, t.addr, t.road_nm_addr, t.stdg_emd_cd, t.lon, t.lat
      FROM layer.${PUBLIC_TABLE} t
-     WHERE ${whereParts.join(' AND ')}
+     WHERE ${whereSql}
      ORDER BY t.id ASC
-     LIMIT $${params.length}`,
+     LIMIT $${params.length - 1} OFFSET $${params.length}`,
     params
   );
 
@@ -248,18 +280,45 @@ export async function list(
 ): Promise<{ items: StreetLightListItem[]; total: number }> {
   const keyword = tx(p.keyword);
   const source = tx(p.source) as StreetLightSource | 'all' | '';
-  const limit = Math.min(20000, Math.max(1, Number(p.limit ?? 5000)));
+  const limit = Math.min(2000, Math.max(1, Number(p.limit ?? 200)));
+  const offset = Math.max(0, Math.trunc(Number(p.offset ?? 0)));
 
   const wantSupply = !source || source === 'all' || source === 'supply';
   const wantPublic = !source || source === 'all' || source === 'public';
 
-  const [supply, pub] = await Promise.all([
-    wantSupply ? listSupply(keyword, limit) : Promise.resolve([]),
-    wantPublic ? listPublic(keyword, limit) : Promise.resolve([]),
-  ]);
+  if (wantSupply && !wantPublic) {
+    const [items, total] = await Promise.all([
+      listSupply(keyword, limit, offset),
+      countSupply(keyword),
+    ]);
+    return { items, total };
+  }
+  if (wantPublic && !wantSupply) {
+    const [items, total] = await Promise.all([
+      listPublic(keyword, limit, offset),
+      countPublic(keyword),
+    ]);
+    return { items, total };
+  }
 
-  const items = [...supply, ...pub].slice(0, limit);
-  return { items, total: items.length };
+  const [supplyTotal, publicTotal] = await Promise.all([
+    countSupply(keyword),
+    countPublic(keyword),
+  ]);
+  const total = supplyTotal + publicTotal;
+  let items: StreetLightListItem[] = [];
+  if (offset < supplyTotal) {
+    const supply = await listSupply(keyword, limit, offset);
+    items = supply;
+    const remain = limit - supply.length;
+    if (remain > 0) {
+      const pub = await listPublic(keyword, remain, 0);
+      items = [...items, ...pub];
+    }
+  } else {
+    items = await listPublic(keyword, limit, offset - supplyTotal);
+  }
+  return { items, total };
 }
 
 export async function getSupply(

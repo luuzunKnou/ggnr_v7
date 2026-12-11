@@ -67,6 +67,8 @@ export type UnpaidLandRowInput = {
   expNm?: string;
   expAmt?: number | null;
   match?: string;
+  /** 주소 검색으로 채운 지적 도형 (EPSG:3857 GeoJSON) */
+  geometry3857?: Record<string, unknown> | null;
 };
 
 function esc(value: string): string {
@@ -331,9 +333,17 @@ export async function listRows(params?: {
     }
 
     const yearCol = findColumn(cols, 'year');
-    const orderBy = yearCol
-      ? `${alias}.${quoteIdent(yearCol)} DESC NULLS LAST, ${alias}.${quoteIdent(keyCol)} ASC`
-      : `${alias}.${quoteIdent(keyCol)} ASC`;
+    const addrCol = findColumn(cols, 'addr');
+    // 연도 → 주소(같은 주소끼리) → 고유ID. 화면에서도 주소 묶음 정렬을 한 번 더 맞춤
+    const orderBy = [
+      yearCol ? `${alias}.${quoteIdent(yearCol)} DESC NULLS LAST` : null,
+      addrCol
+        ? `NULLIF(btrim(${alias}.${quoteIdent(addrCol)}::text), '') ASC NULLS LAST`
+        : null,
+      `${alias}.${quoteIdent(keyCol)} ASC`,
+    ]
+      .filter(Boolean)
+      .join(', ');
 
     const sqlText = `
       SELECT ${selectParts.join(',\n             ')}
@@ -400,6 +410,33 @@ export async function getLayerExtent3857(): Promise<{
   }
 }
 
+async function geomWkt5181FromGeometry3857(
+  geometry3857: Record<string, unknown> | null | undefined
+): Promise<string | null> {
+  if (!geometry3857 || typeof geometry3857 !== 'object') return null;
+  try {
+    const json = JSON.stringify(geometry3857).replace(/'/g, "''");
+    const res = await db.execute(
+      sql.raw(
+        `SELECT ST_AsText(
+           ST_Multi(
+             ST_CollectionExtract(
+               ST_MakeValid(
+                 ST_Transform(ST_SetSRID(ST_GeomFromGeoJSON('${json}'), 3857), 5181)
+               ),
+               3
+             )
+           )
+         ) AS wkt`
+      )
+    );
+    const wkt = String((res.rows?.[0] as { wkt?: string } | undefined)?.wkt ?? '').trim();
+    return wkt || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function saveRow(params: {
   mgbsId?: string;
   values?: UnpaidLandRowInput;
@@ -407,6 +444,8 @@ export async function saveRow(params: {
   const values = params?.values ?? {};
   let mgbsId = cell(params?.mgbsId || values.mgbsId);
   const changes = toDbChanges(values);
+  /** 주소검색으로 채운 도형만 저장 — null이면 기존 geom 유지 */
+  const geomWkt5181 = await geomWkt5181FromGeometry3857(values.geometry3857);
 
   try {
     if (!mgbsId) {
@@ -421,6 +460,7 @@ export async function saveRow(params: {
           mgbs_id: mgbsId,
           match: cell(values.match) || 'N',
         },
+        ...(geomWkt5181 ? { geomWkt5181 } : {}),
       });
       if (!inserted.success) {
         return { success: false, error: inserted.error ?? '등록에 실패했습니다.' };
@@ -434,6 +474,7 @@ export async function saveRow(params: {
       keyValue: mgbsId,
       allowPhysicalColumns: true,
       changes,
+      ...(geomWkt5181 ? { geomWkt5181 } : {}),
     });
     if (!updated.success) {
       return { success: false, mgbsId, error: updated.error ?? '수정에 실패했습니다.' };
@@ -446,16 +487,28 @@ export async function saveRow(params: {
 
 export async function saveRows(params: {
   rows?: Array<{ mgbsId?: string; values: UnpaidLandRowInput }>;
-}): Promise<{ success: boolean; saved: number; errors: string[] }> {
+}): Promise<{
+  success: boolean;
+  saved: number;
+  errors: string[];
+  /** 요청 행 순서와 동일 — 신규 채번 고유ID 포함 */
+  results: Array<{ success: boolean; mgbsId?: string; error?: string }>;
+}> {
   const rows = Array.isArray(params?.rows) ? params.rows : [];
   let saved = 0;
   const errors: string[] = [];
+  const results: Array<{ success: boolean; mgbsId?: string; error?: string }> = [];
   for (const row of rows) {
     const res = await saveRow({ mgbsId: row.mgbsId, values: row.values });
+    results.push({
+      success: res.success,
+      mgbsId: res.mgbsId,
+      error: res.error,
+    });
     if (res.success) saved += 1;
     else errors.push(res.error ?? '저장 실패');
   }
-  return { success: errors.length === 0, saved, errors };
+  return { success: errors.length === 0, saved, errors, results };
 }
 
 export async function deleteRow(params: {

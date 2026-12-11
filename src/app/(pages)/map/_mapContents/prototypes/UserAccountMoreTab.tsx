@@ -826,12 +826,12 @@ export function UserAccountMoreTab({
               onClick={() => setSettingOpen(false)}
             />
             <div
-              className="fixed bottom-[7px] left-[419px] z-[130] flex w-[400px] flex-col overflow-hidden rounded-[5px] border border-border bg-background shadow-2xl"
+              className="fixed bottom-[7px] left-[419px] z-[130] flex w-[400px] flex-col overflow-hidden rounded-[5px] border border-border bg-background shadow-2xl dark_v2:bg-card"
               style={matchHeightPx ? { height: matchHeightPx } : undefined}
               role="dialog"
               aria-label="바로가기 설정"
             >
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-muted/30 px-2.5 py-2">
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-muted/30 px-2.5 py-2 dark_v2:bg-muted/60">
                 <p className="text-xs font-medium text-foreground">바로가기 설정</p>
                 <span className="text-xs tabular-nums text-muted-foreground">{draft.length}개</span>
               </div>
@@ -850,7 +850,7 @@ export function UserAccountMoreTab({
                                 type="checkbox"
                                 checked={checked}
                                 onChange={() => toggleDraft(token)}
-                                className="h-3.5 w-3.5 shrink-0"
+                                className="h-3.5 w-3.5 shrink-0 dark_v2:accent-sky-400"
                               />
                               <span className="truncate">{item.ser_kor}</span>
                             </label>
@@ -865,7 +865,7 @@ export function UserAccountMoreTab({
                 <button
                   type="button"
                   onClick={() => setDraft([])}
-                  className="inline-flex items-center gap-1 rounded-sm border border-border bg-background px-2 py-1 text-[11px] text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                  className="inline-flex items-center gap-1 rounded-sm border border-border bg-background px-2 py-1 text-[11px] text-muted-foreground hover:bg-muted/60 hover:text-foreground dark_v2:bg-muted/40"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   초기화
@@ -874,7 +874,7 @@ export function UserAccountMoreTab({
                   <button
                     type="button"
                     onClick={confirmDraft}
-                    className="inline-flex items-center gap-1 rounded-sm border border-foreground bg-foreground px-2 py-1 text-[11px] text-background"
+                    className="inline-flex items-center gap-1 rounded-sm border border-foreground bg-foreground px-2 py-1 text-[11px] text-background dark_v2:border-sky-400/70 dark_v2:bg-sky-400/15 dark_v2:text-sky-200 dark_v2:hover:bg-sky-400/25"
                   >
                     <Check className="h-3.5 w-3.5" />
                     확인
@@ -882,7 +882,7 @@ export function UserAccountMoreTab({
                   <button
                     type="button"
                     onClick={() => setSettingOpen(false)}
-                    className="inline-flex items-center gap-1 rounded-sm border border-border bg-background px-2 py-1 text-[11px] text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                    className="inline-flex items-center gap-1 rounded-sm border border-border bg-background px-2 py-1 text-[11px] text-muted-foreground hover:bg-muted/60 hover:text-foreground dark_v2:bg-muted/40"
                   >
                     <X className="h-3.5 w-3.5" />
                     취소

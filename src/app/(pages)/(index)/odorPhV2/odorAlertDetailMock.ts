@@ -47,13 +47,19 @@ export type OdorAlertDetailMock = {
   maintenance: MaintenanceRow[]
 }
 
-/** 목업 등급 구간 상한 (ppm) — 1·2=정상, 3=주의, 4·5=경보 */
+/**
+ * 하수도 악취관리 등급기준 (하수관로 악취관리지침, 환경부 2020) — 하수관로 내 공기 중 H₂S 농도(ppm)
+ * 1등급 1 이하 · 2등급 3 이하 · 3등급 5 이하 · 4등급 10 이하 · 5등급 10 초과
+ * 화면 구분: 1·2=정상, 3=주의, 4·5=경보
+ *
+ * 5등급은 기준상 상한이 없다. [5] 값은 그래프 축·등급 막대·목업 생성용 «표시 상한»일 뿐이다.
+ */
 export const GRADE_MAX_PPM: Record<OdorGrade, number> = {
-  1: 1.5,
-  2: 3.0,
-  3: 5.0,
-  4: 8.0,
-  5: 12.0,
+  1: 1,
+  2: 3,
+  3: 5,
+  4: 10,
+  5: 15,
 }
 
 export const DEFAULT_PPM_ZONES: PpmZoneBounds = {

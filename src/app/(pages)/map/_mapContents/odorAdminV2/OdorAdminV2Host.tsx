@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useTheme } from '@/app/(pages)/(index)/theme-provider'
+import { attachOdorScadaChrome } from '@/app/(pages)/(index)/odorPhV2/OdorPhScadaChromeSync'
 import { OdorDashboardShell } from '@/app/(pages)/map/_mapContents/odorDashboardV2/OdorDashboard.shell'
 import {
   ODOR_DASHBOARD_V2_OPENED_KEY,
@@ -54,7 +55,12 @@ export function OdorAdminV2Host({
   useEffect(() => {
     if (!systemActive) return
     setDarkClassOverride('dark_v2')
-    return () => setDarkClassOverride(null)
+    /* 클래스만 dark_v2 면 SCADA 팔레트 CSS(프로젝트 속성 기준)가 안 걸림 — 비 odor_ph 프로젝트에서도 켠다 */
+    const detachChrome = attachOdorScadaChrome()
+    return () => {
+      detachChrome()
+      setDarkClassOverride(null)
+    }
   }, [systemActive, setDarkClassOverride])
 
   /** 시스템 기본값은 다크(dark_v2) — 최초 1회만 적용하고, 이후 메뉴 진입 때는 강제하지 않는다 */

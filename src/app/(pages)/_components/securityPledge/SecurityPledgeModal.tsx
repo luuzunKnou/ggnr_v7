@@ -511,7 +511,7 @@ export function SecurityPledgeModal({
               title="제출"
               disabled={!canAgree}
               onClick={() => void handleAgree()}
-              className="inline-flex h-8 cursor-pointer items-center rounded border border-primary bg-primary px-3 text-[12px] font-medium text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-8 cursor-pointer items-center rounded border border-primary bg-primary px-3 text-[12px] font-medium text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 dark_v2:border-sky-400/70 dark_v2:bg-sky-400/15 dark_v2:text-sky-200 dark_v2:hover:bg-sky-400/25 dark_v2:active:bg-sky-400/30"
             >
               {cancelling ? '취소 중…' : submitting ? '처리 중…' : '제출'}
             </button>

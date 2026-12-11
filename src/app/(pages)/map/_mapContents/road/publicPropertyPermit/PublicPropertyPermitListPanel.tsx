@@ -11,7 +11,10 @@ import {
   type PublicPropertyOwnership,
   type PublicPropertyPermit,
 } from './publicPropertyPermitMock';
-import { PUBLIC_PROPERTY_PERMIT_WMS_LAYER_ID } from './publicPropertyPermitConfig';
+import {
+  PUBLIC_PROPERTY_PERMIT_WMS_LAYER_ID,
+  PUBLIC_PROPERTY_STRUCK_ROW_CLASS,
+} from './publicPropertyPermitConfig';
 import { PublicPropertyMarkedText } from './PublicPropertyMarkedText';
 import { stripHashMarks } from './publicPropertyPermitMarks';
 import { usePublicPropertyPermits } from './publicPropertyPermitStore';
@@ -316,7 +319,7 @@ export function PublicPropertyPermitListPanel({
                       className={cn(
                         'cursor-pointer border-b border-border/70 transition-colors',
                         selected ? 'bg-primary/10' : 'hover:bg-muted/50',
-                        row.struck && '[&_td]:line-through [&_td]:decoration-red-600'
+                        row.struck && PUBLIC_PROPERTY_STRUCK_ROW_CLASS
                       )}
                     >
                       <td className="px-1 py-1.5 text-center">
