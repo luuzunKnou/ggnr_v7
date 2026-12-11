@@ -24,6 +24,7 @@ import {
   type WtlDefineDisplayBundle,
 } from '../networkMap/wtlNetworkDefineDisplayCache'
 import { WtlFacilityTableLoadingRow } from './WtlFacilityTableLoadingRow'
+import { isSwlSystemValue, SwlSystemBadge } from '../../swlAdmin/swlSystemBadge'
 
 export type WtlFacilityListRow = {
   id: string
@@ -66,11 +67,17 @@ type Props = {
   excelBusy?: boolean
   /** 설비관리 — 관련 시설 레이어별 건수 (footer, 레이어 한글명) */
   relatedFacilityCounts?: Array<{ label: string; total: number }> | null
+  /** 목록에 보일 칸(속성 이름) — 정의 파일 없는 목업용, 상세에는 전부 나옴 */
+  listFieldNames?: readonly string[]
 }
 
-function fallbackListFields(record: Record<string, unknown> | null): DefineFieldLike[] {
+function fallbackListFields(
+  record: Record<string, unknown> | null,
+  only?: readonly string[]
+): DefineFieldLike[] {
   if (!record) return []
-  return Object.keys(record)
+  // only가 있으면 그 순서대로 (#4159)
+  return (only ? only.filter((k) => k in record) : Object.keys(record))
     .filter((k) => {
       const lower = k.toLowerCase()
       return lower !== 'geom' && lower !== 'geometry' && lower !== 'the_geom'
@@ -109,6 +116,7 @@ export function WtlFacilityListView({
   shpBusy = false,
   relatedFacilityCounts = null,
   excelBusy = false,
+  listFieldNames,
 }: Props) {
   const fieldsTableName = String(fieldsTable ?? '').trim()
   const localizeKey = `${fieldsTableName}\0${String(fieldsTableFallback ?? '').trim()}`
@@ -202,8 +210,8 @@ export function WtlFacilityListView({
         })
         .slice(0, 6)
     }
-    return fallbackListFields(rows[0]?.record ?? null)
-  }, [bundle, rows, waitingLocalize])
+    return fallbackListFields(rows[0]?.record ?? null, listFieldNames)
+  }, [bundle, rows, waitingLocalize, listFieldNames])
 
   const codesByField = bundle?.codesByField ?? {}
   const colCount = Math.max(1, listFields.length)
@@ -270,7 +278,10 @@ export function WtlFacilityListView({
                     return (
                       <th
                         key={key || `h-${i}`}
-                        className="standard-table-th standard-table-th-left max-w-none"
+                        className={cn(
+                          'standard-table-th standard-table-th-left max-w-none',
+                          key === '계통' && 'w-[56px]'
+                        )}
                         title={label}
                       >
                         {sortEnabled && key ? (
@@ -350,7 +361,11 @@ export function WtlFacilityListView({
                           className="standard-table-td-compact"
                           title={value}
                         >
-                          {value}
+                          {key === '계통' && isSwlSystemValue(raw) ? (
+                            <SwlSystemBadge value={raw} />
+                          ) : (
+                            value
+                          )}
                         </td>
                       )
                     })}

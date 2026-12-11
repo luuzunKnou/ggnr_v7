@@ -12099,7 +12099,7 @@
     "define_table_etc": "",
     "define_table_schema": "layer",
     "define_table_source": "shp",
-    "define_table_div_query": "sba_cde IS NULL OR sba_cde NOT IN ('SBA003', 'SBA004')",
+    "define_table_div_query": "sba_cde IS NULL OR sba_cde NOT IN ('SBA004', 'SBA904', 'SBA903', 'SBA905', 'SBA003', 'SBA906', 'SBA002', 'SBA907', 'SBA908', 'SBA001', 'SBA913')",
     "define_table_parents_layer": "swl_pipe_lm"
   },
   {
@@ -12113,7 +12113,7 @@
     "define_table_etc": "",
     "define_table_schema": "layer",
     "define_table_source": "shp",
-    "define_table_div_query": "sba_cde = 'SBA003'",
+    "define_table_div_query": "sba_cde IN ('SBA003', 'SBA906')",
     "define_table_parents_layer": "swl_pipe_lm"
   },
   {
@@ -12127,7 +12127,49 @@
     "define_table_etc": "",
     "define_table_schema": "layer",
     "define_table_source": "shp",
-    "define_table_div_query": "sba_cde = 'SBA004'",
+    "define_table_div_query": "sba_cde IN ('SBA004', 'SBA904', 'SBA905')",
+    "define_table_parents_layer": "swl_pipe_lm"
+  },
+  {
+    "define_table_name": "swl_pipe_lm_sba903",
+    "define_table_kor_name": "압송관",
+    "define_table_shp_type": "LINE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수",
+    "define_table_idx": "30",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp",
+    "define_table_div_query": "sba_cde = 'SBA903'",
+    "define_table_parents_layer": "swl_pipe_lm"
+  },
+  {
+    "define_table_name": "swl_pipe_lm_sba002",
+    "define_table_kor_name": "차집관",
+    "define_table_shp_type": "LINE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수",
+    "define_table_idx": "30",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp",
+    "define_table_div_query": "sba_cde IN ('SBA002', 'SBA907', 'SBA908')",
+    "define_table_parents_layer": "swl_pipe_lm"
+  },
+  {
+    "define_table_name": "swl_pipe_lm_sba001",
+    "define_table_kor_name": "합류관",
+    "define_table_shp_type": "LINE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수",
+    "define_table_idx": "30",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp",
+    "define_table_div_query": "sba_cde IN ('SBA001', 'SBA913')",
     "define_table_parents_layer": "swl_pipe_lm"
   },
   {
@@ -12183,6 +12225,36 @@
     "define_table_auth_type": "auto"
   },
   {
+    "define_table_name": "swl_conn_ls_sba004",
+    "define_table_kor_name": "하수연결관(오수)",
+    "define_table_shp_type": "LINE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수",
+    "define_table_idx": "300",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp",
+    "define_table_auth_type": "auto",
+    "define_table_div_query": "sba_cde = 'SBA004'",
+    "define_table_parents_layer": "swl_conn_ls"
+  },
+  {
+    "define_table_name": "swl_conn_ls_sba003",
+    "define_table_kor_name": "하수연결관(우수)",
+    "define_table_shp_type": "LINE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수",
+    "define_table_idx": "300",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp",
+    "define_table_auth_type": "auto",
+    "define_table_div_query": "sba_cde = 'SBA003'",
+    "define_table_parents_layer": "swl_conn_ls"
+  },
+  {
     "define_table_name": "swl_manh_ps",
     "define_table_kor_name": "하수맨홀",
     "define_table_shp_type": "POINT",
@@ -12206,7 +12278,7 @@
     "define_table_etc": "",
     "define_table_schema": "layer",
     "define_table_source": "shp",
-    "define_table_div_query": "smu_cde IS NULL OR smu_cde NOT IN ('SMU001', 'SMU002')",
+    "define_table_div_query": "smu_cde IS NULL OR smu_cde NOT IN ('SMU001', 'SMU002', 'SMU003', 'SMU004', 'SMU005')",
     "define_table_parents_layer": "swl_manh_ps"
   },
   {
@@ -12235,6 +12307,48 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_div_query": "smu_cde = 'SMU002'",
+    "define_table_parents_layer": "swl_manh_ps"
+  },
+  {
+    "define_table_name": "swl_manh_ps_smu003",
+    "define_table_kor_name": "집수맨홀",
+    "define_table_shp_type": "POINT",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수",
+    "define_table_idx": "430",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp",
+    "define_table_div_query": "smu_cde = 'SMU003'",
+    "define_table_parents_layer": "swl_manh_ps"
+  },
+  {
+    "define_table_name": "swl_manh_ps_smu005",
+    "define_table_kor_name": "차집맨홀",
+    "define_table_shp_type": "POINT",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수",
+    "define_table_idx": "430",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp",
+    "define_table_div_query": "smu_cde = 'SMU005'",
+    "define_table_parents_layer": "swl_manh_ps"
+  },
+  {
+    "define_table_name": "swl_manh_ps_smu004",
+    "define_table_kor_name": "합류맨홀",
+    "define_table_shp_type": "POINT",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수",
+    "define_table_idx": "430",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp",
+    "define_table_div_query": "smu_cde = 'SMU004'",
     "define_table_parents_layer": "swl_manh_ps"
   },
   {
@@ -12276,7 +12390,7 @@
     "define_table_etc": "",
     "define_table_schema": "layer",
     "define_table_source": "shp",
-    "define_table_div_query": "sbd_cde IS NULL OR sbd_cde NOT IN ('SBD001', 'SBD002')",
+    "define_table_div_query": "sbd_cde IS NULL OR sbd_cde NOT IN ('SBD001', 'SBD002', 'SBD003', 'SBD900', 'SBD901')",
     "define_table_parents_layer": "swl_spot_ps"
   },
   {
@@ -12290,7 +12404,7 @@
     "define_table_etc": "",
     "define_table_schema": "layer",
     "define_table_source": "shp",
-    "define_table_div_query": "sbd_cde = 'SBD001'",
+    "define_table_div_query": "sbd_cde IN ('SBD001', 'SBD003', 'SBD900', 'SBD901')",
     "define_table_parents_layer": "swl_spot_ps"
   },
   {

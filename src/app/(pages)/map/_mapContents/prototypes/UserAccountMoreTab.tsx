@@ -26,6 +26,7 @@ import { dataRequestNavHref, getBasePath, withBasePath, withBasePathNav } from '
 import { getOpenedKeyForSerEng } from '@/lib/mapServiceOpened'
 import { scrubMapSearchParamsOnSystemSwitch } from '@/lib/mapSystemSwitch'
 import { openShapeEditorMapWindow } from '@/lib/shapeEditorWindow'
+import { openIntegratedEditorMapWindow } from '@/lib/integratedEditorWindow'
 import { useSystemAccessGate } from '@/hooks/useSystemAccessGate'
 import { ResourceAccessDeniedDialog } from '@/app/(pages)/_components/AccessRequest'
 
@@ -790,6 +791,11 @@ export function UserAccountMoreTab({
       if (eng === 'shapeEditor') {
         onClosePanel()
         openShapeEditorMapWindow(home || null)
+        return
+      }
+      if (eng === 'integratedEditor') {
+        onClosePanel()
+        openIntegratedEditorMapWindow(home || null)
         return
       }
       const current = new URLSearchParams(Array.from(searchParams.entries()))
