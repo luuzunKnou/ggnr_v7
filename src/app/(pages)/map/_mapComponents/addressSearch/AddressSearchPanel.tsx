@@ -276,7 +276,7 @@ export function AddressSearchPanel({
               >
                 {item.title && (
                   <div className="flex min-h-[1.25rem] items-center gap-2">
-                    <span className="w-12 shrink-0 rounded bg-emerald-100 py-0.5 text-center text-[10px] font-semibold text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
+                    <span className="w-12 shrink-0 rounded bg-emerald-100 py-0.5 text-center text-[10px] font-medium text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
                       장소
                     </span>
                     <span className="min-w-0 flex-1 truncate text-[12px] text-foreground">
@@ -286,7 +286,7 @@ export function AddressSearchPanel({
                 )}
                 {item.roadAddress && (
                   <div className="flex min-h-[1.25rem] items-center gap-2">
-                    <span className="w-12 shrink-0 rounded bg-blue-100 py-0.5 text-center text-[10px] font-semibold text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">
+                    <span className="w-12 shrink-0 rounded bg-blue-100 py-0.5 text-center text-[10px] font-medium text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">
                       도로명
                     </span>
                     <span className="min-w-0 flex-1 truncate text-[12px] text-foreground">
@@ -297,7 +297,7 @@ export function AddressSearchPanel({
                 )}
                 {item.jibunAddress && (
                   <div className="flex min-h-[1.25rem] items-center gap-2">
-                    <span className="w-12 shrink-0 rounded bg-amber-100 py-0.5 text-center text-[10px] font-semibold text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                    <span className="w-12 shrink-0 rounded bg-amber-100 py-0.5 text-center text-[10px] font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
                       지번
                     </span>
                     <span className="min-w-0 flex-1 truncate text-[12px] text-foreground">

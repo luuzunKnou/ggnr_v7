@@ -14,6 +14,10 @@ import { VillagePatrolSuggestInput } from '@/app/(pages)/map/_mapContents/safty/
 import { downloadDataRequestZip } from '@/app/(pages)/_components/securityPledge/downloadDataRequestZip'
 import { DataRequestStatsModal } from '@/app/(pages)/data-request-approve/DataRequestStatsModal'
 
+/** dark_v2 기본 동작 버튼(검색·승인·다운로드) — 내부 시스템 화면과 같은 반투명 하늘색 톤 */
+const DATA_REQUEST_PRIMARY_DARK_V2 =
+  'dark_v2:border dark_v2:border-sky-400/70 dark_v2:bg-sky-400/15 dark_v2:text-sky-200 dark_v2:hover:bg-sky-400/25 dark_v2:active:bg-sky-400/30'
+
 /** 목록 표 셀 — 좁은 폭에서 wrap 대신 말줄임. 기본 좌측(순번·승인상태만 중앙) */
 const CELL =
   'max-w-0 truncate px-2 py-2.5 text-left text-[12px] [&_*]:max-w-full [&_*]:truncate'
@@ -121,7 +125,7 @@ function AcceptStatusChip({
   const label = String(acceptLabel ?? '').trim() || '-'
   const tone =
     label === '자동승인' || a === 'Y'
-      ? 'standard-status-badge-primary border-primary/35'
+      ? 'standard-status-badge-primary border-primary/35 dark_v2:border-sky-400/40 dark_v2:bg-sky-400/15 dark_v2:text-sky-300'
       : a === 'N'
         ? 'standard-status-badge-ended border-destructive/30'
         : 'standard-status-badge-muted border-border'
@@ -511,7 +515,7 @@ export function DataRequestApproveClient({ embedded = false }: Props) {
               <Button
                 type="button"
                 size="sm"
-                className="h-8 cursor-pointer"
+                className={`h-8 cursor-pointer ${DATA_REQUEST_PRIMARY_DARK_V2}`}
                 title="검색"
                 onClick={handleSearch}
                 disabled={loading}
@@ -555,7 +559,7 @@ export function DataRequestApproveClient({ embedded = false }: Props) {
           ) : null}
 
           {error ? (
-            <p className="shrink-0 border-b border-red-100 bg-red-50/50 px-5 py-2 text-[12px] text-destructive">
+            <p className="shrink-0 border-b border-red-100 bg-red-50/50 px-5 py-2 dark_v2:border-red-500/25 dark_v2:bg-red-500/10 text-[12px] text-destructive">
               {error}
             </p>
           ) : null}
@@ -637,7 +641,7 @@ export function DataRequestApproveClient({ embedded = false }: Props) {
                             key={g.fileGroupKey}
                             className={cn(
                               'cursor-pointer border-b border-border/50 transition-colors hover:bg-muted/40',
-                              active && 'bg-primary/5'
+                              active && 'bg-primary/5 dark_v2:bg-sky-400/10'
                             )}
                             onClick={() => setSelectedGroupKey(g.fileGroupKey)}
                           >
@@ -875,7 +879,7 @@ export function DataRequestApproveClient({ embedded = false }: Props) {
                             <Button
                               type="button"
                               size="sm"
-                              className="h-8 cursor-pointer"
+                              className={`h-8 cursor-pointer ${DATA_REQUEST_PRIMARY_DARK_V2}`}
                               title="승인"
                               disabled={actingKey === selected.fileGroupKey}
                               onClick={() => void handleDecide(selected.fileGroupKey, 'Y')}
@@ -906,7 +910,7 @@ export function DataRequestApproveClient({ embedded = false }: Props) {
                           <Button
                             type="button"
                             size="sm"
-                            className="h-8 cursor-pointer"
+                            className={`h-8 cursor-pointer ${DATA_REQUEST_PRIMARY_DARK_V2}`}
                             title={
                               unavailableHint
                                 ? unavailableHint
