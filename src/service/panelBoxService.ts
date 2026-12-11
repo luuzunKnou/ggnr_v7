@@ -77,7 +77,8 @@ export async function list(
   if (!(await tableExists())) return { items: [], total: 0 };
 
   const keyword = tx(p.keyword);
-  const limit = Math.min(20000, Math.max(1, Number(p.limit ?? 5000)));
+  const limit = Math.min(2000, Math.max(1, Number(p.limit ?? 200)));
+  const offset = Math.max(0, Math.trunc(Number(p.offset ?? 0)));
   const params: unknown[] = [];
   const whereParts: string[] = ['t.geom IS NOT NULL'];
   if (keyword) {
@@ -87,15 +88,21 @@ export async function list(
       `(t.manage_no ILIKE $${i} OR t.addr ILIKE $${i} OR t.hangdong ILIKE $${i} OR t.detail_area ILIKE $${i})`
     );
   }
-  params.push(limit);
+  const whereSql = whereParts.join(' AND ');
+  const countRes = await pool.query<{ c: string }>(
+    `SELECT COUNT(*)::text AS c FROM layer.${TABLE} t WHERE ${whereSql}`,
+    params
+  );
+  const total = Number(countRes.rows[0]?.c ?? 0) || 0;
 
+  const listParams = [...params, limit, offset];
   const res = await pool.query<Record<string, unknown>>(
     `SELECT t.id::text AS row_id, t.manage_no, t.hangdong, t.detail_area, t.addr, t.lon, t.lat
      FROM layer.${TABLE} t
-     WHERE ${whereParts.join(' AND ')}
+     WHERE ${whereSql}
      ORDER BY t.id ASC
-     LIMIT $${params.length}`,
-    params
+     LIMIT $${listParams.length - 1} OFFSET $${listParams.length}`,
+    listParams
   );
 
   const items = res.rows.map((row) => {
@@ -109,7 +116,37 @@ export async function list(
       lat: toNum(row.lat),
     };
   });
-  return { items, total: items.length };
+  return { items, total };
+}
+
+/** 가로등 소속분전함 이름과 같은 관리번호의 분전함 */
+export async function getByManageNo(
+  p: Params
+): Promise<{ item: PanelBoxListItem | null }> {
+  const manageNo = tx(p.manageNo);
+  if (!manageNo || manageNo === '-') return { item: null };
+  if (!(await tableExists())) return { item: null };
+
+  const res = await pool.query<Record<string, unknown>>(
+    `SELECT t.id::text AS row_id, t.manage_no, t.hangdong, t.detail_area, t.addr, t.lon, t.lat
+     FROM layer.${TABLE} t
+     WHERE btrim(t.manage_no) = $1
+     LIMIT 1`,
+    [manageNo]
+  );
+  const row = res.rows[0];
+  if (!row) return { item: null };
+  const id = tx(row.row_id);
+  return {
+    item: {
+      key: id,
+      id,
+      location: locationOf(tx(row.hangdong), tx(row.detail_area), tx(row.addr)),
+      manageNo: tx(row.manage_no) || id,
+      lon: toNum(row.lon),
+      lat: toNum(row.lat),
+    },
+  };
 }
 
 export async function get(p: Params): Promise<{ item: PanelBoxDetail | null }> {

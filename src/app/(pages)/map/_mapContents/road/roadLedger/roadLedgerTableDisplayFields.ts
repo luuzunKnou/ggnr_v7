@@ -2,11 +2,12 @@
  * 시설 하위 목록 행 표시용 — 레이어(define_table_name)별 노출 DB 컬럼(코드표 순서).
  * 키는 소문자 테이블명. 값이 비어 있으면 기본(ogc_fid 제외·임의 필드 최대 5개) 표시로 폴백.
  */
+import type { DefineCodeRow } from "@/lib/defineLayerCodeDisplay";
 import {
-  formatRoadLedgerAddressStripAdminPrefix,
-  formatRoadLedgerAttrNumericDisplay,
-  pickRoadLedgerField,
-} from "./roadLedgerFormat";
+  formatRoadLedgerFacilityDefineCellValue,
+  formatRoadLedgerFacilityNumericOnly,
+} from "./roadLedgerDefineDisplay";
+import { pickRoadLedgerField } from "./roadLedgerFormat";
 
 export const ROAD_LEDGER_TABLE_DISPLAY_FIELDS: Record<string, readonly string[]> = {
   a0020000: [],
@@ -60,8 +61,6 @@ export const ROAD_LEDGER_TABLE_DISPLAY_FIELDS: Record<string, readonly string[]>
   a9990013: ["SECT_ST"],
 };
 
-const clipCell = (t: string) => (t.length > 80 ? `${t.slice(0, 80)}…` : t);
-
 /** 표 헤더·열 순서(첫 행 기준과 동일하게 유지) */
 export function getRoadLedgerFacilityColumnKeys(
   defineTableNameLower: string,
@@ -82,15 +81,16 @@ export function getRoadLedgerFacilityColumnKeys(
 
 export function formatRoadLedgerFacilityCellValue(
   fieldKey: string,
-  row: Record<string, unknown>
-): string {
-  const raw = pickRoadLedgerField(row, fieldKey);
-  if (fieldKey.toUpperCase() === "ADDRESS") {
-    const t = formatRoadLedgerAddressStripAdminPrefix(raw);
-    return clipCell(t) || "—";
+  row: Record<string, unknown>,
+  opts?: {
+    fieldType?: unknown;
+    codes?: DefineCodeRow[];
   }
-  const t = formatRoadLedgerAttrNumericDisplay(raw);
-  return clipCell(t) || "—";
+): string {
+  if (opts?.fieldType != null || opts?.codes != null) {
+    return formatRoadLedgerFacilityDefineCellValue(fieldKey, row, opts);
+  }
+  return formatRoadLedgerFacilityNumericOnly(fieldKey, row);
 }
 
 /** define_table_name(소문자) + 행 → 목록 한 줄(컬럼명 없이 값만 · 로 연결) */

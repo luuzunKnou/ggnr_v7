@@ -5,8 +5,7 @@ import { createPortal } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { Search, X, ChevronDown, LayoutGrid, Check, Loader2, History, EyeOff, Scaling, Route, Waves, Building2 } from 'lucide-react';
-import { systemDefaultLayersTitle } from '../_mapContents/systemDefaultLayers/systemDefaultLayersConfig';
-import { getCachedRoadSystemDefaultLayerPrefs } from '../_mapContents/systemDefaultLayers/roadSystemDefaultLayerPrefs';
+import { systemDefaultLayersHoverLabel } from '../_mapContents/systemDefaultLayers/systemDefaultLayersConfig';
 import { Input } from '@/app/shadcnComponents/ui/input';
 import {
   Dialog,
@@ -266,29 +265,49 @@ function MapAddressSearchResultsSection({
 
 function MapSearchBarIconButton({
   title,
+  hoverLabel,
+  suppressNativeTitle,
   active,
   onClick,
   children,
 }: {
   title: string;
+  /** 호버 시 버튼 바로 아래에 보이는 짧은 라벨 */
+  hoverLabel?: string;
+  /** true면 브라우저 기본 title 툴팁을 쓰지 않음(아래 라벨만) */
+  suppressNativeTitle?: boolean;
   active?: boolean;
   onClick: () => void;
   children: React.ReactNode;
 }) {
   return (
-    <div className={mapSearchBarIconShell}>
-      <button
-        type="button"
-        title={title}
-        aria-label={title}
-        aria-pressed={active}
-        onClick={onClick}
-        className={cn(mapSearchBarIconBtnInner, active && mapSearchBarIconBtnActive)}
-      >
-        <span className="flex shrink-0 items-center justify-center leading-none">
-          {children}
+    <div className="group/iconbtn relative shrink-0">
+      <div className={mapSearchBarIconShell}>
+        <button
+          type="button"
+          title={suppressNativeTitle ? undefined : title}
+          aria-label={title}
+          aria-pressed={active}
+          onClick={onClick}
+          className={cn(mapSearchBarIconBtnInner, active && mapSearchBarIconBtnActive)}
+        >
+          <span className="flex shrink-0 items-center justify-center leading-none">
+            {children}
+          </span>
+        </button>
+      </div>
+      {hoverLabel ? (
+        <span
+          className={cn(
+            'pointer-events-none absolute left-0 top-full z-10 mt-1 w-[30px]',
+            'truncate rounded-[4px] py-0.5 text-center text-[11px] font-semibold leading-none',
+            'bg-slate-800/90 text-white shadow-sm dark:bg-white/90 dark:text-slate-900',
+            'opacity-0 transition-opacity duration-150 group-hover/iconbtn:opacity-100'
+          )}
+        >
+          {hoverLabel}
         </span>
-      </button>
+      ) : null}
     </div>
   );
 }
@@ -1022,13 +1041,12 @@ export function MapSearchBar({
             const layersOn = mapContext.systemDefaultLayersOn;
             const Icon =
               kind === 'river' ? Waves : kind === 'build' ? Building2 : Route;
+            const shortLabel = systemDefaultLayersHoverLabel(kind);
             return (
               <MapSearchBarIconButton
-                title={systemDefaultLayersTitle(
-                  kind,
-                  layersOn,
-                  kind === 'road' ? getCachedRoadSystemDefaultLayerPrefs() : null
-                )}
+                title={shortLabel}
+                hoverLabel={shortLabel}
+                suppressNativeTitle
                 active={layersOn}
                 onClick={() =>
                   mapContext.setSystemDefaultLayersOn((on) => !on)

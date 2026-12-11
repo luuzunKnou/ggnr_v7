@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<sld:StyledLayerDescriptor xmlns="http://www.opengis.net/sld" xmlns:sld="http://www.opengis.net/sld" xmlns:gml="http://www.opengis.net/gml" xmlns:ogc="http://www.opengis.net/ogc" version="1.0.0">
+<?xml version="1.0" encoding="UTF-8"?><sld:StyledLayerDescriptor xmlns:sld="http://www.opengis.net/sld" xmlns="http://www.opengis.net/sld" xmlns:gml="http://www.opengis.net/gml" xmlns:ogc="http://www.opengis.net/ogc" version="1.0.0">
   <sld:NamedLayer>
     <sld:Name>usage_data_solo_as</sld:Name>
     <sld:UserStyle>
@@ -37,16 +36,16 @@
                   </ogc:Function>
                 </ogc:Function>
               </sld:CssParameter>
-              <sld:CssParameter name="stroke-width">
-                <ogc:Function name="env">
-                  <ogc:Literal>usage_data_solo_as_stroke_width</ogc:Literal>
-                  <ogc:Literal>1</ogc:Literal>
-                </ogc:Function>
-              </sld:CssParameter>
               <sld:CssParameter name="stroke-opacity">
                 <ogc:Function name="env">
                   <ogc:Literal>usage_data_solo_as_stroke_opacity</ogc:Literal>
                   <ogc:Literal>0.3</ogc:Literal>
+                </ogc:Function>
+              </sld:CssParameter>
+              <sld:CssParameter name="stroke-width">
+                <ogc:Function name="env">
+                  <ogc:Literal>usage_data_solo_as_stroke_width</ogc:Literal>
+                  <ogc:Literal>1</ogc:Literal>
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Stroke>
@@ -59,7 +58,7 @@
               <ogc:Function name="strLength">
                 <ogc:Function name="env">
                   <ogc:Literal>usage_data_solo_as_label_property_name</ogc:Literal>
-                  <ogc:Literal></ogc:Literal>
+                  <ogc:Literal/>
                 </ogc:Function>
               </ogc:Function>
               <ogc:Literal>0</ogc:Literal>
@@ -75,7 +74,7 @@
               <ogc:Function name="property">
                 <ogc:Function name="env">
                   <ogc:Literal>usage_data_solo_as_label_property_name</ogc:Literal>
-                  <ogc:Literal></ogc:Literal>
+                  <ogc:Literal/>
                 </ogc:Function>
               </ogc:Function>
             </sld:Label>
@@ -101,10 +100,6 @@
                   <sld:AnchorPointX>0.5</sld:AnchorPointX>
                   <sld:AnchorPointY>1.0</sld:AnchorPointY>
                 </sld:AnchorPoint>
-                <sld:Displacement>
-                  <sld:DisplacementX>0</sld:DisplacementX>
-                  <sld:DisplacementY>0</sld:DisplacementY>
-                </sld:Displacement>
               </sld:PointPlacement>
             </sld:LabelPlacement>
             <sld:Halo>
@@ -144,3 +139,4 @@
     </sld:UserStyle>
   </sld:NamedLayer>
 </sld:StyledLayerDescriptor>
+

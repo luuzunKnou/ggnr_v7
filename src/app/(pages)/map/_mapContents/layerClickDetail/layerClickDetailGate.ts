@@ -101,6 +101,8 @@ export function isLayerClickDetailBlockedByPanelFlags(flags: {
    */
   roadDefaultViewActive?: boolean
   riverDefaultViewActive?: boolean
+  /** 건설 기본보기 — 미처리 히트만 전역 속성 허용(점용은 전용 identify) */
+  buildDefaultViewActive?: boolean
   fmsLinkagePanelOpen?: boolean
 }): boolean {
   return Boolean(
