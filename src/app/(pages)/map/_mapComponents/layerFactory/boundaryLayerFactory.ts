@@ -53,8 +53,8 @@ export const CADASTRAL_LAYERS: {
 ];
 
 /**
- * 한 GetMap에 그릴 순서(아래→위). 행정경계 위에 지적이 오도록.
- * 라벨 충돌은 이 한 요청 안에서 GeoServer가 처리한다.
+ * 동일 그룹내 라벨 겹침 회피를 위해 그룹 당 getMap에 여러 Layer 등록함.
+ * 그리기 순서(아래→위): 행정경계 위에 지적. maxDisplacement는 GetMap 단위로만 동작.
  */
 export const CADASTRAL_MERGED_PAINT_ORDER = ['sgg', 'emd', 'ri', 'jijuk'] as const;
 

@@ -259,8 +259,8 @@ export function syncThematicMergedLayerParams(
 }
 
 /**
- * 주제도 — define_table_group마다 한 ImageWMS(GetMap).
- * 같은 그룹에서 켠 테이블만 LAYERS로 모아 라벨 충돌을 같이 처리한다.
+ * 주제도 — 동일 그룹내 라벨 겹침 회피를 위해 그룹 당 getMap에 여러 Layer 등록함.
+ * 켠 테이블만 LAYERS로 모은다. (maxDisplacement는 GetMap 단위 → 개별 호출이면 그룹 내 교차 회피 불가)
  */
 export function createThematicMapLayers(
   groups: ThematicMapLayerGroup[] = THEMATIC_MAP_LAYER_GROUPS

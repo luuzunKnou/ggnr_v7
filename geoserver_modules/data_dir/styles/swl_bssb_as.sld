@@ -113,6 +113,8 @@
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
+
           </sld:TextSymbolizer>
           <sld:Name>Label_120_480</sld:Name>
           <ogc:Filter>
@@ -193,6 +195,8 @@
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
+
           </sld:TextSymbolizer>
           <sld:Name>Label_Under_120</sld:Name>
           <ogc:Filter>

@@ -169,8 +169,10 @@
               </sld:CssParameter>
             </sld:Fill>
             <sld:VendorOption name="priority">1500</sld:VendorOption>
-            <sld:VendorOption name="conflictResolution">false</sld:VendorOption>
+            <sld:VendorOption name="conflictResolution">true</sld:VendorOption>
             <sld:VendorOption name="goodnessOfFit">0</sld:VendorOption>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
+
           </sld:TextSymbolizer>
         </sld:Rule>
       </sld:FeatureTypeStyle>

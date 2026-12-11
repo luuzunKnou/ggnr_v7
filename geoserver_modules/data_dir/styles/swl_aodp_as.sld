@@ -122,7 +122,7 @@
             <sld:VendorOption name="autoWrap">500</sld:VendorOption>
             <sld:VendorOption name="spaceAround">2</sld:VendorOption>
             <sld:VendorOption name="group">yes</sld:VendorOption>
-            <sld:VendorOption name="conflictResolution">false</sld:VendorOption>
+            <sld:VendorOption name="conflictResolution">true</sld:VendorOption>
             <sld:VendorOption name="goodnessOfFit">0</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:Name>Name</sld:Name>

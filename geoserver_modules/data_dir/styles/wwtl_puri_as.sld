@@ -110,6 +110,8 @@
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
+
           </sld:TextSymbolizer>
           <sld:Name>Name</sld:Name>
           <sld:Title>wwtl_puri_as_label</sld:Title>

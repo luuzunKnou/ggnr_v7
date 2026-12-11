@@ -117,6 +117,7 @@
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Fill>
+                      <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:Name>Name</sld:Name>
           <sld:Title>swl_pipe_as_label</sld:Title>

@@ -2,10 +2,17 @@
  * 지하시설물 — 레이어관리 그룹(상수·하수 등)과 동일한 define_table_group 기준.
  * schema: layer
  *
- * 지도 본 표시는 건물·도로와 같이 테이블당 ImageWMS.
- * 급수구역·분구·블록만 예외로 한 GetMap(LAYERS 복수) — 라벨 충돌 회피.
- * - 켠 테이블만 lazy 생성, 끄면 setVisible(false)만 (소스 유지·재요청 최소화)
- * - 관망 검색 CQL은 해당 테이블·묶음 레이어에 updateParams
+ * 동일 그룹내 라벨 겹침 회피를 위해 그룹 당 getMap에 여러 Layer 등록함.
+ * (maxDisplacement는 GetMap 단위로만 동작 → 테이블별 개별 GetMap이면 그룹 내 교차 회피 불가)
+ *
+ * 스타일(VendorOption) 주의 — 배수지·정수장 등 일부 SLD는 예전 관망조회 라벨 작업 때
+ * conflictResolution=false 로 «겹쳐도 무조건 표시»였다. false면 maxDisplacement가 있어도
+ * 레이어 간 라벨을 밀어내지 않으므로, 그룹 GetMap 겹침 회피를 쓰려면 true + maxDisplacement
+ * 가 필요하다(자리 없으면 라벨이 빠질 수 있음). 2026-12 조회 라벨 겹침 대응으로 true·100 맞춤.
+ *
+ * 켠 테이블만 LAYERS에 넣고, 관망 검색 CQL은 테이블별 CQL_FILTER(; 구분)로 유지.
+ * - 끄기 = setVisible(false) (소스 유지·재요청 최소화)
+ * - 관망 suppress·검색 패치는 apply / patchUndergroundFacilityLayerSearchCql 경로
  */
 import { useEffect } from 'react';
 import ImageLayer from 'ol/layer/Image';
@@ -16,8 +23,10 @@ import {
   applyGeomStackZIndexToLayer,
   markLayerGeomStack,
   mergeDefineLayerShpTypesIntoGeometryMap,
+  wmsLayerSortRank,
   wmsLayerStackKind,
   type LayerDbGeometryKind,
+  type LayerStackKind,
 } from '@/lib/mapLayerGeometryOrder';
 import { WORKSPACE } from './serviceLayerFactory';
 import type {
@@ -56,39 +65,11 @@ export const UF_MAP_SYNC_GROUP_ON = 'ufSyncGroupOn';
 export const UF_MAP_TEMP_HIDE = 'ufTempHideTables';
 export const UF_MAP_SEARCH_CQL = 'layerSearchCqlByTable';
 
-/**
- * 한 GetMap에 여러 LAYERS로 그려 라벨 충돌을 GeoServer가 같이 처리하는 그룹.
- * 급수구역·분구·블록은 중첩 폴리곤 중심 라벨이 겹치기 쉬워 실험적으로 묶음.
- */
-export const UF_MERGED_GETMAP_GROUPS: readonly {
+export type UfMergedGetMapGroup = {
   id: string;
   name: string;
   tables: readonly string[];
-}[] = [
-  {
-    id: 'wtl_supply_zone',
-    name: '급수구역',
-    tables: ['wtl_wtsa_as', 'wtl_wtssa_as', 'wtl_wtsba_as'],
-  },
-];
-
-const UF_MERGED_TABLE_TO_GROUP = (() => {
-  const m = new Map<string, (typeof UF_MERGED_GETMAP_GROUPS)[number]>();
-  for (const g of UF_MERGED_GETMAP_GROUPS) {
-    for (const t of g.tables) m.set(t.toLowerCase(), g);
-  }
-  return m;
-})();
-
-export function findUfMergedGetMapGroup(
-  tableName: string
-): (typeof UF_MERGED_GETMAP_GROUPS)[number] | undefined {
-  return UF_MERGED_TABLE_TO_GROUP.get(String(tableName ?? '').trim().toLowerCase());
-}
-
-export function isUfMergedGetMapTable(tableName: string): boolean {
-  return findUfMergedGetMapGroup(tableName) != null;
-}
+};
 
 function compareUndergroundLayers(a: ThematicMapLayerOption, b: ThematicMapLayerOption): number {
   return compareDefineTableOrder(a.tableIdx, a.layerName, b.tableIdx, b.layerName);
@@ -244,6 +225,35 @@ export const UNDERGROUND_FACILITY_LAYER_GROUPS: ThematicMapLayerGroup[] =
 
 export const UNDERGROUND_FACILITY_LAYERS: ThematicMapLayerOption[] =
   UNDERGROUND_FACILITY_LAYER_GROUPS.flatMap((g) => g.layers);
+
+/**
+ * 동일 그룹내 라벨 겹침 회피를 위해 그룹 당 getMap에 여러 Layer 등록함.
+ * 켠 테이블만 LAYERS/STYLES에 넣고, 검색·div CQL은 테이블별 `;` 결합.
+ */
+export const UF_MERGED_GETMAP_GROUPS: readonly UfMergedGetMapGroup[] =
+  UNDERGROUND_FACILITY_LAYER_GROUPS.map((g) => ({
+    id: g.id,
+    name: g.title,
+    tables: g.layers.map((l) => l.tableName),
+  }));
+
+const UF_MERGED_TABLE_TO_GROUP = (() => {
+  const m = new Map<string, UfMergedGetMapGroup>();
+  for (const g of UF_MERGED_GETMAP_GROUPS) {
+    for (const t of g.tables) m.set(t.toLowerCase(), g);
+  }
+  return m;
+})();
+
+export function findUfMergedGetMapGroup(
+  tableName: string
+): UfMergedGetMapGroup | undefined {
+  return UF_MERGED_TABLE_TO_GROUP.get(String(tableName ?? '').trim().toLowerCase());
+}
+
+export function isUfMergedGetMapTable(tableName: string): boolean {
+  return findUfMergedGetMapGroup(tableName) != null;
+}
 
 /** 테이블별 div_query(CQL) */
 function buildBaseCqlByTable(
@@ -479,9 +489,39 @@ function resolveUfMergedCql(
   return merged === 'INCLUDE' ? undefined : merged;
 }
 
-function createUfMergedGetMapLayer(
-  group: (typeof UF_MERGED_GETMAP_GROUPS)[number]
-): ImageLayer<ImageWMS> {
+/** 그룹 활성 테이블 중 가장 위 쌓기 종류(면→선→점) — 묶음 이미지 z-index */
+function ufMergedStackKindForTables(tables: readonly string[]): LayerStackKind {
+  let best: LayerStackKind = 'POLYGON';
+  let bestRank = -1;
+  for (const t of tables) {
+    const kind = (ufServiceWmsGeomBucket(t) ?? 'LINE') as LayerStackKind;
+    const rank = wmsLayerSortRank(kind);
+    if (rank > bestRank) {
+      bestRank = rank;
+      best = kind;
+    }
+  }
+  return best;
+}
+
+/** GetMap 내부 그리기: 면→선→점, 동일 기하면 그룹 정의 순 */
+function orderUfMergedTablesForPaint(
+  group: UfMergedGetMapGroup,
+  activeSet: Set<string>
+): string[] {
+  const index = new Map(group.tables.map((t, i) => [t.toLowerCase(), i]));
+  return group.tables
+    .filter((t) => activeSet.has(t.toLowerCase()))
+    .slice()
+    .sort((a, b) => {
+      const ra = wmsLayerSortRank(ufServiceWmsGeomBucket(a));
+      const rb = wmsLayerSortRank(ufServiceWmsGeomBucket(b));
+      if (ra !== rb) return ra - rb;
+      return (index.get(a.toLowerCase()) ?? 0) - (index.get(b.toLowerCase()) ?? 0);
+    });
+}
+
+function createUfMergedGetMapLayer(group: UfMergedGetMapGroup): ImageLayer<ImageWMS> {
   const geoServerBase = getGeoServerBase();
   const wmsUrl = `${geoServerBase}/${WORKSPACE}/wms`;
   const layer = new ImageLayer({
@@ -506,14 +546,14 @@ function createUfMergedGetMapLayer(
   layer.set('undergroundFacilityMergedLayer', true);
   layer.set('ufMergedGroupId', group.id);
   layer.set('layerTableNames', [] as string[]);
-  markLayerGeomStack(layer, 'POLYGON');
+  markLayerGeomStack(layer, ufMergedStackKindForTables(group.tables));
   return layer;
 }
 
-/** 그룹 정의 순서 유지한 채 켠 테이블만 GetMap LAYERS/STYLES/CQL에 반영 */
+/** 켠 테이블만 GetMap LAYERS/STYLES/CQL에 반영 (관망 검색 CQL 테이블별 유지) */
 function syncUfMergedGetMapLayerParams(
   layer: ImageLayer<ImageWMS>,
-  group: (typeof UF_MERGED_GETMAP_GROUPS)[number],
+  group: UfMergedGetMapGroup,
   activeTables: readonly string[],
   searchCql: Record<string, string>
 ): void {
@@ -527,8 +567,9 @@ function syncUfMergedGetMapLayerParams(
   const activeSet = new Set(
     activeTables.map((t) => String(t ?? '').trim().toLowerCase()).filter(Boolean)
   );
-  const ordered = group.tables.filter((t) => activeSet.has(t.toLowerCase()));
+  const ordered = orderUfMergedTablesForPaint(group, activeSet);
   layer.set('layerTableNames', [...ordered]);
+  markLayerGeomStack(layer, ufMergedStackKindForTables(ordered));
 
   if (ordered.length === 0) {
     source.updateParams({
@@ -584,9 +625,8 @@ export function ensureUndergroundFacilityMergedLayer(
 }
 
 /**
- * 켠 테이블만 ImageWMS 생성. 이미 있으면 재사용.
- * 급수구역 묶음 대상은 한 GetMap 레이어로 생성.
- * 생성 시 맵의 검색 CQL을 소스에 먼저 넣어 첫 GetMap이 한 번만 나가게 한다.
+ * 켠 테이블 → 소속 그룹 묶음 GetMap 레이어(없으면 생성).
+ * 생성·동기화 시 맵의 검색 CQL을 먼저 넣어 첫 GetMap이 한 번만 나가게 한다.
  */
 export function ensureUndergroundFacilityTableLayer(
   map: OlMap,
@@ -598,6 +638,7 @@ export function ensureUndergroundFacilityTableLayer(
   if (mergeGroup) {
     return ensureUndergroundFacilityMergedLayer(map, mergeGroup.id);
   }
+  // 카탈로그 밖 테이블만 개별 ImageWMS (위상·임시 등)
   const existing = findUndergroundFacilityTableLayer(map, name);
   if (existing) return existing;
   const opt = resolveUfLayerOption(name);
@@ -640,9 +681,9 @@ export function createUndergroundFacilityLayers(
 }
 
 /**
- * 선택·그룹 ON에 맞춰 테이블당 레이어 visible / CQL만 맞춤.
- * 급수구역 묶음 대상은 켠 테이블만 모아 한 GetMap(LAYERS 복수).
+ * 선택·그룹 ON에 맞춰 그룹 묶음 GetMap visible / LAYERS / CQL 맞춤.
  * 끄기 = setVisible(false) (소스 유지). 켜기 = lazy 생성 후 visible true.
+ * 관망 suppress는 selectedNames에서 빠진 채 들어오고, 검색 CQL은 map 공유키 사용.
  */
 export function applyUndergroundFacilityServiceWms(
   map: OlMap | null | undefined,
@@ -712,6 +753,7 @@ export function applyUndergroundFacilityServiceWms(
     layer.setVisible(true);
   }
 
+  // 카탈로그 밖·미매핑 테이블만 개별 유지
   for (const name of standaloneWanted) {
     const layer = ensureUndergroundFacilityTableLayer(map, name);
     if (!layer || layer.get('undergroundFacilityMergedLayer')) continue;

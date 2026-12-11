@@ -172,6 +172,7 @@
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Fill>
+                      <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
         </sld:Rule>
       </sld:FeatureTypeStyle>

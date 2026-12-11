@@ -174,6 +174,7 @@
             </sld:Fill>
             <sld:VendorOption name="goodnessOfFit">0</sld:VendorOption>
             <sld:VendorOption name="priority">20</sld:VendorOption>
+                      <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
         </sld:Rule>
       </sld:FeatureTypeStyle>
