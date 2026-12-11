@@ -63,7 +63,12 @@ import {
   writeLastMapSystemKey,
 } from './hooks/useMapStatePersist';
 import { useServiceLayerSync } from './layerFactory/serviceLayerFactory';
-import { applyIconScaleWmsEnv } from './layerFactory/iconScaleWmsEnv';
+import {
+  applyIconScaleWmsEnv,
+  applyIconScaleWmsEnvToLayer,
+  getMapIconScaleIgnore,
+  mergeIgnoreScaleEnv,
+} from './layerFactory/iconScaleWmsEnv';
 import {
   useCadastralLayerSync,
   useBuildingRoadLayerSync,
@@ -614,12 +619,15 @@ export default function OpenLayersMap({
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!mapReady || !map) return;
-    const apply = () => applyIconScaleWmsEnv(map, iconScaleSizeOn);
-    apply();
+    // 토글 값이 바뀔 때만 전체 레이어를 갱신한다. 값이 같은 레이어는 다시 요청하지 않는다.
+    applyIconScaleWmsEnv(map, iconScaleSizeOn);
+    // 레이어가 추가될 때는 추가된 레이어만 처리한다(기존 레이어 전체 재요청 방지).
     const layers = map.getLayers();
-    layers.on('add', apply);
+    const onAdd = (e: { element: Parameters<typeof applyIconScaleWmsEnvToLayer>[0] }) =>
+      applyIconScaleWmsEnvToLayer(e.element, iconScaleSizeOn);
+    layers.on('add', onAdd);
     return () => {
-      layers.un('add', apply);
+      layers.un('add', onAdd);
     };
   }, [mapReady, iconScaleSizeOn, mapInstanceRef]);
   const [activeControls, setActiveControls] = useState<string[]>([]);
@@ -1747,7 +1755,9 @@ export default function OpenLayersMap({
         if (!source?.updateParams) continue;
         const params = source.getParams?.() ?? {};
         if (env) {
-          source.updateParams({ ...params, ENV: env, _meterBldg: Date.now() });
+          // 교체되는 ENV에도 현재 축척 무시 토글 값을 유지한다
+          const envWithScale = mergeIgnoreScaleEnv(env, getMapIconScaleIgnore(map));
+          source.updateParams({ ...params, ENV: envWithScale, _meterBldg: Date.now() });
         } else {
           const next = { ...params };
           delete next.ENV;

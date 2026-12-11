@@ -26,6 +26,7 @@ import type {
 } from './thematicMapLayerFactory';
 import { getGeoServerBase } from '@/lib/geoserverUrl';
 import { geoserverWmsImageLoadFunction } from '@/lib/geoserverWmsImageLoad';
+import { applyIconScaleWmsEnvToLayer, getMapIconScaleIgnore } from './iconScaleWmsEnv';
 import { compareDefineTableOrder, parseDefineTableIdx } from '@/lib/defineTableOrder';
 
 type DefineTableRow = {
@@ -406,7 +407,10 @@ export function findUndergroundFacilityServiceLayer(
 function applyCqlToUfLayer(layer: ImageLayer<ImageWMS>, cql: string | undefined): void {
   const source = layer.getSource();
   if (!source || typeof source.updateParams !== 'function') return;
-  source.setImageLoadFunction(geoserverWmsImageLoadFunction);
+  // 같은 함수를 다시 넣어도 OL이 changed()를 내보내 같은 URL을 다시 받는다. 다를 때만 설정
+  if (source.getImageLoadFunction() !== geoserverWmsImageLoadFunction) {
+    source.setImageLoadFunction(geoserverWmsImageLoadFunction);
+  }
   const prev = String(
     (source.getParams() as { CQL_FILTER?: string } | null)?.CQL_FILTER ?? ''
   );
@@ -515,7 +519,10 @@ function syncUfMergedGetMapLayerParams(
 ): void {
   const source = layer.getSource();
   if (!source || typeof source.updateParams !== 'function') return;
-  source.setImageLoadFunction(geoserverWmsImageLoadFunction);
+  // 같은 함수를 다시 넣어도 OL이 changed()를 내보내 같은 URL을 다시 받는다. 다를 때만 설정
+  if (source.getImageLoadFunction() !== geoserverWmsImageLoadFunction) {
+    source.setImageLoadFunction(geoserverWmsImageLoadFunction);
+  }
 
   const activeSet = new Set(
     activeTables.map((t) => String(t ?? '').trim().toLowerCase()).filter(Boolean)
@@ -569,6 +576,8 @@ export function ensureUndergroundFacilityMergedLayer(
   const existing = findUndergroundFacilityMergedLayer(map, groupId);
   if (existing) return existing;
   const layer = createUfMergedGetMapLayer(group);
+  // 축척 무시 ENV를 추가 전에 넣어, 추가 후 ENV 변경으로 재요청이 나가지 않게 한다
+  applyIconScaleWmsEnvToLayer(layer, getMapIconScaleIgnore(map));
   map.addLayer(layer);
   applyGeomStackZIndexToLayer(layer, UF_GEOM_TYPES);
   return layer;
@@ -600,6 +609,8 @@ export function ensureUndergroundFacilityTableLayer(
     const source = layer.getSource();
     source?.updateParams({ CQL_FILTER: merged });
   }
+  // 축척 무시 ENV를 추가 전에 넣어, 추가 후 ENV 변경으로 재요청이 나가지 않게 한다
+  applyIconScaleWmsEnvToLayer(layer, getMapIconScaleIgnore(map));
   map.addLayer(layer);
   applyGeomStackZIndexToLayer(layer, UF_GEOM_TYPES);
   return layer;
