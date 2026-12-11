@@ -49,6 +49,46 @@ function requestMeta(request?: any): { service?: string; action?: string } {
 }
 
 /**
+ * 같은 요청이 이미 진행 중이면 그 결과를 같이 받는 조회 전용 API.
+ * 화면 곳곳의 훅이 mount 때 각자 호출해 같은 요청이 한꺼번에 나가는 것을 막는다.
+ * 응답이 끝난 뒤의 호출은 새로 요청하므로 최신값이 필요한 reload에는 영향이 없다.
+ * 조회만 하고 서버 상태를 바꾸지 않는 action만 추가할 것.
+ */
+const IN_FLIGHT_SHARED_ACTIONS: ReadonlySet<string> = new Set([
+  'configService.getSystemList',
+  'permissionService.getMyAccessSnapshot',
+]);
+const inFlightShared = new Map<string, Promise<unknown>>();
+
+function inFlightKey(
+  api: string,
+  method: 'GET' | 'POST',
+  request: unknown,
+  requestOptions?: { signal?: AbortSignal }
+): string | null {
+  if (method !== 'POST' || requestOptions?.signal) return null;
+  if (!request || typeof request !== 'object') return null;
+  const req = request as { service?: unknown; action?: unknown; params?: unknown };
+  const service = req.service != null ? String(req.service) : '';
+  const action = req.action != null ? String(req.action) : '';
+  if (!IN_FLIGHT_SHARED_ACTIONS.has(`${service}.${action}`)) return null;
+  try {
+    return `${api}|${service}.${action}|${JSON.stringify(req.params ?? {})}`;
+  } catch {
+    return null;
+  }
+}
+
+/** 호출자마다 결과를 따로 받도록 복사(한 호출자가 값을 바꿔도 다른 호출자에 영향 없음) */
+function cloneJson<T>(value: T): T {
+  try {
+    return JSON.parse(JSON.stringify(value)) as T;
+  } catch {
+    return value;
+  }
+}
+
+/**
  * 기본 API 호출 함수
  */
 export function call(
@@ -57,6 +97,26 @@ export function call(
   request?: any,
   requestOptions?: { signal?: AbortSignal }
 ): Promise<any> {
+  const key = inFlightKey(api, method, request, requestOptions);
+  if (key == null) return callRaw(api, method, request, requestOptions);
+  let shared = inFlightShared.get(key);
+  if (!shared) {
+    shared = callRaw(api, method, request, requestOptions).finally(() => {
+      inFlightShared.delete(key);
+    });
+    inFlightShared.set(key, shared);
+  }
+  return shared.then(cloneJson);
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any -- 기존 call 시그니처와 동일 */
+function callRaw(
+  api: string,
+  method: 'GET' | 'POST',
+  request?: any,
+  requestOptions?: { signal?: AbortSignal }
+): Promise<any> {
+/* eslint-enable @typescript-eslint/no-explicit-any */
   const authToken = getAuthToken();
   const meta = requestMeta(request);
   let url = apiBaseUrl() + api;
