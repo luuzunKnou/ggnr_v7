@@ -2071,6 +2071,8 @@ function MapLayoutContent({
       if (roadDefaultViewActive) {
         /** ListPanel unmount·필터 잔여를 기본 묶음으로 복구 */
         void fetchRoadSystemDefaultLayerPrefs().then((roadPrefs) => {
+          /* 맵 컨텍스트 미준비 — clearRoadNetworkWmsLayers 와 같이 아무것도 하지 않음 */
+          if (!setVisibleLayerNames) return
           applySystemDefaultLayers("road", setVisibleLayerNames, {
             roadNetworkSourceMode: roadNetworkSourceMode ?? "legacy",
             roadPrefs,

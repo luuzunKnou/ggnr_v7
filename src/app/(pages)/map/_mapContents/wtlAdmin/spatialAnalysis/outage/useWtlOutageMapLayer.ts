@@ -768,7 +768,9 @@ export function useWtlOutageMapLayer({
 
     const markerIds = new Set<string>(lockedGateIds)
     // 단수 관로가 그려지면 제수변 펄스는 끔(단수구역 면 펄스로 충분). 수용가·도로명·필지 선택 펄스는 별도 레이어라 유지
-    const gatePulse = !result?.pipes?.some((line) => line.length >= 2)
+    // 도로명·수용가 점 선택 레이더가 떠 있는 동안에도 제수변 펄스는 끔(레이더 겹침 방지)
+    const gatePulse =
+      !result?.pipes?.some((line) => line.length >= 2) && selectionHighlight?.kind !== 'point'
     for (const id of markerIds) {
       const gate = visibleGatesRef.current.get(id) ?? gateCacheRef.current.get(id)
       if (!gate) continue
@@ -784,7 +786,15 @@ export function useWtlOutageMapLayer({
 
     if (result) paintOutageResult(source, result, viewProj, { hideZone, hiddenPipeIndexes })
     outageLayerRef.current?.changed()
-  }, [result, lockedGateIds, hideZone, hiddenPipeIndexes, mapContext?.mapInstanceRef, viewProj])
+  }, [
+    result,
+    lockedGateIds,
+    hideZone,
+    hiddenPipeIndexes,
+    selectionHighlight?.kind,
+    mapContext?.mapInstanceRef,
+    viewProj,
+  ])
 
   // 분석 결과 수용가 전체를 wtl_meta_ps 레이어 스타일로 표시
   const customerFidKey = (result?.customers ?? [])

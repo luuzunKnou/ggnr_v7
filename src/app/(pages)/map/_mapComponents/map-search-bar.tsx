@@ -95,7 +95,13 @@ type SystemOption = {
   sys_col?: string;
   serviceList?: string[];
   sys_is_private?: boolean | null;
+  /** http(s) 외부 주소면 지도 시스템 전환 대신 새 창으로 연다 (메인 시스템 목록과 동일) */
+  sys_link?: string;
 };
+
+function isExternalSystemLink(link?: string): link is string {
+  return !!link && /^https?:\/\//i.test(link.trim());
+}
 
 const SIDEBAR_WIDTH = 65;
 const SEARCH_BAR_MARGIN = 20;
@@ -684,6 +690,12 @@ export function MapSearchBar({
   };
 
   const trySelectSystem = (sys: SystemOption) => {
+    /** 외부 시스템 — 클릭 이벤트 안에서 바로 열어야 팝업 차단에 걸리지 않는다 */
+    if (isExternalSystemLink(sys.sys_link)) {
+      window.open(sys.sys_link.trim(), '_blank', 'noopener,noreferrer');
+      setSystemModalOpen(false);
+      return;
+    }
     void (async () => {
       let snap = snapshot;
       if (!canAccessPrivateSystem(snap, sys.sys_key, sys.sys_is_private)) {
