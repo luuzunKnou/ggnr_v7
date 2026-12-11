@@ -171,41 +171,101 @@ export const THEMATIC_MAP_LAYERS: ThematicMapLayerOption[] = THEMATIC_MAP_LAYER_
   (g) => g.layers
 );
 
-export function createThematicMapLayers(
-  layers: ThematicMapLayerOption[] = THEMATIC_MAP_LAYERS
-): ImageLayer<ImageWMS>[] {
+const THEMATIC_OPTION_BY_TABLE = new Map(
+  THEMATIC_MAP_LAYERS.map((opt) => [opt.tableName.toLowerCase(), opt] as const)
+);
+
+function createThematicMergedGroupLayer(group: ThematicMapLayerGroup): ImageLayer<ImageWMS> {
   const geoServerBase = getGeoServerBase();
   const wmsUrl = `${geoServerBase}/${WORKSPACE}/wms`;
-
-  return layers.map(({ tableName, layerName, parentTableName, cqlFilter, minZoom, maxZoom }) => {
-    // 지하시설물 분할(송수관로 등)과 동일: 자식 발행명 + 자식 스타일 + GetMap CQL
-    const params: Record<string, string> = {
-      LAYERS: `${WORKSPACE}:${tableName}`,
-      STYLES: tableName,
-    };
-    if (cqlFilter) {
-      params.CQL_FILTER = cqlFilter;
-    }
-
-    const layer = new ImageLayer({
-      minZoom,
-      maxZoom,
-      visible: false,
-      source: new ImageWMS({
-        url: wmsUrl,
-        params,
-        serverType: 'geoserver',
-        ratio: 1.5,
-        imageLoadFunction: geoserverWmsImageLoadFunction,
-      }),
-    });
-    layer.set('name', layerName);
-    layer.set('thematicMapLayer', true);
-    layer.set('layerTableName', tableName);
-    if (parentTableName) layer.set('layerParentTableName', parentTableName);
-    if (cqlFilter) layer.set('layerCqlFilter', cqlFilter);
-    return layer;
+  const minZoom = group.layers.reduce((m, l) => Math.min(m, l.minZoom), 8);
+  const maxZoom = group.layers.reduce((m, l) => Math.max(m, l.maxZoom), 30);
+  const layer = new ImageLayer({
+    minZoom,
+    maxZoom,
+    visible: false,
+    source: new ImageWMS({
+      url: wmsUrl,
+      params: {
+        LAYERS: '',
+        STYLES: '',
+        TRANSPARENT: 'true',
+      },
+      serverType: 'geoserver',
+      ratio: 1.5,
+      imageLoadFunction: geoserverWmsImageLoadFunction,
+    }),
   });
+  layer.set('name', `주제도·${group.title}`);
+  layer.set('thematicMapLayer', true);
+  layer.set('thematicMergedLayer', true);
+  layer.set('thematicMergedGroupId', group.id);
+  layer.set('layerTableNames', [] as string[]);
+  return layer;
+}
+
+/** 그룹 목록 순서 유지한 채 켠 테이블만 GetMap LAYERS/STYLES/CQL에 반영 */
+export function syncThematicMergedLayerParams(
+  layer: ImageLayer<ImageWMS>,
+  group: ThematicMapLayerGroup,
+  activeTables: readonly string[]
+): void {
+  const source = layer.getSource();
+  if (!source || typeof source.updateParams !== 'function') return;
+  source.setImageLoadFunction(geoserverWmsImageLoadFunction);
+
+  const activeSet = new Set(
+    activeTables.map((t) => String(t ?? '').trim().toLowerCase()).filter(Boolean)
+  );
+  const ordered = group.layers
+    .map((l) => l.tableName)
+    .filter((t) => activeSet.has(t.toLowerCase()));
+  layer.set('layerTableNames', [...ordered]);
+
+  if (ordered.length === 0) {
+    source.updateParams({
+      LAYERS: '',
+      STYLES: '',
+      CQL_FILTER: undefined,
+    });
+    return;
+  }
+
+  const layersParam = ordered.map((n) => `${WORKSPACE}:${n}`).join(',');
+  const stylesParam = ordered.join(',');
+  const cqlArr = ordered.map((n) => {
+    const opt = THEMATIC_OPTION_BY_TABLE.get(n.toLowerCase());
+    const cql = String(opt?.cqlFilter ?? '').trim();
+    return cql && cql !== 'INCLUDE' ? cql : 'INCLUDE';
+  });
+  const allInclude = cqlArr.every((c) => c === 'INCLUDE');
+  const next: Record<string, string | undefined> = {
+    LAYERS: layersParam,
+    STYLES: stylesParam,
+    TRANSPARENT: 'true',
+  };
+  if (allInclude) next.CQL_FILTER = undefined;
+  else next.CQL_FILTER = cqlArr.join(';');
+
+  const prev = source.getParams() as Record<string, string | undefined>;
+  if (
+    prev.LAYERS === next.LAYERS &&
+    prev.STYLES === next.STYLES &&
+    (prev.CQL_FILTER ?? '') === (next.CQL_FILTER ?? '')
+  ) {
+    return;
+  }
+  source.updateParams(next);
+}
+
+/**
+ * 주제도 — define_table_group마다 한 ImageWMS(GetMap).
+ * 같은 그룹에서 켠 테이블만 LAYERS로 모아 라벨 충돌을 같이 처리한다.
+ */
+export function createThematicMapLayers(
+  groups: ThematicMapLayerGroup[] = THEMATIC_MAP_LAYER_GROUPS
+): ImageLayer<ImageWMS>[] {
+  return groups.map((g) => createThematicMergedGroupLayer(g));
 }
 
 export function useThematicMapLayerSync(
@@ -225,14 +285,29 @@ export function useThematicMapLayerSync(
     const groupOn = activeControls.includes('thematic-map');
     const catalogReady = availableTableNames != null;
     const showAll = visibleTableNames == null;
+
+    const groupsById = new Map(THEMATIC_MAP_LAYER_GROUPS.map((g) => [g.id, g] as const));
+
     map.getLayers().getArray().forEach((l) => {
-      if (!l.get('thematicMapLayer')) return;
-      const tableName = l.get('layerTableName') as string | undefined;
-      const inCatalog =
-        catalogReady && tableName != null && availableTableNames.has(tableName);
-      const selected =
-        showAll || (tableName != null && (visibleTableNames?.has(tableName) ?? false));
-      l.setVisible(groupOn && inCatalog && selected);
+      if (!l.get('thematicMergedLayer')) return;
+      const gid = String(l.get('thematicMergedGroupId') ?? '').trim();
+      const group = groupsById.get(gid);
+      if (!group) {
+        l.setVisible(false);
+        return;
+      }
+
+      const active: string[] = [];
+      for (const opt of group.layers) {
+        const inCatalog =
+          catalogReady && availableTableNames!.has(opt.tableName);
+        const selected =
+          showAll || (visibleTableNames?.has(opt.tableName) ?? false);
+        if (groupOn && inCatalog && selected) active.push(opt.tableName);
+      }
+
+      syncThematicMergedLayerParams(l as ImageLayer<ImageWMS>, group, active);
+      l.setVisible(groupOn && active.length > 0);
     });
   }, [map, mapReady, activeControls, visibleTableNames, availableTableNames]);
 }

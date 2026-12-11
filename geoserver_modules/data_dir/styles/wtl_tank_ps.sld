@@ -45,40 +45,7 @@
             </sld:Graphic>
           </sld:PointSymbolizer>
         </sld:Rule>
-        <sld:Rule>
-          <sld:Name>Name</sld:Name>
-          <sld:Title>wtl_tank_ps_label</sld:Title>
-          <sld:Abstract>Abstract</sld:Abstract>
-          <ogc:Filter>
-            <ogc:And>
-              <ogc:PropertyIsGreaterThan>
-                <ogc:Function name="strLength">
-                  <ogc:Function name="env">
-                    <ogc:Literal>wtl_tank_ps_label_property_name</ogc:Literal>
-                    <ogc:Literal/>
-                  </ogc:Function>
-                </ogc:Function>
-                <ogc:Literal>0</ogc:Literal>
-              </ogc:PropertyIsGreaterThan>
-              <ogc:Or>
-                <ogc:PropertyIsEqualTo>
-                  <ogc:Function name="env">
-                    <ogc:Literal>ignore_scale</ogc:Literal>
-                    <ogc:Literal>0</ogc:Literal>
-                  </ogc:Function>
-                  <ogc:Literal>1</ogc:Literal>
-                </ogc:PropertyIsEqualTo>
-                <ogc:PropertyIsLessThan>
-                  <ogc:Function name="env">
-                    <ogc:Literal>wms_scale_denominator</ogc:Literal>
-                    <ogc:Literal>999999999</ogc:Literal>
-                  </ogc:Function>
-                  <ogc:Literal>3000</ogc:Literal>
-                </ogc:PropertyIsLessThan>
-              </ogc:Or>
-            </ogc:And>
-          </ogc:Filter>
-          <sld:TextSymbolizer>
+        <sld:Rule><sld:TextSymbolizer>
             <sld:Label>
               <ogc:Function name="property">
                 <ogc:Function name="env">
@@ -88,7 +55,7 @@
               </ogc:Function>
             </sld:Label>
             <sld:Font>
-              <sld:CssParameter name="font-family">Dotum</sld:CssParameter>
+              <sld:CssParameter name="font-family">Gulim</sld:CssParameter>
               <sld:CssParameter name="font-size">
                 <ogc:Function name="env">
                   <ogc:Literal>wtl_tank_ps_label_size</ogc:Literal>
@@ -146,6 +113,39 @@
               </sld:CssParameter>
             </sld:Fill>
           </sld:TextSymbolizer>
+          <sld:Name>Name</sld:Name>
+          <sld:Title>wtl_tank_ps_label</sld:Title>
+          <sld:Abstract>Abstract</sld:Abstract>
+          <ogc:Filter>
+            <ogc:And>
+              <ogc:PropertyIsGreaterThan>
+                <ogc:Function name="strLength">
+                  <ogc:Function name="env">
+                    <ogc:Literal>wtl_tank_ps_label_property_name</ogc:Literal>
+                    <ogc:Literal/>
+                  </ogc:Function>
+                </ogc:Function>
+                <ogc:Literal>0</ogc:Literal>
+              </ogc:PropertyIsGreaterThan>
+              <ogc:Or>
+                <ogc:PropertyIsEqualTo>
+                  <ogc:Function name="env">
+                    <ogc:Literal>ignore_scale</ogc:Literal>
+                    <ogc:Literal>0</ogc:Literal>
+                  </ogc:Function>
+                  <ogc:Literal>1</ogc:Literal>
+                </ogc:PropertyIsEqualTo>
+                <ogc:PropertyIsLessThan>
+                  <ogc:Function name="env">
+                    <ogc:Literal>wms_scale_denominator</ogc:Literal>
+                    <ogc:Literal>999999999</ogc:Literal>
+                  </ogc:Function>
+                  <ogc:Literal>3000</ogc:Literal>
+                </ogc:PropertyIsLessThan>
+              </ogc:Or>
+            </ogc:And>
+          </ogc:Filter>
+          
         </sld:Rule>
       </sld:FeatureTypeStyle>
     </sld:UserStyle>

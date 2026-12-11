@@ -22,11 +22,18 @@ function propString(layer: BaseLayer, key: string): string | undefined {
   return typeof v === 'string' && v.length > 0 ? v : undefined;
 }
 
-/** define_table_name 우선, 급수구역 묶음 GetMap, 없으면 한글 name */
+/** define_table_name 우선, 급수구역·지적도·주제도 묶음 GetMap, 없으면 한글 name */
 function layerMatchKey(layer: BaseLayer): string | undefined {
   if (layer.get('undergroundFacilityMergedLayer')) {
     const gid = propString(layer, 'ufMergedGroupId');
     if (gid) return `ufMerged:${gid}`;
+  }
+  if (layer.get('cadastralMergedLayer')) {
+    return 'cadastralMerged';
+  }
+  if (layer.get('thematicMergedLayer')) {
+    const gid = propString(layer, 'thematicMergedGroupId');
+    if (gid) return `thematicMerged:${gid}`;
   }
   const table = propString(layer, 'layerTableName');
   if (table) return `table:${table}`;
@@ -127,6 +134,30 @@ export function syncSecondaryLayersFromPrimary(
       if (!sLayer) continue;
       copyVisibility(pLayer, sLayer);
       copySourceParams(pLayer, sLayer);
+      continue;
+    }
+
+    if (pLayer.get('cadastralMergedLayer')) {
+      const key = 'cadastralMerged';
+      const sLayer = secondaryByKey.get(key);
+      if (!sLayer) continue;
+      copyVisibility(pLayer, sLayer);
+      copySourceParams(pLayer, sLayer);
+      const names = pLayer.get('layerTableNames');
+      if (Array.isArray(names)) sLayer.set('layerTableNames', [...names]);
+      continue;
+    }
+
+    if (pLayer.get('thematicMergedLayer')) {
+      const gid = propString(pLayer, 'thematicMergedGroupId');
+      if (!gid) continue;
+      const key = `thematicMerged:${gid}`;
+      const sLayer = secondaryByKey.get(key);
+      if (!sLayer) continue;
+      copyVisibility(pLayer, sLayer);
+      copySourceParams(pLayer, sLayer);
+      const names = pLayer.get('layerTableNames');
+      if (Array.isArray(names)) sLayer.set('layerTableNames', [...names]);
       continue;
     }
 

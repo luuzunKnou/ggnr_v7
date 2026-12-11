@@ -31,22 +31,7 @@
             </sld:Stroke>
           </sld:PolygonSymbolizer>
         </sld:Rule>
-        <sld:Rule>
-          <sld:Name>Name</sld:Name>
-          <sld:Title>wtl_wtsa_as_label</sld:Title>
-          <sld:Abstract>Abstract</sld:Abstract>
-          <ogc:Filter>
-            <ogc:PropertyIsGreaterThan>
-              <ogc:Function name="strLength">
-                <ogc:Function name="env">
-                  <ogc:Literal>wtl_wtsa_as_label_property_name</ogc:Literal>
-                  <ogc:Literal>wsg_nam</ogc:Literal>
-                </ogc:Function>
-              </ogc:Function>
-              <ogc:Literal>0</ogc:Literal>
-            </ogc:PropertyIsGreaterThan>
-          </ogc:Filter>
-          <sld:TextSymbolizer>
+        <sld:Rule><sld:TextSymbolizer>
             <sld:Label>
               <ogc:Function name="property">
                 <ogc:Function name="env">
@@ -115,6 +100,21 @@
             <sld:VendorOption name="spaceAround">2</sld:VendorOption>
             <sld:VendorOption name="group">yes</sld:VendorOption>
           </sld:TextSymbolizer>
+          <sld:Name>Name</sld:Name>
+          <sld:Title>wtl_wtsa_as_label</sld:Title>
+          <sld:Abstract>Abstract</sld:Abstract>
+          <ogc:Filter>
+            <ogc:PropertyIsGreaterThan>
+              <ogc:Function name="strLength">
+                <ogc:Function name="env">
+                  <ogc:Literal>wtl_wtsa_as_label_property_name</ogc:Literal>
+                  <ogc:Literal>wsg_nam</ogc:Literal>
+                </ogc:Function>
+              </ogc:Function>
+              <ogc:Literal>0</ogc:Literal>
+            </ogc:PropertyIsGreaterThan>
+          </ogc:Filter>
+          
         </sld:Rule>
       </sld:FeatureTypeStyle>
     </sld:UserStyle>
