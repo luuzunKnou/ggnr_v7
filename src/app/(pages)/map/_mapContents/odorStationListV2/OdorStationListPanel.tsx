@@ -115,11 +115,22 @@ function printStationPdf(rows: OdorStationRow[]) {
     </table>
     <script>window.onload=function(){window.print()}</script>
     </body></html>`
-  const w = window.open('', '_blank', 'noopener,noreferrer,width=960,height=720')
-  if (!w) return
+  /* noopener 를 주면 window.open 이 null 을 돌려줘 내용을 쓸 수 없다 — 열고 나서 opener 만 끊는다 */
+  const w = window.open('', '_blank', 'width=960,height=720')
+  if (!w) {
+    window.alert('팝업이 차단되었습니다. 브라우저에서 이 사이트의 팝업을 허용해 주세요.')
+    return
+  }
+  w.opener = null
   w.document.write(html)
   w.document.close()
 }
+
+/**
+ * PDF(인쇄) 버튼 — 숨김. 엑셀은 보안서약·데이터요청을 거치는데 PDF는 거치지 않아 흐름이 어긋남.
+ * 인쇄 기능(printStationPdf)은 남겨 두며, 다시 쓰려면 true.
+ */
+const SHOW_PDF_EXPORT = false
 
 function ExportButtons({
   disabled,
@@ -137,21 +148,27 @@ function ExportButtons({
         title="엑셀"
         onClick={onExcel}
         disabled={disabled}
-        className="standard-detail-hdr-btn cursor-pointer !font-normal disabled:opacity-50"
+        /*
+         * dark_v2 팔레트 안에서 한 단계 밝은 남색 — 배경 --input(#263041) · 테두리 slate-700(#334155).
+         * 헤더(--muted #1e2734)보다 한 단계 위라 구분되고, 흰 채움처럼 튀지 않는다. 보고서 조회 엑셀 버튼과 동일.
+         */
+        className="inline-flex h-7 cursor-pointer items-center gap-1 rounded border border-slate-300 bg-white px-2 text-[12px] font-normal text-foreground transition-colors hover:bg-slate-100 active:bg-slate-200 dark:border-slate-700 dark:bg-input dark:hover:bg-slate-700 dark:active:bg-slate-600 disabled:cursor-not-allowed disabled:opacity-50"
       >
         <FileDown className="h-3 w-3" aria-hidden />
         엑셀
       </button>
-      <button
-        type="button"
-        title="PDF 인쇄"
-        onClick={onPdf}
-        disabled={disabled}
-        className="standard-detail-hdr-btn cursor-pointer !font-normal disabled:opacity-50"
-      >
-        <FileText className="h-3 w-3" aria-hidden />
-        PDF
-      </button>
+      {SHOW_PDF_EXPORT ? (
+        <button
+          type="button"
+          title="PDF 인쇄"
+          onClick={onPdf}
+          disabled={disabled}
+          className="standard-detail-hdr-btn cursor-pointer !font-normal disabled:opacity-50"
+        >
+          <FileText className="h-3 w-3" aria-hidden />
+          PDF
+        </button>
+      ) : null}
     </div>
   )
 }

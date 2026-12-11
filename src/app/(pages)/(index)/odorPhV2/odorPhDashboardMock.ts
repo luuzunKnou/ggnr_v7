@@ -453,7 +453,7 @@ export const MOCK_ODOR_COMPLAINT_LINKS: OdorComplaintLinkMock[] = [
   {
     id: 'cp-1',
     title: '하수맨홀 악취 지속',
-    emdNm: '장량동',
+    emdNm: '죽도동',
     status: '접수',
     receivedAt: '2026-11-25T08:20:00+09:00',
     dueAt: '2026-11-26T18:00:00+09:00',
@@ -462,8 +462,8 @@ export const MOCK_ODOR_COMPLAINT_LINKS: OdorComplaintLinkMock[] = [
     complainant: '김○○',
     phone: '010-1234-5678',
     content: '맨홀 주변에서 저녁마다 악취가 심합니다.',
-    locationNote: '장량동 공영주차장 인근',
-    lon: 129.3699,
+    locationNote: '경상북도 포항시 북구 해동로167번길 (죽도동)',
+    lon: 129.37,
     lat: 36.0342,
     histories: [
       {
@@ -480,7 +480,7 @@ export const MOCK_ODOR_COMPLAINT_LINKS: OdorComplaintLinkMock[] = [
   {
     id: 'cp-2',
     title: '야간 악취 민원',
-    emdNm: '양덕동',
+    emdNm: '죽도동',
     status: '지연',
     receivedAt: '2026-11-25T07:05:00+09:00',
     dueAt: '2026-11-27T18:00:00+09:00',
@@ -489,9 +489,9 @@ export const MOCK_ODOR_COMPLAINT_LINKS: OdorComplaintLinkMock[] = [
     complainant: '이○○',
     phone: '010-2222-3333',
     content: '야간에 하수구에서 냄새가 납니다.',
-    locationNote: '양덕동 시장 일대',
-    lon: 129.3683,
-    lat: 36.0366,
+    locationNote: '경상북도 포항시 북구 칠성천길 (죽도동)',
+    lon: 129.3684,
+    lat: 36.0367,
     histories: [
       {
         compdKey: 201,
@@ -533,9 +533,9 @@ export const MOCK_ODOR_COMPLAINT_LINKS: OdorComplaintLinkMock[] = [
     type: '악취',
     complainant: '박○○',
     content: '상가 뒷골목 악취 신고',
-    locationNote: '죽도시장 인근',
-    lon: 129.3658,
-    lat: 36.0294,
+    locationNote: '경상북도 포항시 북구 죽도시장6길 (죽도동)',
+    lon: 129.368,
+    lat: 36.0339,
     histories: [
       {
         compdKey: 301,
@@ -551,7 +551,7 @@ export const MOCK_ODOR_COMPLAINT_LINKS: OdorComplaintLinkMock[] = [
   {
     id: 'cp-4',
     title: '맨홀뚜껑 개방 의심',
-    emdNm: '흥해읍',
+    emdNm: '죽도동',
     status: '완료',
     receivedAt: '2026-11-24T14:10:00+09:00',
     dueAt: '2026-11-25T18:00:00+09:00',
@@ -559,8 +559,8 @@ export const MOCK_ODOR_COMPLAINT_LINKS: OdorComplaintLinkMock[] = [
     type: '시설',
     complainant: '최○○',
     content: '맨홀 뚜껑이 열려 악취가 납니다. 조치 완료.',
-    locationNote: '흥해읍 중앙로',
-    lon: 129.3682,
+    locationNote: '경상북도 포항시 북구 죽도시장13길 (죽도동)',
+    lon: 129.3683,
     lat: 36.0362,
     histories: [
       {
@@ -595,7 +595,7 @@ export const MOCK_ODOR_COMPLAINT_LINKS: OdorComplaintLinkMock[] = [
   {
     id: 'cp-5',
     title: '주거지 악취 신고',
-    emdNm: '우창동',
+    emdNm: '송도동',
     status: '지연',
     receivedAt: '2026-11-24T11:30:00+09:00',
     dueAt: '2026-11-25T09:00:00+09:00',
@@ -604,9 +604,9 @@ export const MOCK_ODOR_COMPLAINT_LINKS: OdorComplaintLinkMock[] = [
     complainant: '정○○',
     phone: '010-5555-6666',
     content: '아파트 인근 하수 악취',
-    locationNote: '우창동 주거단지',
-    lon: 129.3721,
-    lat: 36.0519,
+    locationNote: '경상북도 포항시 남구 희망대로 (송도동)',
+    lon: 129.3755,
+    lat: 36.0481,
     histories: [
       {
         compdKey: 501,
@@ -640,7 +640,7 @@ export const MOCK_ODOR_COMPLAINT_LINKS: OdorComplaintLinkMock[] = [
   {
     id: 'cp-6',
     title: '해안 산책로 악취',
-    emdNm: '환호동',
+    emdNm: '두호동',
     status: '접수',
     receivedAt: '2026-11-26T09:10:00+09:00',
     dueAt: '2026-11-28T18:00:00+09:00',
@@ -648,9 +648,9 @@ export const MOCK_ODOR_COMPLAINT_LINKS: OdorComplaintLinkMock[] = [
     type: '악취',
     complainant: '한○○',
     content: '산책로 맨홀에서 냄새가 납니다.',
-    locationNote: '영일대 해안 산책로',
-    lon: 129.3799,
-    lat: 36.0606,
+    locationNote: '경상북도 포항시 북구 삼호로 (두호동)',
+    lon: 129.3798,
+    lat: 36.0605,
     histories: [
       {
         compdKey: 601,

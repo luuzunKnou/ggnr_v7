@@ -35,7 +35,7 @@ const OdorReportPieChart = dynamic(
   { ssr: false, loading: chartLoading }
 )
 
-type WideData = {
+export type WideData = {
   cards: ReportStatCard[]
   pie?: { title: string; slices: ReportPieSlice[] }
   tableTitle: string
@@ -43,7 +43,8 @@ type WideData = {
   tableRows: ReportTableRow[]
 }
 
-function buildWideData(tab: OdorReportTabId): WideData {
+/** 탭별 화면 데이터 — 엑셀 내보내기(odorReportExcelV2)도 같은 값을 쓴다 */
+export function buildWideData(tab: OdorReportTabId): WideData {
   if (tab === 'alert') {
     const d = buildAlertReportMock()
     return {

@@ -13,6 +13,7 @@ import {
   Tooltip,
   type ChartData,
   type ChartOptions,
+  type Plugin,
 } from 'chart.js'
 import ChartDataLabels, { type Context } from 'chartjs-plugin-datalabels'
 import { Chart } from 'react-chartjs-2'
@@ -43,7 +44,8 @@ const AXIS_TEXT = 'rgb(100,116,139)'
  * 값 라벨 플러그인을 이 그래프 인스턴스에만 연결.
  * 다른 화면의 전역 등록 여부와 상관없이 최고·최저가 항상 표시된다(중복 등록은 Chart.js가 제거).
  */
-const CHART_PLUGINS = [ChartDataLabels]
+/* datalabels 는 모든 차트 타입용으로 선언돼 있어 bar 차트 plugins 타입에 맞춰 준다 */
+const CHART_PLUGINS = [ChartDataLabels] as Plugin<'bar'>[]
 
 /** V1 멀티차트와 같은 규칙 — 파란 지표는 꺾은선, 나머지는 막대 */
 function isBlueSeriesColor(color: string): boolean {

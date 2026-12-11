@@ -144,6 +144,81 @@ function buildSeries(
   return out
 }
 
+/** 업체별 작업자 (유지관리는 업체가 수행) */
+const MAINT_WORKERS: Record<string, readonly string[]> = {
+  가람환경기술: ['김현우', '이준호', '박서진'],
+  디오솔류션: ['최민석', '정다은'],
+  삼도환경: ['한승우', '오세영', '윤재훈'],
+}
+const MAINT_WORKERS_DEFAULT = ['업체 담당자'] as const
+
+/** 구분별 작업 내용 후보 */
+const MAINT_CONTENTS: Record<string, readonly string[]> = {
+  정기점검: [
+    '월간 정기 점검 — 센서·전원·통신 상태 이상 없음',
+    '분기 정기 점검 — 측정값 편차 확인, 기준 범위 내',
+    '저감설비 정기 점검 — 분사 노즐·펌프 동작 확인',
+    '연간 정기 유지보수 — 소모품 일괄 교체',
+  ],
+  교정: [
+    '황화수소 센서 영점·스팬 교정',
+    '표준가스 사용 현장 교정 (편차 보정)',
+    '센서 교정 및 필터 교체',
+  ],
+  수리: [
+    '전원부 이상으로 SMPS 교체',
+    '통신 두절 — LoRa 모듈 재설정 후 복구',
+    '저감설비 펌프 누수 수리',
+    '함체 침수 흔적 — 커넥터 교체 및 방수 보강',
+  ],
+  교체: [
+    '센서 모듈 교체 (수명 도래)',
+    '안테나·통신 케이블 교체',
+    '저감설비 약액 필터 교체',
+    '펌웨어 업데이트',
+  ],
+  청소: [
+    '하우징 내부 청소 및 방수 점검',
+    '저감설비 노즐 막힘 청소',
+    '흡입구 이물질 제거',
+  ],
+}
+const MAINT_CATEGORIES = Object.keys(MAINT_CONTENTS)
+
+/**
+ * 유지관리 이력 목업 — 업체가 보내온 데이터라고 가정.
+ * 같은 측정지점이면 관제 지점·경보 목록 어디서 열어도 같은 이력이 나오도록 지점명으로 시드한다.
+ * 약 1/5 지점은 이력이 없다(업체 미제공).
+ */
+function buildMaintenanceMock(alert: OdorAlertItem): MaintenanceRow[] {
+  const stationKey = (alert.sensorKorNm || alert.sensorNm || alert.id).trim()
+  const rand = mulberry32(hashSeed(`maint:${stationKey}`))
+  if (rand() < 0.2) return []
+
+  const workers = MAINT_WORKERS[(alert.agency ?? '').trim()] ?? MAINT_WORKERS_DEFAULT
+  const count = 3 + Math.floor(rand() * 10) // 3~12건
+  /* 가장 최근 작업: 2026-11-28 기준 0~20일 전, 이후 간격 10~45일 */
+  const d = new Date(2026, 10, 28)
+  d.setDate(d.getDate() - Math.floor(rand() * 21))
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const rows: MaintenanceRow[] = []
+  for (let i = 0; i < count; i++) {
+    /* 정기점검이 가장 잦게 */
+    const category =
+      rand() < 0.4 ? '정기점검' : MAINT_CATEGORIES[Math.floor(rand() * MAINT_CATEGORIES.length)]!
+    const contents = MAINT_CONTENTS[category]!
+    rows.push({
+      id: `${stationKey}-m${i + 1}`,
+      date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+      category,
+      inspector: workers[Math.floor(rand() * workers.length)]!,
+      content: contents[Math.floor(rand() * contents.length)]!,
+    })
+    d.setDate(d.getDate() - (10 + Math.floor(rand() * 36)))
+  }
+  return rows
+}
+
 /** 경보 행 기준 상세 목업 */
 export function buildOdorAlertDetailMock(alert: OdorAlertItem): OdorAlertDetailMock {
   const rand = mulberry32(hashSeed(alert.id))
@@ -176,27 +251,7 @@ export function buildOdorAlertDetailMock(alert: OdorAlertItem): OdorAlertDetailM
     return `${d.getMonth() + 1}/${d.getDate()}`
   })
 
-  const inspectors = ['김점검', '이현장', '박설비', '최통신']
-  const categories = ['정기점검', '교정', '수리', '교체', '청소']
-  const maintenanceSeeds: Array<{ date: string; category: string; content: string }> = [
-    { date: '2026-11-10', category: '교정', content: '센서 교정 및 필터 교체' },
-    { date: '2026-10-22', category: '정기점검', content: '통신 모듈 점검' },
-    { date: '2026-09-05', category: '정기점검', content: '저감설비 정기 점검' },
-    { date: '2026-08-18', category: '교체', content: '펌웨어 업데이트' },
-    { date: '2026-07-29', category: '수리', content: '전원부 이상 점검' },
-    { date: '2026-06-12', category: '교정', content: '현장 교정 작업' },
-    { date: '2026-05-03', category: '청소', content: '하우징 청소 및 방수 점검' },
-    { date: '2026-04-17', category: '교체', content: '안테나·통신 케이블 교체' },
-    { date: '2026-03-08', category: '청소', content: '저감설비 노즐 청소' },
-    { date: '2026-02-21', category: '정기점검', content: '연간 정기 유지보수' },
-  ]
-  const maintenance: MaintenanceRow[] = maintenanceSeeds.map((row, i) => ({
-    id: `${alert.id}-m${i + 1}`,
-    date: row.date,
-    category: row.category || categories[i % categories.length],
-    inspector: inspectors[i % inspectors.length],
-    content: row.content,
-  }))
+  const maintenance = buildMaintenanceMock(alert)
   const deviceClasses = [
     'A · 맨홀 내부 설치형',
     'B · 맨홀 외부 설치형',

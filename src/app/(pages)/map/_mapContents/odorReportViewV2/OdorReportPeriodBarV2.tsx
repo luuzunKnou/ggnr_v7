@@ -3,18 +3,18 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { OdorReportExportButtons } from '@/app/(pages)/(index)/odorPh/reportView/OdorReportExportButtons'
 import { CheckboxSelectDropdown } from '@/app/(pages)/map/_mapContents/wtlAdmin/networkMap/CheckboxSelectDropdown'
+import {
+  OdorDatePicker,
+  OdorMonthPicker,
+  OdorWeekPicker,
+} from '@/app/(pages)/map/_mapContents/odorAdminV2/OdorDatePicker'
 import { useOdorReportEmdOptions } from './useOdorReportEmdOptions'
 import {
   ODOR_REPORT_PERIOD_OPTIONS_V2,
   addDays,
-  formatWeekRange,
-  mondayOf,
   thisWeekStart,
   type OdorReportPeriodStateV2,
 } from './odorReportPeriodV2'
-
-const DATE_INPUT_CLASS =
-  'h-7 cursor-pointer rounded border border-border bg-background px-1.5 text-[11px] text-foreground'
 
 const WEEK_STEP_BTN_CLASS =
   'inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -27,11 +27,14 @@ export function OdorReportPeriodBarV2({
   value,
   onChange,
   showEmd = false,
+  onExcel,
   className,
 }: {
   value: OdorReportPeriodStateV2
   onChange: (next: OdorReportPeriodStateV2) => void
   showEmd?: boolean
+  /** 엑셀 — 보안서약 후 다운로드 */
+  onExcel?: () => void
   className?: string
 }) {
   const set = (patch: Partial<OdorReportPeriodStateV2>) => onChange({ ...value, ...patch })
@@ -70,12 +73,10 @@ export function OdorReportPeriodBarV2({
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         {value.mode === 'daily' ? (
-          <input
-            type="date"
+          <OdorDatePicker
             title="일자"
             value={value.day}
-            onChange={(e) => set({ day: e.target.value })}
-            className={DATE_INPUT_CLASS}
+            onChange={(day) => set({ day })}
           />
         ) : null}
         {value.mode === 'weekly' ? (
@@ -89,14 +90,11 @@ export function OdorReportPeriodBarV2({
             >
               <ChevronLeft className="h-3.5 w-3.5" aria-hidden />
             </button>
-            <input
-              type="date"
+            {/* 입력칸에 주 범위(월~일)를 바로 표시 — 별도 범위 글자는 생략 */}
+            <OdorWeekPicker
               title="주 선택 (고른 날짜가 속한 주)"
               value={value.weekStart}
-              onChange={(e) => {
-                if (e.target.value) set({ weekStart: mondayOf(e.target.value) })
-              }}
-              className={DATE_INPUT_CLASS}
+              onChange={(weekStart) => set({ weekStart })}
             />
             <button
               type="button"
@@ -107,36 +105,30 @@ export function OdorReportPeriodBarV2({
             >
               <ChevronRight className="h-3.5 w-3.5" aria-hidden />
             </button>
-            <span className="text-[11px] text-muted-foreground tabular-nums">
-              {formatWeekRange(value.weekStart)}
-            </span>
           </>
         ) : null}
         {value.mode === 'monthly' ? (
-          <input
-            type="month"
+          <OdorMonthPicker
             title="월"
             value={value.month}
-            onChange={(e) => set({ month: e.target.value })}
-            className={DATE_INPUT_CLASS}
+            onChange={(month) => set({ month })}
           />
         ) : null}
         {value.mode === 'range' ? (
           <>
-            <input
-              type="date"
+            {/* 시작일 ≤ 종료일 — 반대쪽 날짜를 넘는 날은 고를 수 없게 */}
+            <OdorDatePicker
               title="시작일"
               value={value.from}
-              onChange={(e) => set({ from: e.target.value })}
-              className={DATE_INPUT_CLASS}
+              max={value.to || undefined}
+              onChange={(from) => set({ from })}
             />
             <span className="text-[11px] text-muted-foreground">~</span>
-            <input
-              type="date"
+            <OdorDatePicker
               title="종료일"
               value={value.to}
-              onChange={(e) => set({ to: e.target.value })}
-              className={DATE_INPUT_CLASS}
+              min={value.from || undefined}
+              onChange={(to) => set({ to })}
             />
           </>
         ) : null}
@@ -154,7 +146,7 @@ export function OdorReportPeriodBarV2({
         />
       ) : null}
       <div className="ml-auto">
-        <OdorReportExportButtons />
+        <OdorReportExportButtons showPdf={false} accentExcel onExcel={onExcel} />
       </div>
     </div>
   )

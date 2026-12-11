@@ -13,6 +13,7 @@ import type { OdorReportTabId } from '@/app/(pages)/(index)/odorPh/reportView/od
 import { ODOR_REPORT_TABS_V2, ODOR_REPORT_VIEW_V2_SER_ENG } from './odorReportViewConfig'
 import { OdorReportViewWideBody } from './OdorReportViewWideBody'
 import { OdorReportPeriodBarV2 } from './OdorReportPeriodBarV2'
+import { downloadOdorReportExcelV2 } from './odorReportExcelV2'
 
 type Props = {
   leftOffsetPx: number
@@ -135,6 +136,7 @@ export function OdorReportViewShell({ leftOffsetPx, onTotalWidthChange, onClose 
         value={period}
         onChange={setPeriod}
         showEmd={tab === 'abatement'}
+        onExcel={() => downloadOdorReportExcelV2(tab, period)}
         className={cn('shrink-0 px-3', lightB ? 'bg-white' : 'bg-card')}
       />
 
