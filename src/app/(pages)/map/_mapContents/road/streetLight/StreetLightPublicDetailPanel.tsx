@@ -22,22 +22,12 @@ type DetailResult = {
   error: string | null;
 };
 
-function codeLabel(
-  codes: { define_code_name?: string; define_code_kor_name?: string }[] | undefined,
-  raw: string
-): string {
-  if (!raw || raw === '-') return raw || '-';
-  return resolveDefineCodeLabel(codes, raw, '-');
-}
-
 export function StreetLightPublicDetailPanel({ id, onClose }: Props) {
   const [result, setResult] = useState<DetailResult | null>(null);
   const current = result && result.id === id ? result : null;
   const loading = current === null;
   const item = current?.item ?? null;
   const error = current?.error ?? null;
-  const codeFieldNames = useMemo(() => [...STREET_LAMP_CODE_FIELDS], []);
-  const codesByField = useDefineLayerCodesByFieldNames('street_lamp', codeFieldNames);
 
   useEffect(() => {
     let cancelled = false;
