@@ -11,6 +11,7 @@ import { Fill, Stroke, Style, Circle as CircleStyle, Text } from "ol/style";
 import type { FeatureLike } from "ol/Feature";
 import type { Map as OLMap } from "ol";
 import type { MapBrowserEvent } from "ol";
+import type { EventsKey } from "ol/events";
 import { unByKey } from "ol/Observable";
 import { useMapContext } from "../../../_mapComponents/MapContext";
 import { lonLatTo3857 } from "./steepSlopeSafetyMock";
@@ -240,7 +241,7 @@ export function useSteepSlopeEndpointMapLayer(
     if (!enabled || !onSelectId) return;
     let cancelled = false;
     let tries = 0;
-    let key: ReturnType<typeof map.on> | null = null;
+    let key: EventsKey | null = null;
 
     const attach = () => {
       if (cancelled) return;
