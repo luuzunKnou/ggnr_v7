@@ -938,13 +938,15 @@ export function WtlNetworkMapShell({ leftOffsetPx, onTotalWidthChange, onClose }
     onTotalWidthChangeRef.current(lw + (open ? rw : 0))
   }, [listWidth, resultWidth])
 
+  /**
+   * 폭 통지·해제를 둘 다 layout에서 처리.
+   * useEffect cleanup(0)은 형제 메뉴(공사대장 등)가 layout으로 폭을 잡은 뒤에 돌아
+   * 주소검색·축척 left가 0에 고정된다 (관망↔공사대장, next start에서 특히).
+   */
   useLayoutEffect(() => {
     onTotalWidthChangeRef.current(total)
-  }, [total])
-
-  useEffect(() => {
     return () => onTotalWidthChangeRef.current(0)
-  }, [])
+  }, [total])
 
   /**
    * 관망 전용 WMS는 쓰지 않고 지하시설물 WMS만 표시한다.

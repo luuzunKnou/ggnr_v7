@@ -59,6 +59,8 @@ export type SteepSlopeSafetyCard = {
   serialNo: string;
   siteName: string;
   category: string;
+  /** 점검표 유형. AA 인공비탈면, BB 옹벽및축대, CC 자연비탈면 */
+  checkType?: string;
   inspectYmd: string;
   lengthM: string;
   heightM: string;
@@ -69,7 +71,7 @@ export type SteepSlopeSafetyCard = {
   otherOpinion: string;
   expertFollowUp: boolean;
   /**
-   * 점검결과 고정 사진 — 시설물전경 2 · 시점부 1 · 종점부 1
+   * 점검결과 고정 사진 — 위치도 1 · 시설물전경 1 · 시점부 1 · 종점부 1
    */
   photos: SteepSlopePhotoSlot[];
   /** 세부·기타 사진은 첨부파일로 */
@@ -95,6 +97,7 @@ export function createEmptySteepSlopeSafetyCard(): SteepSlopeSafetyCard {
     serialNo: "",
     siteName: "",
     category: "인공비탈면",
+    checkType: "AA",
     inspectYmd: "",
     lengthM: "",
     heightM: "",
@@ -111,10 +114,10 @@ export function createEmptySteepSlopeSafetyCard(): SteepSlopeSafetyCard {
   };
 }
 
-/** 시설물전경 2장 + 시점·종점 전경 각 1장 (한글 서식 캡션) */
+/** 위치도 1장 + 시설물전경 1장 + 시점·종점 전경 각 1장 */
 export function defaultPhotoSlots(): SteepSlopePhotoSlot[] {
   return [
-    { key: "overview1", label: "시설물 전경", url: "" },
+    { key: "overview1", label: "위치도", url: "" },
     { key: "overview2", label: "시설물 전경", url: "" },
     { key: "start", label: "시점부 전경", url: "" },
     { key: "end", label: "종점부 전경", url: "" },

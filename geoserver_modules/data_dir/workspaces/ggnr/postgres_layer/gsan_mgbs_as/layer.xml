@@ -1,0 +1,19 @@
+<layer>
+  <name>gsan_mgbs_as</name>
+  <id>LayerInfoImpl--71fb000:1a25d4da59a:-7f7a</id>
+  <type>VECTOR</type>
+  <defaultStyle>
+    <id>StyleInfoImpl--71fb000:1a25d4da59a:-7f79</id>
+  </defaultStyle>
+  <resource class="featureType">
+    <id>FeatureTypeInfoImpl--71fb000:1a25d4da59a:-7f7b</id>
+  </resource>
+  <queryable>true</queryable>
+  <opaque>false</opaque>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-12-10 00:37:11.545 UTC</dateCreated>
+  <dateModified>2026-12-10 00:37:12.257 UTC</dateModified>
+</layer>

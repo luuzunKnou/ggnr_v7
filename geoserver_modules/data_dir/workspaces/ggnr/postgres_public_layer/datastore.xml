@@ -20,8 +20,4 @@
     <entry key="Loose bbox">true</entry>
     <entry key="user">water_us</entry>
   </connectionParameters>
-  <__default>false</__default>
   <dateCreated>2026-02-11 16:00:05.477 UTC</dateCreated>
-  <dateModified>2026-11-19 02:38:31.795 UTC</dateModified>
-  <disableOnConnFailure>false</disableOnConnFailure>
-</dataStore>

@@ -229,7 +229,52 @@ async function fetchGnmsPrepareReady(params: {
   };
 }
 
-async function fetchGnmsLatestMeta(signal?: AbortSignal): Promise<{
+/** /latest NDJSON — ready 행에서 jobId·downloadUrl 추출 (단일 JSON도 허용) */
+async function parseLatestReadyNdjson(
+  text: string,
+  onLog?: (line: string) => void,
+  onProgress?: (event: GnmsProxyProgressEvent) => void | Promise<void>
+): Promise<GnmsLatestPayload & { jobId: string; version: string; fileName: string }> {
+  let ready: (GnmsLatestPayload & { phase?: string; message?: string; error?: string }) | null =
+    null;
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    let parsed: GnmsLatestPayload & { phase?: string; message?: string; error?: string };
+    try {
+      parsed = JSON.parse(trimmed) as typeof parsed;
+    } catch {
+      continue;
+    }
+    const phase = String(parsed.phase ?? '');
+    if (!phase) {
+      if (parsed.jobId || parsed.downloadUrl || parsed.fileName || parsed.version) {
+        ready = { ...parsed, phase: 'ready' };
+      }
+      continue;
+    }
+    if (phase === 'error') {
+      throw new Error(String(parsed.message ?? parsed.error ?? 'latest 실패'));
+    }
+    const msg = String(parsed.message ?? phase).trim() || phase;
+    onLog?.(`latest ${phase}: ${msg}`);
+    await onProgress?.({ phase: 'latest', message: msg, logLine: `latest ${phase}: ${msg}` });
+    if (phase === 'ready') ready = parsed;
+  }
+  if (!ready) throw new Error('latest 결과(ready)가 없습니다');
+  const jobId = String(ready.jobId ?? '').trim();
+  if (!jobId) throw new Error('latest ready에 jobId 없음');
+  const version = String(ready.version ?? '').trim() || new Date().toISOString();
+  const fileName =
+    String(ready.fileName ?? '').trim() || `source_latest_${Date.now()}.zip`;
+  return { ...ready, jobId, version, fileName };
+}
+
+async function fetchGnmsLatestMeta(
+  signal?: AbortSignal,
+  onLog?: (line: string) => void,
+  onProgress?: (event: GnmsProxyProgressEvent) => void | Promise<void>
+): Promise<{
   payload: GnmsLatestPayload;
   version: string;
   fileName: string;
@@ -243,18 +288,27 @@ async function fetchGnmsLatestMeta(signal?: AbortSignal): Promise<{
     cache: 'no-store',
     signal,
   });
-  const latestJson = (await latestRes.json().catch(() => ({}))) as GnmsLatestPayload;
+  const text = await latestRes.text();
   if (!latestRes.ok) {
-    const apiMsg = await readJsonError(latestRes, '');
+    let apiMsg = '';
+    try {
+      const json = JSON.parse(text) as { error?: string; message?: string };
+      apiMsg = String(json.error ?? json.message ?? '').trim();
+    } catch {
+      apiMsg = text.trim().slice(0, 200);
+    }
     throw new Error(`GNMS latest API 오류 (${latestRes.status})${apiMsg ? `: ${apiMsg}` : ''}`);
   }
-  const version = String(latestJson.version ?? '').trim() || new Date().toISOString();
-  const fileName = String(latestJson.fileName ?? '').trim() || `source_latest_${Date.now()}.zip`;
-  const jobId = String(latestJson.jobId ?? '').trim();
-  const downloadUrlRaw = String(latestJson.downloadUrl ?? '').trim() || cfg.downloadUrlFallback;
-  let downloadUrl = resolveGnmsApiUrl(cfg.gnmsBaseUrl, downloadUrlRaw);
-  if (jobId) downloadUrl = withJobIdQuery(downloadUrl, jobId);
-  return { payload: latestJson, version, fileName, jobId, downloadUrl };
+  const ready = await parseLatestReadyNdjson(text, onLog, onProgress);
+  const downloadUrlRaw = String(ready.downloadUrl ?? '').trim() || cfg.downloadUrlFallback;
+  const downloadUrl = withJobIdQuery(resolveGnmsApiUrl(cfg.gnmsBaseUrl, downloadUrlRaw), ready.jobId);
+  return {
+    payload: ready,
+    version: ready.version,
+    fileName: ready.fileName,
+    jobId: ready.jobId,
+    downloadUrl,
+  };
 }
 
 async function fetchGnmsInstallLatestMeta(signal?: AbortSignal): Promise<{
@@ -345,8 +399,9 @@ async function fetchSourceZipOnce(params: {
     jobId: string;
     downloadUrl: string;
   };
+  /** 최신 번들은 /latest(NDJSON)만 허용 — 폴더 prepare 는 "use latest endpoint" 로 거부됨 */
   if (params.isLatest) {
-    meta = await fetchGnmsLatestMeta(params.signal);
+    meta = await fetchGnmsLatestMeta(params.signal, params.onLog, params.onProgress);
   } else {
     const ready = await fetchGnmsPrepareReady({
       folder: params.folder,

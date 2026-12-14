@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { MapSideListPanel } from '../../_mapComponents/MapSideListPanel'
 import { WtlAdminDetailPanel, WtlAdminListPanel } from './WtlAdminScreen'
 import { WTL_SCREENS, sectionBySerEng, type WtlNav } from './wtlAdminMenu'
@@ -52,13 +52,10 @@ export function WtlAdminWorkspace({ serEng, leftOffsetPx, onTotalWidthChange, on
   const detailOpen = rowIndex != null
   const total = listWidth + (detailOpen ? detailWidth : 0)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onTotalWidthChange(total)
-  }, [total, onTotalWidthChange])
-
-  useEffect(() => {
     return () => onTotalWidthChange(0)
-  }, [onTotalWidthChange])
+  }, [total, onTotalWidthChange])
 
   const row = useMemo(() => (rowIndex == null ? null : (screen.rows[rowIndex] ?? null)), [rowIndex, screen.rows])
 

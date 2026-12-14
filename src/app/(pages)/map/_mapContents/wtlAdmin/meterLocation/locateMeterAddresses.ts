@@ -327,7 +327,8 @@ type JijukResolveRow = {
 
 async function resolveJijukBatch(
   points: Array<{ lon: number; lat: number } | null>,
-  onProgress?: (done: number, total: number) => void | Promise<void>
+  onProgress?: (done: number, total: number) => void | Promise<void>,
+  signal?: AbortSignal
 ): Promise<JijukResolveRow[]> {
   const chunks: Array<{ offset: number; pts: Array<{ lon: number; lat: number } | null> }> = []
   for (let i = 0; i < points.length; i += JIJUK_BATCH) {
@@ -342,12 +343,20 @@ async function resolveJijukBatch(
   let donePoints = 0
   await onProgress?.(0, total)
   for (const chunk of chunks) {
+    if (signal?.aborted) {
+      throw Object.assign(new Error('Aborted'), { name: 'AbortError' })
+    }
     try {
-      const res = await call('', 'POST', {
-        service: 'wtlMeterLocationService',
-        action: 'resolveJijukParcelsByLonLat',
-        params: { points: chunk.pts },
-      })
+      const res = await call(
+        '',
+        'POST',
+        {
+          service: 'wtlMeterLocationService',
+          action: 'resolveJijukParcelsByLonLat',
+          params: { points: chunk.pts },
+        },
+        { signal }
+      )
       const body = (res?.data ?? res) as { rows?: JijukResolveRow[] }
       const rows = Array.isArray(body?.rows) ? body.rows : []
       for (const row of rows) {
@@ -364,7 +373,13 @@ async function resolveJijukBatch(
             geom && typeof geom === 'object' && 'type' in geom ? geom : null,
         }
       }
-    } catch {
+    } catch (err) {
+      if (
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        throw err
+      }
       /* chunk 실패 시 해당 구간은 null 유지 */
     }
     donePoints += chunk.pts.length
@@ -384,8 +399,9 @@ export async function locateMetersFromKnown(args: {
   }>
   apiKey: string
   onProgress?: (done: number, total: number) => void | Promise<void>
+  signal?: AbortSignal
 }): Promise<MeterLocateResult[]> {
-  const { meters, onProgress } = args
+  const { meters, onProgress, signal } = args
   if (meters.length === 0) return []
 
   const points: Array<{ lon: number; lat: number } | null> = meters.map((m) => {
@@ -401,7 +417,7 @@ export async function locateMetersFromKnown(args: {
     return null
   })
 
-  const resolved = await resolveJijukBatch(points, onProgress)
+  const resolved = await resolveJijukBatch(points, onProgress, signal)
 
   return meters.map((m, index) => {
     const meterNo = String(m.meterNo ?? '').trim() || `row-${index}`

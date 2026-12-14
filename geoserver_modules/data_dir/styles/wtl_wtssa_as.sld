@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?><sld:StyledLayerDescriptor xmlns="http://www.opengis.net/sld" xmlns:sld="http://www.opengis.net/sld" xmlns:gml="http://www.opengis.net/gml" xmlns:ogc="http://www.opengis.net/ogc" version="1.0.0">
+<?xml version="1.0" encoding="UTF-8"?><sld:StyledLayerDescriptor xmlns:sld="http://www.opengis.net/sld" xmlns="http://www.opengis.net/sld" xmlns:gml="http://www.opengis.net/gml" xmlns:ogc="http://www.opengis.net/ogc" version="1.0.0">
   <sld:NamedLayer>
     <sld:Name>Default Styler</sld:Name>
     <sld:UserStyle>
@@ -12,25 +12,6 @@
           <sld:Title>wtl_wtssa_as</sld:Title>
           <sld:Abstract>Abstract</sld:Abstract>
           <sld:PolygonSymbolizer>
-            <!-- 면 채우기 비활성 (요청: 배경색 삭제)
-            <sld:Fill>
-              <sld:CssParameter name="fill">
-                <ogc:Function name="strConcat">
-                  <ogc:Literal>#</ogc:Literal>
-                  <ogc:Function name="env">
-                    <ogc:Literal>wtl_wtssa_as_fill</ogc:Literal>
-                    <ogc:Literal>fcdc00</ogc:Literal>
-                  </ogc:Function>
-                </ogc:Function>
-              </sld:CssParameter>
-              <sld:CssParameter name="fill-opacity">
-                <ogc:Function name="env">
-                  <ogc:Literal>wtl_wtssa_as_fill_opacity</ogc:Literal>
-                  <ogc:Literal>0.1</ogc:Literal>
-                </ogc:Function>
-              </sld:CssParameter>
-            </sld:Fill>
-            -->
             <sld:Stroke>
               <sld:CssParameter name="stroke">
                 <ogc:Function name="strConcat">
@@ -128,6 +109,8 @@
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Fill>
+            <sld:Priority>3000</sld:Priority>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
         </sld:Rule>
       </sld:FeatureTypeStyle>

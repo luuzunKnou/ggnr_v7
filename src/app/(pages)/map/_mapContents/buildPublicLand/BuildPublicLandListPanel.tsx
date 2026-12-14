@@ -63,6 +63,14 @@ export function BuildPublicLandListPanel({
     return () => {
       const c = mapContextRef.current;
       if (!layerAddedByPanelRef.current || !c?.setVisibleLayerNames) return;
+      /** 검색바 기본 레이어 ON이면 국공유지 레이어는 끄지 않음 */
+      const keepDefaults =
+        c.systemDefaultLayersOn !== false &&
+        c.systemDefaultLayersKind === "build";
+      if (keepDefaults) {
+        layerAddedByPanelRef.current = false;
+        return;
+      }
       c.setVisibleLayerNames((prev) => {
         if (!prev.has(lid)) return prev;
         const next = new Set(prev);

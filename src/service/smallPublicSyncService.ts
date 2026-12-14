@@ -16,6 +16,7 @@ import {
   spfSurvYear,
 } from '@/lib/smallPublicSpfSync'
 import { recordDataLog, type DataLogSource } from './dataLogService'
+import { isFacilityInPlan } from './smallPublicPlanService'
 
 type Fail = { success: false; error: string }
 
@@ -100,11 +101,7 @@ export async function excludeFacility(params: { facilityId?: string }): Promise<
     if (!ref) return { success: false, error: '시설을 찾을 수 없습니다.' }
     if (!ref.sisulName) return { success: false, error: '시설명이 없는 시설은 제외할 수 없습니다.' }
     if (ref.candidate === SPF_EXCLUDED) return { success: true }
-    const planned = await pool.query<{ n: number }>(
-      `SELECT count(*)::int AS n FROM layer.spf_plan_fac WHERE sisul_name = $1`,
-      [ref.sisulName]
-    )
-    if ((planned.rows[0]?.n ?? 0) > 0) {
+    if (await isFacilityInPlan(ref.sisulName)) {
       return { success: false, error: '정비계획에 포함된 시설은 제외할 수 없습니다.' }
     }
     await pool.query(`UPDATE layer.${ref.table} SET candidate = $2 WHERE sisul_name = $1`, [ref.sisulName, SPF_EXCLUDED])

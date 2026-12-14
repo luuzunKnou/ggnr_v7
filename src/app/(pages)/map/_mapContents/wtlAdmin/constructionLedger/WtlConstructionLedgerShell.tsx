@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState, type Ref } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
 import { Bell, RefreshCw, Search, X } from 'lucide-react'
 import { call } from '@/lib/api'
 import { appFetch } from '@/lib/basePath'
@@ -563,13 +563,11 @@ export function WtlConstructionLedgerShell({
   const detailOpen = Boolean(work)
   const total = listWidth + (detailOpen ? detailWidth : 0)
 
-  useEffect(() => {
+  /** layout에서 통지·해제 — useEffect(0) cleanup이 형제(관망조회) layout 통지를 덮어 left 고정되던 문제 방지 */
+  useLayoutEffect(() => {
     onTotalWidthChange(total)
-  }, [total, onTotalWidthChange])
-
-  useEffect(() => {
     return () => onTotalWidthChange(0)
-  }, [onTotalWidthChange])
+  }, [total, onTotalWidthChange])
 
   useEffect(() => {
     const keep = keepWorkRef.current

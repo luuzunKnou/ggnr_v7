@@ -108,8 +108,18 @@ export function OccupationLedgerListPanel({
     ensureOccupationLedgerWmsLayers(mapContextRef.current?.setVisibleLayerNames, { serEng });
     setOccupationLedgerCadastralOverlay(true);
     return () => {
-      const setVisible = mapContextRef.current?.setVisibleLayerNames;
-      clearOccupationLedgerWmsLayers(setVisible, { serEng });
+      const c = mapContextRef.current;
+      const setVisible = c?.setVisibleLayerNames;
+      /** 검색바 기본 레이어 ON이면 해당 점용 WMS는 끄지 않음 */
+      const kind = c?.systemDefaultLayersKind;
+      const keepDefaults =
+        c?.systemDefaultLayersOn !== false &&
+        ((serEng === "waterOccupationLedger" && kind === "river") ||
+          (serEng === "roadOccupationLedger" && kind === "build") ||
+          (serEng === "publicOccupationLedger" && kind === "build"));
+      if (!keepDefaults) {
+        clearOccupationLedgerWmsLayers(setVisible, { serEng });
+      }
       if (showSisulLayerButton && setVisible) {
         const lid = USAGE_DATA_AS_SISUL_WMS_LAYER_ID.toLowerCase();
         setVisible((prev) => {

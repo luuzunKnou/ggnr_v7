@@ -1,8 +1,8 @@
 /**
  * 소규모 공공시설 — 중기 정비계획 (layer.spf_plan_fac).
- * 시설명(sisul_name) + 시작연도 + 종료연도 구간별 1건. 시설 종류·읍면·리는 6개 시설 테이블에서 시설명으로 읽는다.
- * 소교량은 같은 읍면·리·구간끼리 화면에서 «○○리_소교량_통합» 행으로 묶고(수치는 하위 합산),
- * 우선순위만 통합 행에서 입력해 하위 전체에 같은 값을 넣는다. 변경은 data_log / data_detail_log 에 남긴다.
+ * 시설명(sisul_name) + 시작연도 + 종료연도 구간별 1건.
+ * 소교량 통합: sisul_name 비움, sisul_fac_name=○○리_소교량_통합, sisul_list=하위 시설명 쉼표 구분.
+ * 일반시설: sisul_name=시설명. 변경은 data_log / data_detail_log.
  */
 import { randomUUID } from 'crypto'
 import type { PoolClient } from 'pg'
@@ -22,7 +22,14 @@ import {
   type PlanSaveEntry,
   type PlanSheetPayload,
 } from '@/app/(pages)/map/_mapContents/smallPublic/plan/smallPublicPlanDb'
-import { bridgeGroupCodeOfRi } from '@/app/(pages)/map/_mapContents/smallPublic/smallPublicBridgeGroup'
+import {
+  bridgeGroupCodeOfRi,
+  bridgeRiOfGroupCode,
+  bridgeRiOfName,
+  isBridgeGroupName,
+  mergeSisulList,
+  parseSisulList,
+} from '@/app/(pages)/map/_mapContents/smallPublic/smallPublicBridgeGroup'
 import { recordDataLog } from './dataLogService'
 
 type Fail = { success: false; error: string }
@@ -32,7 +39,7 @@ const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const PLAN_TABLE = 'spf_plan_fac'
 const BRIDGE_TYPE = '소교량'
 
-/** 6개 시설 테이블 합본 — 시설명으로 종류·읍면·리·관리번호를 읽는다(삭제·제외 시설도 포함, 당시 작성한 계획은 남긴다) */
+/** 6개 시설 테이블 합본 — 시설명으로 종류·읍면·리·관리번호를 읽는다 */
 const FAC_ALL_SQL = SPF_TYPE_TABLES.map(
   (t) =>
     `SELECT sisul_name, cons_code, emd, ri, candidate, '${t.type}'::text AS type
@@ -49,7 +56,8 @@ const PLAN_COLS_SQL = `p.id, p.sisul_name, p.start_year, p.end_year, p.final_ran
   p.workload_m, p.cost_mil, p.done_rate, p.after5_qty, p.after5_cost_mil,
   p.y1_qty, p.y1_cost_mil, p.y2_qty, p.y2_cost_mil, p.y3_qty, p.y3_cost_mil,
   p.y4_qty, p.y4_cost_mil, p.y5_qty, p.y5_cost_mil,
-  p.effect_pp, p.effect_farm_ha, p.effect_building`
+  p.effect_pp, p.effect_farm_ha, p.effect_building,
+  p.sisul_fac_name, p.sisul_list`
 
 const num = (v: unknown): number => {
   const n = Number(String(v ?? '').replace(/,/g, ''))
@@ -83,27 +91,70 @@ type PlanFacDbRow = {
   effect_pp: string | null
   effect_farm_ha: string | null
   effect_building: string | null
+  sisul_fac_name: string | null
+  sisul_list: string | null
   fac_type: string | null
   fac_emd: string | null
   fac_ri: string | null
+  list_emd: string | null
+  list_ri: string | null
 }
 
-function mapLeaf(r: PlanFacDbRow): PlanDbRow {
+function memberStub(name: string, parent: PlanDbRow): PlanDbRow {
+  return {
+    rowKey: `m:${parent.id}:${name}`,
+    id: parent.id,
+    memberIds: [parent.id],
+    isBridgeGroup: false,
+    name,
+    type: BRIDGE_TYPE,
+    emd: parent.emd,
+    ri: parent.ri,
+    startYear: parent.startYear,
+    endYear: parent.endYear,
+    finalRank: parent.finalRank,
+    workloadM: 0,
+    costMil: 0,
+    after: { qty: 0, costMil: 0 },
+    years: Array.from({ length: PLAN_DB_YEARS }, () => ({ qty: 0, costMil: 0 })),
+    people: 0,
+    farmHa: 0,
+    buildings: 0,
+    memberNames: [],
+    children: [],
+  }
+}
+
+function mapPlanRow(r: PlanFacDbRow): PlanDbRow {
   const row = r as unknown as Record<string, number | null>
   const years: PlanQtyCost[] = Array.from({ length: PLAN_DB_YEARS }, (_, i) => ({
     qty: num(row[`y${i + 1}_qty`]),
     costMil: num(row[`y${i + 1}_cost_mil`]),
   }))
   const id = Number(r.id)
-  return {
+  const sisulName = String(r.sisul_name ?? '').trim()
+  const facName = String(r.sisul_fac_name ?? '').trim()
+  const memberNames = parseSisulList(r.sisul_list)
+  const isGroup =
+    (!sisulName && Boolean(facName)) ||
+    memberNames.length > 0 ||
+    isBridgeGroupName(facName) ||
+    isBridgeGroupName(sisulName)
+  const displayName = (facName || sisulName).trim()
+  const riFromName = isBridgeGroupName(displayName)
+    ? bridgeRiOfGroupCode(displayName)
+    : bridgeRiOfName(displayName)
+  const emd = spfEmdLabelServer(r.fac_emd ?? r.list_emd)
+  const ri = spfRiLabelServer(r.fac_ri ?? r.list_ri) || riFromName
+  const base: PlanDbRow = {
     rowKey: `p:${id}`,
     id,
     memberIds: [id],
-    isBridgeGroup: false,
-    name: String(r.sisul_name ?? '').trim(),
-    type: String(r.fac_type ?? '').trim(),
-    emd: spfEmdLabelServer(r.fac_emd),
-    ri: spfRiLabelServer(r.fac_ri),
+    isBridgeGroup: isGroup,
+    name: displayName,
+    type: isGroup ? BRIDGE_TYPE : String(r.fac_type ?? '').trim(),
+    emd,
+    ri,
     startYear: Number(r.start_year),
     endYear: Number(r.end_year),
     finalRank: r.final_rank == null ? null : Number(r.final_rank),
@@ -114,102 +165,57 @@ function mapLeaf(r: PlanFacDbRow): PlanDbRow {
     people: num(r.effect_pp),
     farmHa: num(r.effect_farm_ha),
     buildings: num(r.effect_building),
+    memberNames,
     children: [],
   }
-}
-
-/** 하위 시설 행 합산으로 통합 행 값을 만든다(정비율은 합산 값에서 가중평균으로 계산됨) */
-function makeGroup(first: PlanDbRow): PlanDbRow {
-  return {
-    rowKey: `g:${first.emd}|${first.ri}|${first.startYear}|${first.endYear}`,
-    id: first.id,
-    memberIds: [],
-    isBridgeGroup: true,
-    name: bridgeGroupCodeOfRi(first.ri),
-    type: BRIDGE_TYPE,
-    emd: first.emd,
-    ri: first.ri,
-    startYear: first.startYear,
-    endYear: first.endYear,
-    finalRank: null,
-    workloadM: 0,
-    costMil: 0,
-    after: { qty: 0, costMil: 0 },
-    years: Array.from({ length: PLAN_DB_YEARS }, () => ({ qty: 0, costMil: 0 })),
-    people: 0,
-    farmHa: 0,
-    buildings: 0,
-    children: [],
+  if (isGroup) {
+    base.children = memberNames.map((n) => memberStub(n, base))
   }
+  return base
 }
 
-function finalizeGroup(g: PlanDbRow): void {
-  g.children.sort((a, b) => a.name.localeCompare(b.name, 'ko'))
-  g.memberIds = g.children.map((c) => c.id)
-  g.id = g.memberIds[0] ?? g.id
-  const ranks = g.children.map((c) => c.finalRank).filter((n): n is number => n != null)
-  g.finalRank = ranks.length ? Math.min(...ranks) : null
-  for (const c of g.children) {
-    g.workloadM = r3(g.workloadM + c.workloadM)
-    g.costMil = r3(g.costMil + c.costMil)
-    g.after = { qty: r3(g.after.qty + c.after.qty), costMil: r3(g.after.costMil + c.after.costMil) }
-    g.years = g.years.map((y, i) => ({
-      qty: r3(y.qty + (c.years[i]?.qty ?? 0)),
-      costMil: r3(y.costMil + (c.years[i]?.costMil ?? 0)),
-    }))
-    g.people = r3(g.people + c.people)
-    g.farmHa = r3(g.farmHa + c.farmHa)
-    g.buildings = r3(g.buildings + c.buildings)
-  }
-}
-
-/** 시설 행 목록 → 화면 행(소교량은 같은 읍면·리·구간끼리 통합 행) */
-function buildSheetRows(leaves: PlanDbRow[]): PlanDbRow[] {
-  const out: PlanDbRow[] = []
-  const groups = new Map<string, PlanDbRow>()
-  for (const r of leaves) {
-    if (r.type !== BRIDGE_TYPE || !r.ri) {
-      out.push(r)
-      continue
-    }
-    const probe = makeGroup(r)
-    const g = groups.get(probe.rowKey) ?? probe
-    if (!groups.has(probe.rowKey)) {
-      groups.set(probe.rowKey, g)
-      out.push(g)
-    }
-    g.children.push(r)
-  }
-  for (const g of groups.values()) finalizeGroup(g)
-  out.sort(
-    (a, b) =>
-      (a.finalRank ?? 1e9) - (b.finalRank ?? 1e9) ||
-      a.startYear - b.startYear ||
-      a.name.localeCompare(b.name, 'ko')
-  )
-  return out
-}
-
-/** 정비계획 명세서 — 전체 행(구간 구분 없이) + 데이터에 있는 5개년 구간 */
+/** 정비계획 명세서 — DB 행 그대로(소교량 통합 행 포함) + 데이터에 있는 5개년 구간 */
 export async function getPlanSheet(_params?: Record<string, unknown>): Promise<
   ({ success: true } & PlanSheetPayload) | Fail
 > {
   try {
     const res = await pool.query<PlanFacDbRow>(
       `
-      WITH fac AS (${FAC_ONE_SQL})
+      WITH fac AS (${FAC_ONE_SQL}),
+      list_fac AS (
+        SELECT p.id,
+               f.emd AS list_emd,
+               f.ri AS list_ri
+        FROM layer.${PLAN_TABLE} p
+        LEFT JOIN LATERAL (
+          SELECT NULLIF(btrim(x), '') AS member_name
+          FROM unnest(string_to_array(COALESCE(p.sisul_list, ''), ',')) AS x
+          WHERE NULLIF(btrim(x), '') IS NOT NULL
+          LIMIT 1
+        ) m ON true
+        LEFT JOIN fac f ON f.sisul_name = m.member_name
+      )
       SELECT ${PLAN_COLS_SQL},
-             f.type AS fac_type, f.emd AS fac_emd, f.ri AS fac_ri
+             f.type AS fac_type, f.emd AS fac_emd, f.ri AS fac_ri,
+             lf.list_emd, lf.list_ri
       FROM layer.${PLAN_TABLE} p
       LEFT JOIN fac f ON f.sisul_name = p.sisul_name
-      ORDER BY p.start_year, p.final_rank NULLS LAST, p.sisul_name
+      LEFT JOIN list_fac lf ON lf.id = p.id
+      ORDER BY p.start_year, p.final_rank NULLS LAST,
+               COALESCE(NULLIF(btrim(p.sisul_fac_name), ''), NULLIF(btrim(p.sisul_name), ''))
       `
     )
-    const leaves = res.rows.map(mapLeaf)
+    const rows = res.rows.map(mapPlanRow)
+    rows.sort(
+      (a, b) =>
+        (a.finalRank ?? 1e9) - (b.finalRank ?? 1e9) ||
+        a.startYear - b.startYear ||
+        a.name.localeCompare(b.name, 'ko')
+    )
     const periodMap = new Map<string, PlanPeriod>()
-    for (const l of leaves) periodMap.set(`${l.startYear}~${l.endYear}`, { startYear: l.startYear, endYear: l.endYear })
+    for (const l of rows) periodMap.set(`${l.startYear}~${l.endYear}`, { startYear: l.startYear, endYear: l.endYear })
     const periods = [...periodMap.values()].sort((a, b) => a.startYear - b.startYear || a.endYear - b.endYear)
-    return { success: true, rows: buildSheetRows(leaves), periods }
+    return { success: true, rows, periods }
   } catch (e: unknown) {
     return { success: false, error: errMsg(e) }
   }
@@ -287,13 +293,22 @@ function sameSnapshot(a: Record<string, unknown>, b: Record<string, unknown>): b
   return VALUE_KEYS.every((k) => String(a[k] ?? '') === String(b[k] ?? ''))
 }
 
-type PlanRowLite = { id: string; sisul_name: string; start_year: number; end_year: number; final_rank: number | null }
+type PlanRowLite = {
+  id: string
+  sisul_name: string | null
+  sisul_fac_name?: string | null
+  start_year: number
+  end_year: number
+  final_rank: number | null
+}
 
 const periodText = (r: { start_year: number; end_year: number }) => `${r.start_year}~${r.end_year}`
+const planLabel = (r: { sisul_name?: string | null; sisul_fac_name?: string | null }) =>
+  String(r.sisul_fac_name ?? r.sisul_name ?? '').trim() || '(이름없음)'
 
 /**
- * 명세서 저장 — 시설 행 수치(entries)와 우선순위(ranks)를 한 트랜잭션으로 반영.
- * 우선순위는 소교량이면 같은 읍면·리·구간 전체 시설 행에 같은 값을 넣는다.
+ * 명세서 저장 — 행 수치(entries)와 우선순위(ranks)를 한 트랜잭션으로 반영.
+ * 통합 행도 해당 id에 직접 저장한다.
  */
 export async function savePlanRows(params: {
   entries?: PlanSaveEntry[]
@@ -311,7 +326,7 @@ export async function savePlanRows(params: {
       const id = Number(e.id)
       if (!Number.isFinite(id)) continue
       const cur = await client.query<PlanRowLite & Record<string, unknown>>(
-        `SELECT id, sisul_name, start_year, end_year, final_rank,
+        `SELECT id, sisul_name, sisul_fac_name, start_year, end_year, final_rank,
                 ${VALUE_KEYS.join(', ')}
          FROM layer.${PLAN_TABLE} WHERE id = $1 FOR UPDATE`,
         [id]
@@ -359,13 +374,14 @@ export async function savePlanRows(params: {
         [id, ...values]
       )
       updated += 1
+      const label = planLabel(old)
       logs.push({
         type: '수정',
         id,
-        label: old.sisul_name,
+        label,
         oldData: oldSnap,
         newData: snapshotOf(newSnap),
-        contents: `중기계획 수정 | ${old.sisul_name} (${periodText(old)})`,
+        contents: `중기계획 수정 | ${label} (${periodText(old)})`,
       })
     }
 
@@ -379,19 +395,24 @@ export async function savePlanRows(params: {
           rk.finalRank == null || !Number.isFinite(Number(rk.finalRank)) || Number(rk.finalRank) < 1
             ? null
             : Math.trunc(Number(rk.finalRank))
-        const targets = await expandRankTargets(client, ids)
-        for (const t of targets) {
+        const locked = await client.query<PlanRowLite>(
+          `SELECT id::text AS id, sisul_name, sisul_fac_name, start_year, end_year, final_rank
+           FROM layer.${PLAN_TABLE} WHERE id = ANY($1::bigint[]) FOR UPDATE`,
+          [ids]
+        )
+        for (const t of locked.rows) {
           if ((t.final_rank == null ? null : Number(t.final_rank)) === rank) continue
           await client.query(`UPDATE layer.${PLAN_TABLE} SET final_rank = $2 WHERE id = $1`, [Number(t.id), rank])
           rankUpdated += 1
+          const label = planLabel(t)
           logs.push({
             type: '수정',
             id: Number(t.id),
-            label: t.sisul_name,
+            label,
             oldData: { final_rank: t.final_rank },
             newData: { final_rank: rank },
-            batchKey: targets.length > 1 ? batchKey : undefined,
-            contents: `중기계획 우선순위 ${targets.length > 1 ? '일괄 ' : ''}변경 | ${t.sisul_name} (${periodText(t)})`,
+            batchKey: locked.rows.length > 1 ? batchKey : undefined,
+            contents: `중기계획 우선순위 변경 | ${label} (${periodText(t)})`,
           })
         }
       }
@@ -407,45 +428,6 @@ export async function savePlanRows(params: {
   }
 }
 
-/** 우선순위 대상 id → 소교량이면 같은 읍면·리·구간의 모든 시설 행으로 확장 (잠금) */
-async function expandRankTargets(client: PoolClient, ids: number[]): Promise<PlanRowLite[]> {
-  const res = await client.query<PlanRowLite>(
-    `
-    WITH fac AS (${FAC_ONE_SQL}),
-    base AS (
-      SELECT p.id, p.sisul_name, p.start_year, p.end_year, f.type, f.emd, f.ri
-      FROM layer.${PLAN_TABLE} p
-      LEFT JOIN fac f ON f.sisul_name = p.sisul_name
-      WHERE p.id = ANY($1::bigint[])
-    )
-    SELECT DISTINCT p.id::text AS id, p.sisul_name, p.start_year, p.end_year, p.final_rank
-    FROM layer.${PLAN_TABLE} p
-    JOIN base b ON b.id = p.id
-    UNION
-    SELECT DISTINCT p2.id::text, p2.sisul_name, p2.start_year, p2.end_year, p2.final_rank
-    FROM base b
-    JOIN fac f2 ON f2.type = '${BRIDGE_TYPE}' AND f2.emd IS NOT DISTINCT FROM b.emd AND f2.ri IS NOT DISTINCT FROM b.ri
-    JOIN layer.${PLAN_TABLE} p2 ON p2.sisul_name = f2.sisul_name
-                              AND p2.start_year = b.start_year AND p2.end_year = b.end_year
-    WHERE b.type = '${BRIDGE_TYPE}' AND NULLIF(btrim(b.ri), '') IS NOT NULL
-    `,
-    [ids]
-  )
-  const seen = new Set<string>()
-  const out: PlanRowLite[] = []
-  for (const r of res.rows) {
-    if (seen.has(r.id)) continue
-    seen.add(r.id)
-    out.push(r)
-  }
-  if (out.length > 0) {
-    await client.query(`SELECT 1 FROM layer.${PLAN_TABLE} WHERE id = ANY($1::bigint[]) FOR UPDATE`, [
-      out.map((r) => Number(r.id)),
-    ])
-  }
-  return out
-}
-
 async function existingPeriods(client: Pick<PoolClient, 'query'> | typeof pool): Promise<PlanPeriod[]> {
   const r = await client.query<{ start_year: number; end_year: number }>(
     `SELECT DISTINCT start_year, end_year FROM layer.${PLAN_TABLE} ORDER BY start_year, end_year`
@@ -454,8 +436,8 @@ async function existingPeriods(client: Pick<PoolClient, 'query'> | typeof pool):
 }
 
 /**
- * 안전점검 이관용 — 보고서 점검연도가 속한 5개년 구간에 이미 계획이 있는 시설명 목록.
- * 소교량 통합 행 이름(○○리_소교량_통합)은 시설명이 아니라 화면 표시용이라 포함하지 않는다.
+ * 안전점검 이관용 — 해당 구간에 이미 계획이 있는 시설명 목록.
+ * 소교량은 통합행 sisul_list 안의 개별 시설명도 포함한다.
  */
 export async function getPlannedCodes(params?: { checkYear?: number | null }): Promise<
   { success: true; names: string[]; period: PlanPeriod } | Fail
@@ -464,11 +446,17 @@ export async function getPlannedCodes(params?: { checkYear?: number | null }): P
     const year =
       params?.checkYear == null || !Number.isFinite(Number(params.checkYear)) ? null : Number(params.checkYear)
     const period = spfPeriodForYear(year, await existingPeriods(pool))
-    const r = await pool.query<{ sisul_name: string }>(
-      `SELECT DISTINCT sisul_name FROM layer.${PLAN_TABLE} WHERE start_year = $1 AND end_year = $2`,
+    const r = await pool.query<{ sisul_name: string; sisul_list: string | null }>(
+      `SELECT sisul_name, sisul_list FROM layer.${PLAN_TABLE} WHERE start_year = $1 AND end_year = $2`,
       [period.startYear, period.endYear]
     )
-    return { success: true, names: r.rows.map((x) => x.sisul_name), period }
+    const names = new Set<string>()
+    for (const row of r.rows) {
+      const key = String(row.sisul_name ?? '').trim()
+      if (key) names.add(key)
+      for (const n of parseSisulList(row.sisul_list)) names.add(n)
+    }
+    return { success: true, names: [...names], period }
   } catch (e: unknown) {
     return { success: false, error: errMsg(e) }
   }
@@ -515,9 +503,9 @@ async function resolveTransferFacilities(client: PoolClient, ids: string[]): Pro
 }
 
 /**
- * 안전점검 이관 — 시설명 기준으로 점검연도가 속한 5개년 구간에 시설당 1건 추가.
- * 이미 있는 시설은 건너뛰고, 제외 상태 시설은 넘기지 않는다.
- * 같은 읍면·리·구간에 소교량 계획이 이미 있으면 새 소교량은 그 우선순위를 이어받는다.
+ * 안전점검 이관 — 점검연도 속한 5개년 구간에 추가.
+ * 일반시설: 시설당 1건. 소교량: 읍면·리마다 통합 1건(시설명 비움·통합시설명·목록) UPSERT.
+ * 제외 시설은 넘기지 않는다. 이미 목록에 있으면 already.
  */
 export async function transferToPlan(params: {
   facilityIds?: string[]
@@ -548,31 +536,31 @@ export async function transferToPlan(params: {
     let alreadyCount = 0
     const addedGroupKeys = new Set<string>()
 
+    const bridges: TransferFac[] = []
+    const normals: TransferFac[] = []
     for (const f of facs) {
-      if (String(f.candidate ?? '').trim() === SPF_EXCLUDED) {
+      const cand = String(f.candidate ?? '').trim()
+      if (cand === SPF_EXCLUDED) {
         skipped += 1
         continue
       }
-      let rank: number | null = null
-      if (f.type === BRIDGE_TYPE && String(f.ri ?? '').trim()) {
-        const sib = await client.query<{ rank: number | null }>(
-          `
-          SELECT min(p.final_rank) AS rank
-          FROM layer.${PLAN_TABLE} p
-          JOIN (${FAC_ONE_SQL}) sf ON sf.sisul_name = p.sisul_name
-          WHERE sf.type = '${BRIDGE_TYPE}' AND sf.emd IS NOT DISTINCT FROM $1 AND sf.ri IS NOT DISTINCT FROM $2
-            AND p.start_year = $3 AND p.end_year = $4
-          `,
-          [f.emd, f.ri, period.startYear, period.endYear]
-        )
-        rank = sib.rows[0]?.rank == null ? null : Number(sib.rows[0].rank)
+      /** 중기계획에는 위험시설만 */
+      if (cand !== '위험') {
+        skipped += 1
+        continue
       }
+      if (f.type === BRIDGE_TYPE && String(f.ri ?? '').trim()) bridges.push(f)
+      else normals.push(f)
+    }
+
+    for (const f of normals) {
+      const name = f.sisul_name.trim()
       const ins = await client.query<{ id: string }>(
-        `INSERT INTO layer.${PLAN_TABLE} (sisul_name, start_year, end_year, final_rank)
-         VALUES ($1, $2, $3, $4)
+        `INSERT INTO layer.${PLAN_TABLE} (sisul_name, start_year, end_year)
+         VALUES ($1, $2, $3)
          ON CONFLICT (sisul_name, start_year, end_year) DO NOTHING
          RETURNING id::text AS id`,
-        [f.sisul_name.trim(), period.startYear, period.endYear, rank]
+        [name, period.startYear, period.endYear]
       )
       const newId = ins.rows[0]?.id
       if (!newId) {
@@ -580,21 +568,102 @@ export async function transferToPlan(params: {
         continue
       }
       addedFacilities += 1
-      if (f.type === BRIDGE_TYPE && String(f.ri ?? '').trim()) addedGroupKeys.add(`${f.emd}|${f.ri}`)
       logs.push({
         type: '추가',
         id: Number(newId),
-        label: f.sisul_name,
+        label: name,
         oldData: null,
         newData: {
-          sisul_name: f.sisul_name.trim(),
+          sisul_name: name,
           start_year: period.startYear,
           end_year: period.endYear,
-          final_rank: rank,
         },
-        contents: `중기계획 이관 | ${f.sisul_name} (${period.startYear}~${period.endYear})`,
+        contents: `중기계획 이관 | ${name} (${period.startYear}~${period.endYear})`,
       })
     }
+
+    const bridgeGroups = new Map<string, TransferFac[]>()
+    for (const f of bridges) {
+      const key = `${String(f.emd ?? '')}|${String(f.ri ?? '').trim()}`
+      const list = bridgeGroups.get(key) ?? []
+      list.push(f)
+      bridgeGroups.set(key, list)
+    }
+
+    for (const [, members] of bridgeGroups) {
+      const first = members[0]!
+      const ri = String(first.ri ?? '').trim()
+      const groupName = bridgeGroupCodeOfRi(ri)
+      const newNames = members.map((m) => m.sisul_name.trim()).filter(Boolean)
+      const cur = await client.query<{
+        id: string
+        sisul_list: string | null
+        final_rank: number | null
+      }>(
+        `SELECT id::text AS id, sisul_list, final_rank
+         FROM layer.${PLAN_TABLE}
+         WHERE sisul_fac_name = $1 AND start_year = $2 AND end_year = $3
+         FOR UPDATE`,
+        [groupName, period.startYear, period.endYear]
+      )
+      const existing = cur.rows[0]
+      if (!existing) {
+        const list = mergeSisulList('', newNames)
+        const ins = await client.query<{ id: string }>(
+          `INSERT INTO layer.${PLAN_TABLE}
+             (sisul_name, start_year, end_year, sisul_fac_name, sisul_list)
+           VALUES (NULL, $1, $2, $3, $4)
+           RETURNING id::text AS id`,
+          [period.startYear, period.endYear, groupName, list]
+        )
+        const newId = ins.rows[0]?.id
+        if (!newId) continue
+        addedFacilities += newNames.length
+        addedGroupKeys.add(`${first.emd}|${ri}`)
+        logs.push({
+          type: '추가',
+          id: Number(newId),
+          label: groupName,
+          oldData: null,
+          newData: {
+            sisul_name: null,
+            sisul_fac_name: groupName,
+            sisul_list: list,
+            start_year: period.startYear,
+            end_year: period.endYear,
+          },
+          contents: `중기계획 이관(소교량 통합) | ${groupName} (${period.startYear}~${period.endYear}) · ${list}`,
+        })
+        continue
+      }
+
+      const before = existing.sisul_list
+      const beforeSet = new Set(parseSisulList(before))
+      const added = newNames.filter((n) => !beforeSet.has(n))
+      if (added.length === 0) {
+        alreadyCount += newNames.length
+        continue
+      }
+      const merged = mergeSisulList(before, added)
+      await client.query(
+        `UPDATE layer.${PLAN_TABLE}
+         SET sisul_list = $2, sisul_fac_name = COALESCE(NULLIF(btrim(sisul_fac_name), ''), $3)
+         WHERE id = $1`,
+        [Number(existing.id), merged, groupName]
+      )
+      addedFacilities += added.length
+      alreadyCount += newNames.length - added.length
+      addedGroupKeys.add(`${first.emd}|${ri}`)
+      logs.push({
+        type: '수정',
+        id: Number(existing.id),
+        label: groupName,
+        oldData: { sisul_list: before },
+        newData: { sisul_list: merged },
+        contents: `중기계획 소교량 목록 추가 | ${groupName} (${period.startYear}~${period.endYear}) · ${added.join(',')}`,
+      })
+    }
+
     await client.query('COMMIT')
     await flushLogs(logs)
     return {
@@ -611,4 +680,23 @@ export async function transferToPlan(params: {
   } finally {
     client.release()
   }
+}
+
+/** 시설 제외 거절용 — 시설명이 계획 키이거나 통합 목록에 있으면 true */
+export async function isFacilityInPlan(sisulName: string): Promise<boolean> {
+  const name = String(sisulName ?? '').trim()
+  if (!name) return false
+  const r = await pool.query<{ n: number }>(
+    `
+    SELECT count(*)::int AS n FROM layer.${PLAN_TABLE}
+    WHERE sisul_name = $1
+       OR EXISTS (
+         SELECT 1
+         FROM unnest(string_to_array(COALESCE(sisul_list, ''), ',')) AS x
+         WHERE btrim(x) = $1
+       )
+    `,
+    [name]
+  )
+  return (r.rows[0]?.n ?? 0) > 0
 }

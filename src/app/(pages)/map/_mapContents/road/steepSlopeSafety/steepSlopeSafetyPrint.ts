@@ -1,7 +1,6 @@
 /**
  * 급경사지 안전점검표 — 브라우저 인쇄 + PDF(인쇄 대화상자)
  */
-import { STEEP_SLOPE_ATTACHMENT_MAX } from "./steepSlopeSafetyConfig";
 import type { SteepSlopeSafetyCard } from "./steepSlopeSafetyMock";
 import {
   steepSlopeSafetyPrintDocTitle,
@@ -40,7 +39,6 @@ async function toPrintableCard(
   const attachments = await Promise.all(
     (card.attachments ?? [])
       .filter((a) => String(a.url ?? "").trim())
-      .slice(0, STEEP_SLOPE_ATTACHMENT_MAX)
       .map(async (a) => ({
         ...a,
         url: await urlToDataUrl(a.url),

@@ -2,7 +2,10 @@ import type OlMap from 'ol/Map';
 import type BaseLayer from 'ol/layer/Base';
 import type Layer from 'ol/layer/Layer';
 import type Source from 'ol/source/Source';
-import { ensureUndergroundFacilityTableLayer } from '../../_mapComponents/layerFactory/undergroundFacilityLayerFactory';
+import {
+  ensureUndergroundFacilityMergedLayer,
+  ensureUndergroundFacilityTableLayer,
+} from '../../_mapComponents/layerFactory/undergroundFacilityLayerFactory';
 import {
   syncDynamicLayerMirrors,
   type DynamicMirrorRegistry,
@@ -19,8 +22,12 @@ function propString(layer: BaseLayer, key: string): string | undefined {
   return typeof v === 'string' && v.length > 0 ? v : undefined;
 }
 
-/** define_table_name 우선, 없으면 한글 name (레거시·비-define 레이어) */
+/** define_table_name 우선, 급수구역 묶음 GetMap, 없으면 한글 name */
 function layerMatchKey(layer: BaseLayer): string | undefined {
+  if (layer.get('undergroundFacilityMergedLayer')) {
+    const gid = propString(layer, 'ufMergedGroupId');
+    if (gid) return `ufMerged:${gid}`;
+  }
   const table = propString(layer, 'layerTableName');
   if (table) return `table:${table}`;
   const name = propString(layer, 'name');
@@ -81,12 +88,31 @@ export function syncSecondaryLayersFromPrimary(
       continue;
     }
 
-    // 지하시설물 lazy — 보조맵에 없으면 같은 테이블 레이어 생성
+    // 지하시설물 lazy — 보조맵에 없으면 같은 테이블·묶음 레이어 생성
     if (
       pLayer.get('undergroundFacilityLayer') &&
       !pLayer.get('undergroundFacilityServiceLayer') &&
       !pLayer.get('wtlTopologyUfClone')
     ) {
+      if (pLayer.get('undergroundFacilityMergedLayer')) {
+        const gid = propString(pLayer, 'ufMergedGroupId');
+        if (!gid) continue;
+        const key = `ufMerged:${gid}`;
+        let sLayer = secondaryByKey.get(key);
+        if (!sLayer) {
+          const created = ensureUndergroundFacilityMergedLayer(secondary, gid);
+          if (created) {
+            sLayer = created;
+            secondaryByKey.set(key, created);
+          }
+        }
+        if (!sLayer) continue;
+        copyVisibility(pLayer, sLayer);
+        copySourceParams(pLayer, sLayer);
+        const names = pLayer.get('layerTableNames');
+        if (Array.isArray(names)) sLayer.set('layerTableNames', [...names]);
+        continue;
+      }
       const table = propString(pLayer, 'layerTableName');
       if (!table) continue;
       const key = `table:${table}`;

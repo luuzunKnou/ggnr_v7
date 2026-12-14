@@ -108,6 +108,11 @@ export function RiverBasicPlanListPanel({
   const existingMapLayers = useRiverBasicPlanExistingMapLayers(tab);
   const axisReady = listAxis != null;
 
+  /**
+   * 탭·존재 레이어 동기화만. cleanup에서 전역 CQL null + 기본묶음 재적용을 하면
+   * existingMapLayers 갱신마다 WMS 캔버스가 폭주해
+   * «Cannot read properties of null (reading 'canvas')» 가 난다.
+   */
   useEffect(() => {
     const ctx = mapContextRef.current;
     if (!ctx?.setVisibleLayerNames) return;
@@ -133,20 +138,32 @@ export function RiverBasicPlanListPanel({
       }
       return changed ? next : prev;
     });
+  }, [tab, existingMapLayers]);
+
+  /** 목록 패널 언마운트 — 버튼 ON이면 기본계획 레이어는 끄지 않음(필터 CQL만 해제) */
+  useEffect(() => {
     return () => {
       const c = mapContextRef.current;
       if (!c?.setVisibleLayerNames) return;
+      c.setServiceWmsCqlByLayer?.(null);
+      const keepDefaults =
+        c.systemDefaultLayersOn !== false &&
+        c.systemDefaultLayersKind === "river";
+      if (keepDefaults) return;
+      const riverLayers = [
+        ...defaultLayersForTab("river"),
+        ...defaultLayersForTab("smallRiver"),
+      ];
       c.setVisibleLayerNames((prev) => {
         const next = new Set(prev);
         let changed = false;
-        for (const id of [...thisTabLayers, ...offLayers]) {
+        for (const id of riverLayers) {
           if (next.delete(id)) changed = true;
         }
         return changed ? next : prev;
       });
-      c.setServiceWmsCqlByLayer?.(null);
     };
-  }, [tab, existingMapLayers]);
+  }, []);
 
   const listHasRows =
     listAxis === "byRiver" ? riverItems.length > 0 : planItems.length > 0;

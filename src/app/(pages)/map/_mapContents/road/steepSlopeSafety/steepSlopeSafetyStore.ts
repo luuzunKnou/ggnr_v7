@@ -4,12 +4,12 @@ import { useSyncExternalStore } from "react";
 import { STEEP_SLOPE_ATTACHMENT_MAX } from "./steepSlopeSafetyConfig";
 import {
   STEEP_SLOPE_SAFETY_NEW_ID,
-  STEEP_SLOPE_SAFETY_SEED,
   createEmptySteepSlopeSafetyCard,
   isNewSteepSlopeSafetyId,
   steepSlopeAttachmentLabelFromFileName,
   type SteepSlopeSafetyCard,
 } from "./steepSlopeSafetyMock";
+import { STEEP_SLOPE_SAFETY_RECORDS } from "./steepSlopeSafetyRecords";
 
 function normalizeCard(card: SteepSlopeSafetyCard): SteepSlopeSafetyCard {
   const attachments = (card.attachments ?? [])
@@ -23,7 +23,7 @@ function normalizeCard(card: SteepSlopeSafetyCard): SteepSlopeSafetyCard {
   return { ...card, attachments };
 }
 
-let cards: SteepSlopeSafetyCard[] = STEEP_SLOPE_SAFETY_SEED.map((c) =>
+let cards: SteepSlopeSafetyCard[] = STEEP_SLOPE_SAFETY_RECORDS.map((c) =>
   structuredClone(c)
 );
 const listeners = new Set<() => void>();

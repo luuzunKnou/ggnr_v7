@@ -14,6 +14,8 @@ import {
   type PlanSaveEntry,
   type PlanSheetPayload,
 } from './smallPublicPlanDb'
+import { useSmallPublicStore } from '../smallPublicStore'
+import { requestOpenSmallPublicFacility } from '../smallPublicOpenFacility'
 import { useSmallPublicPlanRefreshSeq } from './smallPublicPlanRefresh'
 import { SmallPublicPlanSheet, type SmallPublicPlanFilter } from './SmallPublicPlanSheet'
 
@@ -38,6 +40,8 @@ type Props = {
   leftOffsetPx: number
   onTotalWidthChange: (width: number) => void
   onClose: () => void
+  /** 통합행 하위 시설 클릭 시 후보지 화면을 연다 */
+  onOpenCandidate?: () => void
 }
 
 type ServiceResult<T> = ({ success?: boolean; error?: string } & T) | undefined
@@ -50,11 +54,12 @@ async function callPlanService<T>(action: string, params: Record<string, unknown
 /**
  * 정비계획 — 5개년 구간 필터(데이터에 있는 구간만) + 시설별 1건. 소교량은 읍면·리·구간 통합 행으로 묶어 접어 둔다.
  */
-export function SmallPublicPlanShell({ leftOffsetPx, onTotalWidthChange, onClose }: Props) {
+export function SmallPublicPlanShell({ leftOffsetPx, onTotalWidthChange, onClose, onOpenCandidate }: Props) {
   const viewport = useViewportWidth()
   const isClient = useIsClient()
   const width = Math.max(MIN_WIDTH, viewport - leftOffsetPx)
   const refreshSeq = useSmallPublicPlanRefreshSeq()
+  const { facilities } = useSmallPublicStore()
 
   const [dbRows, setDbRows] = useState<PlanDbRow[]>([])
   const [periods, setPeriods] = useState<PlanPeriod[]>([])
@@ -135,9 +140,49 @@ export function SmallPublicPlanShell({ leftOffsetPx, onTotalWidthChange, onClose
       .filter(
         (r) =>
           !q ||
-          [r.name, r.ri, r.emd, ...r.children.map((c) => c.name)].join(' ').toLowerCase().includes(q)
+          [r.name, r.ri, r.emd, ...(r.memberNames ?? []), ...r.children.map((c) => c.name)]
+            .join(' ')
+            .toLowerCase()
+            .includes(q)
       )
   }, [periodRows, filter.emd, filter.keyword])
+
+  const handleOpenMember = useCallback(
+    (sisulName: string) => {
+      const name = String(sisulName ?? '').trim()
+      if (!name) return
+      const local = facilities.find((x) => x.name === name)
+      if (local) {
+        requestOpenSmallPublicFacility(local.id)
+        onOpenCandidate?.()
+        return
+      }
+      void call('', 'POST', {
+        service: 'smallPublicService',
+        action: 'listFacilities',
+        params: { page: 1, pageSize: 20, type: '소교량', keyword: name },
+      })
+        .then((res) => {
+          const data = (res?.data ?? res) as {
+            success?: boolean
+            rows?: { id?: string; mngNo?: string; name?: string; type?: string }[]
+          }
+          const rows = Array.isArray(data?.rows) ? data.rows : []
+          const hit = rows.find((r) => String(r.name ?? '').trim() === name) ?? rows[0]
+          const id = String(hit?.id ?? hit?.mngNo ?? '').trim()
+          if (!id) {
+            window.alert(`시설 «${name}»을(를) 후보지 목록에서 찾지 못했습니다.`)
+            return
+          }
+          requestOpenSmallPublicFacility(id)
+          onOpenCandidate?.()
+        })
+        .catch(() => {
+          window.alert(`시설 «${name}»을(를) 찾지 못했습니다.`)
+        })
+    },
+    [facilities, onOpenCandidate]
+  )
 
   return (
     <>
@@ -160,7 +205,7 @@ export function SmallPublicPlanShell({ leftOffsetPx, onTotalWidthChange, onClose
                 loadError={loadError}
                 onSave={handleSave}
                 onExport={() => {
-                  /* 통합 행은 이중 집계라 제외 — 실제 시설 행만 */
+                  /* DB 행 기준(소교량 통합 행 1건 포함) */
                   const target = flattenPlanLeaves(
                     filter.emd ? periodRows.filter((r) => r.emd === filter.emd) : periodRows
                   )
@@ -169,6 +214,7 @@ export function SmallPublicPlanShell({ leftOffsetPx, onTotalWidthChange, onClose
                   )
                 }}
                 onClose={onClose}
+                onOpenMemberFacility={handleOpenMember}
               />
             </div>,
             document.body

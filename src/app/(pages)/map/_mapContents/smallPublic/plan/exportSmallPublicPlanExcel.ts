@@ -1,7 +1,6 @@
 // TODO: 보안서약 일시 비활성화 — 이후 확인 후 주석 해제 필요 (레이어 SHP/엑셀 권한·tableName 연동)
 // import { writeExcelWorkbookWithPledge } from '@/app/(pages)/_components/securityPledge/excelPledgeGate'
 import { applyThinBorders, fitSheetColumns } from '../smallPublicExcelStyle'
-import { todayYmd } from './smallPublicPlanCalc'
 import {
   PLAN_DB_YEARS,
   planCellsOfRow,
@@ -15,6 +14,11 @@ import {
 const million = (mil: number) => (mil ? Math.round(mil * 10) / 10 : '')
 const qty = (n: number) => (n ? Math.round(n) : '')
 const rate = (r: number | null) => (r == null || r === 0 ? '' : r)
+const todayYmd = () => {
+  const d = new Date()
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
 
 function cellsRow(c: PlanSheetCells): (string | number)[] {
   const mid = planSheetMid(c.years)

@@ -1,15 +1,21 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
+import { call } from '@/lib/api';
 import {
-  PUBLIC_PROPERTY_PERMIT_NEW_ID,
-  PUBLIC_PROPERTY_PERMIT_SEED,
   createEmptyPublicPropertyPermit,
   isNewPublicPropertyPermitId,
   type PublicPropertyPermit,
 } from './publicPropertyPermitMock';
 
-let rows: PublicPropertyPermit[] = PUBLIC_PROPERTY_PERMIT_SEED.map((r) => structuredClone(r));
+type Snap = {
+  rows: PublicPropertyPermit[];
+  loading: boolean;
+  error: string;
+};
+
+let snap: Snap = { rows: [], loading: false, error: '' };
+let started = false;
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -24,11 +30,40 @@ function subscribe(listener: () => void) {
 }
 
 function getSnapshot() {
-  return rows;
+  return snap;
 }
 
-export function usePublicPropertyPermits(): PublicPropertyPermit[] {
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+async function ensureLoaded() {
+  if (started) return;
+  started = true;
+  snap = { ...snap, loading: true, error: '' };
+  emit();
+  try {
+    const res = await call('', 'POST', {
+      service: 'publicPropertyPermitService',
+      action: 'listPublicPropertyPermits',
+      params: {},
+    });
+    const data = res?.data ?? res;
+    if (data?.error) throw new Error(String(data.error));
+    const rows = Array.isArray(data?.rows) ? (data.rows as PublicPropertyPermit[]) : [];
+    snap = { rows, loading: false, error: '' };
+  } catch (e: unknown) {
+    snap = {
+      rows: [],
+      loading: false,
+      error: e instanceof Error ? e.message : '목록을 불러오지 못했습니다.',
+    };
+  }
+  emit();
+}
+
+export function usePublicPropertyPermits(): Snap {
+  const current = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  useEffect(() => {
+    void ensureLoaded();
+  }, []);
+  return current;
 }
 
 export function getPublicPropertyPermit(
@@ -37,37 +72,7 @@ export function getPublicPropertyPermit(
   const key = String(id ?? '').trim();
   if (!key) return null;
   if (isNewPublicPropertyPermitId(key)) return createEmptyPublicPropertyPermit();
-  return rows.find((r) => r.id === key) ?? null;
+  return snap.rows.find((r) => r.id === key) ?? null;
 }
 
-export function upsertPublicPropertyPermit(
-  row: PublicPropertyPermit
-): PublicPropertyPermit {
-  const next = structuredClone(row);
-  if (isNewPublicPropertyPermitId(next.id) || !next.id) {
-    next.id = `ppp-${Date.now()}`;
-    if (!next.permitNo.trim()) {
-      next.permitNo = `P-${String(rows.length + 1).padStart(2, '0')}`;
-    }
-    rows = [next, ...rows];
-  } else {
-    const idx = rows.findIndex((r) => r.id === next.id);
-    if (idx >= 0) {
-      const copy = rows.slice();
-      copy[idx] = next;
-      rows = copy;
-    } else {
-      rows = [next, ...rows];
-    }
-  }
-  emit();
-  return next;
-}
-
-export function removePublicPropertyPermit(id: string): void {
-  if (isNewPublicPropertyPermitId(id)) return;
-  rows = rows.filter((r) => r.id !== id);
-  emit();
-}
-
-export { PUBLIC_PROPERTY_PERMIT_NEW_ID, isNewPublicPropertyPermitId };
+export { isNewPublicPropertyPermitId };

@@ -3,6 +3,7 @@ import {
   ensureLocalRoadLedgerSummaryLayer,
   ensureRoadLedgerSummaryLayer,
 } from "@/lib/mapServiceMenuLayers";
+import { getOccupationLedgerBinding } from "@/lib/occupationLedgerBinding";
 import {
   RIVER_BASIC_PLAN_INDEX_DEFINE_TABLE,
   riverBasicPlanAsDefineTable,
@@ -13,12 +14,14 @@ import {
   clearRoadNetworkWmsLayers,
   ensureRoadNetworkWmsLayers,
 } from "../road/roadNetwork/roadNetworkMapSync";
-import type { RoadNetworkSourceMode } from "../road/roadNetwork/roadNetworkLayerId";
+import {
+  roadNetworkWmsLayerIdsForMode,
+  type RoadNetworkSourceMode,
+} from "../road/roadNetwork/roadNetworkLayerId";
 import {
   clearOccupationLedgerWmsLayers,
   ensureOccupationLedgerWmsLayers,
 } from "../occupationLedger/occupationLedgerMapSync";
-import { BUILD_PUBLIC_LAND_WMS_LAYER_ID } from "../buildPublicLand/buildPublicLandLayerId";
 import type { RoadSystemDefaultLayerPrefs } from "./roadSystemDefaultLayerPrefs";
 
 export type SystemDefaultLayersKind = "road" | "river" | "build";
@@ -58,6 +61,13 @@ export function systemDefaultLayersTitle(
   return on ? "도로점용·국공유지 끄기" : "도로점용·국공유지 켜기";
 }
 
+/** 검색바 아이콘 호버 시 버튼 아래 짧은 라벨 */
+export function systemDefaultLayersHoverLabel(kind: SystemDefaultLayersKind): string {
+  if (kind === "road") return "도로";
+  if (kind === "river") return "하천";
+  return "점용";
+}
+
 function patchVisibleIds(
   setVisibleLayerNames: SetVisible,
   ids: readonly string[],
@@ -87,12 +97,56 @@ const RIVER_DEFAULT_LAYER_IDS = [
   riverBasicPlanAsDefineTable("river"),
 ] as const;
 
+/** 기본 묶음·preserve는 본표만 — 필지·물건지까지 넣으면 미등록 WMS 오류가 난다 */
+function occupationLedgerMainLayerId(serEng: string): string[] {
+  const binding = getOccupationLedgerBinding({ serEng });
+  if (!binding) return [];
+  const main = binding.mainTable.trim().toLowerCase();
+  return main ? [main] : [];
+}
+
 function resolveRoadSummaryIds(prefs?: RoadSystemDefaultLayerPrefs | null): string[] {
   if (!prefs) return [ROAD_LEDGER_SUMMARY_LAYER_ID];
   const ids: string[] = [];
   if (prefs.roadLedger) ids.push(ROAD_LEDGER_SUMMARY_LAYER_ID);
   if (prefs.localRoadLedger) ids.push(LOCAL_ROAD_LEDGER_SUMMARY_LAYER_ID);
   return ids.length > 0 ? ids : [ROAD_LEDGER_SUMMARY_LAYER_ID];
+}
+
+/**
+ * 부서업무 메뉴 전환 시 clear 해도 남길 기본 묶음 레이어 id.
+ * (검색바 토글 ON일 때 clearServiceMenuLayerState preserve용)
+ */
+export function systemDefaultLayerIdsToPreserve(
+  kind: SystemDefaultLayersKind,
+  opts?: {
+    roadNetworkSourceMode?: RoadNetworkSourceMode | null;
+    roadPrefs?: RoadSystemDefaultLayerPrefs | null;
+  }
+): string[] {
+  if (kind === "road") {
+    const mode = opts?.roadNetworkSourceMode ?? "legacy";
+    const prefs = opts?.roadPrefs ?? null;
+    const ids: string[] = [];
+    if (!prefs || prefs.roadLedger) ids.push(ROAD_LEDGER_SUMMARY_LAYER_ID.toLowerCase());
+    if (prefs?.localRoadLedger) ids.push(LOCAL_ROAD_LEDGER_SUMMARY_LAYER_ID.toLowerCase());
+    if (!prefs || prefs.roadNetwork) {
+      ids.push(...roadNetworkWmsLayerIdsForMode(mode).map((id) => id.toLowerCase()));
+    }
+    if (ids.length === 0) ids.push(ROAD_LEDGER_SUMMARY_LAYER_ID.toLowerCase());
+    return ids;
+  }
+  if (kind === "river") {
+    return [
+      ...RIVER_DEFAULT_LAYER_IDS.map((id) => id.toLowerCase()),
+      ...occupationLedgerMainLayerId("waterOccupationLedger"),
+    ];
+  }
+  /** 건설: 도로점용 + 국공유지점용 (buildPublicLand/public_land 아님) */
+  return [
+    ...occupationLedgerMainLayerId("roadOccupationLedger"),
+    ...occupationLedgerMainLayerId("publicOccupationLedger"),
+  ];
 }
 
 /**
@@ -129,8 +183,8 @@ export function applySystemDefaultLayers(
       }
     }
     const wantNetwork = !prefs || prefs.roadNetwork;
-    const mode = opts?.roadNetworkSourceMode;
-    if (wantNetwork && mode) {
+    const mode = opts?.roadNetworkSourceMode ?? "legacy";
+    if (wantNetwork) {
       ensureRoadNetworkWmsLayers(
         setVisibleLayerNames,
         { typeFilter: [], openStatusFilter: "전체", showSigns: true },
@@ -146,10 +200,14 @@ export function applySystemDefaultLayers(
     });
     return;
   }
+  /** 예전 기본묶음의 public_land 잔여분 정리 (build_uj 등은 메뉴 비활성) */
+  patchVisibleIds(setVisibleLayerNames, ["public_land"], false);
   ensureOccupationLedgerWmsLayers(setVisibleLayerNames, {
     serEng: "roadOccupationLedger",
   });
-  patchVisibleIds(setVisibleLayerNames, [BUILD_PUBLIC_LAND_WMS_LAYER_ID], true);
+  ensureOccupationLedgerWmsLayers(setVisibleLayerNames, {
+    serEng: "publicOccupationLedger",
+  });
 }
 
 /** 시스템 기본 묶음 OFF (해당 시스템 소유 레이어만) */
@@ -177,8 +235,11 @@ export function clearSystemDefaultLayers(
     });
     return;
   }
+  patchVisibleIds(setVisibleLayerNames, ["public_land"], false);
   clearOccupationLedgerWmsLayers(setVisibleLayerNames, {
     serEng: "roadOccupationLedger",
   });
-  patchVisibleIds(setVisibleLayerNames, [BUILD_PUBLIC_LAND_WMS_LAYER_ID], false);
+  clearOccupationLedgerWmsLayers(setVisibleLayerNames, {
+    serEng: "publicOccupationLedger",
+  });
 }

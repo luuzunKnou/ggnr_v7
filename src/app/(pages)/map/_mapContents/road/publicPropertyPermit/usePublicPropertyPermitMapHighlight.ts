@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import Feature from 'ol/Feature';
 import type { FeatureLike } from 'ol/Feature';
+import GeoJSON from 'ol/format/GeoJSON';
 import Point from 'ol/geom/Point';
 import VectorLayer from 'ol/layer/Vector';
 import VectorSource from 'ol/source/Vector';
@@ -16,6 +17,7 @@ import {
 import { useMapContext } from '../../../_mapComponents/MapContext';
 import { scheduleAnimateMapToCenter3857 } from '../../../_mapComponents/config/mapAutoNavigation';
 import { MAP_AUTO_NAV_MAX_ZOOM } from '../../../_mapComponents/config/mapDefaults';
+import { scheduleFitMapToExtent3857 } from '../../../_mapComponents/config/mapAutoNavigation';
 import {
   lonLatTo3857,
   type PublicPropertyPermit,
@@ -27,6 +29,11 @@ function createHighlightStyle(getPulsePhase: () => number): StyleFunction {
   const radarStyleFn = createDataQuerySelectionRowHighlightStyle(getPulsePhase);
   return (feature: FeatureLike, resolution: number) => {
     const radar = radarStyleFn(feature, resolution);
+    const area = new Style({
+      stroke: new Stroke({ color: '#0e7490', width: 2 }),
+      fill: new Fill({ color: 'rgba(14, 116, 144, 0.28)' }),
+      zIndex: 1,
+    });
     const center = new Style({
       image: new CircleStyle({
         radius: 7,
@@ -35,9 +42,10 @@ function createHighlightStyle(getPulsePhase: () => number): StyleFunction {
       }),
       zIndex: 2,
     });
-    if (!radar) return center;
-    if (Array.isArray(radar)) return [...radar, center];
-    return [radar, center];
+    const base = [area, center];
+    if (!radar) return base;
+    if (Array.isArray(radar)) return [...radar, ...base];
+    return [radar, ...base];
   };
 }
 
@@ -116,34 +124,58 @@ export function usePublicPropertyPermitMapHighlight() {
   }, []);
 
   const highlightRow = useCallback(
-    (row: PublicPropertyPermit | null, opts?: { fly?: boolean }) => {
+    (
+      row: PublicPropertyPermit | null,
+      opts?: { fly?: boolean; geometry?: unknown }
+    ) => {
       const map = mapRef.current?.current;
       if (!map || !row) {
         clearHighlight();
         return;
       }
-      const lon = Number(row.lon);
-      const lat = Number(row.lat);
-      if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
-        clearHighlight();
-        return;
-      }
       const source = ensureSharedLayer(map);
       source.clear();
-      const coord = lonLatTo3857(lon, lat);
-      const f = new Feature({ geometry: new Point(coord) });
-      f.setId(row.id);
-      source.addFeature(f);
+      if (opts?.geometry) {
+        try {
+          const geom = new GeoJSON().readGeometry(opts.geometry, {
+            dataProjection: 'EPSG:3857',
+            featureProjection: 'EPSG:3857',
+          });
+          const poly = new Feature({ geometry: geom });
+          poly.setId(`${row.id}-geom`);
+          source.addFeature(poly);
+        } catch {
+          /* 점 강조로 대체 */
+        }
+      }
+      const lon = Number(row.lon);
+      const lat = Number(row.lat);
+      const hasPoint = Number.isFinite(lon) && Number.isFinite(lat) && (lon !== 0 || lat !== 0);
+      if (hasPoint) {
+        const coord = lonLatTo3857(lon, lat);
+        const f = new Feature({ geometry: new Point(coord) });
+        f.setId(row.id);
+        source.addFeature(f);
+      }
       if (opts?.fly !== false) {
-        scheduleAnimateMapToCenter3857(
-          map,
-          coord,
-          Math.min(16, MAP_AUTO_NAV_MAX_ZOOM),
-          {
+        const ext = row.extent3857;
+        if (ext && ext.every((n) => Number.isFinite(n) && n !== 0)) {
+          scheduleFitMapToExtent3857(map, ext, {
+            maxZoom: Math.min(17, MAP_AUTO_NAV_MAX_ZOOM),
             applyMapViewPadding: () =>
               mapContext?.applyMapViewPaddingRef?.current?.(),
-          }
-        );
+          });
+        } else if (hasPoint) {
+          scheduleAnimateMapToCenter3857(
+            map,
+            lonLatTo3857(lon, lat),
+            Math.min(16, MAP_AUTO_NAV_MAX_ZOOM),
+            {
+              applyMapViewPadding: () =>
+                mapContext?.applyMapViewPaddingRef?.current?.(),
+            }
+          );
+        }
       }
     },
     [clearHighlight, mapContext?.applyMapViewPaddingRef]

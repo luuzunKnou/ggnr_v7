@@ -355,6 +355,8 @@ export type MapContextValue = {
         rowKey: string;
         extent3857?: [number, number, number, number] | null;
         overlapOptions?: MapHitOverlapOption[];
+        /** 건설 기본보기 등 — 목록 opened 없이 도로/국공유지 구분 */
+        serEng?: string | null;
       }) => void)
     | null
   >;
@@ -394,6 +396,12 @@ export type MapContextValue = {
    */
   riverDefaultViewActive: boolean;
   setRiverDefaultViewActive: Dispatch<SetStateAction<boolean>>;
+  /**
+   * 건설 시스템 기본 합쳐보기(메뉴 없이 도로점용·국공유지점용 WMS).
+   * 목록 opened 없이도 지도 클릭 → 왼쪽 상세.
+   */
+  buildDefaultViewActive: boolean;
+  setBuildDefaultViewActive: Dispatch<SetStateAction<boolean>>;
   /** 시스템 기본 레이어 묶음 모드 — 검색바 버튼 노출(업무 메뉴와 무관) */
   systemDefaultLayersActive: boolean;
   setSystemDefaultLayersActive: Dispatch<SetStateAction<boolean>>;
@@ -902,6 +910,7 @@ export function MapContextProvider({ children }: { children: React.ReactNode }) 
         rowKey: string;
         extent3857?: [number, number, number, number] | null;
         overlapOptions?: MapHitOverlapOption[];
+        serEng?: string | null;
       }) => void)
     | null
   >(null);
@@ -921,6 +930,7 @@ export function MapContextProvider({ children }: { children: React.ReactNode }) 
   const [roadLedgerPanelOpen, setRoadLedgerPanelOpen] = useState(false);
   const [roadDefaultViewActive, setRoadDefaultViewActive] = useState(false);
   const [riverDefaultViewActive, setRiverDefaultViewActive] = useState(false);
+  const [buildDefaultViewActive, setBuildDefaultViewActive] = useState(false);
   const [systemDefaultLayersActive, setSystemDefaultLayersActive] = useState(false);
   const [systemDefaultLayersKind, setSystemDefaultLayersKind] = useState<
     "road" | "river" | "build" | null
@@ -1242,6 +1252,8 @@ export function MapContextProvider({ children }: { children: React.ReactNode }) 
         setRoadDefaultViewActive,
         riverDefaultViewActive,
         setRiverDefaultViewActive,
+        buildDefaultViewActive,
+        setBuildDefaultViewActive,
         systemDefaultLayersActive,
         setSystemDefaultLayersActive,
         systemDefaultLayersKind,

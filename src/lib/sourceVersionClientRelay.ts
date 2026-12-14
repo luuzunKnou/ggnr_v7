@@ -471,6 +471,81 @@ function preparePhaseMessage(phase: string, message: string): string {
   }
 }
 
+type GnmsReadyNdjson = {
+  phase: string;
+  message?: string;
+  jobId?: string;
+  downloadUrl?: string;
+  sizeBytes?: number;
+  fileName?: string;
+  version?: string;
+  error?: string;
+};
+
+/**
+ * GNMS /latest · /{folder}/prepare 공통 — NDJSON(줄 단위 JSON)에서 ready 행을 고른다.
+ * 단일 JSON도 한 줄로 처리 가능. response.json() 은 NDJSON에서 실패하므로 쓰지 않는다.
+ */
+async function consumeGnmsReadyNdjson(options: {
+  res: Response;
+  signal?: AbortSignal;
+  log: (line: string) => void;
+  onProgress?: (p: VersionRelayProgress) => void;
+  logPrefix: string;
+  emptyError: string;
+}): Promise<GnmsReadyNdjson> {
+  const { res, signal, log, onProgress, logPrefix, emptyError } = options;
+  let ready: GnmsReadyNdjson | null = null;
+
+  const handleLine = (line: string) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    let parsed: GnmsReadyNdjson;
+    try {
+      parsed = JSON.parse(trimmed) as GnmsReadyNdjson;
+    } catch {
+      return;
+    }
+    const phase = String(parsed.phase ?? '');
+    // 구형 /latest 단일 JSON — phase 없이 version·downloadUrl 만 올 수 있음
+    if (!phase) {
+      if (parsed.jobId || parsed.downloadUrl || parsed.fileName || parsed.version) {
+        ready = { ...parsed, phase: 'ready' };
+      }
+      return;
+    }
+    if (phase === 'error') {
+      throw new Error(String(parsed.message ?? parsed.error ?? `${logPrefix} 실패`));
+    }
+    const msg = preparePhaseMessage(phase, String(parsed.message ?? ''));
+    onProgress?.({ phase: 'latest', message: msg });
+    log(`${logPrefix} ${phase}: ${msg}`);
+    if (phase === 'ready') ready = parsed;
+  };
+
+  if (!res.body) {
+    const text = await res.text();
+    for (const line of text.split('\n')) handleLine(line);
+  } else {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    while (true) {
+      throwIfAborted(signal);
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const raw of lines) handleLine(raw);
+    }
+    if (buffer.trim()) handleLine(buffer);
+  }
+
+  if (!ready) throw new Error(emptyError);
+  return ready;
+}
+
 /** GNMS GET /list — 버전 select용 (동시 호출 시 진행 중 Promise 공유) */
 let versionListInflight: Promise<{ listUrl: string; entries: GnmsVersionListEntry[] }> | null =
   null;
@@ -589,69 +664,14 @@ async function fetchGnmsFolderPrepareAndDownload(options: {
     throw new Error(msg);
   }
 
-  type ReadyPayload = {
-    phase: string;
-    message?: string;
-    jobId?: string;
-    downloadUrl?: string;
-    sizeBytes?: number;
-    fileName?: string;
-    version?: string;
-    error?: string;
-  };
-
-  let ready: ReadyPayload | null = null;
-
-  const handlePrepareLine = (line: string) => {
-    const trimmed = line.trim();
-    if (!trimmed) return;
-    let parsed: ReadyPayload;
-    try {
-      parsed = JSON.parse(trimmed) as ReadyPayload;
-    } catch {
-      return;
-    }
-    const phase = String(parsed.phase ?? '');
-    if (!phase) return;
-
-    if (phase === 'error') {
-      const msg = String(parsed.message ?? parsed.error ?? 'prepare 실패');
-      throw new Error(msg);
-    }
-
-    const msg = preparePhaseMessage(phase, String(parsed.message ?? ''));
-    onProgress?.({ phase: 'latest', message: msg });
-    log(`prepare ${phase}: ${msg}`);
-
-    if (phase === 'ready') {
-      ready = parsed;
-    }
-  };
-
-  if (!prepareRes.body) {
-    const text = await prepareRes.text();
-    for (const line of text.split('\n')) handlePrepareLine(line);
-  } else {
-    const reader = prepareRes.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    while (true) {
-      throwIfAborted(signal);
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() ?? '';
-      for (const raw of lines) handlePrepareLine(raw);
-    }
-    if (buffer.trim()) handlePrepareLine(buffer);
-  }
-
-  if (!ready) {
-    throw new Error('prepare 결과(ready)가 없습니다');
-  }
-
-  const readyPayload: ReadyPayload = ready;
+  const readyPayload = await consumeGnmsReadyNdjson({
+    res: prepareRes,
+    signal,
+    log,
+    onProgress,
+    logPrefix: 'prepare',
+    emptyError: 'prepare 결과(ready)가 없습니다',
+  });
   const jobId = String(readyPayload.jobId ?? '').trim();
   if (!jobId) throw new Error('prepare ready에 jobId 없음');
 
@@ -697,22 +717,24 @@ async function fetchGnmsFolderPrepareAndDownload(options: {
   return { version, fileName, jobId, latestJson, downloadUrl, downloadRes };
 }
 
-/** GET /latest → GET download(?jobId=). 호출부에서 job ended 404 시 재시도 */
+/** GET /latest(NDJSON ready) → GET download(?jobId=). 호출부에서 job ended 404 시 재시도 */
 export async function fetchGnmsLatestAndDownload(options: {
   cfg: GnmsConfigResponse;
   signal?: AbortSignal;
   log: (line: string) => void;
+  onProgress?: (p: VersionRelayProgress) => void;
 }): Promise<LatestDownloadOk> {
-  const { cfg, signal, log } = options;
+  const { cfg, signal, log, onProgress } = options;
   throwIfAborted(signal);
   let latestRes: Response;
   try {
+    /** /latest 가 ZIP 준비 스트림을 내보내므로 prepare 와 동일 한도 */
     latestRes = await fetchWithTimeout(
       cfg.latestUrl,
       { method: 'GET', headers: gnmsHeaders(cfg.bearer), cache: 'no-store' },
-      60_000,
+      PREPARE_FETCH_TIMEOUT_MS,
       signal,
-      { label: 'GNMS latest 조회', classifyNetwork: true }
+      { label: 'GNMS latest 준비', classifyNetwork: true }
     );
   } catch (err: unknown) {
     if (err instanceof Error && err.message.startsWith('[CORS/네트워크]')) {
@@ -720,7 +742,6 @@ export async function fetchGnmsLatestAndDownload(options: {
     }
     throw err;
   }
-  const latestJson = (await latestRes.json().catch(() => ({}))) as GnmsLatestPayload;
   if (!latestRes.ok) {
     const apiMsg = await readJsonError(latestRes, '');
     const msg = `GNMS latest API 오류 (${latestRes.status})${apiMsg ? `: ${apiMsg}` : ''}`;
@@ -728,19 +749,39 @@ export async function fetchGnmsLatestAndDownload(options: {
     throw new Error(msg);
   }
 
-  const version = String(latestJson.version ?? '').trim() || new Date().toISOString();
-  const fileName = String(latestJson.fileName ?? '').trim() || `source_latest_${Date.now()}.zip`;
-  const jobId = String(latestJson.jobId ?? '').trim();
+  const readyPayload = await consumeGnmsReadyNdjson({
+    res: latestRes,
+    signal,
+    log,
+    onProgress,
+    logPrefix: 'latest',
+    emptyError: 'latest 결과(ready)가 없습니다',
+  });
+  const jobId = String(readyPayload.jobId ?? '').trim();
   if (!jobId) {
-    log('WARNING: latest 응답에 jobId 없음 — 취소 시 GNMS 통지 불가');
+    const msg = 'GNMS latest ready에 jobId가 없습니다';
+    log(`ERROR: ${msg}`);
+    throw new Error(msg);
   }
 
-  const downloadUrlRaw = String(latestJson.downloadUrl ?? '').trim() || cfg.downloadUrlFallback;
-  let downloadUrl = resolveGnmsApiUrl(cfg.gnmsBaseUrl, downloadUrlRaw);
-  if (jobId) {
-    downloadUrl = withJobIdQuery(downloadUrl, jobId);
-  }
-  log(`latest: version=${version}, file=${fileName}${jobId ? `, jobId=${jobId}` : ''}`);
+  const version = String(readyPayload.version ?? '').trim() || new Date().toISOString();
+  const fileName =
+    String(readyPayload.fileName ?? '').trim() || `source_latest_${Date.now()}.zip`;
+  const downloadUrlRaw =
+    String(readyPayload.downloadUrl ?? '').trim() || cfg.downloadUrlFallback;
+  const downloadUrl = withJobIdQuery(
+    resolveGnmsApiUrl(cfg.gnmsBaseUrl, downloadUrlRaw),
+    jobId
+  );
+  const latestJson: GnmsLatestPayload = {
+    jobId,
+    version,
+    fileName,
+    downloadUrl,
+    sizeBytes:
+      typeof readyPayload.sizeBytes === 'number' ? readyPayload.sizeBytes : undefined,
+  };
+  log(`latest: version=${version}, file=${fileName}, jobId=${jobId}`);
 
   throwIfAborted(signal);
   let downloadRes: Response;
@@ -917,11 +958,16 @@ async function fetchGnmsSourceBundle(options: {
   log: (line: string) => void;
   onProgress?: (p: VersionRelayProgress) => void;
 }): Promise<LatestDownloadOk> {
+  /**
+   * 최신 번들은 GNMS가 /{folder}/prepare 를 막고 /latest(NDJSON ready+jobId)만 허용한다.
+   * 과거 버전만 prepare 경로.
+   */
   if (options.isLatest) {
     return fetchGnmsLatestAndDownload({
       cfg: options.cfg,
       signal: options.signal,
       log: options.log,
+      onProgress: options.onProgress,
     });
   }
   return fetchGnmsFolderPrepareAndDownload(options);
@@ -1033,7 +1079,7 @@ export async function relayLatestSourceFromGnms(options: {
     throwIfAborted(signal);
     onProgress?.({
       phase: 'latest',
-      message: isLatest ? 'GNMS 최신 버전 조회 중...' : 'GNMS 선택 버전 준비 중...',
+      message: isLatest ? 'GNMS 최신 버전 준비 중...' : 'GNMS 선택 버전 준비 중...',
     });
 
     const fetchBundle = () =>
@@ -1053,12 +1099,12 @@ export async function relayLatestSourceFromGnms(options: {
       if (isDownloadJobEndedError(bundle.downloadRes.status, firstApiMsg)) {
         log(
           isLatest
-            ? 'WARNING: download job 만료 — latest 재조회 후 재시도'
+            ? 'WARNING: download job 만료 — latest 재준비 후 재시도'
             : 'WARNING: download job 만료 — prepare 재실행 후 재시도'
         );
         onProgress?.({
           phase: 'latest',
-          message: isLatest ? 'GNMS 최신 버전 재조회 중...' : 'GNMS 선택 버전 재준비 중...',
+          message: isLatest ? 'GNMS 최신 버전 재준비 중...' : 'GNMS 선택 버전 재준비 중...',
         });
         bundle = await fetchBundle();
         if (!bundle.downloadRes.ok) {

@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Pentagon, RefreshCw, X } from 'lucide-react'
 import { call } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -533,15 +533,12 @@ export function WtlFacilityShell({
   const closingRef = useRef(false)
   const [isClosing, setIsClosing] = useState(false)
 
-  /** 콜백 참조만 ref — deps에 넣으면 부모 리렌더 루프. Strict Mode 정리(0) 후에도 totalWidth로 재통지 */
-  useEffect(() => {
+  /** layout 통지·해제 — useEffect(0) cleanup이 형제 메뉴 layout 통지를 덮어 left 고정되던 문제 방지 */
+  useLayoutEffect(() => {
     if (closingRef.current) return
     onTotalWidthChangeRef.current(totalWidth)
-  }, [totalWidth])
-
-  useEffect(() => {
     return () => onTotalWidthChangeRef.current(0)
-  }, [])
+  }, [totalWidth])
 
   /**
    * 닫기 체감 지연 완화:
