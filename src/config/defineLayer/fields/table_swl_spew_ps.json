@@ -726,7 +726,7 @@
   },
   {
     "define_field_name": "spw_saf",
-    "define_field_kor_name": "spw_saf",
+    "define_field_kor_name": "계획방류량",
     "define_field_type": "NUMBER",
     "define_field_idx": 6,
     "define_field_is_required": false,
@@ -751,7 +751,7 @@
   },
   {
     "define_field_name": "dra_cde",
-    "define_field_kor_name": "dra_cde",
+    "define_field_kor_name": "배구수역지형지물부호",
     "define_field_type": "CODE",
     "define_field_idx": 7,
     "define_field_is_required": false,

@@ -651,7 +651,7 @@
   },
   {
     "define_field_name": "std_hol",
-    "define_field_kor_name": "std_hol",
+    "define_field_kor_name": "가로길이",
     "define_field_type": "NUMBER",
     "define_field_idx": 6,
     "define_field_is_required": false,
@@ -676,7 +676,7 @@
   },
   {
     "define_field_name": "std_vel",
-    "define_field_kor_name": "std_vel",
+    "define_field_kor_name": "세로길이",
     "define_field_type": "NUMBER",
     "define_field_idx": 7,
     "define_field_is_required": false,
@@ -701,7 +701,7 @@
   },
   {
     "define_field_name": "std_slp",
-    "define_field_kor_name": "std_slp",
+    "define_field_kor_name": "경사",
     "define_field_type": "TEXT",
     "define_field_idx": 8,
     "define_field_is_required": false,

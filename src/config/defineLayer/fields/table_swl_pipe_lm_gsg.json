@@ -301,7 +301,7 @@
   },
   {
     "define_field_name": "std_dip",
-    "define_field_kor_name": "관경",
+    "define_field_kor_name": "구경",
     "define_field_type": "NUMBER",
     "define_field_idx": 13,
     "define_field_is_required": false,
@@ -601,7 +601,7 @@
   },
   {
     "define_field_name": "sbq_spd",
-    "define_field_kor_name": "우천시 유속",
+    "define_field_kor_name": "우천시_유속",
     "define_field_type": "NUMBER",
     "define_field_idx": 25,
     "define_field_is_required": false,
@@ -626,7 +626,7 @@
   },
   {
     "define_field_name": "sbr_spd",
-    "define_field_kor_name": "청천시 유속",
+    "define_field_kor_name": "청천시_유속",
     "define_field_type": "NUMBER",
     "define_field_idx": 26,
     "define_field_is_required": false,

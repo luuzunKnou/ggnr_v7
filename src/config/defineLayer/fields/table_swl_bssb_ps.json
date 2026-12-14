@@ -51,7 +51,7 @@
   },
   {
     "define_field_name": "ftr_idn",
-    "define_field_kor_name": "ftr_idn",
+    "define_field_kor_name": "관리번호",
     "define_field_type": "TEXT",
     "define_field_idx": 3,
     "define_field_is_required": false,
@@ -76,7 +76,7 @@
   },
   {
     "define_field_name": "emd_cd",
-    "define_field_kor_name": "emd_cd",
+    "define_field_kor_name": "읍면동코드",
     "define_field_type": "TEXT",
     "define_field_idx": 4,
     "define_field_is_required": false,
@@ -101,7 +101,7 @@
   },
   {
     "define_field_name": "ri_cd",
-    "define_field_kor_name": "ri_cd",
+    "define_field_kor_name": "리",
     "define_field_type": "TEXT",
     "define_field_idx": 5,
     "define_field_is_required": false,
@@ -126,7 +126,7 @@
   },
   {
     "define_field_name": "jibun",
-    "define_field_kor_name": "jibun",
+    "define_field_kor_name": "지번",
     "define_field_type": "TEXT",
     "define_field_idx": 6,
     "define_field_is_required": false,
@@ -151,7 +151,7 @@
   },
   {
     "define_field_name": "own_name",
-    "define_field_kor_name": "own_name",
+    "define_field_kor_name": "소유자명",
     "define_field_type": "TEXT",
     "define_field_idx": 7,
     "define_field_is_required": false,
@@ -176,7 +176,7 @@
   },
   {
     "define_field_name": "sbd_cde",
-    "define_field_kor_name": "sbd_cde",
+    "define_field_kor_name": "물받이용도",
     "define_field_type": "TEXT",
     "define_field_idx": 8,
     "define_field_is_required": false,
@@ -201,7 +201,7 @@
   },
   {
     "define_field_name": "img_key",
-    "define_field_kor_name": "img_key",
+    "define_field_kor_name": "이미지맵핑키",
     "define_field_type": "TEXT",
     "define_field_idx": 9,
     "define_field_is_required": false,
@@ -226,7 +226,7 @@
   },
   {
     "define_field_name": "jibun_adr",
-    "define_field_kor_name": "jibun_adr",
+    "define_field_kor_name": "지번",
     "define_field_type": "TEXT",
     "define_field_idx": 10,
     "define_field_is_required": false,
@@ -251,7 +251,7 @@
   },
   {
     "define_field_name": "do_adr",
-    "define_field_kor_name": "do_adr",
+    "define_field_kor_name": "도로명",
     "define_field_type": "TEXT",
     "define_field_idx": 11,
     "define_field_is_required": false,
@@ -276,7 +276,7 @@
   },
   {
     "define_field_name": "ftr_cde",
-    "define_field_kor_name": "ftr_cde",
+    "define_field_kor_name": "배수구역키",
     "define_field_type": "TEXT",
     "define_field_idx": 12,
     "define_field_is_required": false,

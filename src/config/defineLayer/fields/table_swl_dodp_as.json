@@ -476,7 +476,7 @@
   },
   {
     "define_field_name": "ddp_ara",
-    "define_field_kor_name": "ddp_ara",
+    "define_field_kor_name": "처리분구면적",
     "define_field_type": "NUMBER",
     "define_field_idx": 4,
     "define_field_is_required": false,
@@ -501,7 +501,7 @@
   },
   {
     "define_field_name": "res_ara",
-    "define_field_kor_name": "res_ara",
+    "define_field_kor_name": "주거지역면적",
     "define_field_type": "NUMBER",
     "define_field_idx": 5,
     "define_field_is_required": false,
@@ -526,7 +526,7 @@
   },
   {
     "define_field_name": "com_ara",
-    "define_field_kor_name": "com_ara",
+    "define_field_kor_name": "상업지역면적",
     "define_field_type": "NUMBER",
     "define_field_idx": 6,
     "define_field_is_required": false,
@@ -551,7 +551,7 @@
   },
   {
     "define_field_name": "ind_ara",
-    "define_field_kor_name": "ind_ara",
+    "define_field_kor_name": "공업지역면적",
     "define_field_type": "NUMBER",
     "define_field_idx": 7,
     "define_field_is_required": false,

@@ -526,7 +526,7 @@
   },
   {
     "define_field_name": "hmn_cde",
-    "define_field_kor_name": "hmn_cde",
+    "define_field_kor_name": "하수맨홀지형지물부호",
     "define_field_type": "TEXT",
     "define_field_idx": 6,
     "define_field_is_required": false,
@@ -551,7 +551,7 @@
   },
   {
     "define_field_name": "hmn_idn",
-    "define_field_kor_name": "hmn_idn",
+    "define_field_kor_name": "하수맨홀관리번호",
     "define_field_type": "TEXT",
     "define_field_idx": 7,
     "define_field_is_required": false,

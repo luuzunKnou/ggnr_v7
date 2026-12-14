@@ -701,7 +701,7 @@
   },
   {
     "define_field_name": "adp_ara",
-    "define_field_kor_name": "adp_ara",
+    "define_field_kor_name": "처리구역면적",
     "define_field_type": "NUMBER",
     "define_field_idx": 7,
     "define_field_is_required": false,
@@ -726,7 +726,7 @@
   },
   {
     "define_field_name": "qw1_exp",
-    "define_field_kor_name": "qw1_exp",
+    "define_field_kor_name": "설계유입수_수질",
     "define_field_type": "TEXT",
     "define_field_idx": 8,
     "define_field_is_required": false,
@@ -751,7 +751,7 @@
   },
   {
     "define_field_name": "qw2_exp",
-    "define_field_kor_name": "qw2_exp",
+    "define_field_kor_name": "설계유출수_수질",
     "define_field_type": "TEXT",
     "define_field_idx": 9,
     "define_field_is_required": false,
