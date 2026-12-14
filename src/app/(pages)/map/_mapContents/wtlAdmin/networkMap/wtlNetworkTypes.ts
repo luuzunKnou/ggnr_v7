@@ -138,6 +138,8 @@ export type WtlNetworkDipMatrixParams = {
   saaCodes?: string[] | null
   /** 리스트 패널 검색·화면 범위 */
   listFilter?: WtlNetworkStatusListFilter | null
+  /** 상수(wtl) | 하수(swl). 하수 관로 통계는 swl_pipe_lm */
+  domain?: 'wtl' | 'swl'
 }
 
 /** 연도별 확대 모달 — years 필터는 무시(축이 연도). 그 외는 관경과 동일 */
@@ -171,6 +173,8 @@ export type WtlNetworkSaaMatrixParams = {
   diameterTo?: number | null
   /** 리스트 패널 검색·화면 범위 */
   listFilter?: WtlNetworkStatusListFilter | null
+  /** 상수(wtl) | 하수(swl). 하수 관로 통계는 swl_pipe_lm */
+  domain?: 'wtl' | 'swl'
 }
 
 /** 현황 통계의 관용도 칸 이름 — 하수(swl)는 관종(오수·우수·합류·차집·압송) */
@@ -180,4 +184,70 @@ export function setNetSaaWord(word: string) {
 }
 export function saaWord(): string {
   return NET_SAA_WORD
+}
+
+/** 하수 관로 통계 탭 — 지역별 | 관종별(레거시 관재질) | 관경별 */
+export type SwlPipeStatsTab = 'area' | 'mop' | 'dip'
+
+export type SwlAreaStatRow = {
+  emdCd: string
+  emdNm: string
+  hapLen: number
+  hapCulvertRect: number
+  hapCulvertRound: number
+  hapOpen: number
+  hapGutter: number
+  osuLen: number
+  osuCulvertRect: number
+  osuCulvertRound: number
+  osuOpen: number
+  osuGutter: number
+  usuLen: number
+  usuCulvertRect: number
+  usuCulvertRound: number
+  usuOpen: number
+  usuGutter: number
+  hapManh: number
+  osuManh: number
+  usuManh: number
+  osuInlet: number
+  usuInlet: number
+  usuChamber: number
+}
+
+export type SwlMopCdeRawRow = {
+  emdCd: string
+  emdNm: string
+  mopCde: string
+  mopNm: string
+  year: string
+  bycLen: number
+}
+
+export type SwlStdDipStatRow = {
+  emdCd: string
+  emdNm: string
+  mopCde: string
+  mopNm: string
+  roundLt200: number
+  roundGe200Lt300: number
+  roundGe300Lt500: number
+  roundGe500Lt800: number
+  roundGe800: number
+  rectLen: number
+  etcLen: number
+}
+
+export type SwlManhStatRow = {
+  emdCd: string
+  emdNm: string
+  totalCnt: number
+  hapManh: number
+  osuManh: number
+  usuManh: number
+  coverTotal: number
+  coverCastIron: number
+  coverCastIronDecor: number
+  coverConcrete: number
+  coverEtc: number
 }

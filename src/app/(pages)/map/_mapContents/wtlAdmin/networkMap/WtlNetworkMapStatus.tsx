@@ -15,8 +15,20 @@ import { cn } from '@/lib/utils'
 import { CheckboxSelectDropdown } from './CheckboxSelectDropdown'
 export type WtlNetworkStatsViewMode = 'table' | 'graph'
 import { WtlNetworkStatusCombinedChart } from './WtlNetworkStatusCombinedChart'
+import { SwlNetworkStatusChart } from './SwlNetworkStatusChart'
+import {
+  SwlAreaStatsTable,
+  SwlManhStatsTable,
+  SwlMopCdeStatsTable,
+  SwlStdDipStatsTable,
+} from './SwlNetworkStatusTables'
 import { wtlNetworkStatusListFilterReloadSig } from './wtlNetworkMapSources'
 import type {
+  SwlAreaStatRow,
+  SwlManhStatRow,
+  SwlMopCdeRawRow,
+  SwlPipeStatsTab,
+  SwlStdDipStatRow,
   WtlNetworkAxisMode,
   WtlNetworkDipFilterOption,
   WtlNetworkDipFilterOptions,
@@ -1213,6 +1225,7 @@ export function WtlNetworkMapStatus({
   mapSources = EMPTY_MAP_SOURCES,
   listFilter = EMPTY_LIST_FILTER,
   filterMeta = null,
+  domain = 'wtl',
   className,
   solidSectionHeader = false,
   queryEnabled = true,
@@ -1222,6 +1235,8 @@ export function WtlNetworkMapStatus({
   mapSources?: string[]
   listFilter?: WtlNetworkStatusListFilter
   filterMeta?: WtlNetworkFilterMeta | null
+  /** 상수(wtl) | 하수(swl). 하수면 관로 통계·시설개수가 swl_pipe_lm / swlFacility 기준 */
+  domain?: 'wtl' | 'swl'
   className?: string
   /** 플로팅 UI — 관경/연도/관용도/시설개수 제목을 플로팅 헤더와 동일하게 */
   solidSectionHeader?: boolean
@@ -1239,8 +1254,17 @@ export function WtlNetworkMapStatus({
   const showGraph = viewMode === 'graph'
   const showTables = viewMode === 'table'
   const [stats, setStats] = useState<WtlNetworkStatusStats>(EMPTY_STATS)
+  /** 하수 관로 통계 탭 — 지역별 | 관종별 | 관경별 */
+  const [swlPipeTab, setSwlPipeTab] = useState<SwlPipeStatsTab>('area')
+  const [swlAreaRows, setSwlAreaRows] = useState<SwlAreaStatRow[]>([])
+  const [swlMopRows, setSwlMopRows] = useState<SwlMopCdeRawRow[]>([])
+  const [swlMopYears, setSwlMopYears] = useState<string[]>([])
+  const [swlDipRows, setSwlDipRows] = useState<SwlStdDipStatRow[]>([])
+  const [swlManhRows, setSwlManhRows] = useState<SwlManhStatRow[]>([])
+  const [swlLoading, setSwlLoading] = useState(true)
   /** 첫 집계 전에 «해당 자료가 없습니다»가 먼저 뜨지 않도록 true로 시작 */
   const [loading, setLoading] = useState(true)
+  const isSwl = domain === 'swl'
   const [expandKind, setExpandKind] = useState<ExpandKind>(null)
   const [dipMatrix, setDipMatrix] = useState<WtlNetworkDipMatrix | null>(null)
   const [dipLoading, setDipLoading] = useState(false)
@@ -1274,37 +1298,133 @@ export function WtlNetworkMapStatus({
     /** 상위가 이미 abort 한 죽은 signal 이면 조회하지 않고 새 signal 을 기다린다 */
     if (!queryEnabled || abortSignal?.aborted) {
       setLoading(true)
+      if (domain === 'swl') setSwlLoading(true)
       return
     }
     const ac = new AbortController()
     const unfollow = followAbortSignal(abortSignal, ac)
     setLoading(true)
+    if (domain === 'swl') setSwlLoading(true)
     ;(async () => {
       try {
-        const res = await call(
-          '',
-          'POST',
-          {
-            service: 'wtlNetworkService',
-            action: 'getWtlNetworkStatusStats',
-            params: { mapSources: mapSourcesParam, listFilter: listFilterParam },
-          },
-          { signal: ac.signal }
-        )
-        if (ac.signal.aborted) return
-        const data = (res?.data ?? res) as Partial<WtlNetworkStatusStats> | undefined
-        setStats({
-          byDiameter: Array.isArray(data?.byDiameter) ? data!.byDiameter : [],
-          byMaterial: Array.isArray(data?.byMaterial) ? data!.byMaterial : [],
-          byYear: Array.isArray(data?.byYear) ? data!.byYear : [],
-          bySaa: Array.isArray(data?.bySaa) ? data!.bySaa : [],
-          facilityCounts: Array.isArray(data?.facilityCounts) ? data!.facilityCounts : [],
-        })
+        if (domain === 'swl') {
+          const settled = await Promise.allSettled([
+            call(
+              '',
+              'POST',
+              {
+                service: 'wtlNetworkService',
+                action: 'getWtlNetworkStatusStats',
+                params: {
+                  mapSources: mapSourcesParam,
+                  listFilter: listFilterParam,
+                  domain: 'swl',
+                },
+              },
+              { signal: ac.signal }
+            ),
+            call(
+              '',
+              'POST',
+              {
+                service: 'swlNetworkStatusService',
+                action: 'getSwlStatusFacilityArea',
+                params: { listFilter: listFilterParam },
+              },
+              { signal: ac.signal }
+            ),
+            call(
+              '',
+              'POST',
+              {
+                service: 'swlNetworkStatusService',
+                action: 'getSwlStatusPipeMopCde',
+                params: { listFilter: listFilterParam },
+              },
+              { signal: ac.signal }
+            ),
+            call(
+              '',
+              'POST',
+              {
+                service: 'swlNetworkStatusService',
+                action: 'getSwlStatusPipeStdDip',
+                params: { listFilter: listFilterParam },
+              },
+              { signal: ac.signal }
+            ),
+            call(
+              '',
+              'POST',
+              {
+                service: 'swlNetworkStatusService',
+                action: 'getSwlStatusManhStats',
+                params: { listFilter: listFilterParam },
+              },
+              { signal: ac.signal }
+            ),
+          ])
+          if (ac.signal.aborted) return
+          const pick = <T,>(i: number): T | undefined => {
+            const s = settled[i]
+            if (!s || s.status !== 'fulfilled') return undefined
+            return (s.value?.data ?? s.value) as T
+          }
+          const data = pick<Partial<WtlNetworkStatusStats>>(0)
+          setStats({
+            byDiameter: [],
+            byMaterial: [],
+            byYear: [],
+            bySaa: [],
+            facilityCounts: Array.isArray(data?.facilityCounts) ? data!.facilityCounts : [],
+          })
+          const areaData = pick<{ rows?: SwlAreaStatRow[] }>(1)
+          const mopData = pick<{ rows?: SwlMopCdeRawRow[]; years?: string[] }>(2)
+          const dipData = pick<{ rows?: SwlStdDipStatRow[] }>(3)
+          const manhData = pick<{ rows?: SwlManhStatRow[] }>(4)
+          setSwlAreaRows(Array.isArray(areaData?.rows) ? areaData!.rows : [])
+          setSwlMopRows(Array.isArray(mopData?.rows) ? mopData!.rows : [])
+          setSwlMopYears(Array.isArray(mopData?.years) ? mopData!.years : [])
+          setSwlDipRows(Array.isArray(dipData?.rows) ? dipData!.rows : [])
+          setSwlManhRows(Array.isArray(manhData?.rows) ? manhData!.rows : [])
+        } else {
+          const res = await call(
+            '',
+            'POST',
+            {
+              service: 'wtlNetworkService',
+              action: 'getWtlNetworkStatusStats',
+              params: {
+                mapSources: mapSourcesParam,
+                listFilter: listFilterParam,
+                domain,
+              },
+            },
+            { signal: ac.signal }
+          )
+          if (ac.signal.aborted) return
+          const data = (res?.data ?? res) as Partial<WtlNetworkStatusStats> | undefined
+          setStats({
+            byDiameter: Array.isArray(data?.byDiameter) ? data!.byDiameter : [],
+            byMaterial: Array.isArray(data?.byMaterial) ? data!.byMaterial : [],
+            byYear: Array.isArray(data?.byYear) ? data!.byYear : [],
+            bySaa: Array.isArray(data?.bySaa) ? data!.bySaa : [],
+            facilityCounts: Array.isArray(data?.facilityCounts) ? data!.facilityCounts : [],
+          })
+        }
       } catch {
-        if (!ac.signal.aborted) setStats(EMPTY_STATS)
+        if (!ac.signal.aborted) {
+          setStats(EMPTY_STATS)
+          setSwlAreaRows([])
+          setSwlMopRows([])
+          setSwlMopYears([])
+          setSwlDipRows([])
+          setSwlManhRows([])
+        }
       } finally {
         if (!ac.signal.aborted) {
           setLoading(false)
+          setSwlLoading(false)
           onInitialLoadedRef.current?.()
         }
       }
@@ -1313,7 +1433,7 @@ export function WtlNetworkMapStatus({
       unfollow()
       ac.abort()
     }
-  }, [queryEnabled, mapSourcesParam, listFilterParam, abortSignal])
+  }, [queryEnabled, mapSourcesParam, listFilterParam, domain, abortSignal])
 
   const isAxisExpand = expandKind === 'byDiameter' || expandKind === 'byYear'
   const isSaaExpand = expandKind === 'bySaa'
@@ -1334,7 +1454,11 @@ export function WtlNetworkMapStatus({
             {
               service: 'wtlNetworkService',
               action: 'getWtlNetworkStatusDipFilterOptions',
-              params: { mapSources: mapSourcesParam, listFilter: listFilterParam },
+              params: {
+                mapSources: mapSourcesParam,
+                listFilter: listFilterParam,
+                domain,
+              },
             },
             { signal: ac.signal }
           ),
@@ -1383,7 +1507,7 @@ export function WtlNetworkMapStatus({
       unfollow()
       ac.abort()
     }
-  }, [queryEnabled, expandKind, isAxisExpand, axisMode, mapSourcesParam, listFilterParam, filterMeta, abortSignal])
+  }, [queryEnabled, expandKind, isAxisExpand, axisMode, mapSourcesParam, listFilterParam, filterMeta, domain, abortSignal])
 
   useEffect(() => {
     if (!queryEnabled || !isAxisExpand || abortSignal?.aborted) return
@@ -1408,6 +1532,7 @@ export function WtlNetworkMapStatus({
               emdCodes: dipFilters.emdCodes,
               ...(axisMode === 'dip' ? { years: dipFilters.years } : {}),
               saaCodes: dipFilters.saaCodes,
+              domain,
             },
           },
           { signal: ac.signal }
@@ -1427,7 +1552,7 @@ export function WtlNetworkMapStatus({
       unfollow()
       ac.abort()
     }
-  }, [queryEnabled, expandKind, isAxisExpand, axisMode, dipFilters, mapSourcesParam, listFilterParam, abortSignal])
+  }, [queryEnabled, expandKind, isAxisExpand, axisMode, dipFilters, mapSourcesParam, listFilterParam, domain, abortSignal])
 
   useEffect(() => {
     if (!queryEnabled || !isSaaExpand || abortSignal?.aborted) return
@@ -1444,7 +1569,11 @@ export function WtlNetworkMapStatus({
             {
               service: 'wtlNetworkService',
               action: 'getWtlNetworkStatusDipFilterOptions',
-              params: { mapSources: mapSourcesParam, listFilter: listFilterParam },
+              params: {
+                mapSources: mapSourcesParam,
+                listFilter: listFilterParam,
+                domain,
+              },
             },
             { signal: ac.signal }
           ),
@@ -1494,7 +1623,7 @@ export function WtlNetworkMapStatus({
       unfollow()
       ac.abort()
     }
-  }, [queryEnabled, expandKind, isSaaExpand, mapSourcesParam, listFilterParam, filterMeta, abortSignal])
+  }, [queryEnabled, expandKind, isSaaExpand, mapSourcesParam, listFilterParam, filterMeta, domain, abortSignal])
 
   useEffect(() => {
     if (!queryEnabled || !isSaaExpand || abortSignal?.aborted) return
@@ -1517,6 +1646,7 @@ export function WtlNetworkMapStatus({
               years: saaFilters.years,
               diameterFrom: saaFilters.diameterFrom,
               diameterTo: saaFilters.diameterTo,
+              domain,
             },
           },
           { signal: ac.signal }
@@ -1536,7 +1666,7 @@ export function WtlNetworkMapStatus({
       unfollow()
       ac.abort()
     }
-  }, [queryEnabled, expandKind, isSaaExpand, saaFilters, mapSourcesParam, listFilterParam, abortSignal])
+  }, [queryEnabled, expandKind, isSaaExpand, saaFilters, mapSourcesParam, listFilterParam, domain, abortSignal])
 
   const expandMeta = expandKind ? EXPAND_META[expandKind] : null
   const expandRows = expandMeta ? stats[expandMeta.rowsKey] : []
@@ -1572,6 +1702,34 @@ export function WtlNetworkMapStatus({
     </section>
   )
 
+  const swlTabChips = (
+    <div className="standard-filter-chips shrink-0 items-center overflow-x-auto px-1.5 py-1">
+      {(
+        [
+          { id: 'area' as const, label: '지역별' },
+          { id: 'mop' as const, label: '관종별' },
+          { id: 'dip' as const, label: '관경별' },
+        ] as const
+      ).map((opt) => {
+        const on = opt.id === swlPipeTab
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            title={opt.label}
+            className={cn(
+              'standard-filter-chip cursor-pointer',
+              on && 'standard-filter-chip-active'
+            )}
+            onClick={() => setSwlPipeTab(opt.id)}
+          >
+            {opt.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+
   const pipeStatsBlock = (
     <section className="flex shrink-0 flex-col overflow-hidden rounded border border-border bg-background">
       <SectionTitle
@@ -1580,59 +1738,101 @@ export function WtlNetworkMapStatus({
       >
         관로 통계
       </SectionTitle>
-      {showGraph ? (
-        <WtlNetworkStatusCombinedChart
-          mapSources={mapSourcesParam}
-          listFilter={listFilterParam}
-          filterMeta={filterMeta}
-          seriesMode="total"
-          embedded
-          queryEnabled={queryEnabled}
-          abortSignal={abortSignal}
-          onExpand={(chartKind) =>
-            setExpandKind(
-              chartKind === 'year'
-                ? 'byYear'
-                : chartKind === 'saa'
-                  ? 'bySaa'
-                  : 'byDiameter'
-            )
-          }
-        />
-      ) : null}
-      {showTables ? (
-        <div className="flex min-h-0 min-w-0 flex-col">
-          <LengthTable
-            title="관경별 관로 연장"
-            rows={stats.byDiameter}
-            progress={progress}
-            pending={pending}
-            solidHeader={solidSectionHeader}
-            nested
-            onExpand={() => setExpandKind('byDiameter')}
-          />
-          <LengthTable
-            title="연도별 관로 연장"
-            rows={stats.byYear}
-            progress={progress}
-            pending={pending}
-            solidHeader={solidSectionHeader}
-            nested
-            onExpand={() => setExpandKind('byYear')}
-          />
-          <LengthTable
-            title={`${saaWord()}별 관로 연장`}
-            rows={stats.bySaa}
-            progress={progress}
-            pending={pending}
-            solidHeader={solidSectionHeader}
-            nested
-            onExpand={() => setExpandKind('bySaa')}
-          />
-        </div>
-      ) : null}
+      {isSwl ? (
+        <>
+          {showGraph ? (
+            <SwlNetworkStatusChart
+              tab={swlPipeTab}
+              onTabChange={setSwlPipeTab}
+              areaRows={swlAreaRows}
+              mopRows={swlMopRows}
+              dipRows={swlDipRows}
+              loading={swlLoading}
+            />
+          ) : null}
+          {showTables ? (
+            <div className="flex min-h-0 min-w-0 flex-col">
+              {swlTabChips}
+              {swlPipeTab === 'area' ? (
+                <SwlAreaStatsTable rows={swlAreaRows} pending={swlLoading} />
+              ) : null}
+              {swlPipeTab === 'mop' ? (
+                <SwlMopCdeStatsTable
+                  rows={swlMopRows}
+                  years={swlMopYears}
+                  pending={swlLoading}
+                />
+              ) : null}
+              {swlPipeTab === 'dip' ? (
+                <SwlStdDipStatsTable rows={swlDipRows} pending={swlLoading} />
+              ) : null}
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <>
+          {showGraph ? (
+            <WtlNetworkStatusCombinedChart
+              mapSources={mapSourcesParam}
+              listFilter={listFilterParam}
+              filterMeta={filterMeta}
+              seriesMode="total"
+              embedded
+              queryEnabled={queryEnabled}
+              abortSignal={abortSignal}
+              onExpand={(chartKind) =>
+                setExpandKind(
+                  chartKind === 'year'
+                    ? 'byYear'
+                    : chartKind === 'saa'
+                      ? 'bySaa'
+                      : 'byDiameter'
+                )
+              }
+            />
+          ) : null}
+          {showTables ? (
+            <div className="flex min-h-0 min-w-0 flex-col">
+              <LengthTable
+                title="관경별 관로 연장"
+                rows={stats.byDiameter}
+                progress={progress}
+                pending={pending}
+                solidHeader={solidSectionHeader}
+                nested
+                onExpand={() => setExpandKind('byDiameter')}
+              />
+              <LengthTable
+                title="연도별 관로 연장"
+                rows={stats.byYear}
+                progress={progress}
+                pending={pending}
+                solidHeader={solidSectionHeader}
+                nested
+                onExpand={() => setExpandKind('byYear')}
+              />
+              <LengthTable
+                title={`${saaWord()}별 관로 연장`}
+                rows={stats.bySaa}
+                progress={progress}
+                pending={pending}
+                solidHeader={solidSectionHeader}
+                nested
+                onExpand={() => setExpandKind('bySaa')}
+              />
+            </div>
+          ) : null}
+        </>
+      )}
     </section>
   )
+
+  const manhStatsBlock = isSwl ? (
+    <section className="flex shrink-0 flex-col overflow-hidden rounded border border-border bg-background">
+      <SectionTitle solidHeader={solidSectionHeader}>맨홀 통계</SectionTitle>
+      <SwlManhStatsTable rows={swlManhRows} pending={swlLoading} />
+    </section>
+  ) : null
 
   return (
     <div
@@ -1644,6 +1844,7 @@ export function WtlNetworkMapStatus({
     >
       <div className="flex min-h-0 min-w-0 flex-col gap-[13px]">
         {pipeStatsBlock}
+        {manhStatsBlock}
         {facilityBlock}
       </div>
       <StatsExpandFloatingModal

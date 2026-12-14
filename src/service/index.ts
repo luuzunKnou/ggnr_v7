@@ -35,6 +35,7 @@ import * as roadVideoTrackService from './roadVideoTrackService';
 import * as roadNetworkService from './roadNetworkService';
 import * as bikeRoadNetService from './bikeRoadNetService';
 import * as wtlNetworkService from './wtlNetworkService';
+import * as swlNetworkStatusService from './swlNetworkStatusService';
 import * as wtlFacilityService from './wtlFacilityService';
 import * as wtlRequestService from './wtlRequestService';
 import * as wtlOutageService from './wtlOutageService';
@@ -160,6 +161,7 @@ export {
   roadNetworkService,
   bikeRoadNetService,
   wtlNetworkService,
+  swlNetworkStatusService,
   wtlFacilityService,
   wtlRequestService,
   wtlOutageService,
