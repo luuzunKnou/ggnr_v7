@@ -275,14 +275,12 @@ export async function listByPanelBox(
   return { items, total: items.length };
 }
 
-export async function list(
-  p: Params
+async function listMerged(
+  keyword: string,
+  source: StreetLightSource | 'all' | '',
+  limit: number,
+  offset: number
 ): Promise<{ items: StreetLightListItem[]; total: number }> {
-  const keyword = tx(p.keyword);
-  const source = tx(p.source) as StreetLightSource | 'all' | '';
-  const limit = Math.min(2000, Math.max(1, Number(p.limit ?? 200)));
-  const offset = Math.max(0, Math.trunc(Number(p.offset ?? 0)));
-
   const wantSupply = !source || source === 'all' || source === 'supply';
   const wantPublic = !source || source === 'all' || source === 'public';
 
@@ -319,6 +317,26 @@ export async function list(
     items = await listPublic(keyword, limit, offset - supplyTotal);
   }
   return { items, total };
+}
+
+export async function list(
+  p: Params
+): Promise<{ items: StreetLightListItem[]; total: number }> {
+  const keyword = tx(p.keyword);
+  const source = tx(p.source) as StreetLightSource | 'all' | '';
+  const limit = Math.min(2000, Math.max(1, Number(p.limit ?? 200)));
+  const offset = Math.max(0, Math.trunc(Number(p.offset ?? 0)));
+  return listMerged(keyword, source, limit, offset);
+}
+
+/** 지도 점용 — 페이지 없이 좌표·표시용 필드만 최대치까지 */
+export async function listPoints(
+  p: Params
+): Promise<{ items: StreetLightListItem[]; total: number }> {
+  const keyword = tx(p.keyword);
+  const source = tx(p.source) as StreetLightSource | 'all' | '';
+  const limit = Math.min(20000, Math.max(1, Number(p.limit ?? 20000)));
+  return listMerged(keyword, source, limit, 0);
 }
 
 export async function getSupply(
