@@ -1,4 +1,4 @@
-﻿// src/app/(pages)/map/map-layout-client.tsx
+// src/app/(pages)/map/map-layout-client.tsx
 "use client"
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, Suspense } from "react"
@@ -49,9 +49,9 @@ import { useRoadDefaultNetworkPick } from "./_mapContents/road/roadDefaultView/u
 import { BikeRoadDetailOverlay } from "./_mapContents/road/bikeRoad/BikeRoadDetailOverlay"
 import { BikeRoadMaintenancePanel } from "./_mapContents/road/bikeRoad/BikeRoadMaintenancePanel"
 import { BikeRoadMapOverlay } from "./_mapContents/road/bikeRoad/BikeRoadMapOverlay"
+import { BikeRoadMapLegend } from "./_mapContents/road/bikeRoad/BikeRoadMapLegend"
 import { patchBikeRoadSegmentMaintenance } from "./_mapContents/road/bikeRoad/bikeRoadMaintenance"
 import {
-  BIKE_ROAD_MOCK_ROUTES,
   createEmptyBikeRoadRoute,
   isNewBikeRoadRouteId,
   nextBikeRoadSerialPrefix,
@@ -362,9 +362,14 @@ import {
   matchMyMapDropFiles,
 } from "./_mapContents/myMap/myMapConfig"
 import { PopulationChangePanel } from "./_mapContents/populationChange/PopulationChangePanel"
+import { PopulationChangeDetailPanel } from "./_mapContents/populationChange/PopulationChangeDetailPanel"
+import { PopulationChangeDetailOpenSync } from "./_mapContents/populationChange/PopulationChangeDetailOpenSync"
 import { PopulationChangeProvider } from "./_mapContents/populationChange/populationChangeContext"
 import { PopulationChangeMapLegend } from "./_mapContents/populationChange/PopulationChangeMapLegend"
 import {
+  POPULATION_CHANGE_DETAIL_DEFAULT_WIDTH,
+  POPULATION_CHANGE_DETAIL_MAX_WIDTH,
+  POPULATION_CHANGE_DETAIL_MIN_WIDTH,
   POPULATION_CHANGE_OPENED_KEY,
   POPULATION_CHANGE_PANEL_DEFAULT_WIDTH,
   POPULATION_CHANGE_PANEL_MAX_WIDTH,
@@ -1082,9 +1087,21 @@ function MapLayoutContent({
   const [myMapPanelWidth, setMyMapPanelWidth] = useState(MY_MAP_PANEL_DEFAULT_WIDTH)
   const [myMapDetailWidth, setMyMapDetailWidth] = useState(MY_MAP_DETAIL_DEFAULT_WIDTH)
   const populationChangeOpen = openedWindows.includes(POPULATION_CHANGE_OPENED_KEY)
+  const [populationChangeDetailSelected, setPopulationChangeDetailSelected] = useState(false)
+  const populationChangeDetailOpen = populationChangeOpen && populationChangeDetailSelected
   const [populationChangePanelWidth, setPopulationChangePanelWidth] = useState(
     POPULATION_CHANGE_PANEL_DEFAULT_WIDTH
   )
+  const [populationChangeDetailWidth, setPopulationChangeDetailWidth] = useState(
+    POPULATION_CHANGE_DETAIL_DEFAULT_WIDTH
+  )
+  useEffect(() => {
+    setPopulationChangePanelWidth((width) =>
+      width < POPULATION_CHANGE_PANEL_MIN_WIDTH || width > POPULATION_CHANGE_PANEL_MAX_WIDTH
+        ? POPULATION_CHANGE_PANEL_DEFAULT_WIDTH
+        : width
+    )
+  }, [])
   const [myMapSelectedTable, setMyMapSelectedTable] = useState<string | null>(null)
   const [myMapListRefreshKey, setMyMapListRefreshKey] = useState(0)
   const [myMapCreateOpen, setMyMapCreateOpen] = useState(false)
@@ -1400,9 +1417,7 @@ function MapLayoutContent({
   const roadLightingDetailOpen =
     securityLightDetailOpen || streetLightDetailOpen || panelBoxDetailOpen
   const [bikeRoadSelectedId, setBikeRoadSelectedId] = useState<string | null>(null)
-  const [bikeRoadRoutes, setBikeRoadRoutes] = useState<BikeRoadRoute[]>(() => [
-    ...BIKE_ROAD_MOCK_ROUTES,
-  ])
+  const [bikeRoadRoutes, setBikeRoadRoutes] = useState<BikeRoadRoute[]>([])
   const bikeRoadSelectedRoute =
     bikeRoadRoutes.find((r) => r.id === bikeRoadSelectedId) ?? null
   /** 정비내역 표는 왼쪽 패널. 상세는 화면 위 오버레이(레이아웃 폭에 안 넣음) */
@@ -1678,7 +1693,8 @@ function MapLayoutContent({
     odorAdminV2TotalWidth +
     (odorReportViewOpen ? odorReportViewTotalWidth : 0) +
     (odorSystemStatusOpen ? odorSystemStatusTotalWidth : 0) +
-    (populationChangeOpen ? populationChangePanelWidth : 0)
+    (populationChangeOpen ? populationChangePanelWidth : 0) +
+    (populationChangeDetailOpen ? populationChangeDetailWidth : 0)
   const searchBarOffset = {
     leftPx: SIDEBAR_WIDTH + totalListPanelWidth + SEARCH_BAR_MARGIN,
     topPx: 16,
@@ -1927,6 +1943,8 @@ function MapLayoutContent({
     odorReportViewPanelLeftPx + (odorReportViewOpen ? odorReportViewTotalWidth : 0)
   const populationChangePanelLeftPx =
     odorSystemStatusPanelLeftPx + (odorSystemStatusOpen ? odorSystemStatusTotalWidth : 0)
+  const populationChangeDetailLeftPx =
+    populationChangePanelLeftPx + (populationChangeOpen ? populationChangePanelWidth : 0)
   const mapPaddingLeft = SIDEBAR_WIDTH + totalListPanelWidth
   /** 패딩은 useLayoutEffect — 자식 useEffect(도로대장 fit 등)보다 먼저 적용되어야 함.
    * 거리뷰 ON일 때만 맵 중심(A)을 새 센터마크 위치에 맞춤.
@@ -2619,6 +2637,20 @@ function MapLayoutContent({
     if (!bikeRoadOpen) {
       setBikeRoadRoutes((prev) => prev.filter((r) => !isNewBikeRoadRouteId(r.id)))
       setBikeRoadSelectedId(null)
+      return
+    }
+    let cancelled = false
+    void call("", "POST", { service: "bikeRoadService", action: "listRoutes", params: {} })
+      .then((res) => {
+        if (cancelled) return
+        const routes = (res?.data?.routes ?? []) as BikeRoadRoute[]
+        setBikeRoadRoutes(Array.isArray(routes) ? routes : [])
+      })
+      .catch(() => {
+        if (!cancelled) setBikeRoadRoutes([])
+      })
+    return () => {
+      cancelled = true
     }
   }, [bikeRoadOpen])
 
@@ -2632,6 +2664,13 @@ function MapLayoutContent({
     setBikeRoadRoutes((prev) =>
       patchBikeRoadSegmentMaintenance(prev, routeId, segmentId, key, value)
     )
+    void call("", "POST", {
+      service: "bikeRoadService",
+      action: "saveMaintenance",
+      params: { routeId, segmentId, key, value },
+    }).catch(() => {
+      /* 입력값은 화면에 두고, 다음 조회에서 저장된 값으로 맞춘다 */
+    })
   }
   const handleCloseRoadLighting = () => {
     setSecurityLightSelectedKey(null)
@@ -2715,29 +2754,38 @@ function MapLayoutContent({
   }
 
   const handleSaveBikeRoad = (next: BikeRoadRoute) => {
-    setBikeRoadRoutes((prev) => {
-      // 목록 순서 유지 — 맨 앞으로 끌어오지 않음
-      const byId = prev.findIndex((r) => r.id === next.id)
-      if (byId >= 0) {
-        const copy = [...prev]
-        copy[byId] = next
-        return copy
-      }
-      // 신규 저장: 임시 id 자리를 정식 id로 교체
-      const draftIdx = prev.findIndex((r) => isNewBikeRoadRouteId(r.id))
-      if (draftIdx >= 0) {
-        const copy = [...prev]
-        copy[draftIdx] = next
-        return copy.filter((r, i) => i === draftIdx || !isNewBikeRoadRouteId(r.id))
-      }
-      return [...prev, next]
+    void call("", "POST", {
+      service: "bikeRoadService",
+      action: "saveRoute",
+      params: { route: next },
     })
-    setBikeRoadSelectedId(next.id)
+      .then((res) => {
+        const routes = (res?.data?.routes ?? []) as BikeRoadRoute[]
+        const id = String(res?.data?.id ?? next.id)
+        if (Array.isArray(routes)) setBikeRoadRoutes(routes)
+        setBikeRoadSelectedId(id)
+      })
+      .catch(() => {
+        /* 저장 실패 시 입력 중인 화면을 유지한다 */
+      })
   }
 
   const handleDeleteBikeRoad = (id: string) => {
     setBikeRoadRoutes((prev) => prev.filter((r) => r.id !== id))
     setBikeRoadSelectedId((cur) => (cur === id ? null : cur))
+    if (isNewBikeRoadRouteId(id)) return
+    void call("", "POST", {
+      service: "bikeRoadService",
+      action: "deleteRoute",
+      params: { id },
+    }).catch(() => {
+      void call("", "POST", { service: "bikeRoadService", action: "listRoutes", params: {} }).then(
+        (res) => {
+          const routes = (res?.data?.routes ?? []) as BikeRoadRoute[]
+          if (Array.isArray(routes)) setBikeRoadRoutes(routes)
+        }
+      )
+    })
   }
 
   const handleCloseRoadUseLedger = () => {
@@ -2987,6 +3035,7 @@ function MapLayoutContent({
   }
 
   const handleClosePopulationChange = () => {
+    setPopulationChangeDetailSelected(false)
     setOpened(openedWindows.filter((w) => w !== POPULATION_CHANGE_OPENED_KEY))
   }
 
@@ -3963,6 +4012,12 @@ function MapLayoutContent({
             open={bikeRoadOpen}
             selectedId={bikeRoadSelectedId}
             routes={bikeRoadRoutes}
+            onSelectRoute={(id) => {
+              setBikeRoadRoutes((prev) =>
+                prev.filter((r) => !isNewBikeRoadRouteId(r.id) || r.id === id)
+              )
+              setBikeRoadSelectedId(id)
+            }}
           />
           {bikeRoadListOpen && (
             <div className="pointer-events-auto flex h-full shrink-0 flex-col">
@@ -5904,19 +5959,39 @@ function MapLayoutContent({
             />
           )}
           {populationChangeOpen && (
-            <div className="pointer-events-auto shrink-0">
-              <MapSideListPanel
-                width={populationChangePanelWidth}
-                minWidth={POPULATION_CHANGE_PANEL_MIN_WIDTH}
-                maxWidth={POPULATION_CHANGE_PANEL_MAX_WIDTH}
-                leftOffsetPx={populationChangePanelLeftPx}
-                onWidthChange={setPopulationChangePanelWidth}
-                serEng="populationChange"
-                contentClassName="overflow-hidden"
-              >
-                <PopulationChangePanel onClose={handleClosePopulationChange} />
-              </MapSideListPanel>
-            </div>
+            <>
+              <PopulationChangeDetailOpenSync
+                onOpenChange={setPopulationChangeDetailSelected}
+              />
+              <div className="pointer-events-auto shrink-0">
+                <MapSideListPanel
+                  width={populationChangePanelWidth}
+                  minWidth={POPULATION_CHANGE_PANEL_MIN_WIDTH}
+                  maxWidth={POPULATION_CHANGE_PANEL_MAX_WIDTH}
+                  leftOffsetPx={populationChangePanelLeftPx}
+                  onWidthChange={setPopulationChangePanelWidth}
+                  serEng="populationChange"
+                  contentClassName="overflow-hidden"
+                >
+                  <PopulationChangePanel onClose={handleClosePopulationChange} />
+                </MapSideListPanel>
+              </div>
+              {populationChangeDetailOpen && (
+                <div className="pointer-events-auto shrink-0">
+                  <MapSideListPanel
+                    width={populationChangeDetailWidth}
+                    minWidth={POPULATION_CHANGE_DETAIL_MIN_WIDTH}
+                    maxWidth={POPULATION_CHANGE_DETAIL_MAX_WIDTH}
+                    leftOffsetPx={populationChangeDetailLeftPx}
+                    onWidthChange={setPopulationChangeDetailWidth}
+                    serEng="populationChange"
+                    contentClassName="overflow-hidden"
+                  >
+                    <PopulationChangeDetailPanel />
+                  </MapSideListPanel>
+                </div>
+              )}
+            </>
           )}
           <div className="flex-1 min-w-0 relative">
             <div className="pointer-events-auto">
@@ -5927,10 +6002,9 @@ function MapLayoutContent({
             </div>
             <div className="absolute inset-0 pointer-events-none p-4">
               {populationChangeOpen && (
-                <div className="absolute bottom-16 left-4 z-20">
-                  <PopulationChangeMapLegend />
-                </div>
+                <PopulationChangeMapLegend mapPaddingLeft={mapPaddingLeft} />
               )}
+              <BikeRoadMapLegend open={bikeRoadOpen} mapPaddingLeft={mapPaddingLeft} />
               {riverBasicPlanOpen && <RiverBasicPlanMapDrawingFromMapHandler />}
               <RoadLedgerFacilityAttrModal
                 overlayLeftPx={

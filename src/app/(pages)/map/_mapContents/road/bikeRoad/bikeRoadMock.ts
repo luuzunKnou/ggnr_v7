@@ -230,7 +230,8 @@ export function nextBikeRoadSerialPrefix(routes: BikeRoadRoute[]): string {
   for (const r of routes) {
     if (isNewBikeRoadRouteId(r.id)) continue;
     for (const s of r.segments) {
-      const m = /^(\d+)\s*-/.exec(String(s.serialNo ?? "").trim());
+      const serial = String(s.serialNo ?? "").trim();
+      const m = /^(\d+)\s*-/.exec(serial) ?? /^(\d+)$/.exec(serial);
       if (m) {
         const n = Number.parseInt(m[1]!, 10);
         if (Number.isFinite(n)) max = Math.max(max, n);
@@ -303,23 +304,34 @@ export function createEmptyBikeRoadSegment(opts?: {
   };
 }
 
-/** 저장 시 일련번호를 `접두-1` … 형태로 다시 맞춤 */
+/** 저장 시 이미 있는 일련번호는 유지하고, 비어 있는 구간에만 다음 번호를 붙인다 */
 export function renumberBikeRoadSegments(
   segments: BikeRoadSegment[],
   routePrefix = "1"
 ): BikeRoadSegment[] {
   const prefix = routePrefix.trim() || "1";
-  return segments.map((s, i) => ({
-    ...s,
-    serialNo: `${prefix}-${i + 1}`,
-  }));
+  const used = new Set(
+    segments.map((s) => String(s.serialNo ?? "").trim()).filter(Boolean)
+  );
+  let next = 1;
+  return segments.map((s) => {
+    if (String(s.serialNo ?? "").trim()) return s;
+    let serial = `${prefix}-${next}`;
+    while (used.has(serial)) {
+      next += 1;
+      serial = `${prefix}-${next}`;
+    }
+    used.add(serial);
+    next += 1;
+    return { ...s, serialNo: serial };
+  });
 }
 
 /** 기존 구간 일련번호에서 접두(1-1 → 1) 추출 */
 export function bikeRoadSerialPrefix(segments: BikeRoadSegment[]): string {
   const first = segments[0]?.serialNo?.trim();
   if (!first) return "1";
-  const m = /^(\d+)\s*-/.exec(first);
+  const m = /^(\d+)\s*-/.exec(first) ?? /^(\d+)$/.exec(first);
   return m?.[1] ?? "1";
 }
 
