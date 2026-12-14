@@ -520,9 +520,9 @@ const BIKE_ROAD_DETAIL_MAX_WIDTH = 1200
 const ROAD_LIGHTING_LIST_DEFAULT_WIDTH = 420
 const ROAD_LIGHTING_LIST_MIN_WIDTH = 360
 const ROAD_LIGHTING_LIST_MAX_WIDTH = 560
-const ROAD_LIGHTING_DETAIL_DEFAULT_WIDTH = 360
-const ROAD_LIGHTING_DETAIL_MIN_WIDTH = 300
-const ROAD_LIGHTING_DETAIL_MAX_WIDTH = 480
+const ROAD_LIGHTING_DETAIL_DEFAULT_WIDTH = 520
+const ROAD_LIGHTING_DETAIL_MIN_WIDTH = 440
+const ROAD_LIGHTING_DETAIL_MAX_WIDTH = 680
 
 const SAFETY_MAP_PANEL_DEFAULT_WIDTH = 360
 const SAFETY_MAP_PANEL_MIN_WIDTH = 280
@@ -4081,6 +4081,7 @@ function MapLayoutContent({
                 <StreetLightSupplyDetailPanel
                   id={streetLightParsed.id}
                   onClose={handleCloseStreetLightDetail}
+                  onOpenPanelBox={handleOpenLinkedPanelBox}
                 />
               </MapSideListPanel>
             </div>
@@ -4117,6 +4118,7 @@ function MapLayoutContent({
                 <PanelBoxDetailPanel
                   id={panelBoxSelectedKey ?? ""}
                   onClose={handleClosePanelBoxDetail}
+                  onOpenStreetLight={handleOpenLinkedStreetLight}
                 />
               </MapSideListPanel>
             </div>

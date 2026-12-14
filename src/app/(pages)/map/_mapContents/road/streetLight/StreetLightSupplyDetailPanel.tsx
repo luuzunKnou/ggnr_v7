@@ -1,129 +1,207 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { call } from '@/lib/api';
-import { MapSideDetailScroll } from '../../../_mapComponents/MapSideDetailScroll';
+import {
+  RoadLightingDetailSection,
+  RoadLightingDetailTable,
+  roadLightingDetailCell as cell,
+  type RoadLightingDetailPair,
+} from '../roadLighting/roadLightingDetailUi';
+import type { PanelBoxDetail } from '../panelBox/panelBoxTypes';
 import type { StreetLightSupplyDetail } from './streetLightTypes';
-
-function AttrRow({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="flex items-start">
-      <div className="standard-detail-attr-label flex min-w-0 w-[72px] shrink-0 items-center self-stretch">
-        <span className="min-w-0 w-full whitespace-normal break-keep text-left leading-snug">
-          {label}
-        </span>
-      </div>
-      <div className="standard-detail-attr-value min-w-0 flex-1 text-foreground">
-        <span className="block whitespace-normal break-all leading-snug">{value}</span>
-      </div>
-    </div>
-  );
-}
 
 type Props = {
   id: string;
   onClose: () => void;
+  onOpenPanelBox?: (key: string) => void;
 };
 
 type DetailResult = {
   id: string;
   item: StreetLightSupplyDetail | null;
+  panel: PanelBoxDetail | null;
   error: string | null;
 };
 
-export function StreetLightSupplyDetailPanel({ id, onClose }: Props) {
+export function StreetLightSupplyDetailPanel({ id, onClose, onOpenPanelBox }: Props) {
   const [result, setResult] = useState<DetailResult | null>(null);
   const current = result && result.id === id ? result : null;
   const loading = current === null;
   const item = current?.item ?? null;
+  const panel = current?.panel ?? null;
   const error = current?.error ?? null;
 
   useEffect(() => {
     let cancelled = false;
-    void call('', 'POST', {
-      service: 'streetLightService',
-      action: 'getSupply',
-      params: { id },
-    })
-      .then((res) => {
+    void (async () => {
+      try {
+        const res = await call('', 'POST', {
+          service: 'streetLightService',
+          action: 'getSupply',
+          params: { id },
+        });
         if (cancelled) return;
         const data = res?.data ?? res;
-        setResult({
-          id,
-          item: (data?.item as StreetLightSupplyDetail | null) ?? null,
-          error: null,
-        });
-      })
-      .catch((e: unknown) => {
+        const supply = (data?.item as StreetLightSupplyDetail | null) ?? null;
+        let panelDetail: PanelBoxDetail | null = null;
+        const manageNo = String(supply?.panelBox ?? '').trim();
+        if (manageNo && manageNo !== '-') {
+          try {
+            const boxRes = await call('', 'POST', {
+              service: 'panelBoxService',
+              action: 'getByManageNo',
+              params: { manageNo },
+            });
+            const boxData = boxRes?.data ?? boxRes;
+            const boxId = String(boxData?.item?.id ?? '').trim();
+            if (boxId && !cancelled) {
+              const fullRes = await call('', 'POST', {
+                service: 'panelBoxService',
+                action: 'get',
+                params: { id: boxId },
+              });
+              if (!cancelled) {
+                const fullData = fullRes?.data ?? fullRes;
+                panelDetail = (fullData?.item as PanelBoxDetail | null) ?? null;
+              }
+            }
+          } catch {
+            panelDetail = null;
+          }
+        }
+        if (cancelled) return;
+        setResult({ id, item: supply, panel: panelDetail, error: null });
+      } catch (e: unknown) {
         if (cancelled) return;
         setResult({
           id,
           item: null,
+          panel: null,
           error: e instanceof Error ? e.message : String(e),
         });
-      });
+      }
+    })();
     return () => {
       cancelled = true;
     };
   }, [id]);
 
+  const lampBasicPairs: RoadLightingDetailPair[] = item
+    ? [
+        ['관리번호', cell(item.manageNo), '시설종류', cell(item.fcltType)],
+        ['행정동', cell(item.hangdong), '노선', cell(item.roadLine)],
+        ['세부지역', cell(item.detailArea), '분전함', cell(item.panelBox)],
+        ['주소', cell(item.addr)],
+      ]
+    : [];
+
+  const lampEquipPairs: RoadLightingDetailPair[] = item
+    ? [
+        ['분기번호', cell(item.branchNo), '램프순번', cell(item.lampSeq)],
+        ['등기구종류', cell(item.fixtureType), '등기구업체', cell(item.fixtureVendor)],
+        ['램프종류', cell(item.lampType), '램프용량(W)', cell(item.lampWatt)],
+        ['램프수량', cell(item.lampQty), '등기구설치', cell(item.fixtureInstallYmd)],
+        ['보증일자', cell(item.warrantyYmd), '등주종류', cell(item.poleType)],
+        ['등주형태', cell(item.poleShape), '등주높이(m)', cell(item.poleHeightM)],
+      ]
+    : [];
+
+  const lampInstallPairs: RoadLightingDetailPair[] = item
+    ? [
+        ['설치일자', cell(item.installYmd), '철거일자', cell(item.removeYmd)],
+        ['메모', cell(item.memo)],
+      ]
+    : [];
+
+  const panelBasicPairs: RoadLightingDetailPair[] = panel
+    ? [
+        ['관리번호', cell(panel.manageNo), '시설종류', cell(panel.fcltType)],
+        ['행정동', cell(panel.hangdong), '노선', cell(panel.roadLine)],
+        ['세부지역', cell(panel.detailArea), '분전함형태', cell(panel.boxType)],
+        ['주소', cell(panel.addr)],
+      ]
+    : [];
+
+  const panelEquipPairs: RoadLightingDetailPair[] = panel
+    ? [
+        ['분전함업체', cell(panel.boxVendor), '제어기종류', cell(panel.ctrlType)],
+        ['제어기업체', cell(panel.ctrlVendor), '배선차단기(A)', cell(panel.wireBreakerA)],
+        ['누전차단기(A)', cell(panel.leakBreakerA), '계약전력(kW)', cell(panel.contractKw)],
+        ['고객번호', cell(panel.custNo), '개통번호', cell(panel.openNo)],
+      ]
+    : [];
+
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
-        <div className="min-w-0">
-          <h2 className="truncate text-sm font-semibold text-foreground">가로등 상세 · 도로과</h2>
+    <div className="flex h-full min-h-0 flex-col bg-muted">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-3 py-1.5">
+        <span className="truncate text-sm font-semibold">가로등 상세 · 도로과</span>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+            title="닫기"
+            aria-label="닫기"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-          title="닫기"
-          aria-label="닫기"
-        >
-          <X className="h-4 w-4" />
-        </button>
       </div>
 
-      <MapSideDetailScroll className="min-h-0 flex-1 px-2.5 py-2">
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto p-2">
         {loading && (
-          <div className="py-6 text-center text-[11px] text-muted-foreground">불러오는 중…</div>
+          <p className="px-1 py-2 text-[11px] text-muted-foreground">불러오는 중</p>
         )}
         {!loading && error && (
-          <div className="py-6 text-center text-[11px] text-destructive">{error}</div>
+          <p className="px-1 py-2 text-[11px] text-destructive">{error}</p>
         )}
         {!loading && !error && !item && (
-          <div className="py-6 text-center text-[11px] text-muted-foreground">
-            항목을 찾을 수 없습니다.
-          </div>
+          <p className="px-1 py-2 text-[11px] text-muted-foreground">항목을 찾을 수 없습니다.</p>
         )}
         {!loading && item && (
-          <div className="space-y-0.5">
-            <AttrRow label="관리번호" value={item.manageNo} />
-            <AttrRow label="시설종류" value={item.fcltType} />
-            <AttrRow label="행정동" value={item.hangdong} />
-            <AttrRow label="노선" value={item.roadLine} />
-            <AttrRow label="세부지역" value={item.detailArea} />
-            <AttrRow label="주소" value={item.addr} />
-            <AttrRow label="분전함" value={item.panelBox} />
-            <AttrRow label="분기번호" value={item.branchNo} />
-            <AttrRow label="램프순번" value={item.lampSeq} />
-            <AttrRow label="등기구종류" value={item.fixtureType} />
-            <AttrRow label="등기구업체" value={item.fixtureVendor} />
-            <AttrRow label="램프종류" value={item.lampType} />
-            <AttrRow label="램프용량(W)" value={item.lampWatt} />
-            <AttrRow label="램프수량" value={item.lampQty} />
-            <AttrRow label="등기구설치" value={item.fixtureInstallYmd} />
-            <AttrRow label="보증일자" value={item.warrantyYmd} />
-            <AttrRow label="등주종류" value={item.poleType} />
-            <AttrRow label="등주형태" value={item.poleShape} />
-            <AttrRow label="등주높이(m)" value={item.poleHeightM} />
-            <AttrRow label="설치일자" value={item.installYmd} />
-            <AttrRow label="철거일자" value={item.removeYmd} />
-            <AttrRow label="메모" value={item.memo} />
-          </div>
-        )}
-      </MapSideDetailScroll>
+          <>
+            <RoadLightingDetailSection title="기본정보">
+              <RoadLightingDetailTable pairs={lampBasicPairs} />
+            </RoadLightingDetailSection>
+            <RoadLightingDetailSection title="등기구·등주">
+              <RoadLightingDetailTable pairs={lampEquipPairs} />
+            </RoadLightingDetailSection>
+            <RoadLightingDetailSection title="설치·이력">
+              <RoadLightingDetailTable pairs={lampInstallPairs} />
+            </RoadLightingDetailSection>
+            <RoadLightingDetailSection
+              title="소속 분전함"
+              action={
+                panel && onOpenPanelBox ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenPanelBox(panel.id)}
+                    className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-muted/50"
+                  >
+                    분전함 상세
+                  </button>
+                ) : null
+              }
+            >
+              {panel ? (
+                <>
+                  <RoadLightingDetailTable pairs={panelBasicPairs} />
+                  <div className="mt-2">
+                    <RoadLightingDetailTable pairs={panelEquipPairs} />
+                  </div>
+                </>
+              ) : (
+                <p className="text-[11px] text-muted-foreground">
+                  {item.panelBox?.trim() && item.panelBox !== '-'
+                    ? `분전함 «${item.panelBox}» 정보를 찾지 못했습니다.`
+                    : '연결된 분전함이 없습니다.'}
+                </p>
+              )}
+            </RoadLightingDetailSection>
+          </>
+        )}      </div>
     </div>
   );
 }

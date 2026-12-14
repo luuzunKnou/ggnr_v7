@@ -3,8 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import Overlay from 'ol/Overlay';
-import { createEmpty, extend, isEmpty } from 'ol/extent';
-import { fromLonLat } from 'ol/proj';
 import { call } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useMapContext } from '../../../_mapComponents/MapContext';
@@ -50,13 +48,13 @@ export function PanelBoxListPanel({
   }, [applyMapViewPaddingRef]);
 
   const [items, setItems] = useState<PanelBoxListItem[]>([]);
+  const [mapPoints, setMapPoints] = useState<PanelBoxListItem[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [keyword, setKeyword] = useState('');
   const [debouncedKeyword, setDebouncedKeyword] = useState('');
-  const [showLinkedLamps, setShowLinkedLamps] = useState(false);
   const [linkedLamps, setLinkedLamps] = useState<StreetLightListItem[]>([]);
   /** 지도 위 데이터 목록(Overlay) — 보안등·가로등과 같은 패턴 */
   const [mapHits, setMapHits] = useState<PanelBoxMapHit[]>([]);
@@ -77,6 +75,7 @@ export function PanelBoxListPanel({
     if (total > 0 && page > pageCount) setPage(pageCount);
   }, [total, page]);
 
+  /** 목록만 페이지 단위 */
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -113,6 +112,29 @@ export function PanelBoxListPanel({
     };
   }, [debouncedKeyword, page]);
 
+  /** 지도 점은 필터 기준으로 전체(페이지와 무관) */
+  useEffect(() => {
+    let cancelled = false;
+    void call('', 'POST', {
+      service: 'panelBoxService',
+      action: 'listPoints',
+      params: { keyword: debouncedKeyword },
+    })
+      .then((res) => {
+        if (cancelled) return;
+        const data = res?.data ?? res;
+        setMapPoints(
+          Array.isArray(data?.items) ? (data.items as PanelBoxListItem[]) : []
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setMapPoints([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedKeyword]);
+
   const clearMapHitPopup = useCallback(() => {
     setMapHits([]);
     overlayRef.current?.setPosition(undefined);
@@ -123,13 +145,16 @@ export function PanelBoxListPanel({
   }, [debouncedKeyword, clearMapHitPopup]);
 
   const selectedManageNo = useMemo(() => {
-    const row = items.find((r) => r.key === selectedKey);
+    const row =
+      mapPoints.find((r) => r.key === selectedKey) ??
+      items.find((r) => r.key === selectedKey);
     const no = row?.manageNo?.trim() ?? '';
     return no && no !== '-' ? no : '';
-  }, [items, selectedKey]);
+  }, [mapPoints, items, selectedKey]);
 
+  /** 상세(선택) 시 연결 가로등을 지도에 강조. 버튼은 범위 맞춤용 */
   useEffect(() => {
-    if (!showLinkedLamps || !selectedManageNo) {
+    if (!selectedManageNo) {
       setLinkedLamps([]);
       return;
     }
@@ -152,7 +177,7 @@ export function PanelBoxListPanel({
     return () => {
       cancel = true;
     };
-  }, [showLinkedLamps, selectedManageNo]);
+  }, [selectedManageNo]);
 
   const openLinkedStreetLight = useCallback(
     (key: string) => {
@@ -163,29 +188,11 @@ export function PanelBoxListPanel({
     [applyMapViewPadding, linkedLamps, map, onOpenStreetLight]
   );
 
-  usePanelBoxLinkedStreetLights(map, linkedLamps, showLinkedLamps ? openLinkedStreetLight : undefined);
-
-  useEffect(() => {
-    if (showLinkedLamps) return;
-    onOpenStreetLight?.(null);
-  }, [showLinkedLamps, onOpenStreetLight]);
-
-  useEffect(() => {
-    if (!map || !showLinkedLamps || linkedLamps.length === 0) return;
-    const extent = createEmpty();
-    for (const lamp of linkedLamps) {
-      if (lamp.lon == null || lamp.lat == null) continue;
-      if (!Number.isFinite(lamp.lon) || !Number.isFinite(lamp.lat)) continue;
-      extend(extent, fromLonLat([lamp.lon, lamp.lat]));
-    }
-    if (isEmpty(extent)) return;
-    applyMapViewPadding();
-    map.getView().fit(extent, {
-      padding: [48, 48, 48, 48],
-      duration: 400,
-      maxZoom: 18,
-    });
-  }, [map, showLinkedLamps, linkedLamps, applyMapViewPadding]);
+  usePanelBoxLinkedStreetLights(
+    map,
+    selectedManageNo ? linkedLamps : [],
+    selectedManageNo ? openLinkedStreetLight : undefined
+  );
 
   useEffect(() => {
     if (!map) return;
@@ -211,20 +218,26 @@ export function PanelBoxListPanel({
 
   useEffect(() => {
     if (!selectedKey) return;
-    if (filtered.some((r) => r.key === selectedKey)) return;
+    if (mapPoints.some((r) => r.key === selectedKey)) return;
+    if (mapPoints.length === 0) return;
     onSelectKey(null);
-  }, [filtered, selectedKey, onSelectKey]);
+  }, [mapPoints, selectedKey, onSelectKey]);
+
+  const findMapPoint = useCallback(
+    (key: string) =>
+      mapPoints.find((r) => r.key === key) ?? items.find((r) => r.key === key) ?? null,
+    [mapPoints, items]
+  );
 
   const applyHit = useCallback(
     (key: string, flyOpts?: { minZoom?: number; duration?: number }) => {
       onSelectKey(key);
-      const hit = filtered.find((r) => r.key === key) ?? null;
-      flyToPanelBox(map, hit, { ...flyOpts, applyMapViewPadding });
+      flyToPanelBox(map, findMapPoint(key), { ...flyOpts, applyMapViewPadding });
     },
-    [filtered, map, onSelectKey, applyMapViewPadding]
+    [findMapPoint, map, onSelectKey, applyMapViewPadding]
   );
 
-  usePanelBoxMapHighlight(map, filtered, selectedKey, {
+  usePanelBoxMapHighlight(map, mapPoints, selectedKey, {
     onMapHits: ({ hits, coordinate }) => {
       if (hits.length <= 1) {
         clearMapHitPopup();
@@ -273,27 +286,6 @@ export function PanelBoxListPanel({
             placeholder="위치·관리번호 검색"
             className="h-8 w-full rounded border border-border bg-background pl-7 pr-2.5 text-xs outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
           />
-        </div>
-        <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-          <span>
-            {showLinkedLamps && selectedManageNo
-              ? `연결 가로등 ${linkedLamps.length.toLocaleString('ko-KR')}개`
-              : '목록'}
-          </span>
-          <button
-            type="button"
-            aria-pressed={showLinkedLamps}
-            title="선택한 분전함에 연결된 가로등을 지도에 표시"
-            onClick={() => setShowLinkedLamps((on) => !on)}
-            className={cn(
-              'shrink-0 rounded border px-2 py-1 text-[11px] font-medium leading-tight transition-colors',
-              showLinkedLamps
-                ? 'border-primary bg-primary/10 text-primary'
-                : 'border-border bg-background text-muted-foreground hover:bg-muted/50'
-            )}
-          >
-            연결 가로등
-          </button>
         </div>
       </div>
 
