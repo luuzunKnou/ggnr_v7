@@ -184,22 +184,33 @@ export async function getRiverBasicPlanExistingMapLayers(params?: {
   return { layers };
 }
 
-/** tiles_jpg 의 하천 드론영상 그룹 (bigriver_·smallriver_), 타일 폴더가 있는 것만 */
+/** tiles_jpg 의 하천 드론영상 그룹 (bigriver_·smallriver_), XYZ 또는 동명 .pmtiles */
 export async function listRiverOrthoGroups(): Promise<{ groups: RiverOrthoGroup[] }> {
   const root = path.join(resolveGgnrDataDir(), 'tiles_jpg');
-  let entries: { name: string; isDirectory: () => boolean }[];
+  let entries: { name: string; isDirectory: () => boolean; isFile: () => boolean }[];
   try {
     entries = await fs.readdir(root, { withFileTypes: true });
   } catch {
     return { groups: [] };
   }
+  const seen = new Set<string>();
   const groups: RiverOrthoGroup[] = [];
+  const push = (name: string) => {
+    if (seen.has(name)) return;
+    const g = parseRiverOrthoGroup(name);
+    if (!g) return;
+    seen.add(name);
+    groups.push(g);
+  };
   for (const e of entries) {
-    if (!e.isDirectory()) continue;
-    const g = parseRiverOrthoGroup(e.name);
-    if (!g) continue;
-    const zooms = await fs.readdir(path.join(root, e.name)).catch(() => [] as string[]);
-    if (zooms.some((n) => /^\d+$/.test(n))) groups.push(g);
+    if (e.isDirectory()) {
+      const zooms = await fs.readdir(path.join(root, e.name)).catch(() => [] as string[]);
+      if (zooms.some((n) => /^\d+$/.test(n))) push(e.name);
+      continue;
+    }
+    if (e.isFile() && /\.pmtiles$/i.test(e.name)) {
+      push(e.name.replace(/\.pmtiles$/i, ''));
+    }
   }
   groups.sort((a, b) => b.year - a.year || a.kind.localeCompare(b.kind));
   return { groups };

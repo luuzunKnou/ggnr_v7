@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { readPmtilesTileAtPath } from '@/lib/digitalMapPmtiles';
+import { orthoPmtilesExists } from '@/lib/orthoPmtiles';
 import { resolveGgnrDataDir } from '@/lib/turbopackFsPath';
 
 function getTilesJpgBase(): string {
@@ -15,6 +17,65 @@ function isDigits(s: string): boolean {
   return /^\d+$/.test(s);
 }
 
+function isOrthoTileFile(yFile: string): boolean {
+  return /^\d+\.(jpg|jpeg|png)$/i.test(yFile);
+}
+
+function contentTypeForTileName(name: string): string {
+  const lower = name.toLowerCase();
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  return 'image/jpeg';
+}
+
+/**
+ * XYZ jpg 없을 때 조회할 PMTiles id.
+ * - 4단: tiles_jpg/{tileSetId}.pmtiles
+ * - 5단: tiles_jpg/{groupName}.pmtiles (그룹=위성 id)
+ */
+function pmtilesIdFromSegments(pathSegments: string[]): string | null {
+  if (pathSegments.length === 4) {
+    const id = pathSegments[0];
+    return isSafeOrthoSegment(id) ? id : null;
+  }
+  if (pathSegments.length === 5) {
+    const id = pathSegments[0];
+    return isSafeOrthoSegment(id) ? id : null;
+  }
+  return null;
+}
+
+async function tryServePmtiles(
+  pathSegments: string[],
+  zStr: string,
+  xStr: string,
+  yFile: string
+): Promise<NextResponse | null> {
+  const id = pmtilesIdFromSegments(pathSegments);
+  if (!id) return null;
+  const abs = await orthoPmtilesExists(id);
+  if (!abs) return null;
+
+  const z = Number(zStr);
+  const x = Number(xStr);
+  const y = Number(yFile.replace(/\.(jpg|jpeg|png)$/i, ''));
+  if (!Number.isInteger(z) || !Number.isInteger(x) || !Number.isInteger(y)) return null;
+
+  try {
+    const tile = await readPmtilesTileAtPath(abs, z, x, y);
+    if (!tile.body.length) return null;
+    const headers: Record<string, string> = {
+      'Content-Type': contentTypeForTileName(yFile),
+      'Cache-Control': 'public, max-age=86400',
+    };
+    if (tile.encoding) headers['Content-Encoding'] = tile.encoding;
+    return new NextResponse(new Uint8Array(tile.body), { status: 200, headers });
+  } catch (e) {
+    console.error('[2dtiles/pmtiles]', e instanceof Error ? e.message : e);
+    return null;
+  }
+}
+
 export async function GET(
   _req: NextRequest,
   context: { params: Promise<{ path?: string[] }> }
@@ -25,25 +86,33 @@ export async function GET(
     return NextResponse.json({ error: 'Path required' }, { status: 400 });
   }
 
-  let resolved: string;
   const BASE_DIR = getTilesJpgBase();
 
-  const isOrthoTileFile = (yFile: string) => /^\d+\.(jpg|jpeg|png)$/i.test(yFile);
+  let resolved: string;
+  let zStr: string;
+  let xStr: string;
+  let yFile: string;
 
   if (pathSegments.length === 5) {
-    const [groupName, tileSetId, zStr, xStr, yFile] = pathSegments;
+    const [groupName, tileSetId, z, x, y] = pathSegments;
     if (!isSafeOrthoSegment(groupName) || !isSafeOrthoSegment(tileSetId)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
-    if (!isDigits(zStr) || !isDigits(xStr) || !isOrthoTileFile(yFile)) {
+    if (!isDigits(z) || !isDigits(x) || !isOrthoTileFile(y)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
+    zStr = z;
+    xStr = x;
+    yFile = y;
     resolved = path.normalize(path.join(BASE_DIR, ...pathSegments));
   } else if (pathSegments.length === 4) {
-    const [tileSetId, zStr, xStr, yFile] = pathSegments;
-    if (!isSafeOrthoSegment(tileSetId) || !isDigits(zStr) || !isDigits(xStr) || !isOrthoTileFile(yFile)) {
+    const [tileSetId, z, x, y] = pathSegments;
+    if (!isSafeOrthoSegment(tileSetId) || !isDigits(z) || !isDigits(x) || !isOrthoTileFile(y)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
+    zStr = z;
+    xStr = x;
+    yFile = y;
     resolved = path.normalize(path.join(BASE_DIR, ...pathSegments));
   } else {
     return NextResponse.json(
@@ -66,21 +135,19 @@ export async function GET(
     }
 
     const buf = await fs.readFile(resolved);
-    const lower = resolved.toLowerCase();
-    const contentType = lower.endsWith('.png')
-      ? 'image/png'
-      : lower.endsWith('.jpg') || lower.endsWith('.jpeg')
-        ? 'image/jpeg'
-        : 'application/octet-stream';
     return new NextResponse(buf, {
       headers: {
-        'Content-Type': contentType,
+        'Content-Type': contentTypeForTileName(resolved),
         'Cache-Control': 'public, max-age=86400',
       },
     });
   } catch (err: unknown) {
     const code = (err as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT') return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    if (code === 'ENOENT') {
+      const fromPm = await tryServePmtiles(pathSegments, zStr, xStr, yFile);
+      if (fromPm) return fromPm;
+      return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    }
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
