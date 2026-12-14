@@ -135,6 +135,22 @@ function supplyWhere(keyword: string): { whereSql: string; params: unknown[] } {
   return { whereSql: whereParts.join(' AND '), params };
 }
 
+/** 재난안전 목록: 한글로 시작하는 값 먼저, 그다음 숫자. 안의 숫자는 크기 순 */
+function hangulThenNumberOrderSql(expr: string, idExpr: string): string {
+  const v = `btrim(COALESCE(${expr}, ''))`;
+  return `
+    CASE
+      WHEN ${v} ~ '^[가-힣]' THEN 0
+      WHEN ${v} ~ '^[0-9]' THEN 1
+      ELSE 2
+    END ASC,
+    regexp_replace(${v}, '[0-9].*$', '') ASC,
+    NULLIF(substring(${v} from '[0-9]+'), '')::bigint ASC NULLS LAST,
+    ${v} ASC,
+    ${idExpr} ASC
+  `;
+}
+
 function publicWhere(keyword: string): { whereSql: string; params: unknown[] } {
   const params: unknown[] = [];
   const whereParts: string[] = ['t.geom IS NOT NULL'];
@@ -216,7 +232,10 @@ async function listPublic(
     `SELECT t.id::text AS row_id, t.fclt_cd, t.sn, t.addr, t.road_nm_addr, t.stdg_emd_cd, t.lon, t.lat
      FROM layer.${PUBLIC_TABLE} t
      WHERE ${whereSql}
-     ORDER BY t.id ASC
+     ORDER BY ${hangulThenNumberOrderSql(
+       `COALESCE(NULLIF(btrim(t.addr), ''), NULLIF(btrim(t.road_nm_addr), ''), NULLIF(btrim(t.fclt_gvmnfc_nm), ''), NULLIF(btrim(t.stdg_emd_cd), ''), '')`,
+       't.id'
+     )}
      LIMIT $${params.length - 1} OFFSET $${params.length}`,
     params
   );
@@ -275,14 +294,12 @@ export async function listByPanelBox(
   return { items, total: items.length };
 }
 
-export async function list(
-  p: Params
+async function listMerged(
+  keyword: string,
+  source: StreetLightSource | 'all' | '',
+  limit: number,
+  offset: number
 ): Promise<{ items: StreetLightListItem[]; total: number }> {
-  const keyword = tx(p.keyword);
-  const source = tx(p.source) as StreetLightSource | 'all' | '';
-  const limit = Math.min(2000, Math.max(1, Number(p.limit ?? 200)));
-  const offset = Math.max(0, Math.trunc(Number(p.offset ?? 0)));
-
   const wantSupply = !source || source === 'all' || source === 'supply';
   const wantPublic = !source || source === 'all' || source === 'public';
 
@@ -319,6 +336,26 @@ export async function list(
     items = await listPublic(keyword, limit, offset - supplyTotal);
   }
   return { items, total };
+}
+
+export async function list(
+  p: Params
+): Promise<{ items: StreetLightListItem[]; total: number }> {
+  const keyword = tx(p.keyword);
+  const source = tx(p.source) as StreetLightSource | 'all' | '';
+  const limit = Math.min(2000, Math.max(1, Number(p.limit ?? 200)));
+  const offset = Math.max(0, Math.trunc(Number(p.offset ?? 0)));
+  return listMerged(keyword, source, limit, offset);
+}
+
+/** 지도 점용 — 페이지 없이 좌표·표시용 필드만 최대치까지 */
+export async function listPoints(
+  p: Params
+): Promise<{ items: StreetLightListItem[]; total: number }> {
+  const keyword = tx(p.keyword);
+  const source = tx(p.source) as StreetLightSource | 'all' | '';
+  const limit = Math.min(20000, Math.max(1, Number(p.limit ?? 20000)));
+  return listMerged(keyword, source, limit, 0);
 }
 
 export async function getSupply(

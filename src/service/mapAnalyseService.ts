@@ -73,10 +73,13 @@ function toStr(value: unknown): string {
 function buildHitCteSql(wkt: string): string {
   const searchGeom = `ST_SetSRID(ST_GeomFromText('${esc(wkt)}'), ${JIJUK_GEOM_SRID})`;
   const jijukGeom = `ST_SetSRID(j.geom, ${JIJUK_GEOM_SRID})`;
-  const intersectGeom = `ST_Intersection(${jijukGeom}, ${searchGeom})`;
+  const searchValid = `ST_MakeValid(ST_Force2D(${searchGeom}))`;
+  const jijukValid = `ST_MakeValid(ST_Force2D(${jijukGeom}))`;
+  /** 분석 영역과 겹친 면만 — 그린 도형 밖 필지 전체 면적은 넣지 않는다 */
+  const intersectGeom = `ST_CollectionExtract(ST_MakeValid(ST_Intersection(${jijukValid}, ${searchValid})), 3)`;
   const hitWhere = `j.geom IS NOT NULL
-      AND ${jijukGeom} && ${searchGeom}
-      AND ST_Intersects(${jijukGeom}, ${searchGeom})
+      AND ${jijukGeom} && ${searchValid}
+      AND ST_Intersects(${jijukValid}, ${searchValid})
       AND ST_Dimension(${intersectGeom}) = 2
       AND ST_Area(${intersectGeom}) > 1.0`;
 
@@ -85,7 +88,7 @@ function buildHitCteSql(wkt: string): string {
       SELECT
         j.pnu::text AS pnu,
         j.jibun::text AS jibun,
-        ST_Area(${jijukGeom}) AS area_sqm,
+        ST_Area(${intersectGeom}) AS area_sqm,
         -- jibun = 지번+지목(예: 634-1도, 240답) → 끝 한글을 지목으로
         NULLIF(TRIM(SUBSTRING(j.jibun::text FROM '(?:산?[0-9]+(?:-[0-9]+)?)[[:space:]]*([가-힣]+)$')), '') AS jimok,
         NULL::text AS ownship_se
@@ -245,7 +248,7 @@ async function applyLandRowDisplayAddresses(
 }
 
 /**
- * 분석 영역(WKT 5181)과 교차하는 필지의 필지수·면적 합계와
+ * 분석 영역(WKT 5181)과 교차하는 필지의 필지수·겹친 면적 합계와
  * 소유구분별·지목별 통계를 반환. (DB만, 연계 없음 — 목록은 listAnalyzeLandRows)
  */
 export async function analyzeParcels(params: {
@@ -332,7 +335,7 @@ export async function analyzeParcels(params: {
   }
 }
 
-/** 토지현황 목록 페이지(면적 큰 순) — DB만 */
+/** 토지현황 목록 페이지(분석 영역과 겹친 면적 큰 순) — DB만 */
 export async function listAnalyzeLandRows(params: {
   wkt5181?: string;
   offset?: number;

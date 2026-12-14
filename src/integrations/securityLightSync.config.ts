@@ -14,8 +14,8 @@ import type { SafetydataRefreshSchedule } from '@/integrations/safetydata.config
 import { readProjectRuntimeEnvVars } from '@/lib/runtimeEnvFile';
 
 export const SECURITY_LIGHT_SYNC_API_URL = 'https://www.safetydata.go.kr/V2/api/DSSP-IF-00083';
+/** 매칭 즉시 upsert (user_insert='Y' 유지) */
 export const SECURITY_LIGHT_SYNC_TABLE = 'safemap';
-export const SECURITY_LIGHT_SYNC_STAGE_TABLE = 'safemap_stage';
 export const SECURITY_LIGHT_SYNC_STATE_TABLE = 'security_light_sync_state';
 export const SECURITY_LIGHT_SYNC_SOURCE = '재난안전데이터공유플랫폼';
 

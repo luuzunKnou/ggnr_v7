@@ -223,7 +223,8 @@ function mergeRow(base: AnalyzeLandRow, enrich?: NormalizedParcelLand): AnalyzeL
   if (!enrich) {
     return { ...base, linkageFailed: true };
   }
-  const areaSqm = enrich.areaSqm > 0 ? enrich.areaSqm : base.areaSqm;
+  // 필지분석 면적은 분석 영역과 겹친 부분. 연계 대장의 필지 전체 면적으로 바꾸지 않는다.
+  const areaSqm = base.areaSqm > 0 ? base.areaSqm : enrich.areaSqm;
   const jimok =
     enrich.jimokNm && enrich.jimokNm !== PARCEL_LAND_UNKNOWN_LABEL
       ? enrich.jimokNm

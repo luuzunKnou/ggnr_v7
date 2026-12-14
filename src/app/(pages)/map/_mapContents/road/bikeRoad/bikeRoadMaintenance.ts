@@ -19,18 +19,18 @@ export type BikeRoadMaintenanceColumn = {
 };
 
 export const BIKE_ROAD_MAINTENANCE_COLUMNS: BikeRoadMaintenanceColumn[] = [
-  { id: "serialNo", label: "일련번호", widthPx: 56, align: "center" },
-  { id: "category", label: "구분", editKey: "category", widthPx: 52, align: "center" },
-  { id: "segmentName", label: "노선명", widthPx: 100, align: "left" },
-  { id: "kindLabel", label: "자전거도로 유형", widthPx: 96, align: "center" },
-  { id: "pathLabel", label: "도로 유형", widthPx: 64, align: "center" },
-  { id: "installSide", label: "도로 양측 설치 유무", editKey: "installSide", widthPx: 108, align: "center" },
-  { id: "lengthKm", label: "연장(km)", widthPx: 62, align: "center" },
-  { id: "boundaryPos", label: "분리형 경계 도로 위치", editKey: "boundaryPos", widthPx: 120, align: "center" },
-  { id: "priority", label: "정비 우선순위", editKey: "priority", widthPx: 88, align: "center" },
-  { id: "goal", label: "정비 목표", editKey: "goal", widthPx: 150, align: "left" },
-  { id: "safetyCheck", label: "안전점검", editKey: "safetyCheck", widthPx: 120, align: "left" },
-  { id: "history", label: "정비내역", editKey: "history", widthPx: 180, align: "left" },
+  { id: "serialNo", label: "일련번호", widthPx: 72, align: "center" },
+  { id: "category", label: "구분", editKey: "category", widthPx: 68, align: "center" },
+  { id: "segmentName", label: "노선명", widthPx: 96, align: "left" },
+  { id: "kindLabel", label: "자전거도로 유형", widthPx: 106, align: "center" },
+  { id: "pathLabel", label: "도로 유형", widthPx: 74, align: "center" },
+  { id: "installSide", label: "도로 양측 설치 유무", editKey: "installSide", widthPx: 124, align: "center" },
+  { id: "lengthKm", label: "연장(km)", widthPx: 74, align: "center" },
+  { id: "boundaryPos", label: "분리형 경계 도로 위치", editKey: "boundaryPos", widthPx: 134, align: "center" },
+  { id: "priority", label: "정비 우선순위", editKey: "priority", widthPx: 96, align: "center" },
+  { id: "goal", label: "정비 목표", editKey: "goal", widthPx: 132, align: "left" },
+  { id: "safetyCheck", label: "안전점검", editKey: "safetyCheck", widthPx: 112, align: "left" },
+  { id: "history", label: "정비내역", editKey: "history", widthPx: 160, align: "left" },
 ];
 
 export type BikeRoadMaintenanceRow = {
@@ -72,7 +72,9 @@ export function bikeRoadInstallSideDefault(kind: string): string {
 }
 
 function parseLengthKm(raw: string): number {
-  const n = parseFloat(String(raw ?? "").replace(/[^\d.-]/g, ""));
+  const t = String(raw ?? "").trim();
+  if (!/^\d/.test(t)) return 0;
+  const n = parseFloat(t.replace(/[^\d.-]/g, ""));
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
