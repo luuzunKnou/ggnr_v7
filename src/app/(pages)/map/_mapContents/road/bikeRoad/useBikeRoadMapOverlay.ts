@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import type { MapBrowserEvent } from "ol";
+import type { EventsKey } from "ol/events";
+import { unByKey } from "ol/Observable";
 import Feature from "ol/Feature";
 import type { FeatureLike } from "ol/Feature";
 import Point from "ol/geom/Point";
@@ -103,7 +106,8 @@ function addRouteFeatures(source: VectorSource, route: BikeRoadRoute) {
     f.set("pathStyle", pathStyle);
     f.set("role", "endpoint");
     const prefix = m.kind === "start" ? "기점" : "종점";
-    f.set("label", m.name ? `${prefix}: ${m.name}` : prefix);
+    const labelName = m.name.replace(/@/g, " ").replace(/\s+/g, " ").trim();
+    f.set("label", labelName ? `${prefix}: ${labelName}` : prefix);
     // 종점이 여러 개면 라벨이 겹치지 않게 살짝 어긋남
     if (m.kind === "end" && endMarkers.length > 1) {
       const idx = endMarkers.indexOf(m);
@@ -114,17 +118,35 @@ function addRouteFeatures(source: VectorSource, route: BikeRoadRoute) {
   });
 }
 
+type PickItem = { routeId: string; label: string };
+
+type PickState = {
+  left: number;
+  top: number;
+  items: PickItem[];
+};
+
+function routePickLabel(route: BikeRoadRoute): string {
+  const serial = route.segments[0]?.serialNo?.trim() ?? "";
+  const name = route.segments[0]?.routeName?.trim() || route.title;
+  return [serial, name].filter(Boolean).join(" ");
+}
+
 type Options = {
   open: boolean;
   selectedId: string | null;
   routes?: BikeRoadRoute[];
+  onSelectRoute?: (routeId: string) => void;
+  onPickRoutes?: (pick: PickState | null) => void;
 };
 
 /** 자전거도로 — 구간별 라인(양측 이중선) 오버레이 */
 export function useBikeRoadMapOverlay({
   open,
   selectedId,
-  routes = BIKE_ROAD_MOCK_ROUTES,
+  routes = [],
+  onSelectRoute,
+  onPickRoutes,
 }: Options) {
   const mapContext = useMapContext();
   const map = mapContext?.mapInstanceRef?.current ?? null;
@@ -133,6 +155,12 @@ export function useBikeRoadMapOverlay({
   const layerRef = useRef<VectorLayer<VectorSource> | null>(null);
   const selectedIdRef = useRef<string | null>(selectedId);
   const fittedKeyRef = useRef<string | null>(null);
+  const routesRef = useRef(routes);
+  const onSelectRouteRef = useRef(onSelectRoute);
+  const onPickRoutesRef = useRef(onPickRoutes);
+  routesRef.current = routes;
+  onSelectRouteRef.current = onSelectRoute;
+  onPickRoutesRef.current = onPickRoutes;
 
   useEffect(() => {
     selectedIdRef.current = selectedId;
@@ -233,5 +261,64 @@ export function useBikeRoadMapOverlay({
       applyMapViewPadding: () => mapContext?.applyMapViewPaddingRef?.current?.(),
     });
   }, [open, selectedId, map, mapReady, mapContext?.applyMapViewPaddingRef, routes]);
+
+  useEffect(() => {
+    if (!open || !mapReady || !map) {
+      onPickRoutesRef.current?.(null);
+      return;
+    }
+    const onClick = (
+      evt: MapBrowserEvent<PointerEvent | KeyboardEvent | WheelEvent>
+    ) => {
+      const layer = layerRef.current;
+      const select = onSelectRouteRef.current;
+      if (!layer || !select) return;
+      if (mapContext?.mapFeatureIdentifyDisabled || mapContext?.mapDrawInputSuspended) return;
+      const hits: string[] = [];
+      map.forEachFeatureAtPixel(
+        evt.pixel,
+        (feature, hitLayer) => {
+          if (hitLayer !== layer) return;
+          if (String(feature.get("role") ?? "") !== "line") return;
+          const id = String(feature.get("routeId") ?? "").trim();
+          if (id && !hits.includes(id)) hits.push(id);
+        },
+        { hitTolerance: 8, layerFilter: (candidate) => candidate === layer }
+      );
+      if (hits.length === 0) {
+        onPickRoutesRef.current?.(null);
+        return;
+      }
+      if (mapContext?.suppressMapIdentifyUntilRef) {
+        mapContext.suppressMapIdentifyUntilRef.current = Date.now() + 400;
+      }
+      if (hits.length === 1) {
+        onPickRoutesRef.current?.(null);
+        select(hits[0]!);
+        return;
+      }
+      const items = hits.map((routeId) => {
+        const route = routesRef.current.find((r) => r.id === routeId);
+        return { routeId, label: route ? routePickLabel(route) : routeId };
+      });
+      const rect = map.getTargetElement()?.getBoundingClientRect();
+      onPickRoutesRef.current?.({
+        left: (rect?.left ?? 0) + (evt.pixel[0] ?? 0),
+        top: (rect?.top ?? 0) + (evt.pixel[1] ?? 0),
+        items,
+      });
+    };
+    const key = map.on("singleclick", onClick) as EventsKey;
+    return () => {
+      unByKey(key);
+    };
+  }, [
+    open,
+    map,
+    mapReady,
+    mapContext?.mapFeatureIdentifyDisabled,
+    mapContext?.mapDrawInputSuspended,
+    mapContext?.suppressMapIdentifyUntilRef,
+  ]);
 }
 

@@ -23,7 +23,7 @@ import {
   colorForDongCount,
   colorForRate,
 } from './populationChangeLegend';
-import { DONG_STAT_ROWS, dongMetric } from './populationChangeMockData';
+import { loadPopulationDongStats, dongTopicValue, type LayerDongStat } from './populationChangeLayerData';
 
 export const POPULATION_CHANGE_DONG_LAYER_ID = 'population-change-dong';
 const GRID_LAYER_ID = 'population-change-grid';
@@ -39,6 +39,8 @@ type Props = {
   onSelectDong: (name: string | null) => void;
   /** 선택 행정동으로 지도 이동 (격자 선택 시에는 끔) */
   autoFitSelected?: boolean;
+  /** 행정동명 → 현재 조합 표시값 */
+  valueByDongName?: Map<string, number>;
 };
 
 function metricKey(view: PopulationGridView): '2023' | '2025' | 'delta' | 'rate' {
@@ -60,6 +62,7 @@ export function usePopulationChangeDongLayer({
   selectedDongs,
   onSelectDong,
   autoFitSelected = true,
+  valueByDongName,
 }: Props) {
   const mapContext = useMapContext();
   const mapRef = mapContext?.mapInstanceRef;
@@ -70,6 +73,7 @@ export function usePopulationChangeDongLayer({
   const choroplethRef = useRef(choropleth);
   choroplethRef.current = choropleth;
   const [loaded, setLoaded] = useState(false);
+  const [dongStats, setDongStats] = useState<LayerDongStat[]>([]);
   const lastFitChoroplethRef = useRef(false);
   const selectedSet = useMemo(() => new Set(selectedDongs), [selectedDongs]);
 
@@ -179,11 +183,26 @@ export function usePopulationChangeDongLayer({
   }, [autoFitSelected, enabled, loaded, selectedDongs, selectedSet, mapRef]);
 
   useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    void loadPopulationDongStats()
+      .then((rows) => {
+        if (!cancelled) setDongStats(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setDongStats([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled]);
+
+  useEffect(() => {
     if (!enabled || !loaded) return;
     const layer = layerRef.current;
     if (!layer) return;
 
-    const byName = new Map(DONG_STAT_ROWS.map((r) => [r.name, r]));
+    const byName = new Map(dongStats.map((r) => [r.name, r]));
 
     layer.setStyle((feature) => {
       const f = feature as Feature<Geometry>;
@@ -191,30 +210,52 @@ export function usePopulationChangeDongLayer({
       const selected = selectedSet.has(name);
       const row = byName.get(name);
 
+      /** 격자 지도표현 — 면색 없이 행정동 경계·이름 유지, 선택 동은 강조 */
+      if (!choropleth) {
+        return new Style({
+          fill: new Fill({
+            color: selected ? 'rgba(15, 23, 42, 0.06)' : 'rgba(0,0,0,0)',
+          }),
+          stroke: new Stroke({
+            color: selected ? 'rgba(15, 23, 42, 0.95)' : 'rgba(71, 85, 105, 0.55)',
+            width: selected ? 2.8 : 1.2,
+          }),
+          text: new Text({
+            text: name,
+            font: selected ? '700 12px sans-serif' : '500 11px sans-serif',
+            fill: new Fill({
+              color: selected ? '#0f172a' : 'rgba(15, 23, 42, 0.7)',
+            }),
+            stroke: new Stroke({
+              color: 'rgba(255,255,255,0.95)',
+              width: selected ? 3.5 : 2.5,
+            }),
+            overflow: true,
+          }),
+        });
+      }
+
       let fill = 'rgba(0,0,0,0)';
-      if (choropleth && topic && row) {
-        const key = metricKey(gridView);
-        const value = dongMetric(row, topic, key);
-        if (gridView === 'y2023' || gridView === 'y2025') {
-          fill = colorForDongCount(topic, value) ?? 'rgba(226,232,240,0.45)';
-        } else if (gridView === 'delta') {
-          fill = colorForChange(topic, value);
-        } else {
-          fill = colorForRate(value);
+      if (topic) {
+        let value: number | null = null;
+        if (valueByDongName?.has(name)) value = valueByDongName.get(name)!;
+        else if (row) value = dongTopicValue(row, topic, metricKey(gridView));
+        if (value != null && Number.isFinite(value)) {
+          if (gridView === 'y2023' || gridView === 'y2025') {
+            fill = colorForDongCount(topic, value) ?? 'rgba(226,232,240,0.45)';
+          } else if (gridView === 'delta') {
+            fill = colorForChange(topic, value);
+          } else {
+            fill = colorForRate(value);
+          }
         }
-      } else if (selected && !choropleth) {
-        fill = 'rgba(15, 23, 42, 0.08)';
       }
 
       return new Style({
         fill: new Fill({ color: fill }),
         stroke: new Stroke({
-          color: selected
-            ? 'rgba(15, 23, 42, 0.92)'
-            : choropleth
-              ? 'rgba(15, 23, 42, 0.35)'
-              : 'rgba(71, 85, 105, 0.22)',
-          width: selected ? 2.6 : choropleth ? 1 : 0.7,
+          color: selected ? 'rgba(15, 23, 42, 0.92)' : 'rgba(15, 23, 42, 0.35)',
+          width: selected ? 2.6 : 1,
         }),
         text: new Text({
           text: name,
@@ -231,5 +272,5 @@ export function usePopulationChangeDongLayer({
       });
     });
     layer.changed();
-  }, [enabled, loaded, choropleth, topic, gridView, selectedSet]);
+  }, [enabled, loaded, choropleth, topic, gridView, selectedSet, dongStats, valueByDongName]);
 }

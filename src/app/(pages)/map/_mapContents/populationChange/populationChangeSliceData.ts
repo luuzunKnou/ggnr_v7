@@ -144,3 +144,37 @@ export function sliceValue(row: SliceDongRow, view: PopulationGridView): number 
   if (view === 'delta') return row.delta;
   return row.rate;
 }
+
+export function ageBandsForScope(dongName: string | null): SliceAgeBandRow[] {
+  if (!dongName) return RES_AGE_BANDS;
+  const row = DONG_STAT_ROWS.find((r) => r.name === dongName);
+  if (!row) return RES_AGE_BANDS;
+  const total = DONG_STAT_ROWS.reduce((sum, r) => sum + r.r2025, 0);
+  const scale = total === 0 ? 1 : row.r2025 / total;
+  return RES_AGE_BANDS.map((band) => {
+    const v2023 = Math.round(band.v2023 * scale);
+    const v2025 = Math.round(band.v2025 * scale);
+    return { band: band.band, v2023, v2025, delta: v2025 - v2023 };
+  });
+}
+
+export function ageDongRows(focus: '10s' | '65p'): SliceDongRow[] {
+  return focus === '10s' ? RES_AGE_10S_DONG : RES_AGE_65P_DONG;
+}
+
+export function sexDongRows(focus: 'm' | 'f'): SliceDongRow[] {
+  return focus === 'm' ? RES_SEX_M_DONG : RES_SEX_F_DONG;
+}
+
+export function sexTotals(dongName: string | null) {
+  const rows = dongName ? RES_SEX_DONG.filter((r) => r.name === dongName) : RES_SEX_DONG;
+  return rows.reduce(
+    (acc, r) => ({
+      m2023: acc.m2023 + r.m2023,
+      m2025: acc.m2025 + r.m2025,
+      f2023: acc.f2023 + r.f2023,
+      f2025: acc.f2025 + r.f2025,
+    }),
+    { m2023: 0, m2025: 0, f2023: 0, f2025: 0 }
+  );
+}

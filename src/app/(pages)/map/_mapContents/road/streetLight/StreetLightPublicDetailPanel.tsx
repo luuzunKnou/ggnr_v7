@@ -1,10 +1,14 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { call } from '@/lib/api';
+import { resolveDefineCodeLabel } from '@/lib/defineLayerCodeDisplay';
 import { MapSideDetailScroll } from '../../../_mapComponents/MapSideDetailScroll';
+import { useDefineLayerCodesByFieldNames } from '../../../_mapComponents/standard/useDefineLayerCodes';
 import type { StreetLightPublicDetail } from './streetLightTypes';
+
+const STREET_LAMP_CODE_FIELDS = ['stdg_ctpv_cd', 'stdg_sgg_cd', 'stdg_emd_cd'] as const;
 
 function AttrRow({ label, value }: { label: string; value: ReactNode }) {
   return (
@@ -32,12 +36,22 @@ type DetailResult = {
   error: string | null;
 };
 
+function codeLabel(
+  codes: { define_code_name?: string; define_code_kor_name?: string }[] | undefined,
+  raw: string
+): string {
+  if (!raw || raw === '-') return raw || '-';
+  return resolveDefineCodeLabel(codes, raw, '-');
+}
+
 export function StreetLightPublicDetailPanel({ id, onClose }: Props) {
   const [result, setResult] = useState<DetailResult | null>(null);
   const current = result && result.id === id ? result : null;
   const loading = current === null;
   const item = current?.item ?? null;
   const error = current?.error ?? null;
+  const codeFieldNames = useMemo(() => [...STREET_LAMP_CODE_FIELDS], []);
+  const codesByField = useDefineLayerCodesByFieldNames('street_lamp', codeFieldNames);
 
   useEffect(() => {
     let cancelled = false;
@@ -103,9 +117,18 @@ export function StreetLightPublicDetailPanel({ id, onClose }: Props) {
             <AttrRow label="시설유형" value={item.fcltType} />
             <AttrRow label="주소" value={item.addr} />
             <AttrRow label="도로명주소" value={item.roadNmAddr} />
-            <AttrRow label="시도코드" value={item.stdgCtpvCd} />
-            <AttrRow label="시군구코드" value={item.stdgSggCd} />
-            <AttrRow label="읍면동코드" value={item.stdgEmdCd} />
+            <AttrRow
+              label="시도코드"
+              value={codeLabel(codesByField.stdg_ctpv_cd, item.stdgCtpvCd)}
+            />
+            <AttrRow
+              label="시군구코드"
+              value={codeLabel(codesByField.stdg_sgg_cd, item.stdgSggCd)}
+            />
+            <AttrRow
+              label="읍면동코드"
+              value={codeLabel(codesByField.stdg_emd_cd, item.stdgEmdCd)}
+            />
             <AttrRow label="일련번호" value={item.sn} />
             <AttrRow label="관리기관" value={item.manager} />
             <AttrRow label="출처" value={item.dataSource} />

@@ -26,6 +26,10 @@ import {
 
 const LOG = '[security-light-sync]';
 const INSERT_BATCH = 500;
+/** 지난 회차에서 경산이 처음 나온 페이지보다 앞에서 다시 찾기 */
+const MATCH_LEAD_PAGES = 2;
+/** 아직 첫 매칭 페이지를 저장하지 않은 경우의 확인된 시작 위치 */
+const KNOWN_FIRST_MATCH_PAGE = 907;
 const FATAL_RESULT_CODES = new Set(['30', '31']);
 const QUOTA_RESULT_CODES = new Set(['22']);
 
@@ -78,7 +82,14 @@ type SyncState = {
   scanned: number;
   matched: number;
   cycleYmd: string | null;
+  firstMatchPage: number | null;
+  lastMatchPage: number | null;
 };
+
+function startPageFromFirstMatch(firstMatchPage: number | null): number {
+  if (firstMatchPage == null || !Number.isInteger(firstMatchPage) || firstMatchPage < 1) return 1;
+  return Math.max(1, firstMatchPage - MATCH_LEAD_PAGES);
+}
 
 type ColInfo = { hasDefault: boolean };
 
@@ -230,7 +241,19 @@ async function ensureMetaTables(client: PoolClient): Promise<void> {
     )
   `);
   await client.query(
+    `ALTER TABLE layer.${SECURITY_LIGHT_SYNC_STATE_TABLE} ADD COLUMN IF NOT EXISTS first_match_page int`
+  );
+  await client.query(
+    `ALTER TABLE layer.${SECURITY_LIGHT_SYNC_STATE_TABLE} ADD COLUMN IF NOT EXISTS last_match_page int`
+  );
+  await client.query(
     `INSERT INTO layer.${SECURITY_LIGHT_SYNC_STATE_TABLE} (id) VALUES (1) ON CONFLICT (id) DO NOTHING`
+  );
+  await client.query(
+    `UPDATE layer.${SECURITY_LIGHT_SYNC_STATE_TABLE}
+        SET first_match_page = $1, last_match_page = COALESCE(last_match_page, 944)
+      WHERE id = 1 AND first_match_page IS NULL`,
+    [KNOWN_FIRST_MATCH_PAGE]
   );
 }
 
@@ -256,9 +279,13 @@ async function readState(client: PoolClient): Promise<SyncState> {
     scanned: string;
     matched: string;
     cycle_ymd: string | null;
-  }>(`SELECT status, next_page, total_count, scanned, matched, cycle_ymd
+    first_match_page: number | null;
+    last_match_page: number | null;
+  }>(`SELECT status, next_page, total_count, scanned, matched, cycle_ymd, first_match_page, last_match_page
       FROM layer.${SECURITY_LIGHT_SYNC_STATE_TABLE} WHERE id = 1`);
   const row = res.rows[0];
+  const firstMatch = Number(row?.first_match_page);
+  const lastMatch = Number(row?.last_match_page);
   return {
     status: (row?.status as SyncState['status']) ?? 'idle',
     nextPage: Number(row?.next_page ?? 1) || 1,
@@ -266,6 +293,8 @@ async function readState(client: PoolClient): Promise<SyncState> {
     scanned: Number(row?.scanned ?? 0) || 0,
     matched: Number(row?.matched ?? 0) || 0,
     cycleYmd: row?.cycle_ymd ?? null,
+    firstMatchPage: Number.isInteger(firstMatch) && firstMatch >= 1 ? firstMatch : null,
+    lastMatchPage: Number.isInteger(lastMatch) && lastMatch >= 1 ? lastMatch : null,
   };
 }
 
@@ -278,27 +307,26 @@ async function writeState(
     scanned: number;
     matched: number;
     cycleYmd: string | null;
+    firstMatchPage: number | null;
+    lastMatchPage: number | null;
   }
 ): Promise<void> {
   await client.query(
     `UPDATE layer.${SECURITY_LIGHT_SYNC_STATE_TABLE}
         SET status = $1, next_page = $2, total_count = $3, scanned = $4, matched = $5,
-            cycle_ymd = $6, updated_at = now()
+            cycle_ymd = $6, first_match_page = $7, last_match_page = $8, updated_at = now()
       WHERE id = 1`,
-    [state.status, state.nextPage, state.totalCount, state.scanned, state.matched, state.cycleYmd]
+    [
+      state.status,
+      state.nextPage,
+      state.totalCount,
+      state.scanned,
+      state.matched,
+      state.cycleYmd,
+      state.firstMatchPage,
+      state.lastMatchPage,
+    ]
   );
-}
-
-/** 연계분만 비움. 수동 등록(user_insert='Y') 유지 */
-async function clearSyncedSafemapRows(client: PoolClient, cols: Map<string, ColInfo>): Promise<void> {
-  if (cols.has('user_insert')) {
-    await client.query(
-      `DELETE FROM layer."${SECURITY_LIGHT_SYNC_TABLE}"
-        WHERE user_insert IS NULL OR user_insert <> 'Y'`
-    );
-  } else {
-    await client.query(`DELETE FROM layer."${SECURITY_LIGHT_SYNC_TABLE}"`);
-  }
 }
 
 /**
@@ -421,6 +449,8 @@ export async function setSecurityLightSyncCheckpoint(nextPage: number): Promise<
       scanned: cur.scanned,
       matched: cur.matched,
       cycleYmd: cur.cycleYmd ?? todayYmdKst(),
+      firstMatchPage: cur.firstMatchPage,
+      lastMatchPage: cur.lastMatchPage,
     });
     return readState(client);
   } finally {
@@ -458,20 +488,23 @@ export async function runSecurityLightSync(
       }
 
       if (options.reset) {
-        await clearSyncedSafemapRows(client, targetCols);
+        const prev = await readState(client);
+        const resumePage = options.startPage ?? startPageFromFirstMatch(prev.firstMatchPage);
         await writeState(client, {
           status: 'in_progress',
-          nextPage: 1,
+          nextPage: resumePage,
           totalCount: null,
           scanned: 0,
           matched: 0,
           cycleYmd: todayYmdKst(),
+          firstMatchPage: prev.firstMatchPage,
+          lastMatchPage: prev.lastMatchPage,
         });
-        console.info(`${LOG} reset cycle (cleared synced ${SECURITY_LIGHT_SYNC_TABLE})`);
+        console.info(`${LOG} reset cycle start=${resumePage} (keep ${SECURITY_LIGHT_SYNC_TABLE})`);
       }
 
       let state = await readState(client);
-      const startPage = Math.max(1, Number(options.startPage ?? state.nextPage) || 1);
+      let startPage = Math.max(1, Number(options.startPage ?? state.nextPage) || 1);
       if (options.startPage != null && options.startPage !== state.nextPage) {
         await writeState(client, {
           ...state,
@@ -480,6 +513,30 @@ export async function runSecurityLightSync(
           cycleYmd: state.cycleYmd ?? todayYmdKst(),
         });
         state = await readState(client);
+      }
+
+      const countSecurityMatches = (items: ApiItem[]) => {
+        let n = 0;
+        for (const item of items) {
+          if (matchesRegion(toSyncRow(item), settings.sggCode, settings.sggName)) n += 1;
+        }
+        return n;
+      };
+
+      if (options.reset && options.startPage == null && startPage > 1) {
+        const startData = await fetchPage(settings.apiKey, startPage);
+        if (countSecurityMatches(startData.items) > 0) {
+          let first = startPage;
+          while (first > 1) {
+            await sleep(SECURITY_LIGHT_SYNC_PAGE_DELAY_MS);
+            const prev = first - 1;
+            const prevData = await fetchPage(settings.apiKey, prev);
+            if (countSecurityMatches(prevData.items) === 0) break;
+            first = prev;
+          }
+          startPage = Math.max(1, first - MATCH_LEAD_PAGES);
+          console.info(`${LOG} start moved earlier to ${startPage}`);
+        }
       }
 
       console.info(
@@ -495,6 +552,8 @@ export async function runSecurityLightSync(
       let nextPage = startPage;
       let stoppedReason: SecurityLightSyncResult['stoppedReason'] = 'budget';
       let completed = false;
+      let firstMatchPage = state.firstMatchPage;
+      let lastMatchPage = state.lastMatchPage;
 
       try {
         for (let i = 0; i < pageBudget; i += 1) {
@@ -509,6 +568,10 @@ export async function runSecurityLightSync(
           for (const item of data.items) {
             const row = toSyncRow(item);
             if (matchesRegion(row, settings.sggCode, settings.sggName)) pageMatched.push(row);
+          }
+          if (pageMatched.length) {
+            firstMatchPage = firstMatchPage == null ? page : Math.min(firstMatchPage, page);
+            lastMatchPage = lastMatchPage == null ? page : Math.max(lastMatchPage, page);
           }
           matchedThisRun += pageMatched.length;
           if (!dryRun && pageMatched.length) {
@@ -556,6 +619,8 @@ export async function runSecurityLightSync(
               scanned,
               matched,
               cycleYmd: state.cycleYmd ?? todayYmdKst(),
+              firstMatchPage,
+              lastMatchPage,
             });
           }
           throw e;
@@ -586,11 +651,13 @@ export async function runSecurityLightSync(
       if (completed) {
         await writeState(client, {
           status: 'complete',
-          nextPage: 1,
+          nextPage: startPageFromFirstMatch(firstMatchPage),
           totalCount,
           scanned,
           matched: matchedTotal,
           cycleYmd: state.cycleYmd ?? todayYmdKst(),
+          firstMatchPage,
+          lastMatchPage,
         });
         if (matchedTotal === 0) {
           console.warn(`${LOG} cycle complete but matched=0 — ${SECURITY_LIGHT_SYNC_TABLE} 유지`);
@@ -606,6 +673,8 @@ export async function runSecurityLightSync(
           scanned,
           matched: matchedTotal,
           cycleYmd: state.cycleYmd ?? todayYmdKst(),
+          firstMatchPage,
+          lastMatchPage,
         });
         console.info(
           `${LOG} day chunk done next=${nextPage} reason=${stoppedReason} upserted+=${upserted}`

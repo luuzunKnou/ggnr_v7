@@ -139,11 +139,6 @@ export function BikeRoadSegmentListSection({
             ({segments.length})
           </span>
         </div>
-        {isEditing ? (
-          <span className="min-w-0 truncate text-[11px] font-normal text-muted-foreground">
-            Enter는 줄바꿈, 빨간 글씨는 #내용#처럼 앞뒤에 #을 붙입니다.
-          </span>
-        ) : null}
         {isEditing && onAdd ? (
           <button
             type="button"

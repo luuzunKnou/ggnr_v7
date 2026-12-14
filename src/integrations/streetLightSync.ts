@@ -27,6 +27,10 @@ import {
 
 const LOG = '[street-light-sync]';
 const INSERT_BATCH = 500;
+/** 지난 회차에서 경산이 처음 나온 페이지보다 앞에서 다시 찾기 */
+const MATCH_LEAD_PAGES = 2;
+/** 아직 첫 매칭 페이지를 저장하지 않은 경우의 확인된 시작 위치 */
+const KNOWN_FIRST_MATCH_PAGE = 1652;
 /** 서비스키 오류 — 즉시 중단 */
 const FATAL_RESULT_CODES = new Set(['30', '31']);
 /** 일일 한도 — 재시도 없이 중단하고 체크포인트 유지 */
@@ -88,7 +92,14 @@ type SyncState = {
   scanned: number;
   matched: number;
   cycleYmd: string | null;
+  firstMatchPage: number | null;
+  lastMatchPage: number | null;
 };
+
+function startPageFromFirstMatch(firstMatchPage: number | null): number {
+  if (firstMatchPage == null || !Number.isInteger(firstMatchPage) || firstMatchPage < 1) return 1;
+  return Math.max(1, firstMatchPage - MATCH_LEAD_PAGES);
+}
 
 function txt(v: unknown): string | null {
   if (v == null) return null;
@@ -270,7 +281,19 @@ async function ensureTables(client: PoolClient): Promise<void> {
     )
   `);
   await client.query(
+    `ALTER TABLE layer.${STREET_LIGHT_SYNC_STATE_TABLE} ADD COLUMN IF NOT EXISTS first_match_page int`
+  );
+  await client.query(
+    `ALTER TABLE layer.${STREET_LIGHT_SYNC_STATE_TABLE} ADD COLUMN IF NOT EXISTS last_match_page int`
+  );
+  await client.query(
     `INSERT INTO layer.${STREET_LIGHT_SYNC_STATE_TABLE} (id) VALUES (1) ON CONFLICT (id) DO NOTHING`
+  );
+  await client.query(
+    `UPDATE layer.${STREET_LIGHT_SYNC_STATE_TABLE}
+        SET first_match_page = $1
+      WHERE id = 1 AND first_match_page IS NULL`,
+    [KNOWN_FIRST_MATCH_PAGE]
   );
 }
 
@@ -282,9 +305,13 @@ async function readState(client: PoolClient): Promise<SyncState> {
     scanned: string;
     matched: string;
     cycle_ymd: string | null;
-  }>(`SELECT status, next_page, total_count, scanned, matched, cycle_ymd
+    first_match_page: number | null;
+    last_match_page: number | null;
+  }>(`SELECT status, next_page, total_count, scanned, matched, cycle_ymd, first_match_page, last_match_page
       FROM layer.${STREET_LIGHT_SYNC_STATE_TABLE} WHERE id = 1`);
   const row = res.rows[0];
+  const firstMatch = Number(row?.first_match_page);
+  const lastMatch = Number(row?.last_match_page);
   return {
     status: (row?.status as SyncState['status']) ?? 'idle',
     nextPage: Number(row?.next_page ?? 1) || 1,
@@ -292,6 +319,8 @@ async function readState(client: PoolClient): Promise<SyncState> {
     scanned: Number(row?.scanned ?? 0) || 0,
     matched: Number(row?.matched ?? 0) || 0,
     cycleYmd: row?.cycle_ymd ?? null,
+    firstMatchPage: Number.isInteger(firstMatch) && firstMatch >= 1 ? firstMatch : null,
+    lastMatchPage: Number.isInteger(lastMatch) && lastMatch >= 1 ? lastMatch : null,
   };
 }
 
@@ -304,6 +333,8 @@ async function writeState(
     scanned: number;
     matched: number;
     cycleYmd: string | null;
+    firstMatchPage: number | null;
+    lastMatchPage: number | null;
   }
 ): Promise<void> {
   await client.query(
@@ -314,9 +345,20 @@ async function writeState(
             scanned = $4,
             matched = $5,
             cycle_ymd = $6,
+            first_match_page = $7,
+            last_match_page = $8,
             updated_at = now()
       WHERE id = 1`,
-    [state.status, state.nextPage, state.totalCount, state.scanned, state.matched, state.cycleYmd]
+    [
+      state.status,
+      state.nextPage,
+      state.totalCount,
+      state.scanned,
+      state.matched,
+      state.cycleYmd,
+      state.firstMatchPage,
+      state.lastMatchPage,
+    ]
   );
 }
 
@@ -397,6 +439,8 @@ export async function setStreetLightSyncCheckpoint(nextPage: number): Promise<Sy
       scanned: cur.scanned,
       matched: cur.matched,
       cycleYmd: cur.cycleYmd ?? todayYmdKst(),
+      firstMatchPage: cur.firstMatchPage,
+      lastMatchPage: cur.lastMatchPage,
     });
     return readState(client);
   } finally {
@@ -441,15 +485,19 @@ export async function runStreetLightSync(
       await ensureTables(client);
 
       if (options.reset) {
+        const prev = await readState(client);
+        const resumePage = options.startPage ?? startPageFromFirstMatch(prev.firstMatchPage);
         await writeState(client, {
           status: 'in_progress',
-          nextPage: 1,
+          nextPage: resumePage,
           totalCount: null,
           scanned: 0,
           matched: 0,
           cycleYmd: todayYmdKst(),
+          firstMatchPage: prev.firstMatchPage,
+          lastMatchPage: prev.lastMatchPage,
         });
-        console.info(`${LOG} reset cycle (truncated ${STREET_LIGHT_SYNC_TABLE})`);
+        console.info(`${LOG} reset cycle start=${resumePage}`);
       }
 
       let state = await readState(client);
@@ -464,7 +512,7 @@ export async function runStreetLightSync(
       const rangeStart =
         options.startPage ??
         (Number.isInteger(envFrom) && envFrom >= 1 && state.nextPage < envFrom ? envFrom : state.nextPage);
-      const startPage = Math.max(1, Number(rangeStart) || 1);
+      let startPage = Math.max(1, Number(rangeStart) || 1);
       const endPageLimit = Number.isInteger(envTo) && envTo >= startPage ? envTo : null;
       if (options.startPage != null && options.startPage !== state.nextPage) {
         await writeState(client, {
@@ -474,6 +522,30 @@ export async function runStreetLightSync(
           cycleYmd: state.cycleYmd ?? todayYmdKst(),
         });
         state = await readState(client);
+      }
+
+      const countStreetMatches = (items: ApiItem[]) => {
+        let n = 0;
+        for (const item of items) {
+          if (matchesRegion(toSyncRow(item), settings.sggCode, settings.ctpvCode)) n += 1;
+        }
+        return n;
+      };
+
+      if (options.reset && options.startPage == null && startPage > 1) {
+        const startData = await fetchPage(settings.apiKey, startPage);
+        if (countStreetMatches(startData.items) > 0) {
+          let first = startPage;
+          while (first > 1) {
+            await sleep(STREET_LIGHT_SYNC_PAGE_DELAY_MS);
+            const prev = first - 1;
+            const prevData = await fetchPage(settings.apiKey, prev);
+            if (countStreetMatches(prevData.items) === 0) break;
+            first = prev;
+          }
+          startPage = Math.max(1, first - MATCH_LEAD_PAGES);
+          console.info(`${LOG} start moved earlier to ${startPage}`);
+        }
       }
 
       console.info(
@@ -490,6 +562,8 @@ export async function runStreetLightSync(
       let stoppedReason: StreetLightSyncResult['stoppedReason'] = 'budget';
       let completed = false;
       let seenTargetSgg = false;
+      let firstMatchPage = state.firstMatchPage;
+      let lastMatchPage = state.lastMatchPage;
 
       try {
         for (let i = 0; i < pageBudget; i += 1) {
@@ -508,7 +582,11 @@ export async function runStreetLightSync(
             const sgg = (row.stdg_sgg_cd ?? '').replace(/\D/g, '');
             if (sgg && sgg !== settings.sggCode) pageHasOtherSgg = true;
           }
-          if (pageMatched.length) seenTargetSgg = true;
+          if (pageMatched.length) {
+            seenTargetSgg = true;
+            firstMatchPage = firstMatchPage == null ? page : Math.min(firstMatchPage, page);
+            lastMatchPage = lastMatchPage == null ? page : Math.max(lastMatchPage, page);
+          }
           matchedThisRun += pageMatched.length;
           if (!dryRun && pageMatched.length) {
             upserted += await upsertFinalRows(client, pageMatched);
@@ -528,10 +606,11 @@ export async function runStreetLightSync(
             console.info(`${LOG} stop at end page ${endPageLimit}`);
             break;
           }
-          if (stopOnOtherSgg && seenTargetSgg && pageHasOtherSgg) {
+          // 경산 구간 시작 페이지에는 이전 시군구가 같이 있을 수 있어, 경산이 더 이상 없을 때만 중단
+          if (stopOnOtherSgg && seenTargetSgg && pageHasOtherSgg && pageMatched.length === 0) {
             completed = true;
             stoppedReason = 'complete';
-            console.info(`${LOG} stop after page ${page} — other sgg appeared`);
+            console.info(`${LOG} stop after page ${page} — gyeongsan ended, other sgg only`);
             break;
           }
           if (maxPage != null && page >= maxPage) {
@@ -567,6 +646,8 @@ export async function runStreetLightSync(
               scanned,
               matched,
               cycleYmd: state.cycleYmd ?? todayYmdKst(),
+              firstMatchPage,
+              lastMatchPage,
             });
           }
           throw e;
@@ -598,11 +679,13 @@ export async function runStreetLightSync(
       if (completed) {
         await writeState(client, {
           status: 'complete',
-          nextPage: 1,
+          nextPage: startPageFromFirstMatch(firstMatchPage),
           totalCount,
           scanned,
           matched: matchedTotal,
           cycleYmd: state.cycleYmd ?? todayYmdKst(),
+          firstMatchPage,
+          lastMatchPage,
         });
         if (matchedTotal === 0) {
           console.warn(`${LOG} cycle complete but matched=0 — ${STREET_LIGHT_SYNC_TABLE} 유지`);
@@ -618,6 +701,8 @@ export async function runStreetLightSync(
           scanned,
           matched: matchedTotal,
           cycleYmd: state.cycleYmd ?? todayYmdKst(),
+          firstMatchPage,
+          lastMatchPage,
         });
         console.info(
           `${LOG} day chunk done next=${nextPage} reason=${stoppedReason} upserted+=${upserted} matchedTotal=${matchedTotal}`

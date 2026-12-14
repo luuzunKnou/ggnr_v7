@@ -4,28 +4,39 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from 'react';
 import {
-  findStatSlice,
+  ensureWhoForTopic,
+  loadPopulationRichData,
+  queryGridMetrics,
+  queryValueByDongName,
+  queryValueByGridId,
+} from './populationChangeQuery';
+import {
+  viewsForWho,
   type PopulationGridView,
   type PopulationMapUnit,
+  type PopulationMetricTopic,
   type PopulationSpatialTypeId,
-  type PopulationStatSlice,
   type PopulationTopic,
+  type PopulationWhoId,
 } from './populationChangeConfig';
 import { usePopulationChangeDongLayer } from './usePopulationChangeDongLayer';
 import { usePopulationChangeGridLayer } from './usePopulationChangeGridLayer';
 import { usePopulationChangeTypeLayer } from './usePopulationChangeTypeLayer';
 
-const DEFAULT_DETAIL_SLICE_ID = 'res-all-dong-delta';
+type RichData = Awaited<ReturnType<typeof loadPopulationRichData>>;
 
 type PopulationChangeContextValue = {
   open: boolean;
   topic: PopulationTopic;
   setTopic: (topic: PopulationTopic) => void;
+  who: PopulationWhoId;
+  setWho: (who: PopulationWhoId) => void;
   mapUnit: PopulationMapUnit;
   setMapUnit: (unit: PopulationMapUnit) => void;
   gridView: PopulationGridView;
@@ -33,17 +44,15 @@ type PopulationChangeContextValue = {
   settleType: PopulationSpatialTypeId | null;
   setSettleType: (id: PopulationSpatialTypeId | null) => void;
   selectedGridCd: string | null;
-  setSelectedGridCd: (id: string | null) => void;
   selectedDong: string | null;
   selectedDongs: string[];
   setSelectedDong: (name: string | null) => void;
   selectGrid: (gridCd: string | null, dongs?: string[] | string | null) => void;
-  detailOpen: boolean;
-  setDetailOpen: (open: boolean) => void;
-  detailSlice: PopulationStatSlice;
-  applyDetailSlice: (slice: PopulationStatSlice) => void;
-  /** 상세 통계가 열려 있고 슬라이스에 지도가 없으면 false */
+  richData: RichData | null;
+  richError: boolean;
   mapChoroplethEnabled: boolean;
+  valueByGridId: Map<string, number>;
+  valueByDongName: Map<string, number>;
 };
 
 const PopulationChangeContext = createContext<PopulationChangeContextValue | null>(null);
@@ -57,10 +66,6 @@ function normalizeDongs(dongs?: string[] | string | null): string[] {
   return [...new Set(dongs.map((d) => d.trim()).filter(Boolean))];
 }
 
-function defaultDetailSlice(): PopulationStatSlice {
-  return findStatSlice(DEFAULT_DETAIL_SLICE_ID)!;
-}
-
 export function PopulationChangeProvider({
   open,
   children,
@@ -69,22 +74,66 @@ export function PopulationChangeProvider({
   children: ReactNode;
 }) {
   const [topic, setTopicState] = useState<PopulationTopic>('resident');
-  const [mapUnit, setMapUnit] = useState<PopulationMapUnit>('grid');
-  const [gridView, setGridView] = useState<PopulationGridView>('delta');
+  const [who, setWhoState] = useState<PopulationWhoId>('all');
+  const [mapUnit, setMapUnit] = useState<PopulationMapUnit>('dong');
+  const [gridView, setGridViewState] = useState<PopulationGridView>('delta');
   const [settleType, setSettleType] = useState<PopulationSpatialTypeId | null>(null);
   const [selectedGridCd, setSelectedGridCdState] = useState<string | null>(null);
   const [selectedDongs, setSelectedDongs] = useState<string[]>([]);
-  const [detailOpen, setDetailOpen] = useState(false);
-  const [detailSlice, setDetailSlice] = useState<PopulationStatSlice>(defaultDetailSlice);
+  const [richData, setRichData] = useState<RichData | null>(null);
+  const [richError, setRichError] = useState(false);
 
   const selectedDong = selectedDongs[0] ?? null;
+  const metricTopic: PopulationMetricTopic | null = topic === 'settleType' ? null : topic;
+
+  /** 패널 종료 시 선택·상세 초기화 → 다시 열면 동구 전체 */
+  useEffect(() => {
+    if (open) return;
+    setSelectedGridCdState(null);
+    setSelectedDongs([]);
+    setSettleType(null);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void loadPopulationRichData()
+      .then((data) => {
+        if (!cancelled) {
+          setRichData(data);
+          setRichError(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setRichError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
   const setTopic = useCallback((next: PopulationTopic) => {
     setTopicState(next);
     setSelectedGridCdState(null);
     setSelectedDongs([]);
-    if (next === 'settleType') setSettleType(null);
-    else setGridView('delta');
+    if (next === 'settleType') {
+      setSettleType(null);
+      return;
+    }
+    const nextWho = ensureWhoForTopic(next, who);
+    setWhoState(nextWho);
+    const views = viewsForWho(nextWho);
+    setGridViewState((prev) => (views.includes(prev) ? prev : views[0]!));
+  }, [who]);
+
+  const setWho = useCallback((next: PopulationWhoId) => {
+    setWhoState(next);
+    const views = viewsForWho(next);
+    setGridViewState((prev) => (views.includes(prev) ? prev : views[0]!));
+  }, []);
+
+  const setGridView = useCallback((view: PopulationGridView) => {
+    setGridViewState(view);
   }, []);
 
   const selectDong = useCallback((name: string | null) => {
@@ -94,58 +143,70 @@ export function PopulationChangeProvider({
 
   const selectGrid = useCallback((gridCd: string | null, dongs?: string[] | string | null) => {
     setSelectedGridCdState(gridCd);
-    if (gridCd == null) {
-      setSelectedDongs([]);
-      return;
-    }
-    setSelectedDongs(normalizeDongs(dongs));
+    if (gridCd == null) return;
+    const next = normalizeDongs(dongs);
+    if (next.length > 0) setSelectedDongs(next);
   }, []);
 
-  const setSelectedGridCd = useCallback((id: string | null) => {
-    if (id == null) {
-      setSelectedGridCdState(null);
-      setSelectedDongs([]);
-      return;
+  const valueByGridId = useMemo(() => {
+    if (!richData || !metricTopic) return new Map<string, number>();
+    return queryValueByGridId({ data: richData, topic: metricTopic, who, view: gridView });
+  }, [richData, metricTopic, who, gridView]);
+
+  const valueByDongName = useMemo(() => {
+    if (!richData || !metricTopic) return new Map<string, number>();
+    return queryValueByDongName({ data: richData, topic: metricTopic, who, view: gridView });
+  }, [richData, metricTopic, who, gridView]);
+
+  const mapChoroplethEnabled = topic !== 'settleType';
+  /** 행정동면 → 동 단계구분. 격자 → 격자 단계구분. 행정동면에서 목록 클릭 시 해당 격자만 잠깐 표시·이동 */
+  const showDongChoropleth = open && topic !== 'settleType' && mapUnit === 'dong';
+  const showGridLayer =
+    open &&
+    topic !== 'settleType' &&
+    (mapUnit === 'grid' || Boolean(selectedGridCd));
+
+  const allowedGridGids = useMemo(() => {
+    if (!richData || !metricTopic) return null;
+    if (mapUnit === 'grid') {
+      if (!selectedDong) return null; // 동구 전체 격자
+      return new Set(
+        queryGridMetrics({
+          data: richData,
+          topic: metricTopic,
+          who,
+          dongFilter: selectedDong,
+          skipEmpty: true,
+        }).map((r) => r.id)
+      );
     }
-    setSelectedGridCdState(id);
-  }, []);
-
-  const applyDetailSlice = useCallback((slice: PopulationStatSlice) => {
-    setDetailSlice(slice);
-    setTopicState(slice.topic);
-    setMapUnit(slice.mapUnit);
-    setGridView(slice.view);
-    setSettleType(null);
-    if (!slice.hasMap) {
-      setSelectedGridCdState(null);
-    }
-  }, []);
-
-  const mapChoroplethEnabled = !detailOpen || detailSlice.hasMap;
-
-  const gridTopic = topic === 'settleType' ? null : topic;
-  const showGrid =
-    open && gridTopic != null && mapUnit === 'grid' && mapChoroplethEnabled;
-  const dongChoropleth =
-    open && gridTopic != null && mapUnit === 'dong' && mapChoroplethEnabled;
-  const dongEnabled = open && (gridTopic != null || topic === 'settleType');
+    if (selectedGridCd) return new Set([selectedGridCd]);
+    return null;
+  }, [richData, metricTopic, who, selectedDong, selectedGridCd, mapUnit]);
 
   usePopulationChangeDongLayer({
-    enabled: dongEnabled,
-    choropleth: dongChoropleth,
-    topic: gridTopic,
+    /** 격자 모드에서도 켜 둠 — 선택 행정동 경계선 표시 (면색은 choropleth일 때만) */
+    enabled: open && topic !== 'settleType',
+    choropleth: showDongChoropleth,
+    topic: metricTopic,
     gridView,
     selectedDongs,
     onSelectDong: selectDong,
-    autoFitSelected: topic !== 'settleType' && selectedGridCd == null,
+    autoFitSelected:
+      topic !== 'settleType' && selectedGridCd == null && mapUnit === 'dong',
+    valueByDongName,
   });
+
   usePopulationChangeGridLayer({
-    enabled: showGrid,
-    topic: gridTopic ?? 'resident',
+    enabled: showGridLayer,
+    topic: metricTopic ?? 'resident',
     gridView,
     selectedGridCd,
     onSelectGrid: selectGrid,
+    valueByGridId,
+    allowedGids: allowedGridGids,
   });
+
   usePopulationChangeTypeLayer({
     enabled: open && topic === 'settleType',
     selectedType: settleType,
@@ -153,11 +214,13 @@ export function PopulationChangeProvider({
     onSelectGrid: selectGrid,
   });
 
-  const value = useMemo(
+  const value = useMemo<PopulationChangeContextValue>(
     () => ({
       open,
       topic,
       setTopic,
+      who,
+      setWho,
       mapUnit,
       setMapUnit,
       gridView,
@@ -165,34 +228,36 @@ export function PopulationChangeProvider({
       settleType,
       setSettleType,
       selectedGridCd,
-      setSelectedGridCd,
       selectedDong,
       selectedDongs,
       setSelectedDong: selectDong,
       selectGrid,
-      detailOpen,
-      setDetailOpen,
-      detailSlice,
-      applyDetailSlice,
+      richData,
+      richError,
       mapChoroplethEnabled,
+      valueByGridId,
+      valueByDongName,
     }),
     [
       open,
       topic,
       setTopic,
+      who,
+      setWho,
       mapUnit,
       gridView,
+      setGridView,
       settleType,
       selectedGridCd,
-      setSelectedGridCd,
       selectedDong,
       selectedDongs,
       selectDong,
       selectGrid,
-      detailOpen,
-      detailSlice,
-      applyDetailSlice,
+      richData,
+      richError,
       mapChoroplethEnabled,
+      valueByGridId,
+      valueByDongName,
     ]
   );
 
@@ -203,6 +268,6 @@ export function PopulationChangeProvider({
 
 export function usePopulationChange() {
   const ctx = useContext(PopulationChangeContext);
-  if (!ctx) throw new Error('usePopulationChange requires PopulationChangeProvider');
+  if (!ctx) throw new Error('usePopulationChange must be used within PopulationChangeProvider');
   return ctx;
 }

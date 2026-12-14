@@ -30,6 +30,10 @@ type Props = {
   gridView: PopulationGridView;
   selectedGridCd: string | null;
   onSelectGrid: (gridCd: string | null, dongs?: string[] | string | null) => void;
+  /** gid → 현재 조합 표시값 (없으면 geojson 기본 필드) */
+  valueByGridId?: Map<string, number>;
+  /** 지정 시 해당 격자만 표시 (행정동 선택 후 상세 범위) */
+  allowedGids?: Set<string> | null;
 };
 
 export function usePopulationChangeGridLayer({
@@ -38,6 +42,8 @@ export function usePopulationChangeGridLayer({
   gridView,
   selectedGridCd,
   onSelectGrid,
+  valueByGridId,
+  allowedGids = null,
 }: Props) {
   const mapContext = useMapContext();
   const mapRef = mapContext?.mapInstanceRef;
@@ -88,7 +94,10 @@ export function usePopulationChangeGridLayer({
         .find((l) => l.get?.('id') === POPULATION_CHANGE_DONG_LAYER_ID) as
         | VectorLayer<VectorSource>
         | undefined;
-      const related = findRelatedDongNames(dongLyr?.getSource() ?? null, hit.getGeometry() ?? null);
+      const related = findRelatedDongNames(
+        dongLyr?.getSource() ?? null,
+        (hit.getGeometry() as Geometry | null | undefined) ?? null
+      );
       const propDong = hit.get('dong');
       const fromProp = typeof propDong === 'string' && propDong.trim() ? [propDong.trim()] : [];
       onSelectRef.current(gid, [...new Set([...fromProp, ...related])]);
@@ -123,11 +132,14 @@ export function usePopulationChangeGridLayer({
         sourceRef.current.clear();
         sourceRef.current.addFeatures(features);
         setLoadedUrl(url);
-        if (fitOnceRef.current !== url) {
+        /** 격자 선택으로 켠 경우는 선택 fit 이펙트가 담당 — 전체 extent 맞추기 생략 */
+        if (fitOnceRef.current !== url && !selectedGridCd) {
           const extent = sourceRef.current.getExtent();
           if (extent && extent.every(Number.isFinite)) {
             map.getView().fit(extent, { padding: [56, 56, 56, 56], maxZoom: 14, duration: 400 });
           }
+          fitOnceRef.current = url;
+        } else if (selectedGridCd) {
           fitOnceRef.current = url;
         }
       } catch (e) {
@@ -154,6 +166,23 @@ export function usePopulationChangeGridLayer({
     }
   }, [enabled, loadedUrl, selectedGridCd, mapRef]);
 
+  /** 지도표현 «격자» + 행정동 선택 시 — 해당 동 격자 범위로 이동 */
+  useEffect(() => {
+    if (!enabled || loadedUrl == null || selectedGridCd) return;
+    if (!allowedGids || allowedGids.size === 0) return;
+    const map = mapRef?.current;
+    if (!map) return;
+    const feats = sourceRef.current
+      .getFeatures()
+      .filter((ft) => allowedGids.has(String(ft.get('gid') ?? '')));
+    if (!feats.length) return;
+    const tmp = new VectorSource({ features: feats });
+    const ext = tmp.getExtent();
+    if (ext && ext.every(Number.isFinite)) {
+      map.getView().fit(ext, { padding: [80, 80, 80, 80], maxZoom: 15, duration: 350 });
+    }
+  }, [enabled, loadedUrl, allowedGids, selectedGridCd, mapRef]);
+
   useEffect(() => {
     if (!enabled || loadedUrl == null) return;
     const layer = layerRef.current;
@@ -162,20 +191,33 @@ export function usePopulationChangeGridLayer({
     layer.setStyle((feature) => {
       const f = feature as Feature<Geometry>;
       const gid = String(f.get('gid') ?? '');
+      if (allowedGids && !allowedGids.has(gid)) {
+        return new Style({
+          fill: new Fill({ color: 'rgba(0,0,0,0)' }),
+          stroke: new Stroke({ color: 'rgba(0,0,0,0)', width: 0 }),
+        });
+      }
       const selected = selectedGridCd != null && selectedGridCd === gid;
-      const v2023 = Number(f.get('v2023'));
-      const v2025 = Number(f.get('v2025'));
-      const delta = Number(f.get('delta'));
-      const rate = f.get('rate');
 
       let fill: string | null = null;
-      if (gridView === 'y2023') fill = colorForCount(topic, v2023);
-      else if (gridView === 'y2025') fill = colorForCount(topic, v2025);
-      else if (gridView === 'delta') {
-        fill = Number.isFinite(delta) ? colorForChange(topic, delta) : null;
+      if (valueByGridId && valueByGridId.has(gid)) {
+        const value = valueByGridId.get(gid)!;
+        if (gridView === 'delta') fill = colorForChange(topic, value);
+        else if (gridView === 'rate') fill = colorForRate(value);
+        else fill = colorForCount(topic, value);
       } else {
-        const r = typeof rate === 'number' ? rate : Number(rate);
-        fill = Number.isFinite(r) ? colorForRate(r) : null;
+        const v2023 = Number(f.get('v2023'));
+        const v2025 = Number(f.get('v2025'));
+        const delta = Number(f.get('delta'));
+        const rate = f.get('rate');
+        if (gridView === 'y2023') fill = colorForCount(topic, v2023);
+        else if (gridView === 'y2025') fill = colorForCount(topic, v2025);
+        else if (gridView === 'delta') {
+          fill = Number.isFinite(delta) ? colorForChange(topic, delta) : null;
+        } else {
+          const r = typeof rate === 'number' ? rate : Number(rate);
+          fill = Number.isFinite(r) ? colorForRate(r) : null;
+        }
       }
 
       if (!fill) {
@@ -193,5 +235,5 @@ export function usePopulationChangeGridLayer({
       });
     });
     layer.changed();
-  }, [enabled, loadedUrl, topic, gridView, selectedGridCd]);
+  }, [enabled, loadedUrl, topic, gridView, selectedGridCd, valueByGridId, allowedGids]);
 }

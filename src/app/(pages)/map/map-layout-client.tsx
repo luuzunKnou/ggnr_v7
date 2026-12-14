@@ -49,6 +49,7 @@ import { useRoadDefaultNetworkPick } from "./_mapContents/road/roadDefaultView/u
 import { BikeRoadDetailOverlay } from "./_mapContents/road/bikeRoad/BikeRoadDetailOverlay"
 import { BikeRoadMaintenancePanel } from "./_mapContents/road/bikeRoad/BikeRoadMaintenancePanel"
 import { BikeRoadMapOverlay } from "./_mapContents/road/bikeRoad/BikeRoadMapOverlay"
+import { BikeRoadMapLegend } from "./_mapContents/road/bikeRoad/BikeRoadMapLegend"
 import { patchBikeRoadSegmentMaintenance } from "./_mapContents/road/bikeRoad/bikeRoadMaintenance"
 import {
   createEmptyBikeRoadRoute,
@@ -361,9 +362,14 @@ import {
   matchMyMapDropFiles,
 } from "./_mapContents/myMap/myMapConfig"
 import { PopulationChangePanel } from "./_mapContents/populationChange/PopulationChangePanel"
+import { PopulationChangeDetailPanel } from "./_mapContents/populationChange/PopulationChangeDetailPanel"
+import { PopulationChangeDetailOpenSync } from "./_mapContents/populationChange/PopulationChangeDetailOpenSync"
 import { PopulationChangeProvider } from "./_mapContents/populationChange/populationChangeContext"
 import { PopulationChangeMapLegend } from "./_mapContents/populationChange/PopulationChangeMapLegend"
 import {
+  POPULATION_CHANGE_DETAIL_DEFAULT_WIDTH,
+  POPULATION_CHANGE_DETAIL_MAX_WIDTH,
+  POPULATION_CHANGE_DETAIL_MIN_WIDTH,
   POPULATION_CHANGE_OPENED_KEY,
   POPULATION_CHANGE_PANEL_DEFAULT_WIDTH,
   POPULATION_CHANGE_PANEL_MAX_WIDTH,
@@ -1081,9 +1087,21 @@ function MapLayoutContent({
   const [myMapPanelWidth, setMyMapPanelWidth] = useState(MY_MAP_PANEL_DEFAULT_WIDTH)
   const [myMapDetailWidth, setMyMapDetailWidth] = useState(MY_MAP_DETAIL_DEFAULT_WIDTH)
   const populationChangeOpen = openedWindows.includes(POPULATION_CHANGE_OPENED_KEY)
+  const [populationChangeDetailSelected, setPopulationChangeDetailSelected] = useState(false)
+  const populationChangeDetailOpen = populationChangeOpen && populationChangeDetailSelected
   const [populationChangePanelWidth, setPopulationChangePanelWidth] = useState(
     POPULATION_CHANGE_PANEL_DEFAULT_WIDTH
   )
+  const [populationChangeDetailWidth, setPopulationChangeDetailWidth] = useState(
+    POPULATION_CHANGE_DETAIL_DEFAULT_WIDTH
+  )
+  useEffect(() => {
+    setPopulationChangePanelWidth((width) =>
+      width < POPULATION_CHANGE_PANEL_MIN_WIDTH || width > POPULATION_CHANGE_PANEL_MAX_WIDTH
+        ? POPULATION_CHANGE_PANEL_DEFAULT_WIDTH
+        : width
+    )
+  }, [])
   const [myMapSelectedTable, setMyMapSelectedTable] = useState<string | null>(null)
   const [myMapListRefreshKey, setMyMapListRefreshKey] = useState(0)
   const [myMapCreateOpen, setMyMapCreateOpen] = useState(false)
@@ -1675,7 +1693,8 @@ function MapLayoutContent({
     odorAdminV2TotalWidth +
     (odorReportViewOpen ? odorReportViewTotalWidth : 0) +
     (odorSystemStatusOpen ? odorSystemStatusTotalWidth : 0) +
-    (populationChangeOpen ? populationChangePanelWidth : 0)
+    (populationChangeOpen ? populationChangePanelWidth : 0) +
+    (populationChangeDetailOpen ? populationChangeDetailWidth : 0)
   const searchBarOffset = {
     leftPx: SIDEBAR_WIDTH + totalListPanelWidth + SEARCH_BAR_MARGIN,
     topPx: 16,
@@ -1924,6 +1943,8 @@ function MapLayoutContent({
     odorReportViewPanelLeftPx + (odorReportViewOpen ? odorReportViewTotalWidth : 0)
   const populationChangePanelLeftPx =
     odorSystemStatusPanelLeftPx + (odorSystemStatusOpen ? odorSystemStatusTotalWidth : 0)
+  const populationChangeDetailLeftPx =
+    populationChangePanelLeftPx + (populationChangeOpen ? populationChangePanelWidth : 0)
   const mapPaddingLeft = SIDEBAR_WIDTH + totalListPanelWidth
   /** 패딩은 useLayoutEffect — 자식 useEffect(도로대장 fit 등)보다 먼저 적용되어야 함.
    * 거리뷰 ON일 때만 맵 중심(A)을 새 센터마크 위치에 맞춤.
@@ -3014,6 +3035,7 @@ function MapLayoutContent({
   }
 
   const handleClosePopulationChange = () => {
+    setPopulationChangeDetailSelected(false)
     setOpened(openedWindows.filter((w) => w !== POPULATION_CHANGE_OPENED_KEY))
   }
 
@@ -3990,6 +4012,12 @@ function MapLayoutContent({
             open={bikeRoadOpen}
             selectedId={bikeRoadSelectedId}
             routes={bikeRoadRoutes}
+            onSelectRoute={(id) => {
+              setBikeRoadRoutes((prev) =>
+                prev.filter((r) => !isNewBikeRoadRouteId(r.id) || r.id === id)
+              )
+              setBikeRoadSelectedId(id)
+            }}
           />
           {bikeRoadListOpen && (
             <div className="pointer-events-auto flex h-full shrink-0 flex-col">
@@ -5929,19 +5957,39 @@ function MapLayoutContent({
             />
           )}
           {populationChangeOpen && (
-            <div className="pointer-events-auto shrink-0">
-              <MapSideListPanel
-                width={populationChangePanelWidth}
-                minWidth={POPULATION_CHANGE_PANEL_MIN_WIDTH}
-                maxWidth={POPULATION_CHANGE_PANEL_MAX_WIDTH}
-                leftOffsetPx={populationChangePanelLeftPx}
-                onWidthChange={setPopulationChangePanelWidth}
-                serEng="populationChange"
-                contentClassName="overflow-hidden"
-              >
-                <PopulationChangePanel onClose={handleClosePopulationChange} />
-              </MapSideListPanel>
-            </div>
+            <>
+              <PopulationChangeDetailOpenSync
+                onOpenChange={setPopulationChangeDetailSelected}
+              />
+              <div className="pointer-events-auto shrink-0">
+                <MapSideListPanel
+                  width={populationChangePanelWidth}
+                  minWidth={POPULATION_CHANGE_PANEL_MIN_WIDTH}
+                  maxWidth={POPULATION_CHANGE_PANEL_MAX_WIDTH}
+                  leftOffsetPx={populationChangePanelLeftPx}
+                  onWidthChange={setPopulationChangePanelWidth}
+                  serEng="populationChange"
+                  contentClassName="overflow-hidden"
+                >
+                  <PopulationChangePanel onClose={handleClosePopulationChange} />
+                </MapSideListPanel>
+              </div>
+              {populationChangeDetailOpen && (
+                <div className="pointer-events-auto shrink-0">
+                  <MapSideListPanel
+                    width={populationChangeDetailWidth}
+                    minWidth={POPULATION_CHANGE_DETAIL_MIN_WIDTH}
+                    maxWidth={POPULATION_CHANGE_DETAIL_MAX_WIDTH}
+                    leftOffsetPx={populationChangeDetailLeftPx}
+                    onWidthChange={setPopulationChangeDetailWidth}
+                    serEng="populationChange"
+                    contentClassName="overflow-hidden"
+                  >
+                    <PopulationChangeDetailPanel />
+                  </MapSideListPanel>
+                </div>
+              )}
+            </>
           )}
           <div className="flex-1 min-w-0 relative">
             <div className="pointer-events-auto">
@@ -5954,6 +6002,7 @@ function MapLayoutContent({
               {populationChangeOpen && (
                 <PopulationChangeMapLegend mapPaddingLeft={mapPaddingLeft} />
               )}
+              <BikeRoadMapLegend open={bikeRoadOpen} mapPaddingLeft={mapPaddingLeft} />
               {riverBasicPlanOpen && <RiverBasicPlanMapDrawingFromMapHandler />}
               <RoadLedgerFacilityAttrModal
                 overlayLeftPx={

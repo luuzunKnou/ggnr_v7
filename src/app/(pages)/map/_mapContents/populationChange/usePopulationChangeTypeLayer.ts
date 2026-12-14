@@ -17,11 +17,12 @@ import {
   POPULATION_CHANGE_TYPE_GEOJSON_URL,
   type PopulationSpatialTypeId,
 } from './populationChangeConfig';
-import { colorForTypeId } from './populationChangeLegend';
+import { colorForTypeId, colorForTypeRank } from './populationChangeLegend';
 import { findRelatedDongNames } from './populationChangeDongRelate';
 import { POPULATION_CHANGE_DONG_LAYER_ID } from './usePopulationChangeDongLayer';
 
 const LAYER_ID = 'population-change-type';
+const MAIN_STROKE = 'rgba(30, 64, 175, 0.95)';
 
 type Props = {
   enabled: boolean;
@@ -30,7 +31,7 @@ type Props = {
   onSelectGrid: (gridCd: string | null, dongs?: string[] | string | null) => void;
 };
 
-/** 정주유형 후보 격자 */
+/** 정주유형 후보 격자 — 유형 내 순위 3단계 명암 + 본문 대표 굵은 테두리·라벨 */
 export function usePopulationChangeTypeLayer({
   enabled,
   selectedType,
@@ -58,6 +59,7 @@ export function usePopulationChangeTypeLayer({
         properties: { id: LAYER_ID, geomStackSkip: true },
         updateWhileAnimating: false,
         updateWhileInteracting: false,
+        declutter: false,
       });
     }
     const layer = layerRef.current;
@@ -116,7 +118,10 @@ export function usePopulationChangeTypeLayer({
         .find((l) => l.get?.('id') === POPULATION_CHANGE_DONG_LAYER_ID) as
         | VectorLayer<VectorSource>
         | undefined;
-      const related = findRelatedDongNames(dongLyr?.getSource() ?? null, hit.getGeometry() ?? null);
+      const related = findRelatedDongNames(
+        dongLyr?.getSource() ?? null,
+        (hit.getGeometry() as Geometry | null | undefined) ?? null
+      );
       const dongs = [...new Set([...(adm ? [adm] : []), ...related])];
       onSelectRef.current(gridCd, dongs);
     });
@@ -137,6 +142,7 @@ export function usePopulationChangeTypeLayer({
       const f = feature as Feature<Geometry>;
       const gridCd = String(f.get('grid_cd') ?? '');
       const typeCd = String(f.get('type_cd') ?? '');
+      const rank = Number(f.get('rank') ?? 999);
       const isMain = String(f.get('main_yn') ?? '').toUpperCase() === 'Y';
       const selected = selectedGridCd != null && selectedGridCd === gridCd;
 
@@ -147,11 +153,18 @@ export function usePopulationChangeTypeLayer({
         });
       }
 
+      /** 전체: 유형 색만. 유형 선택: 순위 명암 + 대표 굵은 테두리(라벨 없음) */
+      const overview = !selectedType;
+      const fill = overview ? colorForTypeId(typeCd) : colorForTypeRank(typeCd, rank);
       return new Style({
-        fill: new Fill({ color: colorForTypeId(typeCd) }),
+        fill: new Fill({ color: fill }),
         stroke: new Stroke({
-          color: selected ? '#0f172a' : isMain ? 'rgba(15, 23, 42, 0.75)' : 'rgba(255,255,255,0.35)',
-          width: selected ? 2.8 : isMain ? 1.6 : 0.5,
+          color: selected
+            ? '#0f172a'
+            : !overview && isMain
+              ? MAIN_STROKE
+              : 'rgba(255,255,255,0.45)',
+          width: selected ? 3 : !overview && isMain ? 2.6 : 0.6,
         }),
       });
     });

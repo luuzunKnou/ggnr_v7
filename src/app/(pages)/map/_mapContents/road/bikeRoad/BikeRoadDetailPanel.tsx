@@ -852,11 +852,6 @@ export function BikeRoadDetailPanel({
         <section className="shrink-0 border-t border-border bg-background">
           <div className="flex shrink-0 items-center gap-2 px-3 py-1.5">
             <span className="text-xs font-semibold text-foreground/90">속성정보</span>
-            {attrEditing ? (
-              <span className="min-w-0 truncate text-[11px] text-muted-foreground">
-                Enter는 줄바꿈, 빨간 글씨는 #내용#처럼 앞뒤에 #을 붙입니다.
-              </span>
-            ) : null}
           </div>
           <div className="max-h-[28vh] overflow-y-auto px-3 pb-2.5 scrollbar-hide">
             <BikeRoadAttrTable

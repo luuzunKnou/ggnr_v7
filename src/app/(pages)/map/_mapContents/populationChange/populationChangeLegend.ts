@@ -121,6 +121,70 @@ export function colorForTypeId(id: string | undefined): string {
   return SPATIAL_TYPES.find((t) => t.id === id)?.color ?? 'rgba(148, 163, 184, 0.55)';
 }
 
+/** 유형 내 순위 → 3단계 명암 (유형 간 점수 비교 없음) */
+export function settleTypeRankBand(rank: number): 1 | 2 | 3 {
+  if (rank <= 5) return 1;
+  if (rank <= 15) return 2;
+  return 3;
+}
+
+function parseRgba(color: string): { r: number; g: number; b: number; a: number } | null {
+  const m = color.match(
+    /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i
+  );
+  if (!m) return null;
+  return {
+    r: Number(m[1]),
+    g: Number(m[2]),
+    b: Number(m[3]),
+    a: m[4] != null ? Number(m[4]) : 1,
+  };
+}
+
+/** 유형 색을 순위에 따라 진함(1~5)·중간(6~15)·옅음(16~30)으로 */
+export function colorForTypeRank(typeCd: string | undefined, rank: number): string {
+  const base = colorForTypeId(typeCd);
+  const rgba = parseRgba(base);
+  if (!rgba) return base;
+  const band = settleTypeRankBand(rank);
+  if (band === 1) return `rgba(${rgba.r}, ${rgba.g}, ${rgba.b}, 0.9)`;
+  if (band === 2) {
+    const mix = 0.35;
+    const r = Math.round(rgba.r * (1 - mix) + 255 * mix);
+    const g = Math.round(rgba.g * (1 - mix) + 255 * mix);
+    const b = Math.round(rgba.b * (1 - mix) + 255 * mix);
+    return `rgba(${r}, ${g}, ${b}, 0.78)`;
+  }
+  const mix = 0.62;
+  const r = Math.round(rgba.r * (1 - mix) + 255 * mix);
+  const g = Math.round(rgba.g * (1 - mix) + 255 * mix);
+  const b = Math.round(rgba.b * (1 - mix) + 255 * mix);
+  return `rgba(${r}, ${g}, ${b}, 0.62)`;
+}
+
+export const SETTLE_TYPE_RANK_LEGEND: { label: string; band: 1 | 2 | 3 }[] = [
+  { label: '1~5위', band: 1 },
+  { label: '6~15위', band: 2 },
+  { label: '16~30위', band: 3 },
+];
+
+/** SHP·속성 컬럼 안내 (부록) */
+export const SETTLE_TYPE_SHP_COLUMNS: { field: string; desc: string }[] = [
+  { field: 'grid_cd', desc: '격자 코드' },
+  { field: 'type_cd / type_nm', desc: '정주유형 코드·명칭' },
+  { field: 'rank', desc: '해당 유형 안에서의 순위 (유형 간 비교 아님)' },
+  { field: 'score', desc: '해당 유형 안 점수' },
+  { field: 'main_yn', desc: '본문 대표격자 여부 (Y=대표, N=후보)' },
+  { field: 'adm_dong', desc: '행정동' },
+  { field: 'lot_addr', desc: '지번 주소' },
+  { field: 'basis', desc: '선정 근거·요약 문구' },
+  { field: 'r23_c / r25_c / rchg_c', desc: '중심 거주 2023·2025·증감' },
+  { field: 'r23_n / r25_n / rchg_n / rchgrt_n', desc: '근린 거주·증감·증감율' },
+  { field: 'f23_c / f25_c / fchg_c', desc: '외국인(해당 유형)' },
+  { field: 'in23 / in25 / inchg', desc: '유입(활동거점형)' },
+  { field: 'age_rt_n / act_res', desc: '근린 고령률·활동/거주 배율' },
+];
+
 export function breaksForTopicView(
   topic: PopulationTopic,
   gridView: PopulationGridView,
@@ -137,15 +201,16 @@ export function breaksForTopicView(
       })),
     };
   }
+  const unitName = mapUnit === 'dong' ? '행정동면' : '격자';
   if (gridView === 'delta') {
     return {
-      title: '증감',
+      title: `증감 · ${unitName}`,
       unit: '명',
       breaks: topic === 'floating' ? FLOAT_CHANGE_BREAKS : POP_CHANGE_BREAKS,
     };
   }
   if (gridView === 'rate') {
-    return { title: '증감율', unit: '%', breaks: POP_RATE_BREAKS };
+    return { title: `증감율 · ${unitName}`, unit: '%', breaks: POP_RATE_BREAKS };
   }
   const year = gridView === 'y2023' ? '2023' : '2025';
   if (mapUnit === 'dong') {
@@ -155,10 +220,10 @@ export function breaksForTopicView(
         : topic === 'foreigner'
           ? DONG_FOREIGN_COUNT_BREAKS
           : DONG_RESIDENT_COUNT_BREAKS;
-    return { title: year, unit: '명', breaks };
+    return { title: `${year} · ${unitName}`, unit: '명', breaks };
   }
   return {
-    title: year,
+    title: `${year} · ${unitName}`,
     unit: '명',
     breaks: topic === 'floating' ? FLOAT_COUNT_BREAKS : POP_COUNT_BREAKS,
   };
