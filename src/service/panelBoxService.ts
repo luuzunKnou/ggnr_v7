@@ -71,14 +71,13 @@ function locationOf(hangdong: string, detailArea: string, addr: string): string 
   return joined || tx(addr) || '-';
 }
 
-export async function list(
-  p: Params
+async function listInternal(
+  keyword: string,
+  limit: number,
+  offset: number
 ): Promise<{ items: PanelBoxListItem[]; total: number }> {
   if (!(await tableExists())) return { items: [], total: 0 };
 
-  const keyword = tx(p.keyword);
-  const limit = Math.min(2000, Math.max(1, Number(p.limit ?? 200)));
-  const offset = Math.max(0, Math.trunc(Number(p.offset ?? 0)));
   const params: unknown[] = [];
   const whereParts: string[] = ['t.geom IS NOT NULL'];
   if (keyword) {
@@ -117,6 +116,24 @@ export async function list(
     };
   });
   return { items, total };
+}
+
+export async function list(
+  p: Params
+): Promise<{ items: PanelBoxListItem[]; total: number }> {
+  const keyword = tx(p.keyword);
+  const limit = Math.min(2000, Math.max(1, Number(p.limit ?? 200)));
+  const offset = Math.max(0, Math.trunc(Number(p.offset ?? 0)));
+  return listInternal(keyword, limit, offset);
+}
+
+/** 지도 점용 — 페이지 없이 최대치까지 */
+export async function listPoints(
+  p: Params
+): Promise<{ items: PanelBoxListItem[]; total: number }> {
+  const keyword = tx(p.keyword);
+  const limit = Math.min(20000, Math.max(1, Number(p.limit ?? 20000)));
+  return listInternal(keyword, limit, 0);
 }
 
 /** 가로등 소속분전함 이름과 같은 관리번호의 분전함 */

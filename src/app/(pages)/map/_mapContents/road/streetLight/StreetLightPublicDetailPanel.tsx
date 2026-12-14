@@ -1,29 +1,15 @@
 'use client';
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { call } from '@/lib/api';
-import { resolveDefineCodeLabel } from '@/lib/defineLayerCodeDisplay';
-import { MapSideDetailScroll } from '../../../_mapComponents/MapSideDetailScroll';
-import { useDefineLayerCodesByFieldNames } from '../../../_mapComponents/standard/useDefineLayerCodes';
+import {
+  RoadLightingDetailSection,
+  RoadLightingDetailTable,
+  roadLightingDetailCell as cell,
+  type RoadLightingDetailPair,
+} from '../roadLighting/roadLightingDetailUi';
 import type { StreetLightPublicDetail } from './streetLightTypes';
-
-const STREET_LAMP_CODE_FIELDS = ['stdg_ctpv_cd', 'stdg_sgg_cd', 'stdg_emd_cd'] as const;
-
-function AttrRow({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="flex items-start">
-      <div className="standard-detail-attr-label flex min-w-0 w-[72px] shrink-0 items-center self-stretch">
-        <span className="min-w-0 w-full whitespace-normal break-keep text-left leading-snug">
-          {label}
-        </span>
-      </div>
-      <div className="standard-detail-attr-value min-w-0 flex-1 text-foreground">
-        <span className="block whitespace-normal break-all leading-snug">{value}</span>
-      </div>
-    </div>
-  );
-}
 
 type Props = {
   id: string;
@@ -82,12 +68,21 @@ export function StreetLightPublicDetailPanel({ id, onClose }: Props) {
     };
   }, [id]);
 
+  const pairs: RoadLightingDetailPair[] = item
+    ? [
+        ['시설코드', cell(item.fcltCd), '시설유형', cell(item.fcltType)],
+        ['주소', cell(item.addr)],
+        ['도로명주소', cell(item.roadNmAddr)],
+        ['시도코드', cell(item.stdgCtpvCd), '시군구코드', cell(item.stdgSggCd)],
+        ['읍면동코드', cell(item.stdgEmdCd), '일련번호', cell(item.sn)],
+        ['관리기관', cell(item.manager), '출처', cell(item.dataSource)],
+      ]
+    : [];
+
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
-        <div className="min-w-0">
-          <h2 className="truncate text-sm font-semibold text-foreground">가로등 상세 · 재난안전</h2>
-        </div>
+    <div className="flex h-full min-h-0 flex-col bg-muted">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-3 py-1.5">
+        <span className="truncate text-sm font-semibold">가로등 상세 · 재난안전</span>
         <button
           type="button"
           onClick={onClose}
@@ -99,42 +94,22 @@ export function StreetLightPublicDetailPanel({ id, onClose }: Props) {
         </button>
       </div>
 
-      <MapSideDetailScroll className="min-h-0 flex-1 px-2.5 py-2">
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto p-2">
         {loading && (
-          <div className="py-6 text-center text-[11px] text-muted-foreground">불러오는 중…</div>
+          <p className="px-1 py-2 text-[11px] text-muted-foreground">불러오는 중</p>
         )}
         {!loading && error && (
-          <div className="py-6 text-center text-[11px] text-destructive">{error}</div>
+          <p className="px-1 py-2 text-[11px] text-destructive">{error}</p>
         )}
         {!loading && !error && !item && (
-          <div className="py-6 text-center text-[11px] text-muted-foreground">
-            항목을 찾을 수 없습니다.
-          </div>
+          <p className="px-1 py-2 text-[11px] text-muted-foreground">항목을 찾을 수 없습니다.</p>
         )}
         {!loading && item && (
-          <div className="space-y-0.5">
-            <AttrRow label="시설코드" value={item.fcltCd} />
-            <AttrRow label="시설유형" value={item.fcltType} />
-            <AttrRow label="주소" value={item.addr} />
-            <AttrRow label="도로명주소" value={item.roadNmAddr} />
-            <AttrRow
-              label="시도코드"
-              value={codeLabel(codesByField.stdg_ctpv_cd, item.stdgCtpvCd)}
-            />
-            <AttrRow
-              label="시군구코드"
-              value={codeLabel(codesByField.stdg_sgg_cd, item.stdgSggCd)}
-            />
-            <AttrRow
-              label="읍면동코드"
-              value={codeLabel(codesByField.stdg_emd_cd, item.stdgEmdCd)}
-            />
-            <AttrRow label="일련번호" value={item.sn} />
-            <AttrRow label="관리기관" value={item.manager} />
-            <AttrRow label="출처" value={item.dataSource} />
-          </div>
+          <RoadLightingDetailSection title="시설 정보">
+            <RoadLightingDetailTable pairs={pairs} />
+          </RoadLightingDetailSection>
         )}
-      </MapSideDetailScroll>
+      </div>
     </div>
   );
 }

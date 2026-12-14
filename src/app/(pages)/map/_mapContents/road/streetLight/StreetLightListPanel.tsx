@@ -3,8 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import Overlay from 'ol/Overlay';
-import { createEmpty, extend, isEmpty } from 'ol/extent';
-import { fromLonLat } from 'ol/proj';
 import { call } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useMapContext } from '../../../_mapComponents/MapContext';
@@ -59,6 +57,7 @@ export function StreetLightListPanel({
   }, [applyMapViewPaddingRef]);
 
   const [items, setItems] = useState<StreetLightListItem[]>([]);
+  const [mapPoints, setMapPoints] = useState<StreetLightListItem[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
@@ -66,9 +65,7 @@ export function StreetLightListPanel({
   const [sourceFilter, setSourceFilter] = useState<StreetLightSourceFilter>('all');
   const [keyword, setKeyword] = useState('');
   const [debouncedKeyword, setDebouncedKeyword] = useState('');
-  const [showLinkedBox, setShowLinkedBox] = useState(false);
   const [linkedBox, setLinkedBox] = useState<PanelBoxListItem | null>(null);
-  const [linkedBoxReady, setLinkedBoxReady] = useState(false);
   const [mapHits, setMapHits] = useState<StreetLightMapHit[]>([]);
   const overlayRef = useRef<Overlay | null>(null);
   const popupElRef = useRef<HTMLDivElement | null>(null);
@@ -87,6 +84,7 @@ export function StreetLightListPanel({
     if (total > 0 && page > pageCount) setPage(pageCount);
   }, [total, page]);
 
+  /** 목록만 페이지 단위 */
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -124,6 +122,32 @@ export function StreetLightListPanel({
     };
   }, [sourceFilter, debouncedKeyword, page]);
 
+  /** 지도 점은 필터 기준으로 전체(페이지와 무관) */
+  useEffect(() => {
+    let cancelled = false;
+    void call('', 'POST', {
+      service: 'streetLightService',
+      action: 'listPoints',
+      params: {
+        keyword: debouncedKeyword,
+        source: sourceFilter === 'all' ? 'all' : sourceFilter,
+      },
+    })
+      .then((res) => {
+        if (cancelled) return;
+        const data = res?.data ?? res;
+        setMapPoints(
+          Array.isArray(data?.items) ? (data.items as StreetLightListItem[]) : []
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setMapPoints([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sourceFilter, debouncedKeyword]);
+
   const clearMapHitPopup = useCallback(() => {
     setMapHits([]);
     overlayRef.current?.setPosition(undefined);
@@ -138,15 +162,14 @@ export function StreetLightListPanel({
     return parsed?.source === 'supply' ? parsed.id : '';
   }, [selectedKey]);
 
+  /** 상세(선택) 시 소속 분전함을 지도에 강조. 버튼은 범위 맞춤용 */
   useEffect(() => {
-    if (!showLinkedBox || !selectedSupplyId) {
+    if (!selectedSupplyId) {
       setLinkedBox(null);
-      setLinkedBoxReady(false);
       return;
     }
     let cancel = false;
     setLinkedBox(null);
-    setLinkedBoxReady(false);
     void (async () => {
       try {
         const detailRes = await call('', 'POST', {
@@ -157,10 +180,7 @@ export function StreetLightListPanel({
         const detailData = detailRes?.data ?? detailRes;
         const panelName = String(detailData?.item?.panelBox ?? '').trim();
         if (!panelName || panelName === '-' || cancel) {
-          if (!cancel) {
-            setLinkedBox(null);
-            setLinkedBoxReady(true);
-          }
+          if (!cancel) setLinkedBox(null);
           return;
         }
         const boxRes = await call('', 'POST', {
@@ -170,21 +190,15 @@ export function StreetLightListPanel({
         });
         const boxData = boxRes?.data ?? boxRes;
         const item = (boxData?.item ?? null) as PanelBoxListItem | null;
-        if (!cancel) {
-          setLinkedBox(item);
-          setLinkedBoxReady(true);
-        }
+        if (!cancel) setLinkedBox(item);
       } catch {
-        if (!cancel) {
-          setLinkedBox(null);
-          setLinkedBoxReady(true);
-        }
+        if (!cancel) setLinkedBox(null);
       }
     })();
     return () => {
       cancel = true;
     };
-  }, [showLinkedBox, selectedSupplyId]);
+  }, [selectedSupplyId]);
 
   const openLinkedPanelBox = useCallback(
     (key: string) => {
@@ -193,30 +207,11 @@ export function StreetLightListPanel({
     [onOpenPanelBox]
   );
 
-  useStreetLightLinkedPanelBox(map, linkedBox, showLinkedBox ? openLinkedPanelBox : undefined);
-
-  useEffect(() => {
-    if (showLinkedBox) return;
-    onOpenPanelBox?.(null);
-  }, [showLinkedBox, onOpenPanelBox]);
-
-  useEffect(() => {
-    if (!map || !showLinkedBox || !linkedBox) return;
-    if (linkedBox.lon == null || linkedBox.lat == null) return;
-    const extent = createEmpty();
-    extend(extent, fromLonLat([linkedBox.lon, linkedBox.lat]));
-    const lamp = items.find((row) => row.key === selectedKey);
-    if (lamp?.lon != null && lamp.lat != null && Number.isFinite(lamp.lon) && Number.isFinite(lamp.lat)) {
-      extend(extent, fromLonLat([lamp.lon, lamp.lat]));
-    }
-    if (isEmpty(extent)) return;
-    applyMapViewPadding();
-    map.getView().fit(extent, {
-      padding: [48, 48, 48, 48],
-      duration: 400,
-      maxZoom: 17,
-    });
-  }, [map, showLinkedBox, linkedBox, items, selectedKey, applyMapViewPadding]);
+  useStreetLightLinkedPanelBox(
+    map,
+    selectedSupplyId ? linkedBox : null,
+    selectedSupplyId ? openLinkedPanelBox : undefined
+  );
 
   useEffect(() => {
     if (!map) return;
@@ -242,20 +237,26 @@ export function StreetLightListPanel({
 
   useEffect(() => {
     if (!selectedKey) return;
-    if (filtered.some((r) => r.key === selectedKey)) return;
+    if (mapPoints.some((r) => r.key === selectedKey)) return;
+    if (mapPoints.length === 0) return;
     onSelectKey(null);
-  }, [filtered, selectedKey, onSelectKey]);
+  }, [mapPoints, selectedKey, onSelectKey]);
+
+  const findMapPoint = useCallback(
+    (key: string) =>
+      mapPoints.find((r) => r.key === key) ?? items.find((r) => r.key === key) ?? null,
+    [mapPoints, items]
+  );
 
   const applyHit = useCallback(
     (key: string, flyOpts?: { minZoom?: number; duration?: number }) => {
       onSelectKey(key);
-      const hit = filtered.find((r) => r.key === key) ?? null;
-      flyToStreetLight(map, hit, { ...flyOpts, applyMapViewPadding });
+      flyToStreetLight(map, findMapPoint(key), { ...flyOpts, applyMapViewPadding });
     },
-    [filtered, map, onSelectKey, applyMapViewPadding]
+    [findMapPoint, map, onSelectKey, applyMapViewPadding]
   );
 
-  useStreetLightMapHighlight(map, filtered, selectedKey, {
+  useStreetLightMapHighlight(map, mapPoints, selectedKey, {
     onMapHits: ({ hits, coordinate }) => {
       if (hits.length <= 1) {
         clearMapHitPopup();
@@ -330,32 +331,6 @@ export function StreetLightListPanel({
               </button>
             );
           })}
-        </div>
-
-        <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-          <span>
-            {showLinkedBox && selectedKey
-              ? !selectedSupplyId || (linkedBoxReady && !linkedBox)
-                ? '연결 분전함 없음'
-                : linkedBox
-                  ? `분전함 ${linkedBox.manageNo}`
-                  : '연결 분전함 조회 중…'
-              : '목록'}
-          </span>
-          <button
-            type="button"
-            aria-pressed={showLinkedBox}
-            title="선택한 가로등의 소속분전함을 지도에 표시"
-            onClick={() => setShowLinkedBox((on) => !on)}
-            className={cn(
-              'shrink-0 rounded border px-2 py-1 text-[11px] font-medium leading-tight transition-colors',
-              showLinkedBox
-                ? 'border-primary bg-primary/10 text-primary'
-                : 'border-border bg-background text-muted-foreground hover:bg-muted/50'
-            )}
-          >
-            연결 분전함
-          </button>
         </div>
       </div>
 
