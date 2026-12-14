@@ -13,11 +13,13 @@ import {
   isDefineFieldCodeType,
   parseDefineBooleanValue,
 } from '@/lib/defineLayerCodeDisplay'
+import { call } from '@/lib/api'
 import { formatDetailScalarValue } from '@/lib/formatDetailScalar'
 import { withBasePath } from '@/lib/basePath'
 import { cn } from '@/lib/utils'
 import {
   extractDefineRowKeyValue,
+  filterDefineFieldsByDbColumns,
   findDefineKeyFieldName,
   getDefineFieldDisplayLabel,
   getRowValueByField,
@@ -34,6 +36,7 @@ import {
   readLayerClickDetailBlankPayload,
   type LayerClickDetailBlankPayload,
 } from '../_mapContents/layerClickDetail/openLayerClickDetailBlank'
+import { resolveLayerClickDbTableName } from '../_mapContents/layerClickDetail/resolveLayerClickDbTable'
 import type { LayerClickHit } from '../_mapContents/layerClickDetail/useLayerClickDetail'
 
 function parseFieldMaxLength(raw: unknown): number {
@@ -104,6 +107,9 @@ function BlankBody() {
   })
   const [fields, setFields] = useState<DefineFieldLike[]>([])
   const [fieldsLoading, setFieldsLoading] = useState(false)
+  /** 물리 컬럼명(소문자) → PG data_type — 속성 표시·BOOLEAN 판별 */
+  const [columnTypes, setColumnTypes] = useState<Record<string, string>>({})
+  const [columnTypesReady, setColumnTypesReady] = useState(false)
 
   useEffect(() => {
     if (!sid) {
@@ -125,6 +131,7 @@ function BlankBody() {
   const fieldsTableKey = hit
     ? String(hit.fieldsTable ?? hit.tableName ?? '').trim()
     : ''
+  const tableName = hit ? String(hit.tableName ?? '').trim() : ''
 
   useEffect(() => {
     if (!fieldsTableKey) {
@@ -154,6 +161,49 @@ function BlankBody() {
       cancelled = true
     }
   }, [fieldsTableKey])
+
+  useEffect(() => {
+    // 분할 레이어는 define_table_parents_layer(부모) 물리 테이블로 컬럼 검사
+    const physical = resolveLayerClickDbTableName(tableName, fieldsTableKey)
+    if (!physical) {
+      setColumnTypes({})
+      setColumnTypesReady(false)
+      return
+    }
+    let cancelled = false
+    setColumnTypesReady(false)
+    void call('', 'POST', {
+      service: 'layerRowService',
+      action: 'listTableColumnTypes',
+      params: { table: physical, schema: 'layer' },
+    })
+      .then((res) => {
+        if (cancelled) return
+        const data = (res?.data ?? res) as
+          | { columns?: Array<{ name?: string; dataType?: string }> }
+          | undefined
+        const next: Record<string, string> = {}
+        for (const c of Array.isArray(data?.columns) ? data.columns : []) {
+          const name = String(c?.name ?? '')
+            .trim()
+            .toLowerCase()
+          const dataType = String(c?.dataType ?? '')
+            .trim()
+            .toLowerCase()
+          if (name && dataType) next[name] = dataType
+        }
+        setColumnTypes(next)
+        setColumnTypesReady(true)
+      })
+      .catch(() => {
+        if (cancelled) return
+        setColumnTypes({})
+        setColumnTypesReady(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [tableName, fieldsTableKey, hit?.key])
 
   const keyField = useMemo(() => {
     const fromDefine = findDefineKeyFieldName(fields)
@@ -186,7 +236,6 @@ function BlankBody() {
           return name && !isGeomLikeDefineFieldName(name) && name !== 'gid'
         })
 
-  const tableName = hit ? String(hit.tableName ?? '').trim() : ''
   const codeFallback =
     tableName &&
     fieldsTableKey &&
@@ -223,13 +272,19 @@ function BlankBody() {
   const attrRows = useMemo((): AttrRow[] => {
     if (!hit) return []
     if (displayFields.length > 0) {
-      return displayFields.map((f, i) => {
+      if (!columnTypesReady) return []
+      const fieldsInDb = filterDefineFieldsByDbColumns(displayFields, columnTypes)
+      return fieldsInDb.map((f, i) => {
         const key = String(f.define_field_name ?? '').trim() || `f-${i}`
         const label = getDefineFieldDisplayLabel(key, f.define_field_kor_name)
         const kor = String(f.define_field_kor_name ?? '').trim()
         const labelTitle = dualFieldTitle(kor || label, key, showFieldKeys)
         const raw = getRowValueByField(hit.data, key)
-        const useBoolCheck = shouldUseBooleanCheckbox(f.define_field_type)
+        const useBoolCheck = shouldUseBooleanCheckbox(
+          f.define_field_type,
+          columnTypes[key.toLowerCase()],
+          columnTypesReady
+        )
         const value = useBoolCheck
           ? formatBooleanYeobu(raw, '—')
           : formatDefineFieldDisplayValue(
@@ -272,7 +327,15 @@ function BlankBody() {
           title: false,
         }
       })
-  }, [hit, displayFields, codesByField, fieldsLoading, showFieldKeys])
+  }, [
+    hit,
+    displayFields,
+    codesByField,
+    fieldsLoading,
+    showFieldKeys,
+    columnTypes,
+    columnTypesReady,
+  ])
 
   /** 기본 모달과 동일 — maxLength≥100 이면 1칸(th+td), 그 외 2칸 묶음 */
   const packedAttrRows = useMemo(() => {

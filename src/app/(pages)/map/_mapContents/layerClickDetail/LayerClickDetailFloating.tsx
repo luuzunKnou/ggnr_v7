@@ -42,6 +42,7 @@ import { getLegendUrl } from '../../_mapComponents/hooks/useFeatureIdentify'
 import { cn } from '@/lib/utils'
 import {
   getDefineFieldDisplayLabel,
+  filterDefineFieldsByDbColumns,
   getRowValueByField,
   isDefineFieldFlagTrue,
   isGeomLikeDefineFieldName,
@@ -75,6 +76,7 @@ import {
 } from './layerClickFacilityInfo'
 import { resolveWtlNetworkRowEditTarget } from '../wtlAdmin/networkMap/WtlNetworkMapAttachmentSection'
 import { openLayerClickDetailBlank } from './openLayerClickDetailBlank'
+import { resolveLayerClickDbTableName } from './resolveLayerClickDbTable'
 import { recordDataViewLog } from '@/lib/recordDataViewLog'
 
 const DETAIL_WIDTH = 'min(520px, calc(100vw - 2rem))'
@@ -585,10 +587,8 @@ export function LayerClickDetailFloating({
   }, [open, fieldsTableKey])
 
   useEffect(() => {
-    const physical = String(tableName || fieldsTableKey || '')
-      .trim()
-      .replace(/^.*\./, '')
-      .toLowerCase()
+    // 분할 레이어는 define_table_parents_layer(부모) 물리 테이블로 컬럼 검사
+    const physical = resolveLayerClickDbTableName(tableName, fieldsTableKey)
     if (!open || !physical) {
       setColumnTypes({})
       setColumnTypesReady(false)
@@ -833,7 +833,10 @@ export function LayerClickDetailFloating({
     }
     const record = selected.data
     if (displayFields.length > 0) {
-      return displayFields.map((f, i) => {
+      // define 표시 필드는 DB 물리 컬럼에 있을 때만 (대소문자 무시)
+      if (!columnTypesReady) return [] as AttrRow[]
+      const fieldsInDb = filterDefineFieldsByDbColumns(displayFields, columnTypes)
+      return fieldsInDb.map((f, i) => {
         const key = String(f.define_field_name ?? '').trim() || `f-${i}`
         const label = getDefineFieldDisplayLabel(key, f.define_field_kor_name)
         const kor = String(f.define_field_kor_name ?? '').trim()
