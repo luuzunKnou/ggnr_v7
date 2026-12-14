@@ -18,7 +18,9 @@ import {
   SquareArrowOutUpRight,
   X,
 } from 'lucide-react'
+import { useSession } from 'next-auth/react'
 import { call } from '@/lib/api'
+import { isSuperUser } from '@/lib/auth/superUser'
 import { appFetch } from '@/lib/basePath'
 import { useSerWriteAccess } from '@/hooks/useSerWriteAccess'
 import {
@@ -27,8 +29,10 @@ import {
 } from '@/lib/defineBooleanField'
 import {
   formatDefineFieldDisplayValue,
+  isDefineFieldCodeType,
   parseDefineBooleanValue,
 } from '@/lib/defineLayerCodeDisplay'
+import { formatDetailScalarValue } from '@/lib/formatDetailScalar'
 import { MapDetailFloatingPanel } from '../../_mapComponents/MapDetailFloatingPanel'
 import {
   MAP_DETAIL_FLOAT_MINIMIZED_WIDTH,
@@ -89,6 +93,37 @@ const DETAIL_UI_TIP_STORAGE_KEY = 'ggnr.mapLayerClickDetail.uiTipSeen'
 const DETAIL_UI_TIP_SESSION_KEY = 'ggnr.mapLayerClickDetail.uiTipSessionSeen'
 /** 최초 닫은 뒤 자동 닫힘(ms) */
 const DETAIL_UI_TIP_MS = 8000
+
+/** 슈퍼유저: th title에 한글명(영문 필드명) 병기. 화면 라벨은 한글만 */
+function dualFieldTitle(
+  korOrLabel: string,
+  engName: string,
+  showFieldKeys: boolean
+): string {
+  const primary = String(korOrLabel ?? '').trim()
+  const eng = String(engName ?? '').trim()
+  if (!showFieldKeys) return primary || eng
+  if (primary && eng && primary.toLowerCase() !== eng.toLowerCase()) {
+    return `${primary}(${eng})`
+  }
+  return primary || eng
+}
+
+/** 슈퍼유저 + CODE: td title에 한글화값(원본코드) 병기. 화면 값은 한글만 */
+function dualCodeValueTitle(
+  display: string,
+  raw: unknown,
+  fieldType: unknown,
+  showRaw: boolean
+): string {
+  const primary = String(display ?? '').trim()
+  if (!showRaw || !isDefineFieldCodeType(fieldType)) return primary
+  const rawLiteral = formatDetailScalarValue(raw, {
+    empty: '',
+    asLiteral: true,
+  }).trim()
+  return dualFieldTitle(primary, rawLiteral, true)
+}
 
 function readUiTipFirstClosed(): boolean {
   if (typeof window === 'undefined') return false
@@ -364,6 +399,8 @@ export function LayerClickDetailFloating({
   onSelectedUpdated,
 }: Props) {
   const mapContext = useMapContext()
+  const { data: session } = useSession()
+  const showFieldKeys = isSuperUser(session?.user?.id)
   useLayerClickDetailMapHighlight(open ? selected : null)
   const canWrite = useSerWriteAccess(writeSerEng)
   const panelRef = useRef<HTMLDivElement | null>(null)
@@ -775,7 +812,11 @@ export function LayerClickDetailFloating({
   type AttrRow = {
     key: string
     label: string
+    /** th title — 슈퍼유저면 한글명(영문 필드명) */
+    labelTitle: string
     value: string
+    /** td title — 슈퍼유저+CODE면 한글화값(원본코드) */
+    valueTitle: string
     rawValue: unknown
     korName: unknown
     title: boolean
@@ -795,6 +836,8 @@ export function LayerClickDetailFloating({
       return displayFields.map((f, i) => {
         const key = String(f.define_field_name ?? '').trim() || `f-${i}`
         const label = getDefineFieldDisplayLabel(key, f.define_field_kor_name)
+        const kor = String(f.define_field_kor_name ?? '').trim()
+        const labelTitle = dualFieldTitle(kor || label, key, showFieldKeys)
         const raw = getRowValueByField(record, key)
         const useBoolCheck = shouldUseBooleanCheckbox(
           f.define_field_type,
@@ -809,6 +852,9 @@ export function LayerClickDetailFloating({
               codesByField[key.toLowerCase()],
               '—'
             )
+        const valueTitle = useBoolCheck
+          ? value
+          : dualCodeValueTitle(value, raw, f.define_field_type, showFieldKeys)
         const facilitySearch =
           showUfDetailExtras
             ? shouldShowFacilityInfoSearch({
@@ -831,7 +877,9 @@ export function LayerClickDetailFloating({
         return {
           key,
           label,
+          labelTitle,
           value,
+          valueTitle,
           rawValue: raw,
           korName: f.define_field_kor_name,
           title: isDefineFieldFlagTrue(f.define_field_show_title),
@@ -846,19 +894,25 @@ export function LayerClickDetailFloating({
     if (fieldsLoading) return []
     return Object.entries(record)
       .filter(([k]) => !isGeomLikeDefineFieldName(k) && k.toLowerCase() !== 'gid')
-      .map(([k, v], i) => ({
-        key: k || `auto-${i}`,
-        label: getDefineFieldDisplayLabel(k),
-        value: formatDefineFieldDisplayValue(v, undefined, undefined, '—'),
-        rawValue: v,
-        korName: undefined as unknown,
-        title: false,
-        facilitySearch: null as 'byFtrIdn' | 'byNameLookup' | null,
-        useBoolCheck: false,
-        boolChecked: false,
-        maxLength: 0,
-        editable: false,
-      }))
+      .map(([k, v], i) => {
+        const label = getDefineFieldDisplayLabel(k)
+        const value = formatDefineFieldDisplayValue(v, undefined, undefined, '—')
+        return {
+          key: k || `auto-${i}`,
+          label,
+          labelTitle: dualFieldTitle(label, k, showFieldKeys),
+          value,
+          valueTitle: value,
+          rawValue: v,
+          korName: undefined as unknown,
+          title: false,
+          facilitySearch: null as 'byFtrIdn' | 'byNameLookup' | null,
+          useBoolCheck: false,
+          boolChecked: false,
+          maxLength: 0,
+          editable: false,
+        }
+      })
   }, [
     selected,
     displayFields,
@@ -869,6 +923,7 @@ export function LayerClickDetailFloating({
     fields,
     columnTypes,
     columnTypesReady,
+    showFieldKeys,
   ])
 
   const packedAttrRows = useMemo(() => {
@@ -1568,7 +1623,7 @@ export function LayerClickDetailFloating({
                         <th
                           scope="row"
                           className="standard-detail-attr-label standard-detail-attr-cell-border"
-                          title={row.label}
+                          title={row.labelTitle}
                         >
                           {row.label}
                         </th>
@@ -1581,7 +1636,7 @@ export function LayerClickDetailFloating({
                               ? 'standard-detail-attr-value-title'
                               : 'text-foreground'
                           )}
-                          title={editing && row.editable ? undefined : row.value}
+                          title={editing && row.editable ? undefined : row.valueTitle}
                         >
                           {editing && row.editable ? (
                             <input
@@ -1601,7 +1656,7 @@ export function LayerClickDetailFloating({
                             <input
                               type="checkbox"
                               className="pointer-events-none h-3.5 w-3.5 accent-primary"
-                              title={row.value}
+                              title={row.valueTitle}
                               aria-label={row.label}
                               aria-readonly="true"
                               checked={row.boolChecked}
