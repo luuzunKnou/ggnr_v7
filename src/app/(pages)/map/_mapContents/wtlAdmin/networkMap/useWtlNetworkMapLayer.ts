@@ -430,7 +430,28 @@ export function useWtlNetworkMapLayer({
       if (!t) continue
       const def = matchWtlNetLayerDefForTable(t, activeKeys)
       if (!def) continue
-      const search = buildWtlNetSearchCql(def, searchFilter)
+      // 한글명 remap 테이블(wtl_tank_ps 등)은 해당 테이블 키의 키워드 CQL을 우선
+      const kwMap = searchFilter?.keywordCqlByLayerKey
+      const prebuiltForTable =
+        kwMap?.[t] ??
+        kwMap?.[t.toLowerCase()] ??
+        kwMap?.[def.key] ??
+        (def.defineTable ? kwMap?.[String(def.defineTable)] : undefined)
+      const filterForTable =
+        prebuiltForTable && kwMap
+          ? {
+              ...searchFilter,
+              keywordCqlByLayerKey: {
+                ...kwMap,
+                [def.key]: prebuiltForTable,
+                ...(def.defineTable
+                  ? { [String(def.defineTable)]: prebuiltForTable }
+                  : {}),
+                [t]: prebuiltForTable,
+              },
+            }
+          : searchFilter
+      const search = buildWtlNetSearchCql(def, filterForTable)
       if (!search || search === 'INCLUDE') continue
       searchByTable[t] = search
     }

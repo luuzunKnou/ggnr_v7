@@ -1,7 +1,8 @@
 /**
- * 하수행정(swlAdmin) 프론트 시안 — 서버·DB를 부르지 않고 목업 응답을 돌려준다.
- * 주소가 /map?system=swlAdmin 일 때만 동작하고, 서비스 호출을 전부 가로챈다(GeoServer는 middleware에서 막음).
- * 핸들러 키는 'service.action'. 등록되지 않은 action은 빈 응답(swlEmpty)으로 답한다.
+ * 하수행정(swlAdmin) 프론트 시안 목업.
+ * SWL_ADMIN_MOCK_ENABLED=false(기본)이면 동작하지 않고 실제 API·GeoServer를 쓴다.
+ * true일 때만 system=swlAdmin 에서 서비스 호출을 가로채고(GeoServer는 middleware에서 막음),
+ * 핸들러 키는 'service.action', 미등록 action은 swlEmpty.
  */
 import { swlNetworkMockHandlers } from './networkMock';
 import { swlFacilityMockHandlers } from './facilityMock';
@@ -11,6 +12,9 @@ import { swlCommonMockHandlers } from './commonMock';
 import { swlComplaintMockHandlers } from './complaintMock';
 import type { SwlMockHandler } from './types';
 import { loadSwlAssets } from './assetMock';
+import { SWL_ADMIN_MOCK_ENABLED } from './swlMockEnabled';
+
+export { SWL_ADMIN_MOCK_ENABLED } from './swlMockEnabled';
 
 const HANDLERS: Record<string, SwlMockHandler> = {
   ...swlCommonMockHandlers,
@@ -27,12 +31,19 @@ const HANDLERS: Record<string, SwlMockHandler> = {
  */
 const PASS_SERVICES = new Set(['configService', 'permissionService']);
 
+/**
+ * DB·GeoServer 없이 tables.json만 읽는 호출 — 지하시설물 카탈로그(하수·배수설비 그룹) 구성에 필요.
+ * 가로채면 빈 응답이라 «하수» 그룹이 통째로 빠진다.
+ */
+const PASS_ACTIONS = new Set(['devTestService.getDefineLayerTables']);
+
 /** 빈 응답 — 목록·건수 계열 화면이 깨지지 않을 기본 모양 */
 export function swlEmpty(): Record<string, unknown> {
   return { success: true, rows: [], items: [], list: [], data: [], total: 0, totalCount: 0 };
 }
 
 export function isSwlMockActive(): boolean {
+  if (!SWL_ADMIN_MOCK_ENABLED) return false;
   if (typeof window === 'undefined') return false;
   try {
     return new URLSearchParams(window.location.search).get('system') === 'swlAdmin';
@@ -50,6 +61,7 @@ export function swlMockCall(request: unknown): Promise<unknown> | undefined {
   const action = String(r.action ?? '');
   const key = `${service}.${action}`;
   if (!service || PASS_SERVICES.has(service)) return undefined;
+  if (PASS_ACTIONS.has(key)) return undefined;
   const handler = HANDLERS[key];
   const params = (r.params && typeof r.params === 'object' ? r.params : {}) as Record<string, unknown>;
   // 처리장 자산 자료(의성 자산등록양식)를 먼저 불러 둔다 — 시설관리·설비관리 목업이 동기로 쓴다

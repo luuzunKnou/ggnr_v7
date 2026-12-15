@@ -186,8 +186,8 @@ export function saaWord(): string {
   return NET_SAA_WORD
 }
 
-/** 하수 관로 통계 탭 — 지역별 | 관종별(레거시 관재질) | 관경별 */
-export type SwlPipeStatsTab = 'area' | 'mop' | 'dip'
+/** 하수 통계 탭 — 지역별 | 관종별(레거시 관재질) | 관경별 | 맨홀 */
+export type SwlPipeStatsTab = 'area' | 'mop' | 'dip' | 'manh'
 
 export type SwlAreaStatRow = {
   emdCd: string

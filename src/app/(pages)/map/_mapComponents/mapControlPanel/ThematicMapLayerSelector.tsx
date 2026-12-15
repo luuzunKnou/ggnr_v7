@@ -17,6 +17,8 @@ import {
   MAP_LAYER_PANEL_SURFACE_CLASS,
   layerHoverTitle,
 } from './mapLayerPanelLayout';
+import { isSwlMockActive } from '@/lib/swlMock';
+import { swlMockLegendColor } from '@/lib/swlMock/swlMockLegend';
 
 const FALLBACK_LEGEND_COLOR = 'rgb(148,163,184)';
 
@@ -106,6 +108,12 @@ function ThematicLegendIcon({
     setSrc(null);
     attemptRef.current = 0;
 
+    // 하수행정 시안: GeoServer 범례가 막혀 있으므로 목업 색 스와치만 쓴다
+    if (isSwlMockActive() && swlMockLegendColor(tableName)) {
+      setFailed(true);
+      return;
+    }
+
     (async () => {
       await acquireLegendSlot();
       if (cancelled) {
@@ -122,6 +130,8 @@ function ThematicLegendIcon({
       releaseIfHeld();
     };
   }, [tableName, releaseIfHeld]);
+
+  const mockColor = isSwlMockActive() ? swlMockLegendColor(tableName) : null;
 
   const onLoad = () => {
     releaseIfHeld();
@@ -147,7 +157,7 @@ function ThematicLegendIcon({
     return (
       <span
         className="h-5 w-5 shrink-0 rounded border border-slate-300 dark:border-white/20"
-        style={{ backgroundColor: legendColor ?? FALLBACK_LEGEND_COLOR }}
+        style={{ backgroundColor: mockColor ?? legendColor ?? FALLBACK_LEGEND_COLOR }}
         aria-hidden
       />
     );

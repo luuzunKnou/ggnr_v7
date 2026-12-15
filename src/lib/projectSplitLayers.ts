@@ -6,10 +6,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import {
+  codesFromDivQuery,
   isSplitLayerCode,
   isSplitLayerParent,
   splitChildLayerName,
   splitCodeDivQuery,
+  splitCodesDivQuery,
   splitEtcDivQuery,
   splitEtcLayerName,
   splitLayerColumn,
@@ -26,6 +28,8 @@ export const PROJECT_SPLIT_DIR = path.join(
 
 export type ProjectSplitItem = {
   code: string
+  /** 같은 자식 레이어에 묶을 추가 코드(예: 오수관에 불탐·중심선) */
+  extraCodes?: string[]
   /** 레이어 한글명. 비우면 부모한글(코드한글) */
   korName?: string
   /** 레이어 그룹. 비우면 부모 그룹 */
@@ -124,8 +128,17 @@ function normalizeProjectSplitConfig(raw: Record<string, unknown>): ProjectSplit
       const korName = String(row.korName ?? '').trim()
       const group = String(row.group ?? '').trim()
       const idx = String(row.idx ?? '').trim()
+      const extraRaw = Array.isArray(row.extraCodes) ? row.extraCodes : []
+      const extraCodes = [
+        ...new Set(
+          extraRaw
+            .map((c) => String(c ?? '').trim())
+            .filter((c) => c && isSplitLayerCode(c) && c.toLowerCase() !== code.toLowerCase())
+        ),
+      ]
       items.push({
         code,
+        ...(extraCodes.length > 0 ? { extraCodes } : {}),
         ...(korName ? { korName } : {}),
         ...(group ? { group } : {}),
         ...(idx ? { idx } : {}),
@@ -211,8 +224,18 @@ export function materializeParentSplitChildren(
   if (!column) return []
   const parentKor = String(parentRow.define_table_kor_name ?? parent).trim() || parent
   const parentGroup = String(parentRow.define_table_group ?? '').trim()
-  const codes = config.items.map((item) => item.code)
   const rows: TableRow[] = []
+  const excludedCodes: string[] = []
+  const excludedSeen = new Set<string>()
+
+  const pushExcluded = (codes: string[]) => {
+    for (const code of codes) {
+      const id = code.toLowerCase()
+      if (excludedSeen.has(id)) continue
+      excludedSeen.add(id)
+      excludedCodes.push(code)
+    }
+  }
 
   for (const item of config.items) {
     const name = splitChildLayerName(parent, item.code)
@@ -228,17 +251,24 @@ export function materializeParentSplitChildren(
     /** 레이어 설정 순번(1 이상)이 있으면 우선. 0·빈값은 미설정 → 분할 기본 idx */
     const existingIdx = meaningfulDefineIdx(existing?.define_table_idx)
     const idx = existingIdx || String(item.idx ?? '').trim() || ''
-    rows.push(
-      buildChildRow(
-        parentRow,
-        parent,
-        name,
-        kor,
-        splitCodeDivQuery(column, item.code),
-        group,
-        idx,
-        existing
+
+    const bundle = [
+      item.code,
+      ...(item.extraCodes ?? []).filter((c) => isSplitLayerCode(c)),
+    ]
+    const existingDiv = String(existing?.define_table_div_query ?? '').trim()
+    // tables.json에 이미 묶음 조건이 있고 주코드가 포함되면 유지(오수관+불탐+중심선)
+    const divQuery =
+      existingDiv &&
+      new RegExp(`'${item.code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'`, 'i').test(
+        existingDiv
       )
+        ? existingDiv
+        : splitCodesDivQuery(column, bundle)
+
+    pushExcluded(codesFromDivQuery(divQuery))
+    rows.push(
+      buildChildRow(parentRow, parent, name, kor, divQuery, group, idx, existing)
     )
   }
 
@@ -260,7 +290,7 @@ export function materializeParentSplitChildren(
       parent,
       etcName,
       etcKor,
-      splitEtcDivQuery(column, codes),
+      splitEtcDivQuery(column, excludedCodes),
       etcGroup,
       etcIdx,
       etcExisting

@@ -3,13 +3,35 @@
     "items": [
       {
         "code": "SBA003",
+        "extraCodes": ["SBA906"],
         "korName": "우수관",
         "group": "하수",
         "idx": "20"
       },
       {
         "code": "SBA004",
+        "extraCodes": ["SBA904", "SBA905"],
         "korName": "오수관",
+        "group": "하수",
+        "idx": "30"
+      },
+      {
+        "code": "SBA903",
+        "korName": "압송관",
+        "group": "하수",
+        "idx": "40"
+      },
+      {
+        "code": "SBA002",
+        "extraCodes": ["SBA907", "SBA908"],
+        "korName": "차집관",
+        "group": "하수",
+        "idx": "50"
+      },
+      {
+        "code": "SBA001",
+        "extraCodes": ["SBA913"],
+        "korName": "합류관",
         "group": "하수",
         "idx": "30"
       }
@@ -33,6 +55,24 @@
         "korName": "오수맨홀",
         "group": "하수",
         "idx": "430"
+      },
+      {
+        "code": "SMU005",
+        "korName": "차집맨홀",
+        "group": "하수",
+        "idx": "433"
+      },
+      {
+        "code": "SMU004",
+        "korName": "합류맨홀",
+        "group": "하수",
+        "idx": "432"
+      },
+      {
+        "code": "SMU003",
+        "korName": "집수맨홀",
+        "group": "하수",
+        "idx": "431"
       }
     ],
     "etc": {

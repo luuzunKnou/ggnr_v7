@@ -21,6 +21,10 @@ import {
   SwlManhStatsTable,
   SwlMopCdeStatsTable,
   SwlStdDipStatsTable,
+  summarizeAreaBars,
+  summarizeDipBars,
+  summarizeManhBrief,
+  summarizeMopBars,
 } from './SwlNetworkStatusTables'
 import { wtlNetworkStatusListFilterReloadSig } from './wtlNetworkMapSources'
 import type {
@@ -210,14 +214,20 @@ function formatLength(meters: number) {
   return `${meters}m`
 }
 
+function formatCount(n: number) {
+  return Math.round(n || 0).toLocaleString('ko-KR')
+}
+
 function LengthTableBody({
   rows,
   progress,
   textClassName = 'text-xs',
+  valueFormat = 'length',
 }: {
   rows: { label: string; meters: number }[]
   progress: number
   textClassName?: string
+  valueFormat?: 'length' | 'count'
 }) {
   return (
       <div className="overflow-x-auto">
@@ -241,7 +251,9 @@ function LengthTableBody({
                   key={row.label}
                   className="whitespace-nowrap border-l border-border px-2 py-1 tabular-nums text-foreground first:border-l-0"
                 >
-                  {formatLength(risen(row.meters, progress))}
+                  {valueFormat === 'count'
+                    ? formatCount(risen(row.meters, progress))
+                    : formatLength(risen(row.meters, progress))}
                 </td>
               ))}
             </tr>
@@ -259,6 +271,7 @@ function LengthTable({
   pending = false,
   solidHeader = false,
   nested = false,
+  valueFormat = 'length',
 }: {
   title: string
   rows: { label: string; meters: number }[]
@@ -268,6 +281,7 @@ function LengthTable({
   solidHeader?: boolean
   /** «관로 통계» 외곽 안쪽에 둘 때 */
   nested?: boolean
+  valueFormat?: 'length' | 'count'
 }) {
   const body =
     rows.length === 0 ? (
@@ -275,7 +289,7 @@ function LengthTable({
         {pending ? '현황 집계 중…' : '해당 자료가 없습니다.'}
       </p>
     ) : (
-      <LengthTableBody rows={rows} progress={progress} />
+      <LengthTableBody rows={rows} progress={progress} valueFormat={valueFormat} />
     )
 
   if (nested) {
@@ -1108,10 +1122,12 @@ const EMPTY_STATS: WtlNetworkStatusStats = {
   facilityCounts: [],
 }
 
-type ExpandKind = 'byDiameter' | 'byMaterial' | 'byYear' | 'bySaa' | null
+type WtlExpandKind = 'byDiameter' | 'byMaterial' | 'byYear' | 'bySaa'
+type SwlExpandKind = 'swlArea' | 'swlMop' | 'swlDip' | 'swlManh'
+type ExpandKind = WtlExpandKind | SwlExpandKind | null
 
 const EXPAND_META: Record<
-  Exclude<ExpandKind, null>,
+  WtlExpandKind,
   { title: string; rowsKey: 'byDiameter' | 'byMaterial' | 'byYear' | 'bySaa' }
 > = {
   byDiameter: { title: '관경별 관로 연장', rowsKey: 'byDiameter' },
@@ -1123,6 +1139,21 @@ const EXPAND_META: Record<
     },
     rowsKey: 'bySaa',
   },
+}
+
+const SWL_EXPAND_TITLE: Record<SwlExpandKind, string> = {
+  swlArea: '지역별 하수 관로 통계',
+  swlMop: '관종별 하수 관로 통계',
+  swlDip: '관경별 하수 관로 통계',
+  swlManh: '맨홀 통계',
+}
+
+function isWtlExpandKind(k: ExpandKind): k is WtlExpandKind {
+  return k === 'byDiameter' || k === 'byMaterial' || k === 'byYear' || k === 'bySaa'
+}
+
+function isSwlExpandKind(k: ExpandKind): k is SwlExpandKind {
+  return k === 'swlArea' || k === 'swlMop' || k === 'swlDip' || k === 'swlManh'
 }
 
 /** null = 전체(레거시 기본) */
@@ -1249,12 +1280,12 @@ export function WtlNetworkMapStatus({
 }) {
   const onInitialLoadedRef = useRef(onInitialLoaded)
   onInitialLoadedRef.current = onInitialLoaded
-  /** 기본 그래프 — «관로 통계» 헤더 [그래프|도표]로 전환 */
+  /** 기본 그래프 — «관로 통계»/«하수 통계» 헤더 [그래프|도표]로 전환 */
   const [viewMode, setViewMode] = useState<WtlNetworkStatsViewMode>('graph')
   const showGraph = viewMode === 'graph'
   const showTables = viewMode === 'table'
   const [stats, setStats] = useState<WtlNetworkStatusStats>(EMPTY_STATS)
-  /** 하수 관로 통계 탭 — 지역별 | 관종별 | 관경별 */
+  /** 하수 통계 탭 — 지역별 | 관종별 | 관경별 | 맨홀 */
   const [swlPipeTab, setSwlPipeTab] = useState<SwlPipeStatsTab>('area')
   const [swlAreaRows, setSwlAreaRows] = useState<SwlAreaStatRow[]>([])
   const [swlMopRows, setSwlMopRows] = useState<SwlMopCdeRawRow[]>([])
@@ -1668,11 +1699,37 @@ export function WtlNetworkMapStatus({
     }
   }, [queryEnabled, expandKind, isSaaExpand, saaFilters, mapSourcesParam, listFilterParam, domain, abortSignal])
 
-  const expandMeta = expandKind ? EXPAND_META[expandKind] : null
+  const expandMeta = isWtlExpandKind(expandKind) ? EXPAND_META[expandKind] : null
   const expandRows = expandMeta ? stats[expandMeta.rowsKey] : []
   const modalOpen = expandKind != null
+  const modalTitle = isSwlExpandKind(expandKind)
+    ? SWL_EXPAND_TITLE[expandKind]
+    : (expandMeta?.title ?? '')
   const waitingViewBbox = Boolean(listFilterParam.onlyInView && !listFilterParam.bbox)
   const pending = loading || waitingViewBbox
+
+  const openSwlPipeExpand = () =>
+    setExpandKind(
+      swlPipeTab === 'area'
+        ? 'swlArea'
+        : swlPipeTab === 'mop'
+          ? 'swlMop'
+          : swlPipeTab === 'dip'
+            ? 'swlDip'
+            : 'swlManh'
+    )
+
+  const swlAreaBriefRows = useMemo(
+    () => summarizeAreaBars(swlAreaRows),
+    [swlAreaRows]
+  )
+  const swlMopBriefRows = useMemo(() => summarizeMopBars(swlMopRows), [swlMopRows])
+  const swlDipBriefRows = useMemo(() => summarizeDipBars(swlDipRows), [swlDipRows])
+
+  const swlManhBriefRows = useMemo(
+    () => summarizeManhBrief(swlManhRows),
+    [swlManhRows]
+  )
 
   /** 시설 개수 도표는 항상 표시 */
   const facilityBlock = (
@@ -1702,41 +1759,13 @@ export function WtlNetworkMapStatus({
     </section>
   )
 
-  const swlTabChips = (
-    <div className="standard-filter-chips shrink-0 items-center overflow-x-auto px-1.5 py-1">
-      {(
-        [
-          { id: 'area' as const, label: '지역별' },
-          { id: 'mop' as const, label: '관종별' },
-          { id: 'dip' as const, label: '관경별' },
-        ] as const
-      ).map((opt) => {
-        const on = opt.id === swlPipeTab
-        return (
-          <button
-            key={opt.id}
-            type="button"
-            title={opt.label}
-            className={cn(
-              'standard-filter-chip cursor-pointer',
-              on && 'standard-filter-chip-active'
-            )}
-            onClick={() => setSwlPipeTab(opt.id)}
-          >
-            {opt.label}
-          </button>
-        )
-      })}
-    </div>
-  )
-
   const pipeStatsBlock = (
     <section className="flex shrink-0 flex-col overflow-hidden rounded border border-border bg-background">
       <SectionTitle
         solidHeader={solidSectionHeader}
         end={<StatsViewModeSwitch value={viewMode} onChange={setViewMode} />}
       >
-        관로 통계
+        {isSwl ? '하수 통계' : '관로 통계'}
       </SectionTitle>
       {isSwl ? (
         <>
@@ -1747,25 +1776,50 @@ export function WtlNetworkMapStatus({
               areaRows={swlAreaRows}
               mopRows={swlMopRows}
               dipRows={swlDipRows}
+              manhRows={swlManhRows}
               loading={swlLoading}
+              onExpand={openSwlPipeExpand}
             />
           ) : null}
           {showTables ? (
             <div className="flex min-h-0 min-w-0 flex-col">
-              {swlTabChips}
-              {swlPipeTab === 'area' ? (
-                <SwlAreaStatsTable rows={swlAreaRows} pending={swlLoading} />
-              ) : null}
-              {swlPipeTab === 'mop' ? (
-                <SwlMopCdeStatsTable
-                  rows={swlMopRows}
-                  years={swlMopYears}
-                  pending={swlLoading}
-                />
-              ) : null}
-              {swlPipeTab === 'dip' ? (
-                <SwlStdDipStatsTable rows={swlDipRows} pending={swlLoading} />
-              ) : null}
+              <LengthTable
+                title="지역별 관로 연장"
+                rows={swlAreaBriefRows}
+                progress={progress}
+                pending={swlLoading}
+                solidHeader={solidSectionHeader}
+                nested
+                onExpand={() => setExpandKind('swlArea')}
+              />
+              <LengthTable
+                title="관종별 관로 연장"
+                rows={swlMopBriefRows}
+                progress={progress}
+                pending={swlLoading}
+                solidHeader={solidSectionHeader}
+                nested
+                onExpand={() => setExpandKind('swlMop')}
+              />
+              <LengthTable
+                title="관경별 관로 연장"
+                rows={swlDipBriefRows}
+                progress={progress}
+                pending={swlLoading}
+                solidHeader={solidSectionHeader}
+                nested
+                onExpand={() => setExpandKind('swlDip')}
+              />
+              <LengthTable
+                title="맨홀 개수"
+                rows={swlManhBriefRows}
+                progress={progress}
+                pending={swlLoading}
+                solidHeader={solidSectionHeader}
+                nested
+                valueFormat="count"
+                onExpand={() => setExpandKind('swlManh')}
+              />
             </div>
           ) : null}
         </>
@@ -1827,13 +1881,6 @@ export function WtlNetworkMapStatus({
     </section>
   )
 
-  const manhStatsBlock = isSwl ? (
-    <section className="flex shrink-0 flex-col overflow-hidden rounded border border-border bg-background">
-      <SectionTitle solidHeader={solidSectionHeader}>맨홀 통계</SectionTitle>
-      <SwlManhStatsTable rows={swlManhRows} pending={swlLoading} />
-    </section>
-  ) : null
-
   return (
     <div
       ref={rootRef}
@@ -1844,20 +1891,53 @@ export function WtlNetworkMapStatus({
     >
       <div className="flex min-h-0 min-w-0 flex-col gap-[13px]">
         {pipeStatsBlock}
-        {manhStatsBlock}
         {facilityBlock}
       </div>
       <StatsExpandFloatingModal
         open={modalOpen}
         onClose={() => setExpandKind(null)}
-        title={expandMeta?.title ?? ''}
+        title={modalTitle}
         defaultSize={
-          isAxisExpand || isSaaExpand
+          isSwlExpandKind(expandKind)
             ? { width: 1000, height: 640 }
-            : { width: 720, height: 320 }
+            : isAxisExpand || isSaaExpand
+              ? { width: 1000, height: 640 }
+              : { width: 720, height: 320 }
         }
       >
-        {isAxisExpand ? (
+        {isSwlExpandKind(expandKind) ? (
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            {expandKind === 'swlArea' ? (
+              <SwlAreaStatsTable
+                rows={swlAreaRows}
+                pending={swlLoading}
+                forModal
+              />
+            ) : null}
+            {expandKind === 'swlMop' ? (
+              <SwlMopCdeStatsTable
+                rows={swlMopRows}
+                years={swlMopYears}
+                pending={swlLoading}
+                forModal
+              />
+            ) : null}
+            {expandKind === 'swlDip' ? (
+              <SwlStdDipStatsTable
+                rows={swlDipRows}
+                pending={swlLoading}
+                forModal
+              />
+            ) : null}
+            {expandKind === 'swlManh' ? (
+              <SwlManhStatsTable
+                rows={swlManhRows}
+                pending={swlLoading}
+                forModal
+              />
+            ) : null}
+          </div>
+        ) : isAxisExpand ? (
           <div className="flex min-h-0 flex-1 flex-col">
             {dipLoading && !dipMatrix ? (
               <p className="text-[11px] text-muted-foreground">

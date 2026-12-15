@@ -1723,6 +1723,15 @@ function elevationGrid(params: Record<string, unknown>): ElevationGridResult {
 /* ───────────────────────── 핸들러 ───────────────────────── */
 
 export const swlNetworkMockHandlers: Record<string, SwlMockHandler> = {
+  /**
+   * 지하시설물 패널 — DB 데이터 유무 대신 목업 하수·배수설비 레이어를 «있음»으로 돌려
+   * «하수»·«배수설비» 그룹이 뜨게 한다. (미등록 action은 swlEmpty → tableNames 없음 → 그룹 소실)
+   */
+  'thematicMapService.listAvailableUndergroundFacilityLayerNames': () => ({
+    success: true,
+    tableNames: [...SWL_KEYS],
+  }),
+
   'wtlNetworkService.getWtlNetworkFilterMeta': (params): WtlNetworkFilterMeta => {
     const keys = swlKeysOf(params.layerKeys);
     const use = keys.length > 0 ? keys : PIPE_KEYS.slice(0, 4);

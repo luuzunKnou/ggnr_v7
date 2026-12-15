@@ -774,6 +774,16 @@ export type WtlNetWmsSearchFilter = {
   supplyBlock?: string | null
   /** EPSG:5181 WKT — 읍면동·리·급수블록 등. 여러 개면 AND */
   areaWkts5181?: readonly string[] | null
+  /**
+   * 통합검색 키워드 → 레이어키별 WMS ECQL (목록과 동일: show_detail + CODE 한글→코드).
+   * resolveWtlNetKeywordSearchCql 결과.
+   */
+  keywordCqlByLayerKey?: Readonly<Record<string, string>>
+  /**
+   * false면 서버 키워드 CQL 대기 중 — WMS에 키워드 조건을 넣지 않음.
+   * (좁은 client fallback이 목록 CODE IN보다 먼저 걸려 레이어만 비는 것 방지)
+   */
+  keywordCqlReady?: boolean
 }
 
 function isWtlSupplyBlockLayerDef(def: WtlNetLayerDef): boolean {
@@ -813,7 +823,7 @@ const NAME_EXPR_SKIP_TOKENS = new Set([
   'false',
 ])
 
-function keywordColsFromNameExpr(nameExpr: string | undefined | null): string[] {
+export function keywordColsFromNameExpr(nameExpr: string | undefined | null): string[] {
   if (nameExpr == null) return ['ftr_idn']
   const cols: string[] = []
   const seen = new Set<string>()
@@ -935,7 +945,11 @@ export function buildWtlNetSearchCql(
       from <= Number(filter.diameterMin) &&
       to >= Number(filter.diameterMax)
     if (!fullRange) {
-      parts.push(`(${dipCol} IS NULL OR (${dipCol} >= ${from} AND ${dipCol} <= ${to}))`)
+      // 목록 SQL과 동일: std_dip varchar도 숫자 파싱 후 비교, 빈값·비숫자는 통과
+      // (std_dip >= N 문자열 비교면 하수 불탐 등이 목록엔 있고 WMS에서만 탈락)
+      parts.push(
+        `(${dipCol} IS NULL OR parseDouble(${dipCol}) IS NULL OR (parseDouble(${dipCol}) >= ${from} AND parseDouble(${dipCol}) <= ${to}))`
+      )
     }
   }
 
@@ -999,17 +1013,40 @@ export function buildWtlNetSearchCql(
 
   const kw = String(filter.keyword ?? '').trim()
   if (kw) {
-    // ECQL LIKE 우측은 문자열 리터럴만 허용 — strToLowerCase('%…%') 는 파싱 오류
-    const like = `'%${escCql(kw.toLowerCase())}%'`
-    const ors: string[] = []
-    // nameExpr 식별 컬럼 전부 — met_num 등 (ftr_idn만이면 계량기번호 검색 시 WMS 공백)
-    // ogc_fid만인 레이어(wtl_pipe_ps)는 추출 없음 → 키워드 CQL 생략
-    for (const col of keywordColsFromNameExpr(def.nameExpr)) {
-      ors.push(`strToLowerCase(${col}) LIKE ${like}`)
+    // 서버 resolve 전·키워드 변경 직후: 키워드 WMS 조건 생략 (목록 CODE IN과 어긋난 조기 필터 방지)
+    if (filter.keywordCqlReady === false) {
+      // no-op
+    } else {
+      const tableHint = String(def.table ?? '')
+        .trim()
+        .toLowerCase()
+      const prebuilt =
+        filter.keywordCqlByLayerKey?.[def.key] ??
+        (def.defineTable
+          ? filter.keywordCqlByLayerKey?.[String(def.defineTable)]
+          : undefined) ??
+        (tableHint ? filter.keywordCqlByLayerKey?.[tableHint] : undefined) ??
+        (tableHint
+          ? filter.keywordCqlByLayerKey?.[String(def.table)]
+          : undefined) ??
+        ''
+      if (prebuilt.trim()) {
+        // 목록 통합검색과 동일 조건(서버 resolveWtlNetKeywordSearchCql)
+        parts.push(`(${prebuilt.trim()})`)
+      } else {
+        // resolve 실패·해당 키 없음 — 최소 식별·재질만 (한글 코드 IN은 서버 prebuilt 필수)
+        const like = `'%${escCql(kw.toLowerCase())}%'`
+        const ors: string[] = []
+        for (const col of keywordColsFromNameExpr(def.nameExpr)) {
+          ors.push(`strToLowerCase(${col}) LIKE ${like}`)
+        }
+        if (dipCol && /^\d/.test(kw)) {
+          ors.push(`strToLowerCase(${dipCol}) LIKE ${like}`)
+        }
+        if (mopCol) ors.push(`strToLowerCase(${mopCol}) LIKE ${like}`)
+        if (ors.length > 0) parts.push(`(${ors.join(' OR ')})`)
+      }
     }
-    if (dipCol) ors.push(`strToLowerCase(${dipCol}) LIKE ${like}`)
-    if (mopCol) ors.push(`strToLowerCase(${mopCol}) LIKE ${like}`)
-    if (ors.length > 0) parts.push(`(${ors.join(' OR ')})`)
   }
 
   if (parts.length === 0) return 'INCLUDE'

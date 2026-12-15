@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo } from 'react'
+import { Scaling } from 'lucide-react'
 import {
   BarController,
   BarElement,
@@ -18,10 +19,12 @@ import type { SwlPipeStatsTab } from './wtlNetworkTypes'
 import {
   summarizeAreaBars,
   summarizeDipBars,
+  summarizeManhBars,
   summarizeMopBars,
 } from './SwlNetworkStatusTables'
 import type {
   SwlAreaStatRow,
+  SwlManhStatRow,
   SwlMopCdeRawRow,
   SwlStdDipStatRow,
 } from './wtlNetworkTypes'
@@ -32,6 +35,7 @@ const TAB_OPTS: { id: SwlPipeStatsTab; label: string }[] = [
   { id: 'area', label: '지역별' },
   { id: 'mop', label: '관종별' },
   { id: 'dip', label: '관경별' },
+  { id: 'manh', label: '맨홀' },
 ]
 
 const COLOR = '#3b82f6'
@@ -45,14 +49,34 @@ function formatLengthMeters(meters: number) {
   return `${Math.round(meters)}m`
 }
 
+function formatCount(n: number) {
+  return Math.round(n || 0).toLocaleString('ko-KR')
+}
+
+function ExpandStatsButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="cursor-pointer shrink-0 rounded p-0.5 text-muted-foreground/70 transition-colors hover:bg-muted hover:text-foreground/90"
+      title="통계 도표 보기"
+      aria-label="통계 도표 보기"
+    >
+      <Scaling className="h-3.5 w-3.5" />
+    </button>
+  )
+}
+
 type Props = {
   tab: SwlPipeStatsTab
   onTabChange: (t: SwlPipeStatsTab) => void
   areaRows: SwlAreaStatRow[]
   mopRows: SwlMopCdeRawRow[]
   dipRows: SwlStdDipStatRow[]
+  manhRows: SwlManhStatRow[]
   loading?: boolean
   className?: string
+  onExpand?: () => void
 }
 
 export function SwlNetworkStatusChart({
@@ -61,17 +85,21 @@ export function SwlNetworkStatusChart({
   areaRows,
   mopRows,
   dipRows,
+  manhRows,
   loading,
   className,
+  onExpand,
 }: Props) {
   const theme = useResolvedThemeSafe()
   const isDark = theme === 'dark'
+  const isManh = tab === 'manh'
 
   const bars = useMemo(() => {
     if (tab === 'area') return summarizeAreaBars(areaRows).filter((r) => r.meters > 0)
     if (tab === 'mop') return summarizeMopBars(mopRows).filter((r) => r.meters > 0)
-    return summarizeDipBars(dipRows).filter((r) => r.meters > 0)
-  }, [tab, areaRows, mopRows, dipRows])
+    if (tab === 'dip') return summarizeDipBars(dipRows).filter((r) => r.meters > 0)
+    return summarizeManhBars(manhRows).filter((r) => r.meters > 0)
+  }, [tab, areaRows, mopRows, dipRows, manhRows])
 
   const chartData = useMemo<ChartData<'bar'> | null>(() => {
     if (bars.length === 0) return null
@@ -93,7 +121,14 @@ export function SwlNetworkStatusChart({
   const tickColor = isDark ? 'rgba(255,255,255,0.7)' : 'rgba(15,23,42,0.65)'
   const gridColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'
   const xTitle =
-    tab === 'area' ? '지역별 총계' : tab === 'mop' ? '관종별 총계' : '관경별 총계'
+    tab === 'area'
+      ? '지역별 총계'
+      : tab === 'mop'
+        ? '관종별 총계'
+        : tab === 'dip'
+          ? '관경별 총계'
+          : '지역별 맨홀'
+  const yTitle = isManh ? '개수' : '연장'
 
   const chartOptions = useMemo<ChartOptions<'bar'>>(
     () => ({
@@ -107,7 +142,7 @@ export function SwlNetworkStatusChart({
           callbacks: {
             label: (ctx) => {
               const v = typeof ctx.parsed.y === 'number' ? ctx.parsed.y : 0
-              return formatLengthMeters(v)
+              return isManh ? `${formatCount(v)}개` : formatLengthMeters(v)
             },
           },
         },
@@ -123,15 +158,17 @@ export function SwlNetworkStatusChart({
           ticks: {
             color: tickColor,
             font: { size: 10 },
-            callback: (value) =>
-              formatLengthMeters(typeof value === 'number' ? value : Number(value)),
+            callback: (value) => {
+              const n = typeof value === 'number' ? value : Number(value)
+              return isManh ? formatCount(n) : formatLengthMeters(n)
+            },
           },
           grid: { color: gridColor },
-          title: { display: true, text: '연장', color: tickColor, font: { size: 11 } },
+          title: { display: true, text: yTitle, color: tickColor, font: { size: 11 } },
         },
       },
     }),
-    [tickColor, gridColor, xTitle]
+    [tickColor, gridColor, xTitle, yTitle, isManh]
   )
 
   return (
@@ -154,6 +191,11 @@ export function SwlNetworkStatusChart({
             </button>
           )
         })}
+        {onExpand ? (
+          <div className="ml-auto flex shrink-0 items-center">
+            <ExpandStatsButton onClick={onExpand} />
+          </div>
+        ) : null}
       </div>
       <div className="relative h-50 min-h-50 w-full min-w-0 shrink-0 overflow-hidden px-1 pt-1">
         {loading ? (

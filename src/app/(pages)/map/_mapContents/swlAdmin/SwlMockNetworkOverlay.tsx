@@ -21,12 +21,15 @@ import { useMapContext } from '../../_mapComponents/MapContext'
 import { scheduleFitMapToExtent3857 } from '../../_mapComponents/config/mapAutoNavigation'
 import {
   getSwlMockNetworkVisibleKeys,
+  setSwlMockNetworkVisibleKeys,
   subscribeSwlMockNetworkVisibleKeys,
+  SWL_MOCK_NETWORK_LAYER_KEYS,
   swlMockNetworkFeatures,
   type SwlMockNetworkFeature,
 } from '@/lib/swlMock/networkMock'
 import { swlRectTo3857Extent } from '@/lib/swlMock/commonMock'
 import { SWL_MOCK_EXTENT_5181 } from '@/lib/swlMock/types'
+import { SWL_ADMIN_MOCK_ENABLED } from '@/lib/swlMock/swlMockEnabled'
 
 const LAYER_PROP = 'swlMockNetworkOverlay'
 const MAX_FEATURES = 20000
@@ -63,11 +66,12 @@ const PIPE_COLOR: Record<string, string> = {
   SBA004: '#c2410c', // 오수 — 갈색/주황
   SBA003: '#2563eb', // 우수 — 파랑
   SBA001: '#7c3aed', // 합류 — 보라
-  SBA002: '#9333ea', // 차집 — 보라
-  SBA903: '#db2777', // 압송 — 분홍 (#4123)
+  SBA002: '#990000', // 차집
+  SBA903: '#FF4500', // 압송
   SBA904: '#c2410c', // 오수불탐
   SBA906: '#2563eb', // 우수불탐
-  SBA907: '#9333ea', // 차집불탐
+  SBA907: '#990000', // 차집불탐
+  SBA908: '#990000', // 차집중심선
   SBA913: '#7c3aed', // 합류불탐
 }
 const ZONE_COLOR: Record<string, string> = {
@@ -102,7 +106,18 @@ function styleOf(feature: FeatureLike, resolution: number): Style | Style[] {
   if (key.startsWith('swl_pipe_lm')) {
     const w = dia >= 600 ? 3.5 : dia >= 300 ? 2.5 : 1.8
     const color = PIPE_COLOR[code] ?? '#6b7280'
-    return cached(`pipe|${color}|${w}`, () => new Style({ stroke: new Stroke({ color, width: w }), zIndex: 3 }))
+    // 불탐 점선(904·906·907·913), 중심선 일점쇄선(905·908), 압송 파선
+    const lineDash =
+      code === 'SBA904' || code === 'SBA906' || code === 'SBA907' || code === 'SBA913'
+        ? [5, 10]
+        : code === 'SBA905' || code === 'SBA908'
+          ? [10, 4, 2, 4]
+          : code === 'SBA903'
+            ? [5, 10]
+            : undefined
+    return cached(`pipe|${color}|${w}|${lineDash?.join(',') ?? 'solid'}`, () =>
+      new Style({ stroke: new Stroke({ color, width: w, lineDash }), zIndex: 3 })
+    )
   }
   if (key.startsWith('swl_conn_ls')) {
     // #4129 오수연결관 주황, 우수연결관 하늘
@@ -125,7 +140,17 @@ function styleOf(feature: FeatureLike, resolution: number): Style | Style[] {
   }
   if (key.startsWith('swl_manh_ps')) {
     const color =
-      code === 'SMU002' ? '#c2410c' : code === 'SMU003' ? '#0d9488' : code === 'SMU001' ? '#2563eb' : code === 'SMU004' || code === 'SMU005' ? '#7c3aed' : '#6b7280'
+      code === 'SMU002'
+        ? '#c2410c'
+        : code === 'SMU003'
+          ? '#0d9488'
+          : code === 'SMU001'
+            ? '#2563eb'
+            : code === 'SMU004'
+              ? '#7c3aed'
+              : code === 'SMU005'
+                ? '#990000'
+                : '#6b7280'
     return cached(`manh|${color}`, () =>
       new Style({
         image: new CircleStyle({ radius: 3.5, fill: new Fill({ color }), stroke: new Stroke({ color: '#ffffff', width: 1 }) }),
@@ -278,7 +303,29 @@ function useSwlMockNetworkLayer(active: boolean) {
 /** map-layout — system=swlAdmin 일 때만 목업 관망 벡터 레이어 */
 export function SwlMockNetworkOverlay() {
   const searchParams = useSearchParams()
-  const active = searchParams.get('system') === 'swlAdmin'
+  const mapContext = useMapContext()
+  const active =
+    SWL_ADMIN_MOCK_ENABLED && searchParams.get('system') === 'swlAdmin'
+  const opened = searchParams.get('opened') ?? ''
+  /** 관망조회가 켜져 있으면 그쪽이 visible keys 소유 */
+  const networkOwns = opened
+    .split(',')
+    .map((s) => s.trim())
+    .some((t) => t === 'swlNetworkMap' || t.startsWith('swlNetworkMap:'))
+  const visibleLayerNames = mapContext?.visibleLayerNames
+
   useSwlMockNetworkLayer(active)
+
+  /**
+   * 목업 모드일 때만: GeoServer WMS 대신 지하시설물 선택을 목업 벡터에 반영.
+   */
+  useEffect(() => {
+    if (!active || networkOwns) return
+    const keys = [...(visibleLayerNames ?? [])].filter((n) =>
+      (SWL_MOCK_NETWORK_LAYER_KEYS as readonly string[]).includes(n)
+    )
+    setSwlMockNetworkVisibleKeys(keys.length > 0 ? keys : null)
+  }, [active, networkOwns, visibleLayerNames])
+
   return null
 }
