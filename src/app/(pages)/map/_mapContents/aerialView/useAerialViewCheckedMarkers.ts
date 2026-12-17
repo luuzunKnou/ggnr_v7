@@ -9,7 +9,8 @@ import VectorLayer from 'ol/layer/Vector';
 import VectorSource from 'ol/source/Vector';
 import { getTransform } from 'ol/proj';
 import Overlay from 'ol/Overlay';
-import { Fill, Stroke, Style, Circle as CircleStyle, RegularShape } from 'ol/style';
+import ClusterSource from 'ol/source/Cluster';
+import { Fill, Stroke, Style, Text, Circle as CircleStyle, RegularShape } from 'ol/style';
 import { boundingExtent } from 'ol/extent';
 import type OlMap from 'ol/Map';
 import { useMapContext } from '../../_mapComponents/MapContext';
@@ -48,6 +49,53 @@ const KIND_LABEL: Record<string, string> = {
 };
 
 const markerStyleCache = new globalThis.Map<string, Style>();
+const clusterStyleCache = new globalThis.Map<string, Style[]>();
+
+/** 이 픽셀 거리 안의 점은 하나의 숫자 원으로 묶는다. */
+const CLUSTER_DISTANCE_PX = 45;
+/** 이 줌 이상 확대하면 묶지 않고 개별 점을 그린다. */
+const CLUSTER_MAX_ZOOM = 18;
+
+function innerFeatures(feature: FeatureLike): Feature[] {
+  const list = feature.get('features');
+  return Array.isArray(list) ? (list as Feature[]) : [];
+}
+
+function clusterOrMarkerStyle(feature: FeatureLike) {
+  const members = innerFeatures(feature);
+  if (members.length <= 1) {
+    return markerStyle(members[0] ?? feature);
+  }
+  const kinds = new Set(members.map((m) => String(m.get('kind') ?? 'drone')));
+  const kindKey = kinds.size === 1 ? [...kinds][0] : 'mixed';
+  const size = members.length;
+  const radius = size >= 100 ? 20 : size >= 30 ? 17 : size >= 10 ? 15 : 13;
+  const cacheKey = `${kindKey}|${size}`;
+  const cached = clusterStyleCache.get(cacheKey);
+  if (cached) return cached;
+  const base = kindKey === 'mixed' ? 'rgba(71, 85, 105, 0.95)' : MARKER_FILL[kindKey] ?? MARKER_FILL.drone;
+  const halo = new Style({
+    image: new CircleStyle({
+      radius: radius + 4,
+      fill: new Fill({ color: base.replace(/[\d.]+\)$/, '0.3)') }),
+    }),
+  });
+  const inner = new Style({
+    image: new CircleStyle({
+      radius,
+      fill: new Fill({ color: base }),
+      stroke: new Stroke({ color: '#fff', width: 2 }),
+    }),
+    text: new Text({
+      text: size > 999 ? '999+' : String(size),
+      fill: new Fill({ color: '#fff' }),
+      font: '600 12px sans-serif',
+    }),
+  });
+  const styles = [halo, inner];
+  clusterStyleCache.set(cacheKey, styles);
+  return styles;
+}
 
 function markerStyle(feature: FeatureLike) {
   const kind = String(feature.get('kind') ?? 'drone');
@@ -139,6 +187,7 @@ export function useAerialViewCheckedMarkers(params: {
   const mapContext = useMapContext();
   const layerRef = useRef<VectorLayer<VectorSource> | null>(null);
   const sourceRef = useRef<VectorSource | null>(null);
+  const clusterSourceRef = useRef<ClusterSource | null>(null);
   const lastKeyRef = useRef<string>('');
   const [listTick, setListTick] = useState(0);
   const [photoPopups, setPhotoPopups] = useState<{ unitId: string; fileId: string }[]>([]);
@@ -182,6 +231,7 @@ export function useAerialViewCheckedMarkers(params: {
       if (m && layer) m.removeLayer(layer);
       layerRef.current = null;
       sourceRef.current = null;
+      clusterSourceRef.current = null;
       lastKeyRef.current = '';
       return;
     }
@@ -190,24 +240,56 @@ export function useAerialViewCheckedMarkers(params: {
 
     if (!sourceRef.current) {
       const source = new VectorSource();
+      const clusterSource = new ClusterSource({ source, distance: CLUSTER_DISTANCE_PX, minDistance: 12 });
       const layer = new VectorLayer({
-        source,
+        source: clusterSource,
         properties: { id: LAYER_ID, geomStackSkip: true },
         zIndex: 9500,
-        style: markerStyle,
+        style: clusterOrMarkerStyle,
       });
       map.addLayer(layer);
       sourceRef.current = source;
+      clusterSourceRef.current = clusterSource;
       layerRef.current = layer;
     }
 
-    const onClick = (evt: MapBrowserEvent) => {
-      if (!layerRef.current) return;
+    /** 충분히 확대하면 묶지 않고 개별 점으로 보여 준다. */
+    const syncClusterDistance = () => {
+      const zoom = map.getView().getZoom() ?? 0;
+      const want = zoom >= CLUSTER_MAX_ZOOM ? 0 : CLUSTER_DISTANCE_PX;
+      const cs = clusterSourceRef.current;
+      if (cs && cs.getDistance() !== want) cs.setDistance(want);
+    };
+    syncClusterDistance();
+    map.on('moveend', syncClusterDistance);
+
+    const hitMembers = (evt: MapBrowserEvent): Feature[] => {
+      if (!layerRef.current) return [];
       const hits = map.getFeaturesAtPixel(evt.pixel, {
         layerFilter: (candidate) => candidate === layerRef.current,
         hitTolerance: 8,
       }) as Feature[];
-      const picked = hits.find((feat) => feat.get('unitId') && feat.get('fileId'));
+      return hits.flatMap((feat) => innerFeatures(feat) as Feature[]);
+    };
+
+    const onClick = (evt: MapBrowserEvent) => {
+      if (!layerRef.current) return;
+      const members = hitMembers(evt);
+      if (members.length > 1) {
+        evt.stopPropagation();
+        const coords = members
+          .map((m) => (m.getGeometry() as Point | undefined)?.getCoordinates())
+          .filter((c): c is number[] => Array.isArray(c));
+        const view = map.getView();
+        const extent = boundingExtent(coords);
+        if (extent[0] === extent[2] && extent[1] === extent[3]) {
+          view.animate({ center: coords[0], zoom: CLUSTER_MAX_ZOOM + 1, duration: 300 });
+        } else {
+          view.fit(extent, { padding: [90, 90, 90, 90], maxZoom: CLUSTER_MAX_ZOOM + 1, duration: 350 });
+        }
+        return;
+      }
+      const picked = members.find((feat) => feat.get('unitId') && feat.get('fileId'));
       if (!picked) return;
       const kind = picked.get('kind');
       if (kind !== 'drone' && kind !== 'panorama') return;
@@ -240,18 +322,18 @@ export function useAerialViewCheckedMarkers(params: {
 
     const onMove = (evt: MapBrowserEvent) => {
       if (!layerRef.current) return;
-      const hits = map.getFeaturesAtPixel(evt.pixel, {
-        layerFilter: (candidate) => candidate === layerRef.current,
-        hitTolerance: 8,
-      }) as Feature[];
-      const picked = hits.find((feat) => feat.get('kind'));
+      const members = hitMembers(evt);
+      const picked = members.find((feat) => feat.get('kind'));
       const el = map.getTargetElement();
       if (el) el.style.cursor = picked ? 'pointer' : '';
       if (!picked) {
         tipOverlay.setPosition(undefined);
         return;
       }
-      tip.textContent = KIND_LABEL[String(picked.get('kind'))] ?? '';
+      tip.textContent =
+        members.length > 1
+          ? `${members.length}건 — 클릭하면 확대`
+          : KIND_LABEL[String(picked.get('kind'))] ?? '';
       tipOverlay.setPosition(tip.textContent ? evt.coordinate : undefined);
     };
     map.on('singleclick', onClick as never);
@@ -260,12 +342,14 @@ export function useAerialViewCheckedMarkers(params: {
     return () => {
       map.un('singleclick', onClick as never);
       map.un('pointermove', onMove as never);
+      map.un('moveend', syncClusterDistance);
       map.removeOverlay(tipOverlay);
       const m = mapContext?.mapInstanceRef?.current;
       const layer = layerRef.current;
       if (m && layer) m.removeLayer(layer);
       layerRef.current = null;
       sourceRef.current = null;
+      clusterSourceRef.current = null;
       lastKeyRef.current = '';
       const el = map.getTargetElement();
       if (el) el.style.cursor = '';

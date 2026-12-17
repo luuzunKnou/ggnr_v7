@@ -7,8 +7,10 @@ import type MapBrowserEvent from 'ol/MapBrowserEvent';
 import Point from 'ol/geom/Point';
 import VectorLayer from 'ol/layer/Vector';
 import VectorSource from 'ol/source/Vector';
+import ClusterSource from 'ol/source/Cluster';
 import { getTransform } from 'ol/proj';
-import { Fill, Stroke, Style, Circle as CircleStyle } from 'ol/style';
+import type { FeatureLike } from 'ol/Feature';
+import { Fill, Stroke, Style, Text, Circle as CircleStyle } from 'ol/style';
 import type Map from 'ol/Map';
 import { boundingExtent } from 'ol/extent';
 import {
@@ -24,14 +26,51 @@ const LAYER_ID = 'aerial-media-locations';
 const HIGHLIGHT_LAYER_ID = 'aerial-media-location-highlight';
 const to3857 = getTransform('EPSG:5181', 'EPSG:3857');
 
-function defaultMarkerStyle() {
-  return new Style({
-    image: new CircleStyle({
-      radius: 7,
-      fill: new Fill({ color: 'rgba(245, 158, 11, 0.9)' }),
-      stroke: new Stroke({ color: '#fff', width: 2 }),
+/** 이 픽셀 거리 안의 점은 하나의 숫자 원으로 묶는다. */
+const CLUSTER_DISTANCE_PX = 45;
+/** 이 줌 이상 확대하면 묶지 않고 개별 점을 그린다. */
+const CLUSTER_MAX_ZOOM = 17;
+
+const SINGLE_MARKER_STYLE = new Style({
+  image: new CircleStyle({
+    radius: 7,
+    fill: new Fill({ color: 'rgba(245, 158, 11, 0.9)' }),
+    stroke: new Stroke({ color: '#fff', width: 2 }),
+  }),
+});
+
+const clusterStyleCache = new globalThis.Map<number, Style[]>();
+
+function clusterMembers(feature: FeatureLike): Feature[] {
+  const list = feature.get('features');
+  return Array.isArray(list) ? (list as Feature[]) : [];
+}
+
+function clusterOrMarkerStyle(feature: FeatureLike): Style | Style[] {
+  const size = clusterMembers(feature).length;
+  if (size <= 1) return SINGLE_MARKER_STYLE;
+  const cached = clusterStyleCache.get(size);
+  if (cached) return cached;
+  const radius = size >= 100 ? 20 : size >= 30 ? 17 : size >= 10 ? 15 : 13;
+  const styles = [
+    new Style({
+      image: new CircleStyle({ radius: radius + 4, fill: new Fill({ color: 'rgba(245, 158, 11, 0.3)' }) }),
     }),
-  });
+    new Style({
+      image: new CircleStyle({
+        radius,
+        fill: new Fill({ color: 'rgba(245, 158, 11, 0.95)' }),
+        stroke: new Stroke({ color: '#fff', width: 2 }),
+      }),
+      text: new Text({
+        text: size > 999 ? '999+' : String(size),
+        fill: new Fill({ color: '#fff' }),
+        font: '600 12px sans-serif',
+      }),
+    }),
+  ];
+  clusterStyleCache.set(size, styles);
+  return styles;
 }
 
 function moveMapToPoint(
@@ -71,6 +110,7 @@ export function useAerialMediaMapFocus(params: {
   const mapReady = Boolean(mapContext?.mapReady);
   const layerRef = useRef<VectorLayer<VectorSource> | null>(null);
   const sourceRef = useRef<VectorSource | null>(null);
+  const clusterSourceRef = useRef<ClusterSource | null>(null);
   const highlightLayerRef = useRef<VectorLayer<VectorSource> | null>(null);
   const highlightSourceRef = useRef<VectorSource | null>(null);
   const pulsePhaseRef = useRef(0);
@@ -89,6 +129,7 @@ export function useAerialMediaMapFocus(params: {
       }
       layerRef.current = null;
       sourceRef.current = null;
+      clusterSourceRef.current = null;
       highlightLayerRef.current = null;
       highlightSourceRef.current = null;
       return;
@@ -98,16 +139,18 @@ export function useAerialMediaMapFocus(params: {
 
     if (!sourceRef.current) {
       const source = new VectorSource();
+      const clusterSource = new ClusterSource({ source, distance: CLUSTER_DISTANCE_PX, minDistance: 12 });
       const layer = new VectorLayer({
-        source,
+        source: clusterSource,
         properties: { id: LAYER_ID, geomStackSkip: true },
         zIndex: 9500,
         updateWhileAnimating: true,
         updateWhileInteracting: true,
-        style: defaultMarkerStyle(),
+        style: clusterOrMarkerStyle,
       });
       map.addLayer(layer);
       sourceRef.current = source;
+      clusterSourceRef.current = clusterSource;
       layerRef.current = layer;
     }
     if (!highlightSourceRef.current) {
@@ -126,13 +169,44 @@ export function useAerialMediaMapFocus(params: {
     }
     layerRef.current?.setVisible(true);
 
-    const onClick = (evt: MapBrowserEvent) => {
-      if (!onPickRef.current || !layerRef.current) return;
+    /** 충분히 확대하면 묶지 않고 개별 점으로 보여 준다. */
+    const syncClusterDistance = () => {
+      const zoom = map.getView().getZoom() ?? 0;
+      const want = zoom >= CLUSTER_MAX_ZOOM ? 0 : CLUSTER_DISTANCE_PX;
+      const cs = clusterSourceRef.current;
+      if (cs && cs.getDistance() !== want) cs.setDistance(want);
+    };
+    syncClusterDistance();
+    map.on('moveend', syncClusterDistance);
+
+    const hitMembers = (evt: MapBrowserEvent): Feature[] => {
+      if (!layerRef.current) return [];
       const hits = map.getFeaturesAtPixel(evt.pixel, {
         layerFilter: (candidate) => candidate === layerRef.current,
         hitTolerance: 8,
       }) as Feature[];
-      const picked = hits.find((feat) => feat.get('unitId') && feat.get('fileId'));
+      return hits.flatMap((feat) => clusterMembers(feat));
+    };
+
+    const onClick = (evt: MapBrowserEvent) => {
+      if (!layerRef.current) return;
+      const members = hitMembers(evt);
+      if (members.length > 1) {
+        evt.stopPropagation();
+        const coords = members
+          .map((m) => (m.getGeometry() as Point | undefined)?.getCoordinates())
+          .filter((c): c is number[] => Array.isArray(c));
+        const view = map.getView();
+        const extent = boundingExtent(coords);
+        if (extent[0] === extent[2] && extent[1] === extent[3]) {
+          view.animate({ center: coords[0], zoom: CLUSTER_MAX_ZOOM + 2, duration: 300 });
+        } else {
+          view.fit(extent, { padding: [90, 90, 90, 90], maxZoom: CLUSTER_MAX_ZOOM + 2, duration: 350 });
+        }
+        return;
+      }
+      if (!onPickRef.current) return;
+      const picked = members.find((feat) => feat.get('unitId') && feat.get('fileId'));
       if (!picked) return;
       evt.stopPropagation();
       onPickRef.current({
@@ -142,10 +216,7 @@ export function useAerialMediaMapFocus(params: {
     };
     const onMove = (evt: MapBrowserEvent) => {
       if (!layerRef.current) return;
-      const hit = map.hasFeatureAtPixel(evt.pixel, {
-        layerFilter: (candidate) => candidate === layerRef.current,
-        hitTolerance: 8,
-      });
+      const hit = hitMembers(evt).length > 0;
       const el = map.getTargetElement();
       if (el) el.style.cursor = hit ? 'pointer' : '';
     };
@@ -155,6 +226,7 @@ export function useAerialMediaMapFocus(params: {
     return () => {
       map.un('singleclick', onClick as never);
       map.un('pointermove', onMove as never);
+      map.un('moveend', syncClusterDistance);
       const el = map.getTargetElement();
       if (el) el.style.cursor = '';
     };
@@ -168,6 +240,7 @@ export function useAerialMediaMapFocus(params: {
       }
       layerRef.current = null;
       sourceRef.current = null;
+      clusterSourceRef.current = null;
       highlightLayerRef.current = null;
       highlightSourceRef.current = null;
     };
