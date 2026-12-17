@@ -5,7 +5,7 @@ import type BaseLayer from 'ol/layer/Base'
 export const IGNORE_SCALE_ENV_KEY = 'ignore_scale'
 
 /**
- * 공간분석 등 — 검색바 축척 버튼과 무관하게 항상 ignore_scale=1.
+ * 공간분석 등 — 지하시설물 «점 레이어 축적 제한 해제»와 무관하게 항상 ignore_scale=1.
  * 레이어에 `layer.set(FORCE_IGNORE_SCALE_LAYER_KEY, true)` 로 표시.
  */
 export const FORCE_IGNORE_SCALE_LAYER_KEY = 'forceIgnoreScaleEnv'
@@ -64,7 +64,7 @@ function applyToLayer(layer: BaseLayer, ignoreScale: boolean, bustCache: boolean
   if (!params || !('LAYERS' in params)) return
   const current = typeof params.ENV === 'string' ? params.ENV : undefined
   const forceAlways = layer.get(FORCE_IGNORE_SCALE_LAYER_KEY) === true
-  // 공간분석: 크기 ENV 유지 + 항상 ignore_scale=1. 일반: 검색바 토글(크기 키 제거)
+  // 공간분석: 크기 ENV 유지 + 항상 ignore_scale=1. 일반: 점 레이어 축적 제한 해제 스위치(크기 키 제거)
   const next = forceAlways
     ? setIgnoreScaleFlag(current, true)
     : mergeIgnoreScaleEnv(current, ignoreScale)

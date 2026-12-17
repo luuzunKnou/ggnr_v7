@@ -4502,6 +4502,7 @@ export default function OpenLayersMap({
                 <div data-map-control-expand-panel className={`${overlayListPointerClass} animate-in fade-in-0 slide-in-from-right-4 duration-[400ms] h-fit max-h-[calc(100vh-30px)] overflow-y-auto`}>
                   <ThematicMapLayerSelector
                     title="지하시설물"
+                    showIgnoreScaleSwitch
                     groups={undergroundFacilityPanelGroups}
                     selectedTableNames={visibleUndergroundFacilityLayerNames ?? new Set()}
                     onSelectionChange={(next) => {

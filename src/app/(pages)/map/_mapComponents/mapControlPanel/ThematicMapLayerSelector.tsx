@@ -6,6 +6,7 @@ import { ChevronDown, ChevronRight, X } from 'lucide-react';
 import { Switch } from '@/app/shadcnComponents/ui/switch';
 import { isSuperUser } from '@/lib/auth/superUser';
 import { cn } from '@/lib/utils';
+import { useMapContext } from '../MapContext';
 import { getLegendGraphicUrl } from '../layerFactory/serviceLayerFactory';
 import {
   THEMATIC_MAP_LAYER_GROUPS,
@@ -312,6 +313,8 @@ export interface ThematicMapLayerSelectorProps {
   title?: string;
   /** false면 전체 선택·그룹 일괄 체크 숨김 (인쇄 등) */
   showBulkActions?: boolean;
+  /** 지하시설물 — 레이어 검색 위에 점 레이어 축적 제한 해제 스위치 */
+  showIgnoreScaleSwitch?: boolean;
 }
 
 /**
@@ -326,9 +329,12 @@ export function ThematicMapLayerSelector({
   className,
   title = '주제도',
   showBulkActions = true,
+  showIgnoreScaleSwitch = false,
 }: ThematicMapLayerSelectorProps) {
   const { data: session } = useSession();
+  const mapContext = useMapContext();
   const showEngInTitle = isSuperUser(session?.user?.id);
+  const ignoreScaleOn = mapContext?.iconScaleSizeOn ?? false;
   const [searchQuery, setSearchQuery] = useState('');
   const searchNorm = searchQuery.trim().toLowerCase();
   const isSearching = searchNorm.length > 0;
@@ -396,6 +402,45 @@ export function ThematicMapLayerSelector({
           </button>
         ) : null}
       </div>
+
+      {showIgnoreScaleSwitch ? (
+        <div
+          role="presentation"
+          className={cn(
+            'flex min-h-9 shrink-0 cursor-pointer items-center gap-2 border-t border-b px-3 py-1.5 transition-colors',
+            ignoreScaleOn
+              ? 'border-blue-200 bg-blue-50 dark:border-blue-400/40 dark:bg-blue-500/25'
+              : 'border-slate-200 dark:border-white/15 dark_v2:border-border'
+          )}
+          onClick={() => mapContext?.setIconScaleSizeOn((on) => !on)}
+        >
+          <div
+            className={cn(
+              'h-4 w-1 shrink-0 rounded-full',
+              ignoreScaleOn ? 'bg-blue-500 dark:bg-blue-400' : 'bg-slate-300 dark:bg-white/30'
+            )}
+          />
+          <span
+            className={cn(
+              'min-w-0 flex-1 text-[12px] font-semibold leading-tight',
+              ignoreScaleOn ? 'text-primary' : 'text-slate-700 dark:text-white/90'
+            )}
+          >
+            점 레이어 축적 제한 해제
+          </span>
+          <span
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            <Switch
+              checked={ignoreScaleOn}
+              onCheckedChange={(on) => mapContext?.setIconScaleSizeOn(on)}
+              aria-label="점 레이어 축적 제한 해제"
+              title="점 레이어 축적 제한 해제"
+            />
+          </span>
+        </div>
+      ) : null}
 
       <div className="shrink-0 border-b border-slate-100 px-2 py-1.5 dark:border-white/10 dark_v2:border-border">
         <input
