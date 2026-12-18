@@ -51,6 +51,9 @@ const SUFFIX_TO_KIND: Record<string, RiverIllegalStatusKindKey | "tot"> = {
   ALT: "landChange",
   STK: "storage",
   VNL: "vinylHouse",
+  TRE: "tree",
+  PRK: "parking",
+  ENT: "entrance",
   ETC: "etc",
 };
 
@@ -86,7 +89,7 @@ function buildLabels(rows: DefineFieldRow[]): RiverIllegalFieldLabels {
   let statusTotalHeader = "합계";
 
   for (const [name, kor] of byName) {
-    const m = /^(det|act|una)_(tot|bed|shd|bng|bld|frm|dck|alt|stk|vnl|etc)$/i.exec(name);
+    const m = /^(det|act|una)_(tot|bed|shd|bng|bld|frm|dck|alt|stk|vnl|tre|prk|ent|etc)$/i.exec(name);
     if (!m) continue;
     const rowKey = PREFIX_TO_ROW[m[1]!.toUpperCase()];
     const kindOrTot = SUFFIX_TO_KIND[m[2]!.toUpperCase()];

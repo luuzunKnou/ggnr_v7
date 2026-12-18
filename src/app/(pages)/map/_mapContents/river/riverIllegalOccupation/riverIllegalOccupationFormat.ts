@@ -1,8 +1,20 @@
-/** 관리카드 날짜 표기 — 2026-03-13 → 26.3.13. (원본 카드와 같은 모양) */
+/** 하천구분 화면용 — SHP 패딩 «구거@» 등 끝의 @ 제거 */
+export function normalizeRiverIllegalRiverTypeDisplay(raw: string | null | undefined): string {
+  return String(raw ?? "")
+    .replace(/@+$/g, "")
+    .trim();
+}
+
+/** 목록·연번 등 — DB «@» 구분자를 화면에서는 공백으로 */
+export function riverIllegalDisplayAtAsSpace(raw: string | null | undefined): string {
+  return String(raw ?? "").replaceAll("@", " ");
+}
+
+/** 관리카드 날짜 표기 — 2026-03-13 → 26.3.13 */
 export function formatRiverIllegalCardDate(iso: string | null | undefined): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso ?? "").trim());
-  if (!m) return String(iso ?? "").trim();
-  return `${m[1]!.slice(2)}.${Number(m[2])}.${Number(m[3])}.`;
+  if (!m) return String(iso ?? "").trim().replace(/\.$/, "");
+  return `${m[1]!.slice(2)}.${Number(m[2])}.${Number(m[3])}`;
 }
 
 /** 조치현황 시설 종류 머리칸 — «비닐하우스»«형질변경»«(가설)건축물» 두 줄, «평상등»«데크등»은 한 줄 */
@@ -62,6 +74,13 @@ function escHtml(s: string): string {
 export function riverIllegalRedMarkupToHtml(raw: string | null | undefined): string {
   return parseRiverIllegalRedMarkup(raw)
     .map((p) => (p.red ? `<span class="rio-red">${escHtml(p.text)}</span>` : escHtml(p.text)))
+    .join("");
+}
+
+/** 화면·호버용 — `#` 구분자 제거 후 본문만 */
+export function stripRiverIllegalRedMarkup(raw: string | null | undefined): string {
+  return parseRiverIllegalRedMarkup(raw)
+    .map((p) => p.text)
     .join("");
 }
 

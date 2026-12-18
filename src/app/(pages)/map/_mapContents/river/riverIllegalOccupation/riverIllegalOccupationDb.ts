@@ -6,16 +6,25 @@
 import {
   RIVER_ILLEGAL_END_DATE_DB,
   RIVER_ILLEGAL_FIRST_DATE_DB,
+  RIVER_ILLEGAL_FOCUS_YN,
+  RIVER_ILLEGAL_MAINTENANCE_FIELDS,
   RIVER_ILLEGAL_OCCUPATION_COLUMNS,
+  RIVER_ILLEGAL_SELF_RCV,
   RIVER_ILLEGAL_STATUS_KINDS,
   RIVER_ILLEGAL_STATUS_ROWS,
 } from "./riverIllegalOccupationConfig";
 import type {
+  RiverIllegalMaintenance,
   RiverIllegalOccupationCard,
   RiverIllegalStatus,
   RiverIllegalStatusTotals,
 } from "./riverIllegalOccupationModel";
-import { emptyRiverIllegalStatus, emptyRiverIllegalStatusTotals } from "./riverIllegalOccupationModel";
+import {
+  emptyRiverIllegalMaintenance,
+  emptyRiverIllegalStatus,
+  emptyRiverIllegalStatusTotals,
+} from "./riverIllegalOccupationModel";
+import { normalizeRiverIllegalRiverTypeDisplay } from "./riverIllegalOccupationFormat";
 
 export type RiverIllegalDateParts = { y: string; m: string; d: string };
 
@@ -67,6 +76,26 @@ export function riverIllegalCompleteYnFromDb(raw: unknown): "Y" | "N" {
 
 export function riverIllegalCompleteYnToDb(yn: string | null | undefined): "Y" | "N" {
   return String(yn ?? "").trim().toUpperCase() === "Y" ? "Y" : "N";
+}
+
+/** 중점·자진 — 화면 여/부·Y/N → DB Y/N. 빈 값은 null */
+export function riverIllegalYnToDb(raw: string | null | undefined): "Y" | "N" | null {
+  const s = String(raw ?? "").trim();
+  if (!s) return null;
+  const u = s.toUpperCase();
+  if (u === "Y" || s === "여" || s === "유") return "Y";
+  if (u === "N" || s === "부" || s === "무") return "N";
+  return null;
+}
+
+/** DB Y/N·여/부 → 화면 여/부 */
+export function riverIllegalYnToDisplay(raw: unknown): string {
+  const s = String(raw ?? "").trim();
+  if (!s) return "";
+  const u = s.toUpperCase();
+  if (u === "Y" || s === "여" || s === "유") return "여";
+  if (u === "N" || s === "부" || s === "무") return "부";
+  return s;
 }
 
 /** 화면 카드 → DB 행(일자 분리·조치현황 접두어 포함) */
@@ -140,6 +169,20 @@ export function riverIllegalCardToDbRow(
       row[totKey] = sum;
     }
   }
+
+  // 속성정보(중점·자진·정비실적) — 컬럼 없으면 buildWritePairs 가 건너뜀
+  row[RIVER_ILLEGAL_FOCUS_YN.column] = riverIllegalYnToDb(card.focusYn);
+  row[RIVER_ILLEGAL_SELF_RCV.column] = riverIllegalYnToDb(card.selfRcv);
+  for (const f of RIVER_ILLEGAL_MAINTENANCE_FIELDS) {
+    const digits = String(card.maintenance?.[f.key] ?? "").replace(/[^0-9]/g, "");
+    if (!digits) {
+      row[f.column] = null;
+      continue;
+    }
+    const n = Number(digits);
+    row[f.column] = Number.isFinite(n) ? n : null;
+  }
+
   return row;
 }
 
@@ -213,6 +256,11 @@ export function riverIllegalDbRowToCard(
     statusTotals[st.key] = numToStatusCell(pickRowValue(row, `${st.prefix}TOT`));
   }
 
+  const maintenance: RiverIllegalMaintenance = emptyRiverIllegalMaintenance();
+  for (const f of RIVER_ILLEGAL_MAINTENANCE_FIELDS) {
+    maintenance[f.key] = numToStatusCell(pickRowValue(row, f.column));
+  }
+
   const str = (...keys: string[]) => {
     const v = pickRowValue(row, ...keys);
     return v == null ? "" : String(v).trim();
@@ -222,7 +270,7 @@ export function riverIllegalDbRowToCard(
     id,
     mgmtNo: str("MGMT_NO"),
     serialNo: str("SEQ_NO"),
-    riverType: str("RIVER_TP"),
+    riverType: normalizeRiverIllegalRiverTypeDisplay(str("RIVER_TP")),
     firstCheckYmd: firstYmd,
     completeYmd: endYmd,
     completeYn: riverIllegalCompleteYnFromDb(pickRowValue(row, "END_YN", "completeYn")),
@@ -243,5 +291,8 @@ export function riverIllegalDbRowToCard(
     completePhotoUrl: str("PHOTO_END"),
     status,
     statusTotals,
+    focusYn: riverIllegalYnToDisplay(pickRowValue(row, RIVER_ILLEGAL_FOCUS_YN.column)),
+    selfRcv: riverIllegalYnToDisplay(pickRowValue(row, RIVER_ILLEGAL_SELF_RCV.column)),
+    maintenance,
   };
 }

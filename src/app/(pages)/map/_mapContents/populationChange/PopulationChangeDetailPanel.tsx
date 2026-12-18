@@ -25,6 +25,17 @@ import {
   queryScopeTotals,
 } from './populationChangeQuery';
 
+const GRID_ROW_ATTR = 'data-popchg-grid-row';
+
+function scrollSelectedGridRowIntoView(gridCd: string) {
+  const escaped =
+    typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+      ? CSS.escape(gridCd)
+      : gridCd.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  const el = document.querySelector<HTMLElement>(`[${GRID_ROW_ATTR}="${escaped}"]`);
+  el?.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'smooth' });
+}
+
 const LABEL = 'bg-muted px-2 py-1.5 text-[11px] text-muted-foreground break-keep';
 const VALUE = 'min-w-0 px-2.5 py-1.5 text-[11px] text-foreground break-all tabular-nums';
 
@@ -112,12 +123,20 @@ export function PopulationChangeDetailPanel() {
     selectedDong,
     selectedGridCd,
     selectGrid,
+    gridListScrollKey,
     setSelectedDong,
     settleType,
     setSettleType,
   } = usePopulationChange();
 
   const [typeCandidates, setTypeCandidates] = useState<SpatialTypeCandidate[]>([]);
+
+  /** 지도에서 격자 선택 시에만 목록을 해당 행 맨 위로 스크롤 (리스트 클릭은 유지) */
+  useEffect(() => {
+    if (!selectedGridCd || gridListScrollKey <= 0) return;
+    const id = window.setTimeout(() => scrollSelectedGridRowIntoView(selectedGridCd), 0);
+    return () => window.clearTimeout(id);
+  }, [gridListScrollKey, selectedGridCd]);
   const [gridAddrQuery, setGridAddrQuery] = useState('');
 
   useEffect(() => {
@@ -292,8 +311,9 @@ export function PopulationChangeDetailPanel() {
                         return (
                           <tr
                             key={`${row.typeCd}-${row.gridCd}`}
+                            data-popchg-grid-row={row.gridCd}
                             className={cn(
-                              'cursor-pointer border-t border-border/60 hover:bg-muted/40',
+                              'scroll-mt-8 cursor-pointer border-t border-border/60 hover:bg-muted/40',
                               active && 'bg-primary/10'
                             )}
                             onClick={() => selectGrid(row.gridCd, row.dong)}
@@ -473,8 +493,9 @@ export function PopulationChangeDetailPanel() {
                             return (
                               <tr
                                 key={row.id}
+                                data-popchg-grid-row={row.id}
                                 className={cn(
-                                  'cursor-pointer border-t border-border/60 hover:bg-muted/40',
+                                  'scroll-mt-8 cursor-pointer border-t border-border/60 hover:bg-muted/40',
                                   active && 'bg-primary/10'
                                 )}
                                 onClick={() =>

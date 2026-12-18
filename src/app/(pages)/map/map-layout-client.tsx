@@ -177,6 +177,7 @@ import {
   PUBLIC_PROPERTY_PERMIT_PANEL_MAX_WIDTH,
   PUBLIC_PROPERTY_PERMIT_PANEL_MIN_WIDTH,
 } from "./_mapContents/road/publicPropertyPermit/publicPropertyPermitConfig"
+import { PUBLIC_PROPERTY_PERMIT_NEW_ID } from "./_mapContents/road/publicPropertyPermit/publicPropertyPermitMock"
 import {
   STEEP_SLOPE_SAFETY_DETAIL_DEFAULT_WIDTH,
   STEEP_SLOPE_SAFETY_DETAIL_MAX_WIDTH,
@@ -794,6 +795,7 @@ const ROAD_FRONTAGE_MARKER_DETAIL_MAX_WIDTH = 780
 function MapLayoutContent({
   children,
   indexLogoSrc,
+  projectName = "",
 }: {
   children: React.ReactNode
   indexLogoSrc: string
@@ -4762,6 +4764,7 @@ function MapLayoutContent({
                   selectedId={publicPropertyPermitSelectedId}
                   onSelectId={setPublicPropertyPermitSelectedId}
                   onClose={handleClosePublicPropertyPermit}
+                  onAdd={() => setPublicPropertyPermitSelectedId(PUBLIC_PROPERTY_PERMIT_NEW_ID)}
                 />
               </MapSideListPanel>
             </div>
