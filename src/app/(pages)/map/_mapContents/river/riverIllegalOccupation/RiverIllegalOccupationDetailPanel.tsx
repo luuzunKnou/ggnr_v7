@@ -32,14 +32,19 @@ import { refreshRiverIllegalOccupationMap } from "./riverIllegalOccupationMapSyn
 import {
   RIVER_ILLEGAL_OCCUPATION_COLUMNS as COLS,
   RIVER_ILLEGAL_RECURRENCE_OPTIONS,
-  RIVER_ILLEGAL_RIVER_TYPES,
-  RIVER_ILLEGAL_STATUS_KINDS,
+  RIVER_ILLEGAL_RIVER_TYPE_OPTIONS,
   RIVER_ILLEGAL_STATUS_ROWS,
+  resolveRiverIllegalStatusMode,
+  riverIllegalRiverTypeSelectValue,
+  riverIllegalStatusKindLabel,
+  riverIllegalStatusKindsForMode,
+  type RiverIllegalMaintenanceKey,
   type RiverIllegalOccupationFieldKey,
   type RiverIllegalPhotoField,
   type RiverIllegalStatusKindKey,
   type RiverIllegalStatusRowKey,
 } from "./riverIllegalOccupationConfig";
+import { RiverIllegalOccupationAttrSection } from "./RiverIllegalOccupationAttrSection";
 import {
   RIVER_ILLEGAL_OCCUPATION_FILE_LAYER,
   RIVER_ILLEGAL_OCCUPATION_FILE_SER_ENG,
@@ -59,15 +64,19 @@ import {
   riverIllegalTextToLines,
   saveRiverIllegalOccupationCard,
   splitRiverIllegalLines,
+  useRiverIllegalExtraFields,
   useRiverIllegalOccupationCards,
   type RiverIllegalOccupationCard,
 } from "./riverIllegalOccupationStore";
 import {
   formatRiverIllegalCardDate,
   parseRiverIllegalRedMarkup,
+  riverIllegalDisplayAtAsSpace,
   sanitizeRiverIllegalStatusDigits,
   splitRiverIllegalKindLabel,
+  stripRiverIllegalRedMarkup,
 } from "./riverIllegalOccupationFormat";
+import { RiverIllegalRedMarkupText } from "./RiverIllegalRedMarkupText";
 import {
   downloadRiverIllegalOccupationCardPdf,
   printRiverIllegalOccupationCard,
@@ -143,13 +152,15 @@ function Th({
   children,
   className,
   rowSpan,
+  colSpan,
 }: {
   children: ReactNode;
   className?: string;
   rowSpan?: number;
+  colSpan?: number;
 }) {
   return (
-    <th rowSpan={rowSpan} className={cn(thClass, className)}>
+    <th rowSpan={rowSpan} colSpan={colSpan} className={cn(thClass, className)}>
       {children}
     </th>
   );
@@ -163,24 +174,6 @@ function Td({ children, className, colSpan }: { children: ReactNode; className?:
   );
 }
 
-/** `#빨간#` 구간을 빨간 글씨로 */
-function RedMarkupText({ value, className }: { value: string; className?: string }) {
-  const parts = parseRiverIllegalRedMarkup(value);
-  if (parts.length === 0) return null;
-  return (
-    <span className={className}>
-      {parts.map((p, i) =>
-        p.red ? (
-          <span key={i} className="text-red-600">
-            {p.text}
-          </span>
-        ) : (
-          <span key={i}>{p.text}</span>
-        )
-      )}
-    </span>
-  );
-}
 
 /** 조회 — «@» 줄마다 한 줄 (bullet 항목은 «▸»), #…# 은 빨강(▸도 같이) */
 function LinesView({ value, bullet }: { value: string; bullet: boolean }) {
@@ -195,7 +188,7 @@ function LinesView({ value, bullet }: { value: string; bullet: boolean }) {
             {bullet ? (
               <span className={cn("shrink-0", hasRed ? "text-red-600" : "text-muted-foreground")}>▸</span>
             ) : null}
-            <RedMarkupText value={line} className="min-w-0" />
+            <RiverIllegalRedMarkupText value={line} className="min-w-0" />
           </li>
         );
       })}
@@ -325,15 +318,26 @@ type Props = {
   /** 저장 후 선택할 id (신규 등록 시 새 id) */
   onSaved: (id: string) => void;
   onDeleted: () => void;
+  /** 오버레이(불법점용2) — 수정 중이면 표 클릭으로 닫지 않음 */
+  onEditingChange?: (editing: boolean) => void;
 };
 
 /** 하천·계곡 구역 내 불법 점용시설 관리카드 — 카드 모양 그대로 조회·추가·수정·인쇄 */
-export function RiverIllegalOccupationDetailPanel({ cardId, onClose, onSaved, onDeleted }: Props) {
+export function RiverIllegalOccupationDetailPanel({
+  cardId,
+  onClose,
+  onSaved,
+  onDeleted,
+  onEditingChange,
+}: Props) {
   const mapContext = useMapContext();
   const vworldApiKey = mapContext?.vworldApiKey ?? "";
   const cards = useRiverIllegalOccupationCards();
+  const extraFields = useRiverIllegalExtraFields();
   const fieldLabels = useRiverIllegalOccupationFieldLabels();
   const canWrite = useSerWriteAccess();
+  const showAttrSection =
+    extraFields.focusYn || extraFields.selfRcv || extraFields.maintenance;
   const isCreateMode = isNewRiverIllegalOccupationId(cardId);
   const saved = isCreateMode ? null : (cards.find((c) => c.id === cardId) ?? null);
   const L = (key: RiverIllegalOccupationFieldKey) => riverIllegalColumnLabel(fieldLabels, key);
@@ -364,6 +368,10 @@ export function RiverIllegalOccupationDetailPanel({ cardId, onClose, onSaved, on
   const { upload: uploadChunked } = useServiceFileChunkedUpload();
 
   isCreateModeRef.current = isCreateMode;
+
+  useEffect(() => {
+    onEditingChange?.(isEditing || isCreateMode);
+  }, [isEditing, isCreateMode, onEditingChange]);
 
   const current = isEditing ? draft : (saved ?? draft);
   const mgmtKey = riverIllegalFileKey(current.mgmtNo);
@@ -630,6 +638,16 @@ export function RiverIllegalOccupationDetailPanel({ cardId, onClose, onSaved, on
     }));
   };
 
+  const setFocusYn = (value: string) => setDraft((prev) => ({ ...prev, focusYn: value }));
+  const setSelfRcv = (value: string) => setDraft((prev) => ({ ...prev, selfRcv: value }));
+  const setMaintenance = (key: RiverIllegalMaintenanceKey, raw: string) => {
+    const digits = sanitizeRiverIllegalStatusDigits(raw);
+    setDraft((prev) => ({
+      ...prev,
+      maintenance: { ...prev.maintenance, [key]: digits },
+    }));
+  };
+
   const beginEdit = () => {
     if (!saved) return;
     setDraft(saved);
@@ -783,11 +801,25 @@ export function RiverIllegalOccupationDetailPanel({ cardId, onClose, onSaved, on
 
   const textCell = (key: RiverIllegalOccupationFieldKey, opts?: { options?: readonly string[]; date?: boolean }) => {
     const value = current[key];
+    const viewValue = key === "serialNo" ? riverIllegalDisplayAtAsSpace(value) : value;
     if (!isEditing) {
-      const shown = opts?.date ? formatRiverIllegalCardDate(value) : value;
+      const shown = opts?.date ? formatRiverIllegalCardDate(value) : viewValue;
+      if (!shown) {
+        return <span className="block truncate text-center">-</span>;
+      }
+      if (opts?.date) {
+        return (
+          <span className="block truncate text-center" title={shown}>
+            {shown}
+          </span>
+        );
+      }
       return (
-        <span className="block truncate text-center" title={shown || undefined}>
-          {shown || "-"}
+        <span
+          className="block truncate text-center"
+          title={stripRiverIllegalRedMarkup(shown)}
+        >
+          <RiverIllegalRedMarkupText value={shown} />
         </span>
       );
     }
@@ -808,7 +840,7 @@ export function RiverIllegalOccupationDetailPanel({ cardId, onClose, onSaved, on
       <input
         type={opts?.date ? "date" : "text"}
         className={cn(fieldClass, opts?.date && "input-date-compact")}
-        value={value}
+        value={key === "serialNo" ? riverIllegalDisplayAtAsSpace(value) : value}
         onChange={(e) => setField(key, e.target.value)}
       />
     );
@@ -898,6 +930,18 @@ export function RiverIllegalOccupationDetailPanel({ cardId, onClose, onSaved, on
             * 글 작성 시 #내용#처럼 양쪽을 #로 감싸면 그 구간만 빨간색으로 표시됩니다. (예: #중요문구#)
           </div>
         ) : null}
+
+        {showAttrSection ? (
+          <RiverIllegalOccupationAttrSection
+            card={current}
+            editing={isEditing}
+            extraFields={extraFields}
+            onFocusYn={setFocusYn}
+            onSelfRcv={setSelfRcv}
+            onMaintenance={setMaintenance}
+          />
+        ) : null}
+
         <div className="rounded-sm border border-border bg-background p-3 text-xs shadow-sm">
           <h2 className="mb-2 text-center text-[17px] font-bold leading-tight tracking-tight text-foreground underline decoration-1 underline-offset-4">
             하천·계곡 구역 내 불법 점용시설 관리카드
@@ -932,7 +976,32 @@ export function RiverIllegalOccupationDetailPanel({ cardId, onClose, onSaved, on
                     )}
                   </Td>
                   <Th>{L("riverType")}</Th>
-                  <Td>{textCell("riverType", { options: RIVER_ILLEGAL_RIVER_TYPES })}</Td>
+                  <Td>
+                    {isEditing ? (
+                      <select
+                        className={fieldClass}
+                        value={riverIllegalRiverTypeSelectValue(current.riverType)}
+                        onChange={(e) => setField("riverType", e.target.value)}
+                        aria-label={L("riverType")}
+                      >
+                        <option value="">선택</option>
+                        {RIVER_ILLEGAL_RIVER_TYPE_OPTIONS.map((o) => (
+                          <option key={o} value={o}>
+                            {o}
+                          </option>
+                        ))}
+                      </select>
+                    ) : current.riverType ? (
+                      <span
+                        className="block truncate text-center"
+                        title={stripRiverIllegalRedMarkup(current.riverType)}
+                      >
+                        <RiverIllegalRedMarkupText value={current.riverType} />
+                      </span>
+                    ) : (
+                      <span className="block truncate text-center">-</span>
+                    )}
+                  </Td>
                 </tr>
                 <tr>
                   <Th>{L("serialNo")}</Th>
@@ -1030,7 +1099,12 @@ export function RiverIllegalOccupationDetailPanel({ cardId, onClose, onSaved, on
               </tbody>
             </table>
 
-            <StatusTable card={current} editing={isEditing} onChange={setStatus} />
+            <StatusTable
+              card={current}
+              editing={isEditing}
+              onChange={setStatus}
+              kindLabels={fieldLabels.statusKinds}
+            />
 
             <table className={formTableClass}>
               <colgroup>
@@ -1069,6 +1143,7 @@ export function RiverIllegalOccupationDetailPanel({ cardId, onClose, onSaved, on
             </table>
           </div>
         </div>
+
         <input
           ref={photoInputRef}
           type="file"
@@ -1108,17 +1183,23 @@ export function RiverIllegalOccupationDetailPanel({ cardId, onClose, onSaved, on
   );
 }
 
-/** 조치현황 — 구분 × 시설 종류 + 합계(항목 합산). 제목은 config 고정 */
+/** 조치현황 — 하천구분별 열. 건축물·기타 등은 레이어정의 라벨 우선 */
 function StatusTable({
   card,
   editing,
   onChange,
+  kindLabels,
 }: {
   card: RiverIllegalOccupationCard;
   editing: boolean;
   onChange: (kind: RiverIllegalStatusKindKey, row: RiverIllegalStatusRowKey, value: string) => void;
+  kindLabels: Partial<Record<RiverIllegalStatusKindKey, string>>;
 }) {
   const totHeader = "합계";
+  const mode = resolveRiverIllegalStatusMode(card.riverType);
+  const kinds = riverIllegalStatusKindsForMode(mode);
+  const kindLabelOf = (key: RiverIllegalStatusKindKey) =>
+    riverIllegalStatusKindLabel(key, mode, kindLabels[key]);
 
   return (
     <table className={formTableClass}>
@@ -1126,7 +1207,7 @@ function StatusTable({
         <col style={{ width: FORM_LABEL_W }} />
         <col style={{ width: "2.75rem" }} />
         <col style={{ width: "2.5rem" }} />
-        {RIVER_ILLEGAL_STATUS_KINDS.map((k) => (
+        {kinds.map((k) => (
           <col key={k.key} />
         ))}
       </colgroup>
@@ -1135,27 +1216,31 @@ function StatusTable({
           <Th rowSpan={1 + RIVER_ILLEGAL_STATUS_ROWS.length}>조치현황</Th>
           <Th className="px-0.5 text-[10px]">구분</Th>
           <Th className="px-0.5 text-[10px]">{totHeader}</Th>
-          {RIVER_ILLEGAL_STATUS_KINDS.map((k) => (
-            <Th key={k.key} className="px-0.5 text-[10px]">
-              {splitRiverIllegalKindLabel(k.label).map((part, i) => (
-                <span key={i} className="block whitespace-nowrap">
-                  {part}
-                </span>
-              ))}
-            </Th>
-          ))}
+          {kinds.map((k) => {
+            const label = kindLabelOf(k.key);
+            return (
+              <Th key={k.key} className="px-0.5 text-[10px]">
+                {splitRiverIllegalKindLabel(label).map((part, i) => (
+                  <span key={i} className="block whitespace-nowrap">
+                    {part}
+                  </span>
+                ))}
+              </Th>
+            );
+          })}
         </tr>
         {RIVER_ILLEGAL_STATUS_ROWS.map((row) => {
           const rLabel = row.label;
-          const totalValue = riverIllegalStatusTotalMarked(card.status, row.key);
+          const totalValue = riverIllegalStatusTotalMarked(card.status, row.key, kinds);
           return (
             <tr key={row.key}>
               <Th className="px-0.5 text-[10px] font-medium">{rLabel}</Th>
               <Td className="px-0.5 text-center font-medium tabular-nums">
-                {totalValue ? <RedMarkupText value={totalValue} /> : null}
+                {totalValue ? <RiverIllegalRedMarkupText value={totalValue} /> : null}
               </Td>
-              {RIVER_ILLEGAL_STATUS_KINDS.map((k) => {
+              {kinds.map((k) => {
                 const value = card.status[k.key]?.[row.key] ?? "";
+                const kindLabel = kindLabelOf(k.key);
                 // 입력·표시 모두 # 없이 숫자만 (#는 DB·빨간 표시용)
                 const inputDigits = value.replace(/[^0-9]/g, "");
                 return (
@@ -1163,14 +1248,14 @@ function StatusTable({
                     {editing ? (
                       <input
                         inputMode="numeric"
-                        aria-label={`${k.label} ${rLabel}`}
+                        aria-label={`${kindLabel} ${rLabel}`}
                         title="숫자만"
                         className="h-[22px] w-full min-w-0 border-0 bg-transparent p-0 text-center text-[11px] tabular-nums outline-none focus:bg-primary/10"
                         value={inputDigits}
                         onChange={(e) => onChange(k.key, row.key, e.target.value)}
                       />
                     ) : (
-                      <RedMarkupText value={value} />
+                      <RiverIllegalRedMarkupText value={value} />
                     )}
                   </Td>
                 );
@@ -1205,7 +1290,13 @@ function PhotoRow({
     <>
       <tr>
         {fields.map((key) => (
-          <td key={key} className={cn(tdClass, "h-[11rem] p-0")}>
+          <td
+            key={key}
+            className={cn(
+              BORDER,
+              "box-border h-[11rem] bg-background p-0 align-middle"
+            )}
+          >
             <PhotoSlot
               key={urls[key] || key}
               url={urls[key]}

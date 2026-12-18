@@ -2,8 +2,10 @@
  * 불법점용 관리카드 인쇄·PDF 공통 HTML/CSS (서버·클라이언트 공용, DOM API 없음)
  */
 import {
-  RIVER_ILLEGAL_STATUS_KINDS,
   RIVER_ILLEGAL_STATUS_ROWS,
+  resolveRiverIllegalStatusMode,
+  riverIllegalStatusKindLabel,
+  riverIllegalStatusKindsForMode,
 } from "./riverIllegalOccupationConfig";
 import {
   riverIllegalStatusTotalMarked,
@@ -30,6 +32,12 @@ function tx(v: string | null | undefined, empty = "") {
   return s ? esc(s) : empty;
 }
 
+/** 단칸 텍스트 — `#…#` 빨간 표시 적용 */
+function txMarked(v: string | null | undefined, empty = "") {
+  const s = String(v ?? "").trim();
+  return s ? riverIllegalRedMarkupToHtml(s) : empty;
+}
+
 function lines(value: string, bullet: boolean) {
   const rows = splitRiverIllegalLines(value);
   if (rows.length === 0) return "";
@@ -51,16 +59,23 @@ function photo(src: string) {
 }
 
 function statusHtml(card: RiverIllegalOccupationCard) {
-  const head = RIVER_ILLEGAL_STATUS_KINDS.map(
-    (k) => `<th>${splitRiverIllegalKindLabel(k.label).map(esc).join("<br/>")}</th>`
-  ).join("");
+  const mode = resolveRiverIllegalStatusMode(card.riverType);
+  const kinds = riverIllegalStatusKindsForMode(mode);
+  const head = kinds
+    .map((k) => {
+      const label = riverIllegalStatusKindLabel(k.key, mode);
+      return `<th>${splitRiverIllegalKindLabel(label).map(esc).join("<br/>")}</th>`;
+    })
+    .join("");
   const body = RIVER_ILLEGAL_STATUS_ROWS.map((row) => {
-    const totShown = riverIllegalStatusTotalMarked(card.status, row.key);
-    const cells = RIVER_ILLEGAL_STATUS_KINDS.map((k) => {
-      const raw = card.status[k.key]?.[row.key] ?? "";
-      const s = String(raw).trim();
-      return `<td>${s ? riverIllegalRedMarkupToHtml(s) : ""}</td>`;
-    }).join("");
+    const totShown = riverIllegalStatusTotalMarked(card.status, row.key, kinds);
+    const cells = kinds
+      .map((k) => {
+        const raw = card.status[k.key]?.[row.key] ?? "";
+        const s = String(raw).trim();
+        return `<td>${s ? riverIllegalRedMarkupToHtml(s) : ""}</td>`;
+      })
+      .join("");
     const totalCell = totShown
       ? `<td>${riverIllegalRedMarkupToHtml(totShown)}</td>`
       : "<td></td>";
@@ -152,15 +167,15 @@ export function riverIllegalPrintBodyHtml(card: RiverIllegalOccupationCard): str
 <table class="f">
   <colgroup><col style="width:29mm" /><col /><col style="width:29mm" /><col style="width:38%" /></colgroup>
   <tbody>
-    <tr><th>연 번</th><td class="c">${tx(card.serialNo)}</td><th>하천구분</th><td class="c">${tx(card.riverType)}</td></tr>
+    <tr><th>연 번</th><td class="c">${txMarked(card.serialNo)}</td><th>하천구분</th><td class="c">${txMarked(card.riverType)}</td></tr>
     <tr>
       <th>최초 확인일자</th><td class="c">${tx(formatRiverIllegalCardDate(card.firstCheckYmd))}</td>
       <th>완료(예정)일자</th>
       <td class="p0"><div class="split"><div class="c grow">${tx(formatRiverIllegalCardDate(card.completeYmd), "-")}</div><div class="c yn">${card.completeYn === "Y" ? "완료" : ""}</div></div></td>
     </tr>
     <tr>
-      <th>위 치</th><td colspan="2">${tx(card.location)}</td>
-      <td class="p0"><div class="split"><div class="subth">재발여부</div><div class="c grow">${tx(card.recurrence)}</div></div></td>
+      <th>위 치</th><td colspan="2">${txMarked(card.location)}</td>
+      <td class="p0"><div class="split"><div class="subth">재발여부</div><div class="c grow">${txMarked(card.recurrence)}</div></div></td>
     </tr>
     ${row1("행 위 자", lines(card.actor, false))}
     ${row1("조치현황", statusHtml(card))}
