@@ -9,7 +9,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
-import { ClipboardList, Gauge, History, Map as MapIcon, Paperclip } from 'lucide-react'
+import { ClipboardList, Gauge, HardHat, History, Map as MapIcon, Paperclip } from 'lucide-react'
 import GeoJSON from 'ol/format/GeoJSON'
 import VectorLayer from 'ol/layer/Vector'
 import VectorSource from 'ol/source/Vector'
@@ -21,14 +21,22 @@ import { WtlFacilityRelatedDetailFloating } from '../facility/WtlFacilityRelated
 import { loadWimsStatus } from '@/app/(pages)/map/_mapComponents/landInfo/wimsClient'
 import { useMapContext } from '../../../_mapComponents/MapContext'
 import {
+  findDefineKeyFieldName,
   getDefineFieldDisplayLabel,
   getRowValueByField,
   selectDefineLayerListFields,
   type DefineFieldLike,
 } from '../../../_mapComponents/standard/defineLayerRowUtils'
 import { DataHistoryCardSection } from '../../../_mapComponents/dataHistoryCard/DataHistoryCardSection'
+import { ServiceFileFolderAttachPanel } from '../../../_mapComponents/standard/ServiceFileFolderAttachPanel'
+import {
+  CONS_LEDGER_KINDS,
+  CONS_LEDGER_VARIANTS,
+  waterSewerLedgerKindFromTable,
+} from '@/lib/consLedgerVariant'
 import { WtlFacilityDataHistoryTab } from '../facility/WtlFacilityDataHistoryTab'
 import {
+  readLayerManageNo,
   resolveWtlNetworkRowKeyTarget,
   WtlNetworkMapAttachmentSection,
 } from './WtlNetworkMapAttachmentSection'
@@ -46,6 +54,7 @@ import {
   isWtlMetaPsLayer,
   WtlNetworkWimsHistoryTab,
 } from './WtlNetworkWimsHistoryTab'
+import { WtlNetworkConsLedgerTab } from './WtlNetworkConsLedgerTab'
 import { isRelatedChildParentKey } from '../../layerClickDetail/layerClickDetailRelatedConfig'
 import {
   computeRelatedChildModalBesideParent,
@@ -97,9 +106,21 @@ type ActiveTab =
   | 'map'
   | 'attach'
   | 'historyCard'
+  | 'consLedger'
   | 'dataHistory'
   | 'wimsHistory'
   | string
+
+function isBuiltinDetailTab(active: string): boolean {
+  return (
+    active === 'map' ||
+    active === 'attach' ||
+    active === 'historyCard' ||
+    active === 'consLedger' ||
+    active === 'dataHistory' ||
+    active === 'wimsHistory'
+  )
+}
 
 const LIST_SKELETON_COLS = 4
 const LIST_SKELETON_ROWS = 5
@@ -169,6 +190,47 @@ function resolveOgcFid(item: WtlNetworkRow): number | null {
   return Number.isFinite(tail) ? tail : null
 }
 
+/** 상세 대상이 공사대장 자신이면 겹침 목록에서 그 공사코드는 뺀다 */
+function resolveOpenedConsCode(item: WtlNetworkRow): string {
+  const table = String(item.fieldsTable || item.layerKey || '')
+    .trim()
+    .toLowerCase()
+  if (table !== 'wtl_cons_as' && table !== 'swl_cons_as' && table !== 'cons_data_as') return ''
+  const fromRecord = item.record ? getRowValueByField(item.record, 'cons_code') : null
+  return String(fromRecord ?? '').trim()
+}
+
+/** 공사대장 메뉴와 같은 폴더. 도면·조서·CAD·기타, 키는 공사코드 */
+const CONS_ATTACH_PRESET_FOLDERS = ['도면', '조서', 'CAD', '기타']
+
+function resolveConsFolderAttach(
+  item: WtlNetworkRow,
+  fields: readonly DefineFieldLike[]
+): {
+  serEng: (typeof CONS_LEDGER_VARIANTS)['wtl']['serEng']
+  layerSegment: string
+  keyValue: string
+  zipLabel: string
+} | null {
+  const table = String(item.fieldsTable || item.layerKey || '')
+    .trim()
+    .toLowerCase()
+  const variant = CONS_LEDGER_KINDS.map((kind) => CONS_LEDGER_VARIANTS[kind]).find(
+    (row) => row.mainTable.toLowerCase() === table
+  )
+  if (!variant) return null
+  const keyField = findDefineKeyFieldName(fields) || 'cons_code'
+  const code = item.record ? String(getRowValueByField(item.record, keyField) ?? '').trim() : ''
+  if (!code) return null
+  const name = item.record ? getRowValueByField(item.record, 'cons_name') : null
+  return {
+    serEng: variant.serEng,
+    layerSegment: variant.mainTable,
+    keyValue: code,
+    zipLabel: String(name ?? item.titleValue ?? code).trim() || code,
+  }
+}
+
 const RELATED_ROW_HIGHLIGHT = new Style({
   image: new CircleStyle({
     radius: 9,
@@ -179,7 +241,12 @@ const RELATED_ROW_HIGHLIGHT = new Style({
   fill: new Fill({ color: 'rgba(37, 99, 235, 0.2)' }),
 })
 
-function resolveParentFtrIdn(item: WtlNetworkRow): string {
+function resolveParentFtrIdn(
+  item: WtlNetworkRow,
+  fields: readonly DefineFieldLike[]
+): string {
+  const fromManageNo = readLayerManageNo(item.record, fields)
+  if (fromManageNo) return fromManageNo
   const record = item.record
   if (record) {
     const fromRecord = getRowValueByField(record, 'ftr_idn')
@@ -215,6 +282,7 @@ export function WtlNetworkDetailRelatedTabs({
   serviceName = '관망조회',
 }: Props) {
   const hasMapTab = mapTabContent != null
+  const consFolderAttach = resolveConsFolderAttach(item, fields)
   const mapContext = useMapContext()
   const [relatedDetail, setRelatedDetail] = useState<RelatedRow | null>(null)
   const [relatedDetailCollapsed, setRelatedDetailCollapsed] = useState(false)
@@ -233,10 +301,22 @@ export function WtlNetworkDetailRelatedTabs({
   }, [item.layerKey, item.fieldsTable])
 
   const itemId = String(item.id ?? '')
-  const ftrIdn = resolveParentFtrIdn(item)
+  const ftrIdn = resolveParentFtrIdn(item, fields)
   const parentBizName = resolveParentBizName(item)
   const [wimsEnabled, setWimsEnabled] = useState(false)
   const showWimsTab = isWtlMetaPsLayer(item) && wimsEnabled
+  const showConsLedger = [item.layerKey, item.fieldsTable].some(
+    (key) => waterSewerLedgerKindFromTable(key) != null
+  )
+  const isConsLedgerDetail = [item.layerKey, item.fieldsTable].some((key) => {
+    const table = String(key ?? '')
+      .trim()
+      .replace(/^.*\./, '')
+      .toLowerCase()
+    return CONS_LEDGER_KINDS.some(
+      (kind) => CONS_LEDGER_VARIANTS[kind].mainTable.toLowerCase() === table
+    )
+  })
 
   useEffect(() => {
     let alive = true
@@ -457,10 +537,15 @@ export function WtlNetworkDetailRelatedTabs({
     if (showWimsTab) {
       out.push({ id: 'wimsHistory', label: 'WIMS 검침 이력' })
     }
-    out.push({ id: 'historyCard', label: '이력 카드' })
+    if (!isConsLedgerDetail) {
+      out.push({ id: 'historyCard', label: '이력 카드' })
+    }
+    if (showConsLedger) {
+      out.push({ id: 'consLedger', label: '공사대장' })
+    }
     out.push({ id: 'dataHistory', label: '데이터 이력관리' })
     return out
-  }, [hasMapTab, relatedTabs, showWimsTab])
+  }, [hasMapTab, relatedTabs, showWimsTab, showConsLedger, isConsLedgerDetail])
 
   useEffect(() => {
     const first = tabItems[0]?.id
@@ -479,15 +564,7 @@ export function WtlNetworkDetailRelatedTabs({
   }, [tabItems, active])
 
   useEffect(() => {
-    if (
-      active === 'map' ||
-      active === 'attach' ||
-      active === 'historyCard' ||
-      active === 'dataHistory' ||
-      active === 'wimsHistory' ||
-      !activeTable ||
-      !ftrIdn
-    ) {
+    if (isBuiltinDetailTab(active) || !activeTable || !ftrIdn) {
       onRelatedMapLayerRef.current(null)
       return
     }
@@ -497,15 +574,7 @@ export function WtlNetworkDetailRelatedTabs({
   useEffect(() => {
     clearRowHighlight()
     setRelatedDetail(null)
-    if (
-      active === 'map' ||
-      active === 'attach' ||
-      active === 'historyCard' ||
-      active === 'dataHistory' ||
-      active === 'wimsHistory' ||
-      !activeTable ||
-      !ftrIdn
-    ) {
+    if (isBuiltinDetailTab(active) || !activeTable || !ftrIdn) {
       setListRows((prev) => (prev.length === 0 ? prev : []))
       setListTotal((prev) => (prev === 0 ? prev : 0))
       setListBundle((prev) => (prev == null ? prev : null))
@@ -665,20 +734,38 @@ export function WtlNetworkDetailRelatedTabs({
             <span className="truncate">WIMS 검침 이력</span>
           </button>
         ) : null}
-        <button
-          type="button"
-          title="이력 카드"
-          className={cn(
-            'inline-flex h-9 min-w-[7.5rem] shrink-0 cursor-pointer items-center justify-center gap-1 border-b-2 px-2 text-[11px] font-medium pointer-events-auto',
-            active === 'historyCard'
-              ? 'border-primary bg-primary/5 text-primary'
-              : 'border-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground'
-          )}
-          onClick={() => setActive('historyCard')}
-        >
-          <ClipboardList className="h-3 w-3 shrink-0" aria-hidden />
-          <span className="truncate">이력 카드</span>
-        </button>
+        {!isConsLedgerDetail ? (
+          <button
+            type="button"
+            title="이력 카드"
+            className={cn(
+              'inline-flex h-9 min-w-[7.5rem] shrink-0 cursor-pointer items-center justify-center gap-1 border-b-2 px-2 text-[11px] font-medium pointer-events-auto',
+              active === 'historyCard'
+                ? 'border-primary bg-primary/5 text-primary'
+                : 'border-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground'
+            )}
+            onClick={() => setActive('historyCard')}
+          >
+            <ClipboardList className="h-3 w-3 shrink-0" aria-hidden />
+            <span className="truncate">이력 카드</span>
+          </button>
+        ) : null}
+        {showConsLedger ? (
+          <button
+            type="button"
+            title="공사대장"
+            className={cn(
+              'inline-flex h-9 min-w-[5.5rem] shrink-0 cursor-pointer items-center justify-center gap-1 border-b-2 px-2 text-[11px] font-medium pointer-events-auto',
+              active === 'consLedger'
+                ? 'border-primary bg-primary/5 text-primary'
+                : 'border-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground'
+            )}
+            onClick={() => setActive('consLedger')}
+          >
+            <HardHat className="h-3 w-3 shrink-0" aria-hidden />
+            <span className="truncate">공사대장</span>
+          </button>
+        ) : null}
         <button
           type="button"
           title="데이터 이력관리"
@@ -704,7 +791,19 @@ export function WtlNetworkDetailRelatedTabs({
           </div>
         ) : active === 'attach' ? (
           <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card">
-            <WtlNetworkMapAttachmentSection item={item} fields={fields} />
+            {consFolderAttach ? (
+              <ServiceFileFolderAttachPanel
+                serEng={consFolderAttach.serEng}
+                layerSegment={consFolderAttach.layerSegment}
+                keyValue={consFolderAttach.keyValue}
+                zipLabel={consFolderAttach.zipLabel}
+                hideTitle
+                active
+                presetFolders={CONS_ATTACH_PRESET_FOLDERS}
+              />
+            ) : (
+              <WtlNetworkMapAttachmentSection item={item} fields={fields} />
+            )}
           </div>
         ) : active === 'wimsHistory' ? (
           <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card">
@@ -725,6 +824,14 @@ export function WtlNetworkDetailRelatedTabs({
               relatedModalAnchorHostRef={relatedModalAnchorHostRef}
             />
           </div>
+        ) : active === 'consLedger' && showConsLedger ? (
+          <WtlNetworkConsLedgerTab
+            geom={item.geom}
+            table={item.fieldsTable || item.layerKey}
+            ogcFid={resolveOgcFid(item)}
+            excludeConsCode={resolveOpenedConsCode(item)}
+            explainAsNewWindow={hasMapTab}
+          />
         ) : active === 'dataHistory' ? (
           <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card">
             <WtlFacilityDataHistoryTab

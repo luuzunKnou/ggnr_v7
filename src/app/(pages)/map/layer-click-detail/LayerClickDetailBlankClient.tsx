@@ -1,7 +1,16 @@
 'use client'
 
-import { Fragment, useEffect, useMemo, useRef, useState, Suspense } from 'react'
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  Suspense,
+} from 'react'
 import { useSearchParams } from 'next/navigation'
+import { call } from '@/lib/api'
 import {
   formatBooleanYeobu,
   shouldUseBooleanCheckbox,
@@ -25,12 +34,14 @@ import {
 import { useDefineLayerCodes } from '../_mapComponents/standard/useDefineLayerCodes'
 import { LayerClickDetailBlankMapTab } from '../_mapContents/layerClickDetail/LayerClickDetailBlankMapTab'
 import { LayerClickDetailRelatedTabs } from '../_mapContents/layerClickDetail/LayerClickDetailRelatedTabs'
+import { layerClickHitToNetworkRow } from '../_mapContents/layerClickDetail/layerClickHitToNetworkRow'
 import { FALLBACK_BACKGROUND_MAP_ID } from '../_mapComponents/mapControlPanel/backgroundMapSelector'
 import {
   readLayerClickDetailBlankPayload,
   type LayerClickDetailBlankPayload,
 } from '../_mapContents/layerClickDetail/openLayerClickDetailBlank'
 import type { LayerClickHit } from '../_mapContents/layerClickDetail/useLayerClickDetail'
+import { resolveWtlNetworkRowEditTarget } from '../_mapContents/wtlAdmin/networkMap/WtlNetworkMapAttachmentSection'
 
 function parseFieldMaxLength(raw: unknown): number {
   const n = parseInt(String(raw ?? '').trim(), 10)
@@ -80,10 +91,48 @@ function BlankBody() {
     setLoadError(null)
   }, [sid])
 
-  const hit: LayerClickHit | null = payload?.hit ?? null
+  /** 되돌리기 후 DB 재조회로 갱신 — payload 스냅샷과 분리 */
+  const [liveHit, setLiveHit] = useState<LayerClickHit | null>(
+    () => payload?.hit ?? null
+  )
+  useEffect(() => {
+    setLiveHit(payload?.hit ?? null)
+  }, [payload?.hit])
+
+  const hit: LayerClickHit | null = liveHit
   const fieldsTableKey = hit
     ? String(hit.fieldsTable ?? hit.tableName ?? '').trim()
     : ''
+
+  const refreshHitFromDb = useCallback(async () => {
+    if (!liveHit || fields.length === 0) return
+    const networkItem = layerClickHitToNetworkRow(liveHit)
+    const target = resolveWtlNetworkRowEditTarget(networkItem, fields)
+    if (!target) return
+    try {
+      const res = await call('', 'POST', {
+        service: 'layerRowService',
+        action: 'getTableRowForEdit',
+        params: {
+          table: target.table,
+          schema: target.schema,
+          keyValue: target.keyValue,
+          keyField: target.keyField,
+        },
+      })
+      const data = (res?.data ?? res) as
+        | { row?: Record<string, unknown> | null; error?: string }
+        | undefined
+      const row = data?.row
+      if (!row || typeof row !== 'object' || data?.error) return
+      setLiveHit({
+        ...liveHit,
+        data: { ...liveHit.data, ...row },
+      })
+    } catch {
+      /* 재조회 실패 시 화면 유지 */
+    }
+  }, [liveHit, fields])
 
   useEffect(() => {
     if (!fieldsTableKey) {
@@ -342,6 +391,9 @@ function BlankBody() {
         <LayerClickDetailRelatedTabs
           hit={hit}
           fields={fields}
+          onHistoryReverted={() => {
+            void refreshHitFromDb()
+          }}
           bodyHeightPx={300}
           relatedChildAsModal
           relatedModalAnchorHostRef={rootRef}

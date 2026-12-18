@@ -11,7 +11,7 @@ import {
   focusTipCoordinate,
   type WtlConsMapFocus,
 } from './useWtlConsMapLayer'
-import { WTL_CONS_FIELD_LABEL, type WtlConsWork } from './wtlConsSample'
+import { WTL_CONS_FIELD_LABEL, type WtlConsWork } from './wtlConsUtils'
 
 const COMPACT_WIDTH_PX = 360
 const EXPANDED_WIDTH_PX = 480
