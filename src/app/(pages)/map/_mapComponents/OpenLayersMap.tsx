@@ -31,6 +31,8 @@ import {
 } from './layerFactory/ownershipLayerFactory';
 import {
   THEMATIC_MAP_LAYERS,
+  filterThematicTreeByAvailable,
+  flattenThematicLeafLayers,
   useThematicMapLayerSync,
 } from './layerFactory/thematicMapLayerFactory';
 import {
@@ -745,19 +747,19 @@ export default function OpenLayersMap({
     loading: jimokCatalogLoading,
   } = useJimokCatalog();
 
-  /** 우클릭 패널용 — 가용 레이어만 (주제도·지하시설물은 그룹 유지) */
+  /** 우클릭 패널용 — 가용 레이어만 (주제도·지하시설물은 그룹·부모 폴더 유지) */
   const thematicPanelGroups = useMemo(
     () =>
       thematicGroups
         .map((g) => ({
           ...g,
-          layers: g.layers.filter((l) => thematicAvailableTableNames.has(l.tableName)),
+          layers: filterThematicTreeByAvailable(g.layers, thematicAvailableTableNames),
         }))
         .filter((g) => g.layers.length > 0),
     [thematicGroups, thematicAvailableTableNames]
   );
   const thematicPanelLayers = useMemo(
-    () => thematicPanelGroups.flatMap((g) => g.layers),
+    () => thematicPanelGroups.flatMap((g) => flattenThematicLeafLayers(g.layers)),
     [thematicPanelGroups]
   );
   const undergroundFacilityPanelGroups = useMemo(
@@ -765,8 +767,9 @@ export default function OpenLayersMap({
       undergroundFacilityGroups
         .map((g) => ({
           ...g,
-          layers: g.layers.filter((l) =>
-            undergroundFacilityAvailableTableNames.has(l.tableName)
+          layers: filterThematicTreeByAvailable(
+            g.layers,
+            undergroundFacilityAvailableTableNames
           ),
         }))
         .filter((g) => g.layers.length > 0),

@@ -10,6 +10,7 @@ import { useMapContext } from '../MapContext';
 import { getLegendGraphicUrl } from '../layerFactory/serviceLayerFactory';
 import {
   THEMATIC_MAP_LAYER_GROUPS,
+  thematicLeafTableNames,
   type ThematicMapLayerGroup,
   type ThematicMapLayerOption,
 } from '../layerFactory/thematicMapLayerFactory';
@@ -25,6 +26,13 @@ const FALLBACK_LEGEND_COLOR = 'rgb(148,163,184)';
 
 /** 범례 GetLegendGraphic 동시 요청 상한 — Next 프록시 aborted/ECONNRESET 완화 */
 const LEGEND_MAX_CONCURRENT = 4;
+
+/** 그룹 헤더 — 부모(slate-100)와 같은 계열, 한 단계 진하게 */
+const GROUP_HEADER_CLASS =
+  'flex w-full items-center justify-between gap-2 bg-slate-200 px-3 py-2 pl-3 pr-4 text-[13px] font-medium text-primary transition-colors hover:bg-slate-300 dark:bg-white/15 dark:text-white/90 dark:hover:bg-white/20 dark_v2:hover:bg-primary/10 dark_v2:hover:text-white';
+
+/** 부모 폴더 행 — 기존 standard-map-float-header 톤(slate-100) */
+const PARENT_HEADER_CLASS = 'standard-map-float-header gap-2 py-1.5 pl-3 pr-4';
 
 type LegendQueueTask = () => void;
 const legendWaitQueue: LegendQueueTask[] = [];
@@ -57,15 +65,19 @@ function GroupSelectCheckbox({
   checked,
   indeterminate,
   onChange,
+  title,
 }: {
   checked: boolean;
   indeterminate: boolean;
   onChange: (next: boolean) => void;
+  title?: string;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (ref.current) ref.current.indeterminate = indeterminate && !checked;
   }, [indeterminate, checked]);
+
+  const label = title ?? (checked ? '이 그룹 전체 해제' : '이 그룹 전체 선택');
 
   return (
     <input
@@ -75,8 +87,8 @@ function GroupSelectCheckbox({
       onChange={(e) => onChange(e.target.checked)}
       onClick={(e) => e.stopPropagation()}
       className="h-3.5 w-3.5 shrink-0 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-white/30 dark:text-blue-400"
-      title={checked ? '이 그룹 전체 해제' : '이 그룹 전체 선택'}
-      aria-label={checked ? '이 그룹 전체 해제' : '이 그룹 전체 선택'}
+      title={label}
+      aria-label={label}
     />
   );
 }
@@ -109,7 +121,6 @@ function ThematicLegendIcon({
     setSrc(null);
     attemptRef.current = 0;
 
-    // 하수행정 시안: GeoServer 범례가 막혀 있으므로 목업 색 스와치만 쓴다
     if (isSwlMockActive() && swlMockLegendColor(tableName)) {
       setFailed(true);
       return;
@@ -122,7 +133,6 @@ function ThematicLegendIcon({
         return;
       }
       heldSlotRef.current = true;
-      // 지하시설물 분할과 동일: 자식 발행명·자식 스타일로 GetLegendGraphic
       setSrc(getLegendGraphicUrl(tableName, tableName));
     })();
 
@@ -183,6 +193,155 @@ function matchesLayerSearch(option: ThematicMapLayerOption, q: string): boolean 
   return layer.includes(q) || table.includes(q) || (!!parent && parent.includes(q));
 }
 
+function filterTreeBySearch(
+  layers: ThematicMapLayerOption[],
+  q: string
+): ThematicMapLayerOption[] {
+  if (!q) return layers;
+  const out: ThematicMapLayerOption[] = [];
+  for (const opt of layers) {
+    if (opt.isParentFolder) {
+      const parentHit = matchesLayerSearch(opt, q);
+      const children = (opt.children ?? []).filter((c) => matchesLayerSearch(c, q));
+      if (parentHit) {
+        out.push({ ...opt, children: opt.children ?? [] });
+      } else if (children.length > 0) {
+        out.push({ ...opt, children });
+      }
+      continue;
+    }
+    if (matchesLayerSearch(opt, q)) out.push(opt);
+  }
+  return out;
+}
+
+function LeafLayerRow({
+  option,
+  checked,
+  onToggle,
+  showEngInTitle,
+  indentClass,
+}: {
+  option: ThematicMapLayerOption;
+  checked: boolean;
+  onToggle: (tableName: string, checked: boolean) => void;
+  showEngInTitle: boolean;
+  indentClass: string;
+}) {
+  return (
+    <label
+      className={cn(
+        'standard-map-float-row-hover flex cursor-pointer items-center justify-between gap-2 bg-white py-0.5 pr-4 dark:bg-transparent dark_v2:bg-transparent',
+        indentClass
+      )}
+    >
+      <span className="flex min-w-0 flex-1 items-center gap-2">
+        <ThematicLegendIcon tableName={option.tableName} legendColor={option.legendColor} />
+        <span
+          className={cn(
+            'truncate text-xs',
+            checked
+              ? 'font-medium text-primary dark_v2:text-[#8fdcf0]'
+              : 'text-slate-700 dark:text-white/90'
+          )}
+          title={layerHoverTitle(option.layerName, option.tableName, showEngInTitle)}
+        >
+          {option.layerName}
+        </span>
+      </span>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onToggle(option.tableName, e.target.checked)}
+        className="h-3.5 w-3.5 shrink-0 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-white/30 dark:text-blue-400"
+      />
+    </label>
+  );
+}
+
+function ParentFolderSection({
+  option,
+  selectedTableNames,
+  onToggle,
+  onToggleGroup,
+  forceExpanded = false,
+  showGroupBulk = true,
+  showEngInTitle = false,
+}: {
+  option: ThematicMapLayerOption;
+  selectedTableNames: Set<string>;
+  onToggle: (tableName: string, checked: boolean) => void;
+  onToggleGroup: (tableNames: string[], checked: boolean) => void;
+  forceExpanded?: boolean;
+  showGroupBulk?: boolean;
+  showEngInTitle?: boolean;
+}) {
+  const children = option.children ?? [];
+  const [isExpanded, setIsExpanded] = useState(forceExpanded);
+  useEffect(() => {
+    setIsExpanded(forceExpanded);
+  }, [forceExpanded]);
+
+  const childNames = children.map((c) => c.tableName);
+  const selectedCount = childNames.filter((t) => selectedTableNames.has(t)).length;
+  const allSelected = selectedCount === childNames.length && childNames.length > 0;
+  const someSelected = selectedCount > 0 && !allSelected;
+
+  return (
+    <div>
+      <div
+        className={cn(PARENT_HEADER_CLASS, !(allSelected || someSelected) && 'text-foreground')}
+      >
+        <button
+          type="button"
+          title={option.layerName}
+          onClick={() => setIsExpanded(!isExpanded)}
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left hover:opacity-90"
+        >
+          {isExpanded ? (
+            <ChevronDown
+              className={cn(
+                'h-3.5 w-3.5 shrink-0',
+                allSelected || someSelected
+                  ? 'text-primary dark_v2:text-[#8fdcf0]'
+                  : 'text-slate-400 dark:text-white/50'
+              )}
+            />
+          ) : (
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-white/50" />
+          )}
+          <span className="flex min-w-0 items-baseline gap-1.5">
+            <span className="truncate text-[12px] leading-none">{option.layerName}</span>
+            <span className="shrink-0 text-[11px] font-normal leading-none text-slate-400 dark:text-white/50">
+              {selectedCount}/{childNames.length}
+            </span>
+          </span>
+        </button>
+        {showGroupBulk ? (
+          <GroupSelectCheckbox
+            checked={allSelected}
+            indeterminate={someSelected}
+            onChange={(checked) => onToggleGroup(childNames, checked)}
+            title={allSelected ? '이 부모 전체 해제' : '이 부모 전체 선택'}
+          />
+        ) : null}
+      </div>
+      {isExpanded
+        ? children.map((child) => (
+            <LeafLayerRow
+              key={child.tableName}
+              option={child}
+              checked={selectedTableNames.has(child.tableName)}
+              onToggle={onToggle}
+              showEngInTitle={showEngInTitle}
+              indentClass="pl-6"
+            />
+          ))
+        : null}
+    </div>
+  );
+}
+
 function ThematicMapGroupSection({
   group,
   selectedTableNames,
@@ -198,29 +357,23 @@ function ThematicMapGroupSection({
   onToggle: (tableName: string, checked: boolean) => void;
   onToggleGroup: (tableNames: string[], checked: boolean) => void;
   defaultExpanded?: boolean;
-  /** 검색 중이면 카테고리 펼침 유지 */
   forceExpanded?: boolean;
   showGroupBulk?: boolean;
   showEngInTitle?: boolean;
 }) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded || forceExpanded);
-  /** 검색 중 펼침 · 검색 초기화(x) 시 전부 접힘 */
   useEffect(() => {
     setIsExpanded(forceExpanded);
   }, [forceExpanded]);
-  const selectedCount = group.layers.filter((l) => selectedTableNames.has(l.tableName)).length;
-  const allSelected = selectedCount === group.layers.length && group.layers.length > 0;
+
+  const leafNames = useMemo(() => thematicLeafTableNames(group.layers), [group.layers]);
+  const selectedCount = leafNames.filter((t) => selectedTableNames.has(t)).length;
+  const allSelected = selectedCount === leafNames.length && leafNames.length > 0;
   const someSelected = selectedCount > 0 && !allSelected;
-  const groupTableNames = group.layers.map((l) => l.tableName);
 
   return (
     <div className="border-b border-slate-100 last:border-b-0 dark:border-white/10 dark_v2:border-border">
-      <div
-        className={cn(
-          'standard-map-float-header gap-2 py-2 pl-3 pr-4',
-          !(allSelected || someSelected) && 'text-foreground'
-        )}
-      >
+      <div className={cn(GROUP_HEADER_CLASS, !(allSelected || someSelected) && 'text-foreground')}>
         <button
           type="button"
           title={group.title}
@@ -242,7 +395,7 @@ function ThematicMapGroupSection({
           <span className="flex min-w-0 items-baseline gap-1.5">
             <span className="truncate text-[12px] leading-none">{group.title}</span>
             <span className="shrink-0 text-[11px] font-normal leading-none text-slate-400 dark:text-white/50">
-              {selectedCount}/{group.layers.length}
+              {selectedCount}/{leafNames.length}
             </span>
           </span>
         </button>
@@ -250,55 +403,38 @@ function ThematicMapGroupSection({
           <GroupSelectCheckbox
             checked={allSelected}
             indeterminate={someSelected}
-            onChange={(checked) => onToggleGroup(groupTableNames, checked)}
+            onChange={(checked) => onToggleGroup(leafNames, checked)}
           />
         ) : null}
       </div>
 
-      {isExpanded && (
+      {isExpanded ? (
         <div className="pb-1">
-          {group.layers.map((option: ThematicMapLayerOption) => {
-            const checked = selectedTableNames.has(option.tableName);
-            return (
-              <label
+          {group.layers.map((option) =>
+            option.isParentFolder ? (
+              <ParentFolderSection
+                key={`folder:${option.tableName}`}
+                option={option}
+                selectedTableNames={selectedTableNames}
+                onToggle={onToggle}
+                onToggleGroup={onToggleGroup}
+                forceExpanded={forceExpanded}
+                showGroupBulk={showGroupBulk}
+                showEngInTitle={showEngInTitle}
+              />
+            ) : (
+              <LeafLayerRow
                 key={option.tableName}
-                className={cn(
-                  'standard-map-float-row-hover flex cursor-pointer items-center justify-between gap-2 py-0.5 pl-2 pr-4',
-                  checked && 'bg-blue-50 dark:bg-white/20 dark_v2:bg-primary/10'
-                )}
-              >
-                <span className="flex min-w-0 flex-1 items-center gap-2">
-                  <ThematicLegendIcon
-                    tableName={option.tableName}
-                    legendColor={option.legendColor}
-                  />
-                  <span
-                    className={cn(
-                      'truncate text-xs',
-                      checked
-                        ? 'font-medium text-primary dark_v2:text-[#8fdcf0]'
-                        : 'text-slate-700 dark:text-white/90'
-                    )}
-                    title={layerHoverTitle(
-                      option.layerName,
-                      option.tableName,
-                      showEngInTitle
-                    )}
-                  >
-                    {option.layerName}
-                  </span>
-                </span>
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={(e) => onToggle(option.tableName, e.target.checked)}
-                  className="h-3.5 w-3.5 shrink-0 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-white/30 dark:text-blue-400"
-                />
-              </label>
-            );
-          })}
+                option={option}
+                checked={selectedTableNames.has(option.tableName)}
+                onToggle={onToggle}
+                showEngInTitle={showEngInTitle}
+                indentClass="pl-2"
+              />
+            )
+          )}
         </div>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -309,16 +445,13 @@ export interface ThematicMapLayerSelectorProps {
   onSelectionChange: (next: Set<string>) => void;
   onClose?: () => void;
   className?: string;
-  /** 패널 제목 (기본: 주제도) */
   title?: string;
-  /** false면 전체 선택·그룹 일괄 체크 숨김 (인쇄 등) */
   showBulkActions?: boolean;
-  /** 지하시설물 — 레이어 검색 위에 점 레이어 축적 제한 해제 스위치 */
   showIgnoreScaleSwitch?: boolean;
 }
 
 /**
- * 주제도 — 그룹 접기 + 개별/그룹 체크.
+ * 주제도·지하시설물 — 그룹 접기 + 부모 폴더 3뎁스 + 개별/그룹 체크.
  * 범례는 GetLegendGraphic(동시 4개·실패 1회 재시도).
  */
 export function ThematicMapLayerSelector({
@@ -340,7 +473,7 @@ export function ThematicMapLayerSelector({
   const isSearching = searchNorm.length > 0;
 
   const allTableNames = useMemo(
-    () => groups.flatMap((g) => g.layers.map((l) => l.tableName)),
+    () => groups.flatMap((g) => thematicLeafTableNames(g.layers)),
     [groups]
   );
 
@@ -349,7 +482,7 @@ export function ThematicMapLayerSelector({
     return groups
       .map((g) => ({
         ...g,
-        layers: g.layers.filter((l) => matchesLayerSearch(l, searchNorm)),
+        layers: filterTreeBySearch(g.layers, searchNorm),
       }))
       .filter((g) => g.layers.length > 0);
   }, [groups, isSearching, searchNorm]);
@@ -426,17 +559,14 @@ export function ThematicMapLayerSelector({
               ignoreScaleOn ? 'text-primary' : 'text-slate-700 dark:text-white/90'
             )}
           >
-            점 레이어 축적 제한 해제
+            레이어 축적 제한 해제
           </span>
-          <span
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.stopPropagation()}
-          >
+          <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
             <Switch
               checked={ignoreScaleOn}
               onCheckedChange={(on) => mapContext?.setIconScaleSizeOn(on)}
-              aria-label="점 레이어 축적 제한 해제"
-              title="점 레이어 축적 제한 해제"
+              aria-label="레이어 축적 제한 해제"
+              title="레이어 축적 제한 해제"
             />
           </span>
         </div>

@@ -10,6 +10,10 @@ import { useBuildingRoadCatalog } from '@/app/(pages)/map/_mapComponents/hooks/u
 import { useJimokCatalog } from '@/app/(pages)/map/_mapComponents/hooks/useJimokCatalog';
 import { useOwnershipCatalog } from '@/app/(pages)/map/_mapComponents/hooks/useOwnershipCatalog';
 import { useThematicMapCatalog } from '@/app/(pages)/map/_mapComponents/hooks/useThematicMapCatalog';
+import {
+  filterThematicTreeByAvailable,
+  flattenThematicLeafLayers,
+} from '@/app/(pages)/map/_mapComponents/layerFactory/thematicMapLayerFactory';
 
 export type PrintControlLayerId =
   | 'cadastral'
@@ -107,13 +111,13 @@ export function MapPrintLayerPanel({
       thematicGroups
         .map((g) => ({
           ...g,
-          layers: g.layers.filter((l) => thematicAvailable.has(l.tableName)),
+          layers: filterThematicTreeByAvailable(g.layers, thematicAvailable),
         }))
         .filter((g) => g.layers.length > 0),
     [thematicGroups, thematicAvailable]
   );
   const thematicFlat = useMemo(
-    () => thematicPanelGroups.flatMap((g) => g.layers),
+    () => thematicPanelGroups.flatMap((g) => flattenThematicLeafLayers(g.layers)),
     [thematicPanelGroups]
   );
 

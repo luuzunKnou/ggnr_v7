@@ -27,6 +27,10 @@ export type ThematicMapLayerOption = {
   legendColor?: string;
   /** define_table_idx — 목록 정렬용 (없으면 이름순 뒤로) */
   tableIdx?: number;
+  /** UI 전용 — 부모 폴더(범례·WMS 대상 아님) */
+  isParentFolder?: boolean;
+  /** isParentFolder일 때 하위 선택 레이어 */
+  children?: ThematicMapLayerOption[];
   minZoom: number;
   maxZoom: number;
 };
@@ -36,6 +40,98 @@ export type ThematicMapLayerGroup = {
   title: string;
   layers: ThematicMapLayerOption[];
 };
+
+/** 그룹 트리에서 선택·WMS 대상 리프만 */
+export function flattenThematicLeafLayers(
+  layers: readonly ThematicMapLayerOption[]
+): ThematicMapLayerOption[] {
+  const out: ThematicMapLayerOption[] = [];
+  for (const opt of layers) {
+    if (opt.isParentFolder) {
+      if (Array.isArray(opt.children)) out.push(...opt.children);
+      continue;
+    }
+    out.push(opt);
+  }
+  return out;
+}
+
+export function thematicLeafTableNames(
+  layers: readonly ThematicMapLayerOption[]
+): string[] {
+  return flattenThematicLeafLayers(layers).map((l) => l.tableName);
+}
+
+/** 가용 테이블만 남기며 부모 폴더는 자식이 있을 때만 유지 */
+export function filterThematicTreeByAvailable(
+  layers: readonly ThematicMapLayerOption[],
+  available: ReadonlySet<string>
+): ThematicMapLayerOption[] {
+  const out: ThematicMapLayerOption[] = [];
+  for (const opt of layers) {
+    if (opt.isParentFolder) {
+      const children = (opt.children ?? []).filter((c) => available.has(c.tableName));
+      if (children.length === 0) continue;
+      out.push({ ...opt, children });
+      continue;
+    }
+    if (available.has(opt.tableName)) out.push(opt);
+  }
+  return out;
+}
+
+type ParentFolderMeta = {
+  tableName: string;
+  layerName: string;
+  tableIdx?: number;
+};
+
+/**
+ * 리프를 부모 폴더 아래로 묶음. 같은 그룹 부모 메타가 없거나 자식 0이면 2뎁스 단독.
+ */
+export function nestThematicLayersByParent(
+  leaves: readonly ThematicMapLayerOption[],
+  parentMetaByLower: ReadonlyMap<string, ParentFolderMeta>,
+  compareLeaf: (a: ThematicMapLayerOption, b: ThematicMapLayerOption) => number,
+  compareTop: (a: ThematicMapLayerOption, b: ThematicMapLayerOption) => number
+): ThematicMapLayerOption[] {
+  const byParent = new Map<string, ThematicMapLayerOption[]>();
+  const standalone: ThematicMapLayerOption[] = [];
+
+  for (const leaf of leaves) {
+    const parentKey = String(leaf.parentTableName ?? '')
+      .trim()
+      .toLowerCase();
+    if (parentKey && parentMetaByLower.has(parentKey)) {
+      const list = byParent.get(parentKey) ?? [];
+      list.push(leaf);
+      byParent.set(parentKey, list);
+      continue;
+    }
+    standalone.push(leaf);
+  }
+
+  const folders: ThematicMapLayerOption[] = [];
+  for (const [key, children] of byParent) {
+    if (children.length === 0) continue;
+    const meta = parentMetaByLower.get(key);
+    if (!meta) {
+      standalone.push(...children);
+      continue;
+    }
+    folders.push({
+      tableName: meta.tableName,
+      layerName: meta.layerName,
+      tableIdx: meta.tableIdx,
+      isParentFolder: true,
+      children: [...children].sort(compareLeaf),
+      minZoom: 8,
+      maxZoom: 30,
+    });
+  }
+
+  return [...folders, ...standalone].sort(compareTop);
+}
 
 /**
  * 지도 «주제도»에 노출할 define_table_group.
@@ -78,12 +174,19 @@ function hasPublicTable(existing: Set<string>, name: string): boolean {
   return existing.has(name.trim().toLowerCase());
 }
 
+function compareThematicLayerName(
+  a: ThematicMapLayerOption,
+  b: ThematicMapLayerOption
+): number {
+  return a.layerName.localeCompare(b.layerName, 'ko');
+}
+
 /**
  * tables.json public_layer 중 주제도 대상 그룹을 묶어 패널·WMS 목록 생성.
- * - 부모(연속주제 원본)는 목록에서 제외 — 분할 자식만 노출.
+ * - 부모는 UI 폴더로만 노출(선택·WMS는 자식·단독 리프).
  * - `existingPublicTables`가 있으면: 분할은 부모 테이블 존재 시에만, 비분할은 자기 테이블 존재 시에만.
  * - `layersWithData`가 있으면: 해당 define 테이블명만 남김(분할 조건에 실제 행이 있는 자식).
- * - 둘 다 없으면: 정의 기준 전체 후보(부모 제외).
+ * - 둘 다 없으면: 정의 기준 전체 후보.
  */
 export function buildThematicMapLayerGroups(
   existingPublicTables?: Set<string> | null,
@@ -104,7 +207,9 @@ export function buildThematicMapLayerGroups(
       ? new Set([...layersWithData].map((n) => n.trim().toLowerCase()).filter(Boolean))
       : null;
 
-  const byGroup = new Map<string, ThematicMapLayerOption[]>();
+  /** 그룹 → 부모 폴더 메타 (같은 그룹 define 행) */
+  const parentMetaByGroup = new Map<string, Map<string, ParentFolderMeta>>();
+  const byGroupLeaves = new Map<string, ThematicMapLayerOption[]>();
 
   for (const t of rows) {
     const schema = String(t.define_table_schema ?? '').trim();
@@ -119,9 +224,15 @@ export function buildThematicMapLayerGroups(
     const layerName = String(t.define_table_kor_name ?? tableName).trim();
     const parentTableName = String(t.define_table_parents_layer ?? '').trim() || undefined;
     const cqlFilter = String(t.define_table_div_query ?? '').trim() || undefined;
+    const tableKey = tableName.toLowerCase();
 
-    // 분할의 부모(원본)는 주제도에 표시하지 않음
-    if (parentNames.has(tableName.toLowerCase())) continue;
+    if (parentNames.has(tableKey)) {
+      const metaMap = parentMetaByGroup.get(group) ?? new Map();
+      metaMap.set(tableKey, { tableName, layerName });
+      parentMetaByGroup.set(group, metaMap);
+      continue;
+    }
+
     // 연속주제 원본 표기(자식 정의가 아직 없어도) 제외
     if (!parentTableName && layerName.startsWith('(연속주제)')) continue;
 
@@ -135,10 +246,10 @@ export function buildThematicMapLayerGroups(
     }
 
     // 분할 조건(또는 비분할 테이블)에 실제 데이터가 있는 항목만
-    if (dataNamesLower && !dataNamesLower.has(tableName.toLowerCase())) continue;
+    if (dataNamesLower && !dataNamesLower.has(tableKey)) continue;
 
-    const list = byGroup.get(group) ?? [];
-    const legendColor = legendColors?.[tableName.toLowerCase()];
+    const list = byGroupLeaves.get(group) ?? [];
+    const legendColor = legendColors?.[tableKey];
     list.push({
       tableName,
       layerName,
@@ -148,27 +259,33 @@ export function buildThematicMapLayerGroups(
       minZoom: 8,
       maxZoom: 30,
     });
-    byGroup.set(group, list);
+    byGroupLeaves.set(group, list);
   }
 
-  return [...byGroup.entries()]
+  return [...byGroupLeaves.entries()]
     .sort(([a], [b]) => {
       const da = groupSortKey(a) - groupSortKey(b);
       if (da !== 0) return da;
       return a.localeCompare(b, 'ko');
     })
-    .map(([title, layers]) => ({
+    .map(([title, leaves]) => ({
       id: title,
       title,
-      layers: layers.sort((a, b) => a.layerName.localeCompare(b.layerName, 'ko')),
-    }));
+      layers: nestThematicLayersByParent(
+        leaves,
+        parentMetaByGroup.get(title) ?? new Map(),
+        compareThematicLayerName,
+        compareThematicLayerName
+      ),
+    }))
+    .filter((g) => g.layers.length > 0);
 }
 
-/** 정의 기준 전체 후보(부모 제외, DB 필터 없음) */
+/** 정의 기준 전체 후보(DB 필터 없음) — flat은 리프만 */
 export const THEMATIC_MAP_LAYER_GROUPS: ThematicMapLayerGroup[] = buildThematicMapLayerGroups();
 
 export const THEMATIC_MAP_LAYERS: ThematicMapLayerOption[] = THEMATIC_MAP_LAYER_GROUPS.flatMap(
-  (g) => g.layers
+  (g) => flattenThematicLeafLayers(g.layers)
 );
 
 const THEMATIC_OPTION_BY_TABLE = new Map(
@@ -178,8 +295,9 @@ const THEMATIC_OPTION_BY_TABLE = new Map(
 function createThematicMergedGroupLayer(group: ThematicMapLayerGroup): ImageLayer<ImageWMS> {
   const geoServerBase = getGeoServerBase();
   const wmsUrl = `${geoServerBase}/${WORKSPACE}/wms`;
-  const minZoom = group.layers.reduce((m, l) => Math.min(m, l.minZoom), 8);
-  const maxZoom = group.layers.reduce((m, l) => Math.max(m, l.maxZoom), 30);
+  const leaves = flattenThematicLeafLayers(group.layers);
+  const minZoom = leaves.reduce((m, l) => Math.min(m, l.minZoom), 8);
+  const maxZoom = leaves.reduce((m, l) => Math.max(m, l.maxZoom), 30);
   const layer = new ImageLayer({
     minZoom,
     maxZoom,
@@ -217,9 +335,9 @@ export function syncThematicMergedLayerParams(
   const activeSet = new Set(
     activeTables.map((t) => String(t ?? '').trim().toLowerCase()).filter(Boolean)
   );
-  const ordered = group.layers
-    .map((l) => l.tableName)
-    .filter((t) => activeSet.has(t.toLowerCase()));
+  const ordered = thematicLeafTableNames(group.layers).filter((t) =>
+    activeSet.has(t.toLowerCase())
+  );
   layer.set('layerTableNames', [...ordered]);
 
   if (ordered.length === 0) {

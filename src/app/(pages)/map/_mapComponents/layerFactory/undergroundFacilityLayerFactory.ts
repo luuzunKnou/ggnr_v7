@@ -33,6 +33,10 @@ import type {
   ThematicMapLayerGroup,
   ThematicMapLayerOption,
 } from './thematicMapLayerFactory';
+import {
+  flattenThematicLeafLayers,
+  nestThematicLayersByParent,
+} from './thematicMapLayerFactory';
 import { getGeoServerBase } from '@/lib/geoserverUrl';
 import { geoserverWmsImageLoadFunction } from '@/lib/geoserverWmsImageLoad';
 import { applyIconScaleWmsEnvToLayer, getMapIconScaleIgnore } from './iconScaleWmsEnv';
@@ -143,7 +147,7 @@ function hasLayerTable(existing: Set<string>, name: string): boolean {
 
 /**
  * tables.json(또는 프로젝트 분할 merge 결과) `layer` 스키마 중 지하시설물 대상 그룹을 묶어 패널·WMS 목록 생성.
- * 주제도와 동일: 부모 제외, 선택적 DB·데이터 필터.
+ * 부모는 UI 폴더, 선택·WMS는 자식·단독 리프. 선택적 DB·데이터 필터.
  */
 export function buildUndergroundFacilityLayerGroups(
   existingLayerTables?: Set<string> | null,
@@ -163,7 +167,11 @@ export function buildUndergroundFacilityLayerGroups(
       ? new Set([...layersWithData].map((n) => n.trim().toLowerCase()).filter(Boolean))
       : null;
 
-  const byGroup = new Map<string, ThematicMapLayerOption[]>();
+  const parentMetaByGroup = new Map<
+    string,
+    Map<string, { tableName: string; layerName: string; tableIdx?: number }>
+  >();
+  const byGroupLeaves = new Map<string, ThematicMapLayerOption[]>();
 
   for (const t of rows) {
     const schema = String(t.define_table_schema ?? '').trim();
@@ -180,8 +188,15 @@ export function buildUndergroundFacilityLayerGroups(
     const parentTableName = String(t.define_table_parents_layer ?? '').trim() || undefined;
     const cqlFilter = String(t.define_table_div_query ?? '').trim() || undefined;
     const tableIdx = parseDefineTableIdx(t.define_table_idx);
+    const tableKey = tableName.toLowerCase();
 
-    if (parentNames.has(tableName.toLowerCase())) continue;
+    if (parentNames.has(tableKey)) {
+      const metaMap = parentMetaByGroup.get(group) ?? new Map();
+      metaMap.set(tableKey, { tableName, layerName, tableIdx });
+      parentMetaByGroup.set(group, metaMap);
+      continue;
+    }
+
     if (!parentTableName && layerName.startsWith('(연속주제)')) continue;
 
     if (existingLayerTables) {
@@ -192,9 +207,9 @@ export function buildUndergroundFacilityLayerGroups(
       }
     }
 
-    if (dataNamesLower && !dataNamesLower.has(tableName.toLowerCase())) continue;
+    if (dataNamesLower && !dataNamesLower.has(tableKey)) continue;
 
-    const list = byGroup.get(group) ?? [];
+    const list = byGroupLeaves.get(group) ?? [];
     list.push({
       tableName,
       layerName,
@@ -204,27 +219,33 @@ export function buildUndergroundFacilityLayerGroups(
       minZoom: 8,
       maxZoom: 30,
     });
-    byGroup.set(group, list);
+    byGroupLeaves.set(group, list);
   }
 
-  return [...byGroup.entries()]
+  return [...byGroupLeaves.entries()]
     .sort(([a], [b]) => {
       const da = groupSortKey(a) - groupSortKey(b);
       if (da !== 0) return da;
       return a.localeCompare(b, 'ko');
     })
-    .map(([title, layers]) => ({
+    .map(([title, leaves]) => ({
       id: title,
       title,
-      layers: layers.sort(compareUndergroundLayers),
-    }));
+      layers: nestThematicLayersByParent(
+        leaves,
+        parentMetaByGroup.get(title) ?? new Map(),
+        compareUndergroundLayers,
+        compareUndergroundLayers
+      ),
+    }))
+    .filter((g) => g.layers.length > 0);
 }
 
 export const UNDERGROUND_FACILITY_LAYER_GROUPS: ThematicMapLayerGroup[] =
   buildUndergroundFacilityLayerGroups();
 
 export const UNDERGROUND_FACILITY_LAYERS: ThematicMapLayerOption[] =
-  UNDERGROUND_FACILITY_LAYER_GROUPS.flatMap((g) => g.layers);
+  UNDERGROUND_FACILITY_LAYER_GROUPS.flatMap((g) => flattenThematicLeafLayers(g.layers));
 
 /**
  * 동일 그룹내 라벨 겹침 회피를 위해 그룹 당 getMap에 여러 Layer 등록함.
@@ -234,7 +255,7 @@ export const UF_MERGED_GETMAP_GROUPS: readonly UfMergedGetMapGroup[] =
   UNDERGROUND_FACILITY_LAYER_GROUPS.map((g) => ({
     id: g.id,
     name: g.title,
-    tables: g.layers.map((l) => l.tableName),
+    tables: flattenThematicLeafLayers(g.layers).map((l) => l.tableName),
   }));
 
 const UF_MERGED_TABLE_TO_GROUP = (() => {
