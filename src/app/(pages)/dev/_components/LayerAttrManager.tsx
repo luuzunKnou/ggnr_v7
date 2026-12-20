@@ -110,7 +110,7 @@ const COLUMN_WIDTHS: Record<string, string> = {
   define_field_name: "190px",
   define_field_kor_name: "190px",
   define_field_idx: "56px",
-  define_field_type: "88px",
+  define_field_type: "118px",
   define_field_is_key: "40px",
   define_field_is_required: "44px",
   define_field_read_only: "56px",

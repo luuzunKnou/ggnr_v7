@@ -92,6 +92,7 @@ type PipeRow = {
   diameterM: number
   depthM: number
   surfaceElevM?: number
+  fieldsTable?: string
   ogcFid?: number
 }
 
@@ -272,9 +273,13 @@ export function buildSupplyAreaLines(
 }
 
 function pipeTableOf(pipe: PipeRow): string {
+  const fromFields = String(pipe.fieldsTable ?? '')
+    .trim()
+    .toLowerCase()
+  if (fromFields) return fromFields
   // getWtlLineLayerInExtent: `{table}-{n}` / getWtlPipesInExtent: `pipe-{n}`
   if (pipe.id.startsWith('pipe-')) return 'wtl_pipe_lm'
-  const m = /^(wtl_[a-z0-9_]+)-\d+$/i.exec(pipe.id)
+  const m = /^(wtl_[a-z0-9_]+|swl_[a-z0-9_]+)-\d+/i.exec(pipe.id)
   return m?.[1]?.toLowerCase() ?? 'wtl_pipe_lm'
 }
 
@@ -296,6 +301,37 @@ const LAYER_KOR: Record<string, string> = {
   wtl_serv_ps: '배수지',
   wtl_rsrv_ps: '저수조',
   wtl_pipe_ps: '상수관로 심도',
+  swl_pipe_lm_sba004: '오수관',
+  swl_pipe_lm_sba903: '압송관',
+  swl_pipe_lm_sba002: '차집관',
+  swl_pipe_lm_sba001: '합류관',
+  swl_pipe_lm_sba003: '우수관',
+  swl_pipe_lm_etc: '하수관거(기타)',
+  swl_pipe_lm: '하수관거',
+  swl_conn_ls_sba004: '하수연결관(오수)',
+  swl_conn_ls_sba003: '하수연결관(우수)',
+  swl_conn_ls_etc: '하수연결관(기타)',
+  swl_conn_ls: '하수연결관',
+  swl_side_ls: '측구',
+  swl_manh_ps_smu002: '오수맨홀',
+  swl_manh_ps_smu001: '우수맨홀',
+  swl_manh_ps_smu005: '차집맨홀',
+  swl_manh_ps_smu004: '합류맨홀',
+  swl_manh_ps_smu003: '집수맨홀',
+  swl_manh_ps_etc: '하수맨홀(기타)',
+  swl_manh_ps: '하수맨홀',
+  swl_spot_ps_sbd002: '오수받이',
+  swl_spot_ps_sbd001: '우수받이',
+  swl_spot_ps_etc: '물받이(기타)',
+  swl_spot_ps: '물받이',
+  swl_spew_ps: '토구',
+  swl_rsph_ps: '역사이펀',
+  swl_vent_ps: '환기구',
+  swl_clay_ps: '우수토실',
+  swl_dran_ps: '하수처리장',
+  swl_pump_ps: '하수펌프장',
+  swl_bssb_ps: '배수설비',
+  swl_dept_ps: '하수관거심도',
 }
 
 function pointTableOf(pt: PointRow): string {
@@ -306,6 +342,52 @@ function pointTableOf(pt: PointRow): string {
   const prefix = pt.id.replace(/-\d+$/, '').toLowerCase()
   if (prefix === 'manh') return 'wtl_manh_ps'
   return prefix
+}
+
+/** 하수관거 관종(sba) → 분할 키 */
+function swlPipeLmKeyOf(sbaCde: string): string {
+  const code = String(sbaCde ?? '').toUpperCase()
+  if (code === 'SBA004' || code === 'SBA904' || code === 'SBA905') {
+    return 'swl_pipe_lm_sba004'
+  }
+  if (code === 'SBA903') return 'swl_pipe_lm_sba903'
+  if (code === 'SBA003' || code === 'SBA906') return 'swl_pipe_lm_sba003'
+  if (code === 'SBA002' || code === 'SBA907' || code === 'SBA908') {
+    return 'swl_pipe_lm_sba002'
+  }
+  if (code === 'SBA001' || code === 'SBA913') return 'swl_pipe_lm_sba001'
+  return 'swl_pipe_lm_etc'
+}
+
+function swlConnLsKeyOf(sbaCde: string): string {
+  const code = String(sbaCde ?? '').toUpperCase()
+  if (code === 'SBA004') return 'swl_conn_ls_sba004'
+  if (code === 'SBA003') return 'swl_conn_ls_sba003'
+  return 'swl_conn_ls_etc'
+}
+
+function swlManhKeyOf(styleCode: string): string {
+  const code = String(styleCode ?? '').toUpperCase()
+  if (code === 'SMU002') return 'swl_manh_ps_smu002'
+  if (code === 'SMU001') return 'swl_manh_ps_smu001'
+  if (code === 'SMU005') return 'swl_manh_ps_smu005'
+  if (code === 'SMU004') return 'swl_manh_ps_smu004'
+  if (code === 'SMU003') return 'swl_manh_ps_smu003'
+  return 'swl_manh_ps_etc'
+}
+
+function swlSpotKeyOf(styleCode: string): string {
+  const code = String(styleCode ?? '').toUpperCase()
+  if (code === 'SBD002') return 'swl_spot_ps_sbd002'
+  if (
+    code === 'SBD001' ||
+    code === 'SBD003' ||
+    code === 'SBD900' ||
+    code === 'SBD901'
+  ) {
+    return 'swl_spot_ps_sbd001'
+  }
+  return 'swl_spot_ps_etc'
 }
 
 /** 선택 레이어 키·한글명 (관망조회 켜진 키만) */
@@ -327,11 +409,53 @@ function resolvePipeLayerMeta(
     if (!enabledKeys.has('wtl_pipe_lm_etc')) return null
     return { key: 'wtl_pipe_lm_etc', kor: LAYER_KOR.wtl_pipe_lm_etc! }
   }
+  if (table === 'swl_pipe_lm') {
+    const key = swlPipeLmKeyOf(String(saaCde ?? ''))
+    if (!enabledKeys.has(key)) return null
+    return { key, kor: LAYER_KOR[key] || LAYER_KOR.swl_pipe_lm! }
+  }
+  if (table === 'swl_conn_ls') {
+    const key = swlConnLsKeyOf(String(saaCde ?? ''))
+    if (!enabledKeys.has(key)) return null
+    return { key, kor: LAYER_KOR[key] || LAYER_KOR.swl_conn_ls! }
+  }
   const keyHit = [...enabledKeys].find((k) => {
     const def = getWtlNetLayerDef(k as WtlNetLayerKey)
     return def?.table === table || k === table
   })
   if (!keyHit) return null
+  return { key: keyHit, kor: LAYER_KOR[keyHit] || LAYER_KOR[table] || keyHit }
+}
+
+/** 점 시설 — 하수 맨홀·물받이 분할 키 매칭 */
+function resolvePointLayerMeta(
+  table: string,
+  styleCode: string | undefined,
+  enabledKeys: Set<string>
+): { key: string; kor: string } | null {
+  if (table === 'swl_manh_ps') {
+    const key = swlManhKeyOf(String(styleCode ?? ''))
+    if (!enabledKeys.has(key)) return null
+    return { key, kor: LAYER_KOR[key] || LAYER_KOR.swl_manh_ps! }
+  }
+  if (table === 'swl_spot_ps') {
+    const key = swlSpotKeyOf(String(styleCode ?? ''))
+    if (!enabledKeys.has(key)) return null
+    return { key, kor: LAYER_KOR[key] || LAYER_KOR.swl_spot_ps! }
+  }
+  if (
+    !enabledKeys.has(table) &&
+    ![...enabledKeys].some(
+      (k) => getWtlNetLayerDef(k as WtlNetLayerKey)?.table === table
+    )
+  ) {
+    return null
+  }
+  const keyHit =
+    [...enabledKeys].find((k) => {
+      const def = getWtlNetLayerDef(k as WtlNetLayerKey)
+      return def?.table === table || k === table
+    }) ?? table
   return { key: keyHit, kor: LAYER_KOR[keyHit] || LAYER_KOR[table] || keyHit }
 }
 
@@ -413,14 +537,8 @@ function buildFeatures(
   for (const pt of points) {
     const table = pointTableOf(pt)
     if (table && !enabledTables.has(table)) continue
-    if (
-      !enabledKeys.has(table) &&
-      ![...enabledKeys].some(
-        (k) => getWtlNetLayerDef(k as WtlNetLayerKey)?.table === table
-      )
-    ) {
-      continue
-    }
+    const meta = resolvePointLayerMeta(table, pt.styleCode, enabledKeys)
+    if (!meta) continue
     const crossLike = mode === 'cross' || mode === 'crossChart'
     if (crossLike && distToLineM(line3857, pt.x3857, pt.y3857) > 2) {
       continue
@@ -436,21 +554,22 @@ function buildFeatures(
     }
     // 관로가 아닌 점형(변류·맨홀 등)은 단면 지표에 둔다.
     // API surfaceElevM(IDW)이 등고와 어긋나면 심도처럼 깊게 보이므로 절단선 등고만 사용.
+    // 하수관거심도는 심도값으로 배치.
+    const isDepthPoint = table === 'swl_dept_ps' || table === 'wtl_pipe_ps'
     const surface = groundAtDist(ground, distM) ?? undefined
-    const keyHit =
-      [...enabledKeys].find((k) => {
-        const def = getWtlNetLayerDef(k as WtlNetLayerKey)
-        return def?.table === table || k === table
-      }) ?? table
     const styleLayerKey =
-      getWtlNetLayerDef(keyHit as WtlNetLayerKey)?.defineTable ?? keyHit
+      getWtlNetLayerDef(meta.key as WtlNetLayerKey)?.defineTable ?? meta.key
     out.push({
       id: `pt:${pt.id}`,
       distM,
-      depthM: 0,
+      depthM: isDepthPoint
+        ? Number.isFinite(pt.depthM)
+          ? pt.depthM
+          : 0
+        : 0,
       diameterM: Math.max(0.05, Math.min(0.4, pt.diameterM)),
-      label: String(pt.label ?? '').trim() || table,
-      layerKorName: LAYER_KOR[keyHit] || LAYER_KOR[table] || table,
+      label: String(pt.label ?? '').trim() || meta.kor || table,
+      layerKorName: meta.kor,
       color: pt.color || '#7A7A7A',
       kind: 'point',
       surfaceElevM: surface,

@@ -6,13 +6,14 @@
 
 const BY_KEY: Record<string, string> = {
   swl_pipe_lm_sba004: '#c2410c',
-  swl_pipe_lm_sba903: '#db2777',
+  swl_pipe_lm_sba903: '#E06500',
   swl_pipe_lm_sba002: '#9333ea',
   swl_pipe_lm_sba001: '#7c3aed',
   swl_pipe_lm_sba003: '#2563eb',
   swl_pipe_lm_etc: '#6b7280',
-  swl_conn_ls_sba004: '#d97706',
-  swl_conn_ls_sba003: '#38bdf8',
+  swl_conn_ls_sba004: '#F08B5A',
+  swl_conn_ls_sba003: '#5B93F5',
+  swl_conn_ls_etc: '#4d4d84',
   swl_side_ls: '#0d9488',
   swl_manh_ps_smu002: '#c2410c',
   swl_manh_ps_smu001: '#2563eb',
@@ -22,7 +23,7 @@ const BY_KEY: Record<string, string> = {
   swl_manh_ps_etc: '#6b7280',
   swl_spot_ps_sbd002: '#ea580c',
   swl_spot_ps_sbd001: '#3b82f6',
-  swl_spot_ps_etc: '#8b5cf6',
+  swl_spot_ps_etc: '#87CEEB',
   swl_spew_ps: '#0891b2',
   swl_rsph_ps: '#0891b2',
   swl_vent_ps: '#0891b2',
@@ -36,7 +37,7 @@ const BY_KEY: Record<string, string> = {
   swl_bssb_as: '#84cc16',
   swl_bssb_ps: '#65a30d',
   swl_task_as: '#f97316',
-  swl_pipe_as: '#a16207',
+  swl_pipe_as: '#FF6B9D',
   swl_dept_ps: '#0891b2',
 };
 

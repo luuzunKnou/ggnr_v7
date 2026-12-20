@@ -1,8 +1,7 @@
 <GeoServerTileLayer>
-  <id>LayerInfoImpl--78c241d:1a151a32358:-6c73</id>
+  <id>LayerInfoImpl--55cd347b:1a2818d5479:-7fbe</id>
   <enabled>true</enabled>
-  <inMemoryCached>true</inMemoryCached>
-  <name>ggnr:swl_spot_ps_etc</name>
+  <name>ggnr:swl_conn_ls_etc</name>
   <mimeFormats>
     <string>image/png</string>
     <string>image/jpeg</string>
@@ -12,10 +11,10 @@
       <gridSetName>EPSG:4326</gridSetName>
       <extent>
         <coords>
-          <double>124.84847767680762</double>
-          <double>33.47495973610326</double>
-          <double>124.84848865053446</double>
-          <double>33.474968932506</double>
+          <double>128.34063485559543</double>
+          <double>36.235988717066846</double>
+          <double>128.78538000574588</double>
+          <double>36.47301343690146</double>
         </coords>
       </extent>
     </gridSubset>
@@ -23,10 +22,10 @@
       <gridSetName>EPSG:900913</gridSetName>
       <extent>
         <coords>
-          <double>1.3898068961297605E7</double>
-          <double>3958517.9536042567</double>
-          <double>1.3898070182887292E7</double>
-          <double>3958519.180922135</double>
+          <double>-2.003750834E7</double>
+          <double>-2.003750834E7</double>
+          <double>2.003750834E7</double>
+          <double>2.003750834E7</double>
         </coords>
       </extent>
     </gridSubset>
@@ -42,7 +41,7 @@
       <key>STYLES</key>
       <defaultValue></defaultValue>
       <availableStyles class="sorted-set"/>
-      <defaultStyle>swl_spot_ps_etc</defaultStyle>
+      <defaultStyle>swl_conn_ls_etc</defaultStyle>
     </styleParameterFilter>
   </parameterFilters>
   <gutter>0</gutter>

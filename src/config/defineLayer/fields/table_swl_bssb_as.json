@@ -6,7 +6,7 @@
     "define_field_idx": 1,
     "define_field_is_required": false,
     "define_field_show_search": false,
-    "define_field_show_list": true,
+    "define_field_show_list": "false",
     "define_field_show_detail": true,
     "define_field_read_only": false,
     "define_field_is_key": "true",
@@ -51,7 +51,7 @@
   },
   {
     "define_field_name": "ftr_cde",
-    "define_field_kor_name": "지형지물부호",
+    "define_field_kor_name": "관리번호",
     "define_field_type": "TEXT",
     "define_field_idx": 3,
     "define_field_is_required": false,

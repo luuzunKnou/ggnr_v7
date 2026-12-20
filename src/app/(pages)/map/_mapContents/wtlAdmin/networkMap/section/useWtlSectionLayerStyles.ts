@@ -212,7 +212,7 @@ export function useWtlSectionLayerStyles(
     const set = new Set<string>()
     for (const f of features) {
       const k = String(f.layerKey ?? '').trim().toLowerCase()
-      if (k && /^wtl_[a-z0-9_]+$/i.test(k)) set.add(k)
+      if (k && /^(wtl|swl)_[a-z0-9_]+$/i.test(k)) set.add(k)
     }
     return [...set].sort()
   }, [features])

@@ -45,7 +45,7 @@ const MAIN_PIPES = [
 const PLANTS = ['swl_dran_ps', 'swl_pump_ps']
 const ZONES = ['swl_aodp_as', 'swl_dodp_as', 'swl_aodr_as', 'swl_dodr_as']
 const MID_EXTRA = [
-  'swl_conn_ls_sba004', 'swl_conn_ls_sba003', 'swl_side_ls',
+  'swl_conn_ls_sba004', 'swl_conn_ls_sba003', 'swl_conn_ls_etc', 'swl_side_ls',
   'swl_manh_ps_smu002', 'swl_manh_ps_smu005', 'swl_manh_ps_smu004', 'swl_manh_ps_smu001', 'swl_manh_ps_smu003', 'swl_manh_ps_etc',
   'swl_spew_ps', 'swl_rsph_ps', 'swl_vent_ps', 'swl_clay_ps',
   'swl_bssb_as', 'swl_task_as', 'swl_pipe_as',
@@ -63,11 +63,11 @@ function keysForResolution(res: number): string[] {
 }
 
 const PIPE_COLOR: Record<string, string> = {
-  SBA004: '#c2410c', // 오수 — 갈색/주황
-  SBA003: '#2563eb', // 우수 — 파랑
-  SBA001: '#7c3aed', // 합류 — 보라
+  SBA004: '#c2410c', // 오수 
+  SBA003: '#2563eb', // 우수
+  SBA001: '#7c3aed', // 합류 
   SBA002: '#990000', // 차집
-  SBA903: '#FF4500', // 압송
+  SBA903: '#E06500', // 압송
   SBA904: '#c2410c', // 오수불탐
   SBA906: '#2563eb', // 우수불탐
   SBA907: '#990000', // 차집불탐
@@ -81,7 +81,7 @@ const ZONE_COLOR: Record<string, string> = {
   swl_dodr_as: '#38bdf8',
   swl_bssb_as: '#84cc16',
   swl_task_as: '#f97316',
-  swl_pipe_as: '#a16207',
+  swl_pipe_as: '#FF6B9D',
 }
 
 const styleCache = new Map<string, Style>()
@@ -106,23 +106,22 @@ function styleOf(feature: FeatureLike, resolution: number): Style | Style[] {
   if (key.startsWith('swl_pipe_lm')) {
     const w = dia >= 600 ? 3.5 : dia >= 300 ? 2.5 : 1.8
     const color = PIPE_COLOR[code] ?? '#6b7280'
-    // 불탐 점선(904·906·907·913), 중심선 일점쇄선(905·908), 압송 파선
+    // 불탐 점선(904·906·907·913), 중심선 일점쇄선(905·908). 압송은 실선
     const lineDash =
       code === 'SBA904' || code === 'SBA906' || code === 'SBA907' || code === 'SBA913'
         ? [5, 10]
         : code === 'SBA905' || code === 'SBA908'
           ? [10, 4, 2, 4]
-          : code === 'SBA903'
-            ? [5, 10]
-            : undefined
+          : undefined
     return cached(`pipe|${color}|${w}|${lineDash?.join(',') ?? 'solid'}`, () =>
       new Style({ stroke: new Stroke({ color, width: w, lineDash }), zIndex: 3 })
     )
   }
   if (key.startsWith('swl_conn_ls')) {
-    // #4129 오수연결관 주황, 우수연결관 하늘
-    const rain = key === 'swl_conn_ls_sba003'
-    return cached(`conn|${rain}`, () => new Style({ stroke: new Stroke({ color: rain ? '#38bdf8' : '#d97706', width: 1.2 }), zIndex: 2 }))
+    // 오수연결관 밝은 주황, 우수연결관 밝은 파랑, 기타 연결관 남색
+    const color =
+      key === 'swl_conn_ls_sba003' ? '#5B93F5' : key === 'swl_conn_ls_etc' ? '#4d4d84' : '#F08B5A'
+    return cached(`conn|${color}`, () => new Style({ stroke: new Stroke({ color, width: 2.2 }), zIndex: 2 }))
   }
   if (key === 'swl_side_ls') {
     return cached('side', () => new Style({ stroke: new Stroke({ color: '#0d9488', width: 1.5, lineDash: [6, 4] }), zIndex: 2 }))
@@ -159,7 +158,12 @@ function styleOf(feature: FeatureLike, resolution: number): Style | Style[] {
     )
   }
   if (key.startsWith('swl_spot_ps')) {
-    const color = code === 'SBD002' ? '#ea580c' : code === 'SBD001' || code === 'SBD003' ? '#3b82f6' : '#8b5cf6'
+    const color =
+      code === 'SBD002'
+        ? '#ea580c'
+        : code === 'SBD001' || code === 'SBD003' || code === 'SBD900' || code === 'SBD901'
+          ? '#3b82f6'
+          : '#87CEEB'
     return cached(`spot|${color}`, () =>
       new Style({
         image: new RegularShape({ points: 4, radius: 3.2, angle: Math.PI / 4, fill: new Fill({ color }), stroke: new Stroke({ color: '#ffffff', width: 0.8 }) }),

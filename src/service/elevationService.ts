@@ -13,6 +13,7 @@ import {
 } from '@/lib/geoserverStyleFillColor';
 import {
   getWtlLayerShapeDef,
+  isBuriedLineLayerTable,
   type WtlLayerShapeDef,
 } from '@/lib/wtlLayerShapeDefs';
 import {
@@ -903,6 +904,41 @@ const PIPE_LM_SCHEMA = 'layer';
 const PIPE_LM_TABLE = 'wtl_pipe_lm';
 const PIPE_PS_SCHEMA = 'layer';
 const PIPE_PS_TABLE = 'wtl_pipe_ps';
+const SWL_PIPE_LM_TABLE = 'swl_pipe_lm';
+const SWL_DEPT_PS_TABLE = 'swl_dept_ps';
+
+/** 하수관거 관종(sba_cde) 기본 색 — 관망조회 범례와 맞춤 */
+const SWL_PIPE_SBA_COLORS: Record<string, string> = {
+  SBA004: '#c2410c',
+  SBA904: '#c2410c',
+  SBA903: '#E06500',
+  SBA002: '#9333ea',
+  SBA907: '#9333ea',
+  SBA001: '#7c3aed',
+  SBA913: '#7c3aed',
+  SBA003: '#2563eb',
+  SBA906: '#2563eb',
+  SBA000: '#6b7280',
+  SBA900: '#6b7280',
+  SBA999: '#6b7280',
+};
+
+function readSwlPipeSbaColor(sbaCde: string | null | undefined, fallback = '#0d9488'): string {
+  const code = String(sbaCde ?? '')
+    .trim()
+    .toUpperCase();
+  if (!code) return fallback;
+  return SWL_PIPE_SBA_COLORS[code] ?? fallback;
+}
+
+function depthPointTableForLine(lineTable: string): string {
+  return String(lineTable ?? '')
+    .trim()
+    .toLowerCase()
+    .startsWith('swl_')
+    ? SWL_DEPT_PS_TABLE
+    : PIPE_PS_TABLE;
+}
 
 export type WtlPipeInExtent = {
   id: string;
@@ -933,6 +969,11 @@ export type WtlPipeInExtent = {
   fieldsTable?: string;
   /** 관망 시설목록·상세와 동일 식별 (layer.ogc_fid) */
   ogcFid?: number;
+  /**
+   * true면 관 중심을 지표에 둠(지상·지하 50%).
+   * 측구·폐관 등 비지하 LINE. 3D minBurial 클램프 우회용.
+   */
+  gradeCentered?: boolean;
 };
 
 type PipeDepthSample = { x: number; y: number; depthM: number };
@@ -1043,18 +1084,23 @@ function resolveLegacyPipeDepthM(
   return Math.max(0.05, fallbackDefault);
 }
 
-/** 범위(+여유) 안 심도점 — 꼭짓점별 최근접 pip_dep 용 */
+/** 범위(+여유) 안 심도점 — 꼭짓점별 최근접 pip_dep 용 (상수 wtl_pipe_ps / 하수 swl_dept_ps) */
 async function fetchPipeDepthSamplesInEnv(
   env3857Sql: string,
-  padProj: number
+  padProj: number,
+  depthTable: string = PIPE_PS_TABLE
 ): Promise<PipeDepthSample[]> {
-  const psExists = await tableExists(PIPE_PS_SCHEMA, PIPE_PS_TABLE);
-  const psMeta = psExists ? await getGeomMeta(PIPE_PS_SCHEMA, PIPE_PS_TABLE) : null;
+  const table = String(depthTable ?? '')
+    .trim()
+    .toLowerCase() || PIPE_PS_TABLE;
+  const psExists = await tableExists(PIPE_PS_SCHEMA, table);
+  const psMeta = psExists ? await getGeomMeta(PIPE_PS_SCHEMA, table) : null;
   if (!psMeta) return [];
 
   const psGeomCol = `"${psMeta.geomCol.replace(/"/g, '""')}"`;
   const psGeom = geomStamped(psGeomCol, psMeta.srid);
-  const psFrom = `"${PIPE_PS_SCHEMA.replace(/"/g, '""')}"."${PIPE_PS_TABLE.replace(/"/g, '""')}"`;
+  const safeTable = table.replace(/"/g, '""');
+  const psFrom = `"${PIPE_PS_SCHEMA.replace(/"/g, '""')}"."${safeTable}"`;
   const psIn3857 = `ST_Transform(${psGeom}, 3857)`;
   const buf = `ST_Buffer(${env3857Sql}, ${padProj})`;
 
@@ -1085,6 +1131,335 @@ async function fetchPipeDepthSamplesInEnv(
   } catch {
     return [];
   }
+}
+
+/** 물받이·배수설비 점 (연결관 수직 연결용) */
+type TopAtGradePoint = { x: number; y: number; depthM: number };
+
+/** 범위 안 물받이·배수설비 좌표(EPSG:3857) */
+async function fetchTopAtGradePointsInEnv(
+  env3857Sql: string
+): Promise<TopAtGradePoint[]> {
+  const tables = ['swl_spot_ps', 'swl_bssb_ps'] as const;
+  const out: TopAtGradePoint[] = [];
+  for (const table of tables) {
+    const exists = await tableExists(PIPE_LM_SCHEMA, table);
+    const meta = exists ? await getGeomMeta(PIPE_LM_SCHEMA, table) : null;
+    if (!meta) continue;
+    const geomCol = `"${meta.geomCol.replace(/"/g, '""')}"`;
+    const geom = geomStamped(geomCol, meta.srid);
+    const from = `"${PIPE_LM_SCHEMA}"."${table.replace(/"/g, '""')}"`;
+    const in3857 = `ST_Transform(${geom}, 3857)`;
+    const depCol =
+      table === 'swl_spot_ps'
+        ? await resolveLayerColumnName(table, ['spt_dep', 'SPT_DEP'])
+        : null;
+    try {
+      const res = await db.execute(
+        sql.raw(
+          `SELECT ST_X(${in3857}) AS x, ST_Y(${in3857}) AS y,
+             ${depCol ? `${quoteIdent(depCol)} AS dep` : `NULL::double precision AS dep`}
+           FROM ${from} t
+           WHERE ${geomCol} IS NOT NULL
+             AND ST_Intersects(${in3857}, ${env3857Sql})
+           LIMIT 2000`
+        )
+      );
+      for (const raw of res.rows ?? []) {
+        const row = raw as { x?: unknown; y?: unknown; dep?: unknown };
+        const x = Number(row.x);
+        const y = Number(row.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        const dep = parseDepthMeters(row.dep);
+        out.push({ x, y, depthM: dep ?? (table === 'swl_spot_ps' ? 0.35 : 0.3) });
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return out;
+}
+
+/**
+ * 물받이·배수설비와 겹치는 하수연결관의 매설 심도.
+ * 시설 몸통을 그 심도까지 내려 연결관과 맞닿게 한다.
+ */
+async function fetchConnDepthAtPointM(
+  x3857: number,
+  y3857: number,
+  searchProj: number
+): Promise<number | null> {
+  if (!Number.isFinite(x3857) || !Number.isFinite(y3857) || searchProj <= 0) return null;
+  const exists = await tableExists(PIPE_LM_SCHEMA, 'swl_conn_ls');
+  const meta = exists ? await getGeomMeta(PIPE_LM_SCHEMA, 'swl_conn_ls') : null;
+  if (!meta) return null;
+
+  const geomCol = `"${meta.geomCol.replace(/"/g, '""')}"`;
+  const geom = geomStamped(geomCol, meta.srid);
+  const in3857 = `ST_Transform(${geom}, 3857)`;
+  const pt = `ST_SetSRID(ST_MakePoint(${x3857}, ${y3857}), 3857)`;
+  try {
+    const res = await db.execute(
+      sql.raw(
+        `SELECT ST_X(ST_ClosestPoint(${in3857}, ${pt})) AS x,
+                ST_Y(ST_ClosestPoint(${in3857}, ${pt})) AS y
+         FROM "${PIPE_LM_SCHEMA}"."swl_conn_ls" t
+         WHERE ${geomCol} IS NOT NULL
+           AND ST_DWithin(${in3857}, ${pt}, ${searchProj})
+         ORDER BY ${in3857} <-> ${pt}
+         LIMIT 1`
+      )
+    );
+    const row = (res.rows ?? [])[0] as { x?: unknown; y?: unknown } | undefined;
+    if (!row) return null;
+    const cx = Number(row.x);
+    const cy = Number(row.y);
+    if (!Number.isFinite(cx) || !Number.isFinite(cy)) return null;
+
+    const pipeDepth = await fetchNearestSwlPipeLmDepthM(cx, cy, 30 * searchProj / 3);
+    if (pipeDepth != null) return pipeDepth;
+
+    const samples = await fetchPipeDepthSamplesInEnv(
+      `ST_Buffer(${pt}, ${searchProj})`,
+      searchProj,
+      SWL_DEPT_PS_TABLE
+    );
+    const sampleDepth = nearestSampleDepth(cx, cy, samples, 10 * searchProj / 3);
+    if (sampleDepth != null) return sampleDepth;
+
+    return getWtlLayerShapeDef('swl_conn_ls')?.defaultDisplayDepthM ?? 1.2;
+  } catch {
+    return null;
+  }
+}
+
+function propNumber(props: Record<string, unknown>, keys: string[]): number | null {
+  for (const key of Object.keys(props)) {
+    if (!keys.some((k) => k.toLowerCase() === key.toLowerCase())) continue;
+    const n = Number(props[key]);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return null;
+}
+
+function lengthToMeters(n: number): number {
+  return n > 10 ? n / 1000 : n;
+}
+
+/** 물받이 정의: 원형은 내경, 각형은 가로·세로 */
+function spotBodyShape(props: Record<string, unknown>): {
+  widthM?: number;
+  lengthM?: number;
+  circular?: boolean;
+  diameterM?: number;
+  angleDeg?: number;
+} {
+  const form = String(
+    Object.entries(props).find(([k]) => k.toLowerCase() === 'for_cde')?.[1] ?? ''
+  )
+    .trim()
+    .toUpperCase();
+  const dip = propNumber(props, ['spt_dip']);
+  const hol = propNumber(props, ['spt_hol']);
+  const vel = propNumber(props, ['spt_vel']);
+  const ang = propNumber(props, ['ang_dir']);
+  const circular = form === 'FOR001' || (dip != null && hol == null && vel == null);
+  if (circular && dip != null) {
+    const d = Math.min(2, Math.max(0.15, lengthToMeters(dip)));
+    return { circular: true, diameterM: d, angleDeg: ang ?? undefined };
+  }
+  if (hol != null || vel != null) {
+    const w = Math.min(2, Math.max(0.15, lengthToMeters(hol ?? vel ?? 0.2)));
+    const l = Math.min(2, Math.max(0.15, lengthToMeters(vel ?? hol ?? 0.2)));
+    return { circular: false, widthM: w, lengthM: l, angleDeg: ang ?? undefined };
+  }
+  return { circular: false, widthM: 0.2, lengthM: 0.2, angleDeg: ang ?? undefined };
+}
+
+/**
+ * 우수받이·오수받이·배수설비(오수)와 선이 겹치는 하수연결관(우수/오수).
+ * 시작점·끝점만이 아니라 연결관 선 전체와 겹치면 대상.
+ * 수직관 끝은 하수관로 심도.
+ */
+async function fetchConnStartAtSpot(
+  x3857: number,
+  y3857: number,
+  sbaCde: string,
+  searchProj: number
+): Promise<{ depthM: number } | null> {
+  const exists = await tableExists(PIPE_LM_SCHEMA, 'swl_conn_ls');
+  const meta = exists ? await getGeomMeta(PIPE_LM_SCHEMA, 'swl_conn_ls') : null;
+  if (!meta) return null;
+  const sbaCol = await resolveLayerColumnName('swl_conn_ls', ['sba_cde', 'SBA_CDE']);
+  const geomCol = `"${meta.geomCol.replace(/"/g, '""')}"`;
+  const geom = geomStamped(geomCol, meta.srid);
+  const in3857 = `ST_Transform(${geom}, 3857)`;
+  const pt = `ST_SetSRID(ST_MakePoint(${x3857}, ${y3857}), 3857)`;
+  const endPt = `ST_EndPoint(ST_GeometryN(${in3857}, ST_NumGeometries(${in3857})))`;
+  const sbaFilter = sbaCol
+    ? `AND upper(trim(${quoteIdent(sbaCol)}::text)) = '${sbaCde.replace(/'/g, "''")}'`
+    : '';
+  try {
+    const res = await db.execute(
+      sql.raw(
+        `SELECT ST_X(${endPt}) AS ex, ST_Y(${endPt}) AS ey
+         FROM "${PIPE_LM_SCHEMA}"."swl_conn_ls" t
+         WHERE ${geomCol} IS NOT NULL
+           ${sbaFilter}
+           AND ST_DWithin(${in3857}, ${pt}, ${searchProj})
+         ORDER BY ${in3857} <-> ${pt}
+         LIMIT 1`
+      )
+    );
+    const row = (res.rows ?? [])[0] as { ex?: unknown; ey?: unknown } | undefined;
+    if (!row) return null;
+    const ex = Number(row.ex);
+    const ey = Number(row.ey);
+    const atEnd =
+      Number.isFinite(ex) && Number.isFinite(ey)
+        ? await fetchNearestSwlPipeLmDepthM(ex, ey, 30 * searchProj)
+        : null;
+    if (atEnd != null) return { depthM: atEnd };
+    const samples = await fetchPipeDepthSamplesInEnv(
+      `ST_Buffer(${pt}, ${30 * searchProj})`,
+      10 * searchProj,
+      SWL_DEPT_PS_TABLE
+    );
+    const sampleDepth = nearestSampleDepth(
+      Number.isFinite(ex) ? ex : x3857,
+      Number.isFinite(ey) ? ey : y3857,
+      samples,
+      10 * searchProj
+    );
+    return {
+      depthM:
+        sampleDepth ??
+        getWtlLayerShapeDef('swl_conn_ls')?.defaultDisplayDepthM ??
+        1.2,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function nearestTopAtGradeDist2(
+  x: number,
+  y: number,
+  points: TopAtGradePoint[],
+  maxDist2: number
+): number | null {
+  let best: number | null = null;
+  for (const p of points) {
+    const d2 = (p.x - x) ** 2 + (p.y - y) ** 2;
+    if (d2 > maxDist2) continue;
+    if (best == null || d2 < best) best = d2;
+  }
+  return best;
+}
+
+/**
+ * 하수연결관 심도 — 근처 swl_pipe_lm의 심도점·beg/end.
+ * 오수관 접합 높이 맞춤용.
+ */
+async function fetchNearestSwlPipeLmDepthM(
+  x3857: number,
+  y3857: number,
+  searchProj: number
+): Promise<number | null> {
+  if (!Number.isFinite(x3857) || !Number.isFinite(y3857) || searchProj <= 0) {
+    return null;
+  }
+  const exists = await tableExists(PIPE_LM_SCHEMA, SWL_PIPE_LM_TABLE);
+  const meta = exists ? await getGeomMeta(PIPE_LM_SCHEMA, SWL_PIPE_LM_TABLE) : null;
+  if (!meta) return null;
+
+  const begCol = await resolveLayerColumnName(SWL_PIPE_LM_TABLE, ['beg_dep', 'BEG_DEP']);
+  const endCol = await resolveLayerColumnName(SWL_PIPE_LM_TABLE, ['end_dep', 'END_DEP']);
+  const highCol = await resolveLayerColumnName(SWL_PIPE_LM_TABLE, ['hgh_dep', 'HGH_DEP']);
+  const lowCol = await resolveLayerColumnName(SWL_PIPE_LM_TABLE, ['low_dep', 'LOW_DEP']);
+  const geomCol = `"${meta.geomCol.replace(/"/g, '""')}"`;
+  const geom = geomStamped(geomCol, meta.srid);
+  const from = `"${PIPE_LM_SCHEMA}"."${SWL_PIPE_LM_TABLE.replace(/"/g, '""')}"`;
+  const in3857 = `ST_Transform(${geom}, 3857)`;
+  const pt = `ST_SetSRID(ST_MakePoint(${x3857}, ${y3857}), 3857)`;
+
+  const psExists = await tableExists(PIPE_PS_SCHEMA, SWL_DEPT_PS_TABLE);
+  const psMeta = psExists ? await getGeomMeta(PIPE_PS_SCHEMA, SWL_DEPT_PS_TABLE) : null;
+  let nearestPipDepSql = 'NULL::double precision AS nearest_pip_dep';
+  if (psMeta) {
+    const psGeomCol = `"${psMeta.geomCol.replace(/"/g, '""')}"`;
+    const psGeom = geomStamped(psGeomCol, psMeta.srid);
+    const psFrom = `"${PIPE_PS_SCHEMA}"."${SWL_DEPT_PS_TABLE.replace(/"/g, '""')}"`;
+    const psIn3857 = `ST_Transform(${psGeom}, 3857)`;
+    nearestPipDepSql = `(
+         SELECT d.pip_dep::double precision
+         FROM ${psFrom} d
+         WHERE ${psGeomCol} IS NOT NULL
+           AND d.pip_dep IS NOT NULL
+           AND ST_DWithin(${psIn3857}, ST_ClosestPoint(${in3857}, ${pt}), ${searchProj})
+         ORDER BY ${psIn3857} <-> ST_ClosestPoint(${in3857}, ${pt})
+         LIMIT 1
+       ) AS nearest_pip_dep`;
+  }
+
+  try {
+    const res = await db.execute(
+      sql.raw(
+        `SELECT
+           ${highCol ? `${quoteIdent(highCol)} AS hgh_dep` : `NULL::double precision AS hgh_dep`},
+           ${lowCol ? `${quoteIdent(lowCol)} AS low_dep` : `NULL::double precision AS low_dep`},
+           ${begCol ? `${quoteIdent(begCol)} AS beg_dep` : `NULL::double precision AS beg_dep`},
+           ${endCol ? `${quoteIdent(endCol)} AS end_dep` : `NULL::double precision AS end_dep`},
+           ${nearestPipDepSql}
+         FROM ${from} t
+         WHERE ${geomCol} IS NOT NULL
+           AND ST_DWithin(${in3857}, ${pt}, ${searchProj})
+         ORDER BY ${in3857} <-> ${pt}
+         LIMIT 1`
+      )
+    );
+    const row = (res.rows ?? [])[0] as
+      | {
+          nearest_pip_dep?: unknown;
+          low_dep?: unknown;
+          hgh_dep?: unknown;
+          beg_dep?: unknown;
+          end_dep?: unknown;
+        }
+      | undefined;
+    if (!row) return null;
+    const nearest = parseDepthMeters(row.nearest_pip_dep);
+    if (nearest != null) return nearest;
+    const low = parseDepthMeters(row.low_dep);
+    const high = parseDepthMeters(row.hgh_dep);
+    if (low != null) return high != null ? (low + high) / 2 : low;
+    const beg = parseDepthMeters(row.beg_dep);
+    const end = parseDepthMeters(row.end_dep);
+    if (beg != null) return end != null ? (beg + end) / 2 : beg;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function nearestSampleDepth(
+  x: number,
+  y: number,
+  samples: PipeDepthSample[],
+  searchProj: number
+): number | null {
+  if (!samples.length || searchProj <= 0) return null;
+  const r2 = searchProj * searchProj;
+  let bestD = Infinity;
+  let best: number | null = null;
+  for (const s of samples) {
+    const d2 = (s.x - x) ** 2 + (s.y - y) ** 2;
+    if (d2 <= r2 && d2 < bestD) {
+      bestD = d2;
+      best = s.depthM;
+    }
+  }
+  return best;
 }
 
 /**
@@ -1400,6 +1775,245 @@ export async function getWtlPipesInExtent(params: {
       success: false,
       pipes: [],
       error: e instanceof Error ? e.message : '상수관로 조회 오류',
+    };
+  }
+}
+
+/**
+ * 정사각·폴리곤 범위와 교차하는 하수관거(swl_pipe_lm).
+ * 심도: 최근접 swl_dept_ps.pip_dep + beg/end 폴백. 관종은 sba_cde → saaCde.
+ */
+export async function getSwlPipesInExtent(params: {
+  x?: number;
+  y?: number;
+  srid?: number;
+  radiusM?: number;
+  polygon3857?: [number, number][] | number[][];
+}): Promise<{ success: boolean; pipes: WtlPipeInExtent[]; error?: string }> {
+  const x = Number(params?.x);
+  const y = Number(params?.y);
+  const inputSrid = Number(params?.srid) > 0 ? Number(params.srid) : 3857;
+  const radiusM = Math.max(1, Math.min(2000, Number(params?.radiusM) || 10));
+
+  const polyRaw = Array.isArray(params?.polygon3857) ? params.polygon3857 : null;
+  const polyPts: [number, number][] = [];
+  if (polyRaw) {
+    for (const p of polyRaw) {
+      if (!Array.isArray(p) || p.length < 2) continue;
+      const px = Number(p[0]);
+      const py = Number(p[1]);
+      if (!Number.isFinite(px) || !Number.isFinite(py)) continue;
+      polyPts.push([px, py]);
+    }
+  }
+  const usePolygon = polyPts.length >= 3;
+
+  if (!usePolygon && (!Number.isFinite(x) || !Number.isFinite(y))) {
+    return { success: false, pipes: [], error: '중심 좌표가 올바르지 않습니다' };
+  }
+
+  const lmExists = await tableExists(PIPE_LM_SCHEMA, SWL_PIPE_LM_TABLE);
+  const lmMeta = lmExists ? await getGeomMeta(PIPE_LM_SCHEMA, SWL_PIPE_LM_TABLE) : null;
+  if (!lmMeta) {
+    return { success: false, pipes: [], error: '하수관거(swl_pipe_lm) 데이터가 없습니다' };
+  }
+
+  const cyForLat = usePolygon
+    ? polyPts.reduce((s, p) => s + p[1], 0) / polyPts.length
+    : y;
+  let meterToProj = 1;
+  if (inputSrid === 3857) {
+    const latRad = 2 * Math.atan(Math.exp(cyForLat / 6378137)) - Math.PI / 2;
+    const cosLat = Math.cos(latRad);
+    if (Number.isFinite(cosLat) && cosLat >= 0.2) meterToProj = 1 / cosLat;
+  }
+  const depSearchProj = 10 * meterToProj;
+
+  const lmGeomCol = `"${lmMeta.geomCol.replace(/"/g, '""')}"`;
+  const lmGeom = geomStamped(lmGeomCol, lmMeta.srid);
+  const lmFrom = `"${PIPE_LM_SCHEMA.replace(/"/g, '""')}"."${SWL_PIPE_LM_TABLE.replace(/"/g, '""')}"`;
+
+  const begCol = await resolveLayerColumnName(SWL_PIPE_LM_TABLE, ['beg_dep', 'BEG_DEP']);
+  const endCol = await resolveLayerColumnName(SWL_PIPE_LM_TABLE, ['end_dep', 'END_DEP']);
+  const stdDepCol = await resolveLayerColumnName(SWL_PIPE_LM_TABLE, ['std_dep', 'STD_DEP']);
+  const depAvgCol = await resolveLayerColumnName(SWL_PIPE_LM_TABLE, ['dep_avg', 'DEP_AVG']);
+  const layCol = await resolveLayerColumnName(SWL_PIPE_LM_TABLE, ['lay_dep', 'LAY_DEP']);
+  const sbaCol = await resolveLayerColumnName(SWL_PIPE_LM_TABLE, ['sba_cde', 'SBA_CDE']);
+  const lblCol = await resolveLayerColumnName(SWL_PIPE_LM_TABLE, ['pip_lbl', 'PIP_LBL']);
+  const dipCol = await resolveLayerColumnName(SWL_PIPE_LM_TABLE, ['std_dip', 'STD_DIP']);
+  const highCol = await resolveLayerColumnName(SWL_PIPE_LM_TABLE, ['hgh_dep', 'HGH_DEP']);
+  const lowCol = await resolveLayerColumnName(SWL_PIPE_LM_TABLE, ['low_dep', 'LOW_DEP']);
+
+  let env3857: string;
+  if (usePolygon) {
+    const ring = [...polyPts];
+    const first = ring[0]!;
+    const last = ring[ring.length - 1]!;
+    if (first[0] !== last[0] || first[1] !== last[1]) {
+      ring.push([first[0], first[1]]);
+    }
+    const wkt = `POLYGON((${ring.map(([px, py]) => `${px} ${py}`).join(',')}))`;
+    env3857 = `ST_MakeValid(ST_GeomFromText('${wkt}', 3857))`;
+  } else {
+    const half = radiusM * meterToProj;
+    env3857 = `ST_MakeEnvelope(${x - half}, ${y - half}, ${x + half}, ${y + half}, 3857)`;
+  }
+  const lmIn3857 = `ST_Transform(${lmGeom}, 3857)`;
+
+  const psExists = await tableExists(PIPE_PS_SCHEMA, SWL_DEPT_PS_TABLE);
+  const psMeta = psExists ? await getGeomMeta(PIPE_PS_SCHEMA, SWL_DEPT_PS_TABLE) : null;
+
+  let nearestPipDepSql = 'NULL::double precision AS nearest_pip_dep';
+  if (psMeta) {
+    const psGeomCol = `"${psMeta.geomCol.replace(/"/g, '""')}"`;
+    const psGeom = geomStamped(psGeomCol, psMeta.srid);
+    const psFrom = `"${PIPE_PS_SCHEMA.replace(/"/g, '""')}"."${SWL_DEPT_PS_TABLE.replace(/"/g, '""')}"`;
+    const psIn3857 = `ST_Transform(${psGeom}, 3857)`;
+    nearestPipDepSql = `(
+         SELECT d.pip_dep::double precision
+         FROM ${psFrom} d
+         WHERE ${psGeomCol} IS NOT NULL
+           AND d.pip_dep IS NOT NULL
+           AND ST_DWithin(${psIn3857}, h.clip, ${depSearchProj})
+         ORDER BY ${psIn3857} <-> h.clip
+         LIMIT 1
+       ) AS nearest_pip_dep`;
+  }
+
+  const hitExtra = [
+    begCol ? `${quoteIdent(begCol)} AS beg_dep` : `NULL::double precision AS beg_dep`,
+    endCol ? `${quoteIdent(endCol)} AS end_dep` : `NULL::double precision AS end_dep`,
+    stdDepCol ? `${quoteIdent(stdDepCol)} AS std_dep` : `NULL::double precision AS std_dep`,
+    depAvgCol ? `${quoteIdent(depAvgCol)} AS dep_avg` : `NULL::double precision AS dep_avg`,
+    layCol ? `${quoteIdent(layCol)} AS lay_dep` : `NULL::double precision AS lay_dep`,
+  ];
+  const lmGeomName = lmMeta.geomCol.replace(/"/g, '');
+
+  try {
+    const res = await db.execute(
+      sql.raw(
+        `WITH hits AS (
+           SELECT
+             t.ogc_fid,
+             ${lblCol ? `${quoteIdent(lblCol)} AS pip_lbl` : `NULL::text AS pip_lbl`},
+             ${sbaCol ? `${quoteIdent(sbaCol)} AS sba_cde` : `NULL::text AS sba_cde`},
+             ${dipCol ? `${quoteIdent(dipCol)}::text AS std_dip` : `NULL::text AS std_dip`},
+             ${highCol ? `${quoteIdent(highCol)} AS hgh_dep` : `NULL::double precision AS hgh_dep`},
+             ${lowCol ? `${quoteIdent(lowCol)} AS low_dep` : `NULL::double precision AS low_dep`},
+             ${hitExtra.join(',\n             ')},
+             ${propsJsonSql('t', lmGeomName)},
+             ST_CollectionExtract(
+               ST_MakeValid(ST_Intersection(${lmIn3857}, ${env3857})),
+               2
+             ) AS clip
+           FROM ${lmFrom} t
+           WHERE ${lmGeomCol} IS NOT NULL
+             AND ST_Intersects(${lmIn3857}, ${env3857})
+           LIMIT 300
+         )
+         SELECT
+           h.ogc_fid,
+           h.pip_lbl,
+           h.sba_cde,
+           h.std_dip,
+           h.hgh_dep,
+           h.low_dep,
+           h.beg_dep,
+           h.end_dep,
+           h.std_dep,
+           h.dep_avg,
+           h.lay_dep,
+           h.props,
+           ST_AsGeoJSON(h.clip) AS geojson,
+           ${nearestPipDepSql}
+         FROM hits h
+         WHERE h.clip IS NOT NULL AND NOT ST_IsEmpty(h.clip)`
+      )
+    );
+
+    const depthSamples = await fetchPipeDepthSamplesInEnv(
+      env3857,
+      depSearchProj,
+      SWL_DEPT_PS_TABLE
+    );
+
+    const pipes: WtlPipeInExtent[] = [];
+    const midPoints: [number, number][] = [];
+    for (const raw of res.rows ?? []) {
+      const row = raw as {
+        ogc_fid?: unknown;
+        pip_lbl?: unknown;
+        sba_cde?: unknown;
+        std_dip?: unknown;
+        hgh_dep?: unknown;
+        low_dep?: unknown;
+        beg_dep?: unknown;
+        end_dep?: unknown;
+        std_dep?: unknown;
+        dep_avg?: unknown;
+        lay_dep?: unknown;
+        nearest_pip_dep?: unknown;
+        props?: unknown;
+        geojson?: string;
+      };
+      const parts = parseLineCoordsParts3857(String(row.geojson ?? ''));
+      if (!parts.length) continue;
+
+      const depthM = resolveLegacyPipeDepthM(row, 1.5);
+      const labelRaw = row.pip_lbl != null ? String(row.pip_lbl).trim() : '';
+      const sbaCde =
+        row.sba_cde != null ? String(row.sba_cde).trim().toUpperCase() : '';
+      const props = parseRowProps(row.props);
+      const ogcFid = ogcFidFromRow(row, props);
+      const diameterM = resolvePipeDiameterM(row, props, 0.2);
+      const color = readSwlPipeSbaColor(sbaCde || null);
+
+      for (let pi = 0; pi < parts.length; pi++) {
+        const coords = parts[pi]!;
+        if (coords.length < 2) continue;
+        const depthsM = depthsAlongCoords(
+          coords,
+          depthSamples,
+          depSearchProj,
+          depthM
+        );
+        const mid = coords[Math.floor(coords.length / 2)]!;
+        midPoints.push(mid);
+        pipes.push({
+          id:
+            parts.length > 1
+              ? `swl_pipe_lm-${pipes.length}#${pi}`
+              : `swl_pipe_lm-${pipes.length}`,
+          label: labelRaw || undefined,
+          saaCde: sbaCde || undefined,
+          color,
+          coords3857: coords,
+          diameterM,
+          depthM,
+          depthsM,
+          props,
+          fieldsTable: SWL_PIPE_LM_TABLE,
+          ogcFid,
+        });
+      }
+    }
+
+    try {
+      const surfaces = await fetchSurfaceElevIdwAtPoints3857(midPoints);
+      for (let i = 0; i < pipes.length; i++) {
+        const elev = surfaces[i];
+        if (elev != null) pipes[i].surfaceElevM = elev;
+      }
+    } catch {
+      /* 지표 실패 시 depth만으로 배치 */
+    }
+
+    return { success: true, pipes };
+  } catch (e) {
+    return {
+      success: false,
+      pipes: [],
+      error: e instanceof Error ? e.message : '하수관거 조회 오류',
     };
   }
 }
@@ -1887,6 +2501,9 @@ type ExtentParams = {
   polygon3857?: [number, number][] | number[][];
 };
 
+/** 채움색 없을 때 POINT 기본색 */
+const POINT_NO_FILL_GRAY = '#D6D6D6';
+
 function resolveLayerColor(def: WtlLayerShapeDef, saaCde?: string | null): string {
   if (def.colorMode === 'pipe_saa') {
     return readWtlPipeLmStrokeColor(saaCde, def.fallbackColor);
@@ -1894,10 +2511,11 @@ function resolveLayerColor(def: WtlLayerShapeDef, saaCde?: string | null): strin
   if (def.geom === 'line') {
     return readWtlLayerLineColor(def.styleName, def.fallbackColor);
   }
-  // POINT: SVG 심볼 → CSS fill/stroke → SLD stroke → fallback
+  // POINT: 스타일 채움색만 사용. 없으면 회색(레이어별 임의 기본색 금지)
   return (
     readWtlLayerPointColor(def.styleName, '') ||
-    readWtlLayerLineColor(def.styleName, def.fallbackColor)
+    readWtlLayerLineColor(def.styleName, '') ||
+    POINT_NO_FILL_GRAY
   );
 }
 
@@ -1963,9 +2581,9 @@ function buildExtentEnv3857(params: ExtentParams): {
 }
 
 /**
- * LINE 레이어(wtl_pipe_lm 제외 폐관·급수 등) 범위 조회.
- * wtl_pipe_lm 은 getWtlPipesInExtent 위임.
- * 심도: CrossSectionController 폴백 + 꼭짓점별 최근접 pip_dep.
+ * LINE 레이어(wtl_pipe_lm·swl_pipe_lm 제외 폐관·급수·연결관 등) 범위 조회.
+ * wtl_pipe_lm → getWtlPipesInExtent, swl_pipe_lm → getSwlPipesInExtent.
+ * 심도: CrossSectionController 폴백 + 꼭짓점별 최근접 pip_dep (상수/하수 심도점).
  */
 export async function getWtlLineLayerInExtent(
   params: ExtentParams & { table?: string }
@@ -1976,6 +2594,9 @@ export async function getWtlLineLayerInExtent(
   }
   if (table === 'wtl_pipe_lm') {
     return getWtlPipesInExtent(params);
+  }
+  if (table === 'swl_pipe_lm') {
+    return getSwlPipesInExtent(params);
   }
 
   const def = getWtlLayerShapeDef(table);
@@ -1992,22 +2613,38 @@ export async function getWtlLineLayerInExtent(
     return { success: false, pipes: [], error: `${def.label}(${def.table}) 데이터가 없습니다` };
   }
 
+  const buried = isBuriedLineLayerTable(def.table);
   const labelCol = await resolveLayerColumnName(def.table, def.labelCols);
   const dipCol = await resolveLayerColumnName(def.table, def.diameterCols);
-  const highCol = await resolveLayerColumnName(def.table, def.depthHighCols);
-  const lowCol = await resolveLayerColumnName(def.table, def.depthLowCols);
-  const depthCol = await resolveLayerColumnName(def.table, def.depthCols);
-  const begCol = await resolveLayerColumnName(def.table, ['beg_dep', 'BEG_DEP']);
-  const endCol = await resolveLayerColumnName(def.table, ['end_dep', 'END_DEP']);
-  const stdDepCol = await resolveLayerColumnName(def.table, ['std_dep', 'STD_DEP']);
-  const depAvgCol = await resolveLayerColumnName(def.table, ['dep_avg', 'DEP_AVG']);
+  const highCol = buried
+    ? await resolveLayerColumnName(def.table, def.depthHighCols)
+    : null;
+  const lowCol = buried
+    ? await resolveLayerColumnName(def.table, def.depthLowCols)
+    : null;
+  const depthCol = buried
+    ? await resolveLayerColumnName(def.table, def.depthCols)
+    : null;
+  const begCol = buried
+    ? await resolveLayerColumnName(def.table, ['beg_dep', 'BEG_DEP'])
+    : null;
+  const endCol = buried
+    ? await resolveLayerColumnName(def.table, ['end_dep', 'END_DEP'])
+    : null;
+  const stdDepCol = buried
+    ? await resolveLayerColumnName(def.table, ['std_dep', 'STD_DEP'])
+    : null;
+  const depAvgCol = buried
+    ? await resolveLayerColumnName(def.table, ['dep_avg', 'DEP_AVG'])
+    : null;
+  const sbaCol = await resolveLayerColumnName(def.table, ['sba_cde', 'SBA_CDE']);
+  const saaCol = await resolveLayerColumnName(def.table, ['saa_cde', 'SAA_CDE']);
 
   const geomCol = `"${meta.geomCol.replace(/"/g, '""')}"`;
   const geom = geomStamped(geomCol, meta.srid);
   const from = `"layer"."${def.table.replace(/"/g, '""')}"`;
   const in3857 = `ST_Transform(${geom}, 3857)`;
 
-  // wtl_pipe_lm 과 동일 — 최근접 wtl_pipe_ps.pip_dep (횡단면도 10m)
   let meterToProj = 1;
   {
     const latRad = 2 * Math.atan(Math.exp(extent.y / 6378137)) - Math.PI / 2;
@@ -2015,15 +2652,20 @@ export async function getWtlLineLayerInExtent(
     if (Number.isFinite(cosLat) && cosLat >= 0.2) meterToProj = 1 / cosLat;
   }
   const depSearchProj = 10 * meterToProj;
+  /** 연결관 → 근처 관거 폴백 검색(투영) */
+  const connSnapProj = 30 * meterToProj;
 
-  const psExists = await tableExists(PIPE_PS_SCHEMA, PIPE_PS_TABLE);
-  const psMeta = psExists ? await getGeomMeta(PIPE_PS_SCHEMA, PIPE_PS_TABLE) : null;
+  const depthTable = buried ? depthPointTableForLine(def.table) : '';
+  const psExists = buried
+    ? await tableExists(PIPE_PS_SCHEMA, depthTable)
+    : false;
+  const psMeta = psExists ? await getGeomMeta(PIPE_PS_SCHEMA, depthTable) : null;
   let nearestPipDepSql = 'NULL::double precision AS nearest_pip_dep';
-  // 레거시: wtl_pipe_lm→wtl_pipe_ps. 급수·폐관도 동일 심도점이 범위에 있으면 사용
   if (psMeta) {
     const psGeomCol = `"${psMeta.geomCol.replace(/"/g, '""')}"`;
     const psGeom = geomStamped(psGeomCol, psMeta.srid);
-    const psFrom = `"${PIPE_PS_SCHEMA.replace(/"/g, '""')}"."${PIPE_PS_TABLE.replace(/"/g, '""')}"`;
+    const safeDepth = depthTable.replace(/"/g, '""');
+    const psFrom = `"${PIPE_PS_SCHEMA.replace(/"/g, '""')}"."${safeDepth}"`;
     const psIn3857 = `ST_Transform(${psGeom}, 3857)`;
     nearestPipDepSql = `(
          SELECT d.pip_dep::double precision
@@ -2048,6 +2690,12 @@ export async function getWtlLineLayerInExtent(
     stdDepCol ? `${quoteIdent(stdDepCol)} AS std_dep` : `NULL::double precision AS std_dep`,
     depAvgCol ? `${quoteIdent(depAvgCol)} AS dep_avg` : `NULL::double precision AS dep_avg`,
     depthCol ? `${quoteIdent(depthCol)} AS lay_dep` : `NULL::double precision AS lay_dep`,
+    sbaCol
+      ? `${quoteIdent(sbaCol)} AS sba_cde`
+      : `NULL::text AS sba_cde`,
+    saaCol
+      ? `${quoteIdent(saaCol)} AS saa_cde`
+      : `NULL::text AS saa_cde`,
     propsJsonSql('t', lineGeomName),
     `ST_CollectionExtract(
        ST_MakeValid(ST_Intersection(${in3857}, ${extent.env3857})),
@@ -2077,6 +2725,8 @@ export async function getWtlLineLayerInExtent(
            h.std_dep,
            h.dep_avg,
            h.lay_dep,
+           h.sba_cde,
+           h.saa_cde,
            h.props,
            ST_AsGeoJSON(h.clip) AS geojson,
            ${nearestPipDepSql}
@@ -2085,14 +2735,25 @@ export async function getWtlLineLayerInExtent(
       )
     );
 
-    const depthSamples = await fetchPipeDepthSamplesInEnv(
-      extent.env3857,
-      depSearchProj
-    );
+    const depthSamples = buried
+      ? await fetchPipeDepthSamplesInEnv(
+          extent.env3857,
+          depSearchProj,
+          depthTable
+        )
+      : [];
+
+    const isConn = def.table === 'swl_conn_ls';
+    const topAtGradePts = isConn
+      ? await fetchTopAtGradePointsInEnv(extent.env3857)
+      : [];
+    /** 물받이·배수설비 겹침 판정(투영) — 약 3m */
+    const spotHitProj2 = (3 * meterToProj) ** 2;
 
     const pipes: WtlPipeInExtent[] = [];
     const midPoints: [number, number][] = [];
     const layerColor = resolveLayerColor(def);
+
     for (const raw of res.rows ?? []) {
       const row = raw as {
         ogc_fid?: unknown;
@@ -2105,6 +2766,8 @@ export async function getWtlLineLayerInExtent(
         std_dep?: unknown;
         dep_avg?: unknown;
         lay_dep?: unknown;
+        sba_cde?: unknown;
+        saa_cde?: unknown;
         nearest_pip_dep?: unknown;
         props?: unknown;
         geojson?: string;
@@ -2113,21 +2776,90 @@ export async function getWtlLineLayerInExtent(
       const parts = parseLineCoordsParts3857(String(row.geojson ?? ''));
       if (!parts.length) continue;
 
-      const depthM = resolveLegacyPipeDepthM(row, def.defaultDisplayDepthM);
       const labelRaw = row.pip_lbl != null ? String(row.pip_lbl).trim() : '';
       const props = parseRowProps(row.props);
       const ogcFid = ogcFidFromRow(row, props);
       const diameterM = resolvePipeDiameterM(row, props, def.defaultDiameterM);
+      const sbaCde =
+        row.sba_cde != null ? String(row.sba_cde).trim().toUpperCase() : '';
+      const saaCde =
+        row.saa_cde != null ? String(row.saa_cde).trim().toUpperCase() : '';
+      const codeForMeta = sbaCde || saaCde || undefined;
+      const color =
+        def.table.startsWith('swl_') && sbaCde
+          ? readSwlPipeSbaColor(sbaCde, layerColor)
+          : layerColor;
+
+      let depthM: number;
+      let gradeCentered = false;
+      if (!buried) {
+        // 측구·폐관 등 — 관 중심=지표(지상·지하 각 50%)
+        depthM = 0;
+        gradeCentered = true;
+      } else {
+        depthM = resolveLegacyPipeDepthM(row, def.defaultDisplayDepthM);
+      }
 
       for (let pi = 0; pi < parts.length; pi++) {
-        const coords = parts[pi]!;
+        let coords = parts[pi]!;
         if (coords.length < 2) continue;
-        const depthsM = depthsAlongCoords(
-          coords,
-          depthSamples,
-          depSearchProj,
-          depthM
-        );
+
+        let depthsM: number[];
+        let outDepthM = gradeCentered ? 0 : depthM;
+
+        if (gradeCentered) {
+          depthsM = coords.map(() => 0);
+        } else if (isConn) {
+          // 끝점마다 근처 관거 심도 스냅 — 중점·기본값만 쓰면 오수관과 어긋남
+          const start = coords[0]!;
+          const end = coords[coords.length - 1]!;
+          const startDeep =
+            (await fetchNearestSwlPipeLmDepthM(
+              start[0],
+              start[1],
+              connSnapProj
+            )) ??
+            nearestSampleDepth(start[0], start[1], depthSamples, depSearchProj) ??
+            depthM;
+          const endDeep =
+            (await fetchNearestSwlPipeLmDepthM(end[0], end[1], connSnapProj)) ??
+            nearestSampleDepth(end[0], end[1], depthSamples, depSearchProj) ??
+            depthM;
+          const startNearSpot =
+            nearestTopAtGradeDist2(
+              start[0],
+              start[1],
+              topAtGradePts,
+              spotHitProj2
+            ) != null;
+          const endNearSpot =
+            nearestTopAtGradeDist2(end[0], end[1], topAtGradePts, spotHitProj2) !=
+            null;
+          // 관거 접합쪽 심도 = 매설 기준
+          const buriedDepth = startNearSpot
+            ? endDeep
+            : endNearSpot
+              ? startDeep
+              : Math.max(startDeep, endDeep);
+          outDepthM = buriedDepth;
+          const n = coords.length;
+          // 수평 연결관은 관거 심도에 유지하고, 시설과는 별도 수직 연결로 잇는다.
+          depthsM = coords.map(() => buriedDepth);
+          if (!startNearSpot && !endNearSpot) {
+            depthsM = coords.map((_, i) => {
+              const t = n <= 1 ? 0 : i / (n - 1);
+              return startDeep * (1 - t) + endDeep * t;
+            });
+          }
+        } else {
+          depthsM = depthsAlongCoords(
+            coords,
+            depthSamples,
+            depSearchProj,
+            depthM
+          );
+        }
+
         const mid = coords[Math.floor(coords.length / 2)]!;
         midPoints.push(mid);
         pipes.push({
@@ -2136,15 +2868,18 @@ export async function getWtlLineLayerInExtent(
               ? `${def.table}-${pipes.length}#${pi}`
               : `${def.table}-${pipes.length}`,
           label: labelRaw || undefined,
-          color: layerColor,
+          saaCde: codeForMeta,
+          color,
           coords3857: coords,
           diameterM,
-          depthM,
+          depthM: outDepthM,
           depthsM,
           props,
           fieldsTable: def.table,
           ogcFid,
+          gradeCentered: gradeCentered || undefined,
         });
+
       }
     }
 
@@ -2205,6 +2940,10 @@ export async function getWtlPointLayerInExtent(
   const dipCol = await resolveLayerColumnName(def.table, def.diameterCols);
   const depthCol = await resolveLayerColumnName(def.table, def.depthCols);
   const styleCodeCol = await resolveLayerColumnName(def.table, [
+    'SMU_CDE',
+    'smu_cde',
+    'SBD_CDE',
+    'sbd_cde',
     'FTR_CDE',
     'ftr_cde',
     'HOM_CDE',
@@ -2262,12 +3001,46 @@ export async function getWtlPointLayerInExtent(
         ? Math.max(0.08, parseManStdToMeters(row.man_std))
         : def.defaultDiameterM;
 
-      // 점형 시설(변류·소방 등)은 단면도에서 지표 표기 — 심도 컬럼·기본심도 미사용
+      // 심도점(wtl_pipe_ps·swl_dept_ps)은 pip_dep 사용. 그 외 점형은 지표(0).
       let depthM = 0;
-      if (!def.fromGround) {
-        depthM = def.defaultDisplayDepthM;
+      if (depthCol) {
         const d = parseDepthMeters(row.pip_dep);
         if (d != null) depthM = Math.max(0, d);
+        else depthM = def.defaultDisplayDepthM;
+      } else if (!def.fromGround) {
+        depthM = def.defaultDisplayDepthM;
+      }
+
+      if (def.table === 'swl_bssb_ps' && depthM <= 0) {
+        depthM = def.defaultDisplayDepthM;
+      }
+
+      let riserToDepthM: number | undefined;
+      let riserColor: string | undefined;
+      if (def.table === 'swl_spot_ps' || def.table === 'swl_bssb_ps') {
+        if (depthM <= 0) depthM = def.defaultDisplayDepthM;
+        const code = String(row.style_code ?? '').trim().toUpperCase();
+        const wantSba =
+          code === 'SBD002'
+            ? 'SBA004'
+            : def.table === 'swl_spot_ps' &&
+                (code === 'SBD001' || code === 'SBD003' || code === 'SBD900' || code === 'SBD901')
+              ? 'SBA003'
+              : '';
+        if (wantSba) {
+          let meterToProj = 1;
+          const latRad = 2 * Math.atan(Math.exp(xy[1] / 6378137)) - Math.PI / 2;
+          const cosLat = Math.cos(latRad);
+          if (Number.isFinite(cosLat) && cosLat >= 0.2) meterToProj = 1 / cosLat;
+          const hit = await fetchConnStartAtSpot(xy[0], xy[1], wantSba, 1 * meterToProj);
+          if (hit) {
+            const target = hit.depthM;
+            if (target > depthM + 0.05) {
+              riserToDepthM = target;
+              riserColor = wantSba === 'SBA004' ? '#F08B5A' : '#5B93F5';
+            }
+          }
+        }
       }
 
       const labelRaw = row.ftr_idn != null ? String(row.ftr_idn).trim() : '';
@@ -2288,6 +3061,8 @@ export async function getWtlPointLayerInExtent(
         props,
         fieldsTable: def.table,
         ogcFid: ogcFidFromRow(row, props),
+        ...(def.table === 'swl_spot_ps' ? spotBodyShape(props ?? {}) : {}),
+        ...(riserToDepthM != null ? { riserToDepthM, riserColor } : {}),
       });
     }
 

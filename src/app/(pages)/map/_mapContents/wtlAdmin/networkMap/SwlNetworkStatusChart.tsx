@@ -7,6 +7,7 @@ import {
   BarElement,
   CategoryScale,
   Chart as ChartJS,
+  Legend,
   LinearScale,
   Tooltip,
   type ChartData,
@@ -29,7 +30,7 @@ import type {
   SwlStdDipStatRow,
 } from './wtlNetworkTypes'
 
-ChartJS.register(CategoryScale, LinearScale, BarElement, BarController, Tooltip)
+ChartJS.register(CategoryScale, LinearScale, BarElement, BarController, Tooltip, Legend)
 
 const TAB_OPTS: { id: SwlPipeStatsTab; label: string }[] = [
   { id: 'area', label: '지역별' },
@@ -39,6 +40,13 @@ const TAB_OPTS: { id: SwlPipeStatsTab; label: string }[] = [
 ]
 
 const COLOR = '#3b82f6'
+
+/** 맨홀 계통 — 합류·오수·우수 */
+const MANH_SERIES = [
+  { key: 'hap' as const, label: '합류식', color: '#7c3aed' },
+  { key: 'osu' as const, label: '오수', color: '#c2410c' },
+  { key: 'usu' as const, label: '우수', color: '#2563eb' },
+]
 
 function formatLengthMeters(meters: number) {
   if (meters >= 1000) {
@@ -94,21 +102,40 @@ export function SwlNetworkStatusChart({
   const isDark = theme === 'dark'
   const isManh = tab === 'manh'
 
-  const bars = useMemo(() => {
+  const lengthBars = useMemo(() => {
     if (tab === 'area') return summarizeAreaBars(areaRows).filter((r) => r.meters > 0)
     if (tab === 'mop') return summarizeMopBars(mopRows).filter((r) => r.meters > 0)
     if (tab === 'dip') return summarizeDipBars(dipRows).filter((r) => r.meters > 0)
-    return summarizeManhBars(manhRows).filter((r) => r.meters > 0)
-  }, [tab, areaRows, mopRows, dipRows, manhRows])
+    return []
+  }, [tab, areaRows, mopRows, dipRows])
+
+  const manhBars = useMemo(
+    () => (tab === 'manh' ? summarizeManhBars(manhRows) : []),
+    [tab, manhRows]
+  )
 
   const chartData = useMemo<ChartData<'bar'> | null>(() => {
-    if (bars.length === 0) return null
+    if (isManh) {
+      if (manhBars.length === 0) return null
+      return {
+        labels: manhBars.map((b) => b.label),
+        datasets: MANH_SERIES.map((s) => ({
+          label: s.label,
+          data: manhBars.map((b) => b[s.key]),
+          backgroundColor: s.color,
+          borderWidth: 0,
+          barPercentage: 0.75,
+          categoryPercentage: 0.8,
+        })),
+      }
+    }
+    if (lengthBars.length === 0) return null
     return {
-      labels: bars.map((b) => b.label),
+      labels: lengthBars.map((b) => b.label),
       datasets: [
         {
           label: '총계',
-          data: bars.map((b) => b.meters),
+          data: lengthBars.map((b) => b.meters),
           backgroundColor: COLOR,
           borderWidth: 0,
           barPercentage: 0.65,
@@ -116,7 +143,7 @@ export function SwlNetworkStatusChart({
         },
       ],
     }
-  }, [bars])
+  }, [isManh, manhBars, lengthBars])
 
   const tickColor = isDark ? 'rgba(255,255,255,0.7)' : 'rgba(15,23,42,0.65)'
   const gridColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'
@@ -127,7 +154,7 @@ export function SwlNetworkStatusChart({
         ? '관종별 총계'
         : tab === 'dip'
           ? '관경별 총계'
-          : '지역별 맨홀'
+          : '지역별 맨홀(합류·오수·우수)'
   const yTitle = isManh ? '개수' : '연장'
 
   const chartOptions = useMemo<ChartOptions<'bar'>>(
@@ -137,12 +164,28 @@ export function SwlNetworkStatusChart({
       animation: { duration: 650, easing: 'easeOutQuart' },
       plugins: {
         datalabels: { display: false },
-        legend: { display: false },
+        legend: isManh
+          ? {
+              display: true,
+              position: 'top',
+              align: 'end',
+              labels: {
+                boxWidth: 10,
+                boxHeight: 10,
+                font: { size: 10 },
+                color: tickColor,
+                padding: 8,
+              },
+            }
+          : { display: false },
         tooltip: {
           callbacks: {
             label: (ctx) => {
               const v = typeof ctx.parsed.y === 'number' ? ctx.parsed.y : 0
-              return isManh ? `${formatCount(v)}개` : formatLengthMeters(v)
+              const name = ctx.dataset.label ? `${ctx.dataset.label}: ` : ''
+              return isManh
+                ? `${name}${formatCount(v)}개`
+                : formatLengthMeters(v)
             },
           },
         },

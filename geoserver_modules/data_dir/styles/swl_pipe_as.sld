@@ -18,14 +18,14 @@
                   <ogc:Literal>#</ogc:Literal>
                   <ogc:Function name="env">
                     <ogc:Literal>swl_pipe_as_fill</ogc:Literal>
-                    <ogc:Literal>DFA2BF</ogc:Literal>
+                    <ogc:Literal>FF9EC4</ogc:Literal>
                   </ogc:Function>
                 </ogc:Function>
               </sld:CssParameter>
               <sld:CssParameter name="fill-opacity">
                 <ogc:Function name="env">
                   <ogc:Literal>swl_pipe_as_fill_opacity</ogc:Literal>
-                  <ogc:Literal>0.1</ogc:Literal>
+                  <ogc:Literal>0.35</ogc:Literal>
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Fill>
@@ -35,7 +35,7 @@
                   <ogc:Literal>#</ogc:Literal>
                   <ogc:Function name="env">
                     <ogc:Literal>swl_pipe_as_stroke</ogc:Literal>
-                    <ogc:Literal>CD8BAA</ogc:Literal>
+                    <ogc:Literal>FF6B9D</ogc:Literal>
                   </ogc:Function>
                 </ogc:Function>
               </sld:CssParameter>

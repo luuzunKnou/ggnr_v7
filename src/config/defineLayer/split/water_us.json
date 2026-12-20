@@ -39,7 +39,8 @@
     "etc": {
       "korName": "하수관거(기타)",
       "group": "하수",
-      "idx": "10"
+      "idx": "10",
+      "divQuery": "sba_cde = 'SBA000'"
     }
   },
   "swl_manh_ps": {
@@ -85,6 +86,7 @@
     "items": [
       {
         "code": "SBD001",
+        "extraCodes": ["SBD003", "SBD900", "SBD901"],
         "korName": "우수받이",
         "group": "하수",
         "idx": "520"

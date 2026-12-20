@@ -70,9 +70,11 @@ import {
 import { LayerClickDetailRelatedTabs } from './LayerClickDetailRelatedTabs'
 import { layerClickHitToNetworkRow } from './layerClickHitToNetworkRow'
 import {
+  buildFacilityInfoByFieldMatchTarget,
   buildFacilityInfoByFtrIdnTarget,
   lookupFacilityByShowTitleValue,
   shouldShowFacilityInfoSearch,
+  type FacilityInfoSearchKind,
 } from './layerClickFacilityInfo'
 import { resolveWtlNetworkRowEditTarget } from '../wtlAdmin/networkMap/WtlNetworkMapAttachmentSection'
 import { openLayerClickDetailBlank } from './openLayerClickDetailBlank'
@@ -820,7 +822,7 @@ export function LayerClickDetailFloating({
     rawValue: unknown
     korName: unknown
     title: boolean
-    facilitySearch: 'byFtrIdn' | 'byNameLookup' | null
+    facilitySearch: FacilityInfoSearchKind | null
     useBoolCheck: boolean
     boolChecked: boolean
     maxLength: number
@@ -909,7 +911,7 @@ export function LayerClickDetailFloating({
           rawValue: v,
           korName: undefined as unknown,
           title: false,
-          facilitySearch: null as 'byFtrIdn' | 'byNameLookup' | null,
+          facilitySearch: null as FacilityInfoSearchKind | null,
           useBoolCheck: false,
           boolChecked: false,
           maxLength: 0,
@@ -1063,7 +1065,7 @@ export function LayerClickDetailFloating({
   }, [selected, editTarget, draft, onSelectedUpdated])
 
   const handleFacilitySearch = async (
-    kind: 'byFtrIdn' | 'byNameLookup',
+    kind: FacilityInfoSearchKind,
     fieldKey: string,
     korName: unknown,
     rawValue: unknown,
@@ -1072,6 +1074,21 @@ export function LayerClickDetailFloating({
     if (Date.now() < facilitySearchGuardUntilRef.current) return
     setFacilityLookupError(null)
     setFacilityInfoAnchor(anchor ?? null)
+    if (kind === 'byFieldMatch') {
+      const { target, error } = buildFacilityInfoByFieldMatchTarget(
+        sourceTableKey,
+        fieldKey,
+        rawValue,
+        'layer'
+      )
+      if (!target) {
+        setFacilityLookupError(error || '배수설비구역을 찾을 수 없습니다.')
+        return
+      }
+      setFacilityInfo(target)
+      setFacilityInfoCollapsed(false)
+      return
+    }
     if (kind === 'byFtrIdn') {
       const target = buildFacilityInfoByFtrIdnTarget(
         fieldKey,

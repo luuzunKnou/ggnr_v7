@@ -52,7 +52,7 @@
   </store>
   <serviceConfiguration>false</serviceConfiguration>
   <simpleConversionEnabled>false</simpleConversionEnabled>
-  <cqlFilter>sba_cde IS NULL OR sba_cde NOT IN (&apos;SBA003&apos;,&apos;SBA906&apos;,&apos;SBA004&apos;,&apos;SBA904&apos;,&apos;SBA905&apos;,&apos;SBA903&apos;,&apos;SBA002&apos;,&apos;SBA907&apos;,&apos;SBA908&apos;,&apos;SBA001&apos;,&apos;SBA913&apos;)</cqlFilter>
+  <cqlFilter>sba_cde = &apos;SBA000&apos;</cqlFilter>
   <maxFeatures>0</maxFeatures>
   <numDecimals>0</numDecimals>
   <padWithZeros>false</padWithZeros>

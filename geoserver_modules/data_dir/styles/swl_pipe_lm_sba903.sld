@@ -30,7 +30,7 @@
                   <ogc:Literal>#</ogc:Literal>
                   <ogc:Function name="env">
                     <ogc:Literal>swl_pipe_lm_sba903_stroke</ogc:Literal>
-                    <ogc:Literal>FF4500</ogc:Literal>
+                    <ogc:Literal>E06500</ogc:Literal>
                   </ogc:Function>
                 </ogc:Function>
               </sld:CssParameter>
@@ -59,7 +59,6 @@
                   </ogc:Function>
                 </ogc:Function>
               </sld:CssParameter>
-              <sld:CssParameter name="stroke-dasharray">5.0 10.0</sld:CssParameter>
             </sld:Stroke>
           </sld:LineSymbolizer>
         </sld:Rule>
@@ -151,7 +150,7 @@
                     <ogc:Literal>#</ogc:Literal>
                     <ogc:Function name="env">
                       <ogc:Literal>swl_pipe_lm_sba903_label_halo_color</ogc:Literal>
-                      <ogc:Literal>FF4500</ogc:Literal>
+                      <ogc:Literal>E06500</ogc:Literal>
                     </ogc:Function>
                   </ogc:Function>
                 </sld:CssParameter>
@@ -209,7 +208,7 @@
                       <ogc:Literal>#</ogc:Literal>
                       <ogc:Function name="env">
                         <ogc:Literal>swl_pipe_lm_sba903_stroke</ogc:Literal>
-                        <ogc:Literal>FF4500</ogc:Literal>
+                        <ogc:Literal>E06500</ogc:Literal>
                       </ogc:Function>
                     </ogc:Function>
                   </sld:CssParameter>
@@ -226,7 +225,7 @@
                       <ogc:Literal>#</ogc:Literal>
                       <ogc:Function name="env">
                         <ogc:Literal>swl_pipe_lm_sba903_stroke</ogc:Literal>
-                        <ogc:Literal>FF4500</ogc:Literal>
+                        <ogc:Literal>E06500</ogc:Literal>
                       </ogc:Function>
                     </ogc:Function>
                   </sld:CssParameter>
@@ -314,7 +313,7 @@
                   <ogc:Literal>#</ogc:Literal>
                   <ogc:Function name="env">
                     <ogc:Literal>swl_pipe_lm_sba903_stroke</ogc:Literal>
-                    <ogc:Literal>FF4500</ogc:Literal>
+                    <ogc:Literal>E06500</ogc:Literal>
                   </ogc:Function>
                 </ogc:Function>
               </sld:CssParameter>
@@ -343,7 +342,6 @@
                   </ogc:Function>
                 </ogc:Function>
               </sld:CssParameter>
-              <sld:CssParameter name="stroke-dasharray">5.0 10.0</sld:CssParameter>
             </sld:Stroke>
           </sld:LineSymbolizer>
         </sld:Rule>
@@ -430,7 +428,7 @@
                     <ogc:Literal>#</ogc:Literal>
                     <ogc:Function name="env">
                       <ogc:Literal>swl_pipe_lm_sba903_label_halo_color</ogc:Literal>
-                      <ogc:Literal>FF4500</ogc:Literal>
+                      <ogc:Literal>E06500</ogc:Literal>
                     </ogc:Function>
                   </ogc:Function>
                 </sld:CssParameter>
@@ -483,7 +481,7 @@
                       <ogc:Literal>#</ogc:Literal>
                       <ogc:Function name="env">
                         <ogc:Literal>swl_pipe_lm_sba903_stroke</ogc:Literal>
-                        <ogc:Literal>FF4500</ogc:Literal>
+                        <ogc:Literal>E06500</ogc:Literal>
                       </ogc:Function>
                     </ogc:Function>
                   </sld:CssParameter>
@@ -500,7 +498,7 @@
                       <ogc:Literal>#</ogc:Literal>
                       <ogc:Function name="env">
                         <ogc:Literal>swl_pipe_lm_sba903_stroke</ogc:Literal>
-                        <ogc:Literal>FF4500</ogc:Literal>
+                        <ogc:Literal>E06500</ogc:Literal>
                       </ogc:Function>
                     </ogc:Function>
                   </sld:CssParameter>

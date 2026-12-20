@@ -1,6 +1,12 @@
 import * as THREE from 'three';
-import { getGeoServerPublicBase } from '@/lib/geoserverUrl';
-import { resolveSymbolPreviewUrl } from '@/lib/geoserverStyleUtils';
+import { call } from '@/lib/api';
+import { getGeoServerBase, getGeoServerPublicBase } from '@/lib/geoserverUrl';
+import {
+  parseSldConditionalSymbols,
+  resolveSymbolPreviewUrl,
+  type StyleProps,
+} from '@/lib/geoserverStyleUtils';
+import { isTopAtGradePointTable } from '@/lib/wtlLayerShapeDefs';
 import type { GroundHeightField, ManholeFeature } from './shapeTypes';
 import { elevToSceneY, GROUND_SCENE_M_PER_UNIT } from './shapeTypes';
 import { sampleSurfaceY } from './groundSteppedMesh';
@@ -8,6 +14,63 @@ import { sampleSurfaceY } from './groundSteppedMesh';
 export const MANHOLE_MESH_KEY = 'ggnrManholeMesh';
 export const MANHOLE_LABEL_KEY = 'ggnrManholeLabel';
 export const MANHOLE_SYMBOL_KEY = 'ggnrManholeSymbol';
+
+type StyleBundle = { props: StyleProps; body: string; format: string };
+
+const styleCache = new Map<string, StyleBundle>();
+const styleInflight = new Map<string, Promise<StyleBundle>>();
+
+function unwrapStylePayload(res: { data?: unknown } | null | undefined): {
+  styleProps?: StyleProps;
+  body?: string;
+  format?: string;
+} | null {
+  const outer = res?.data as
+    | {
+        data?: { styleProps?: StyleProps; body?: string; format?: string };
+        styleProps?: StyleProps;
+        body?: string;
+        format?: string;
+      }
+    | undefined;
+  if (!outer || typeof outer !== 'object') return null;
+  if ('data' in outer && outer.data && typeof outer.data === 'object') return outer.data;
+  return outer;
+}
+
+async function fetchStyleBundle(styleName: string): Promise<StyleBundle> {
+  const key = styleName.trim().toLowerCase();
+  const cached = styleCache.get(key);
+  if (cached) return cached;
+  const pending = styleInflight.get(key);
+  if (pending) return pending;
+
+  const p = (async () => {
+    try {
+      const res = await call('', 'POST', {
+        service: 'devTestService',
+        action: 'getGeoServerStyle',
+        params: { url: getGeoServerBase(), name: styleName },
+      });
+      const data = unwrapStylePayload(res);
+      const bundle: StyleBundle = {
+        props: data?.styleProps ?? {},
+        body: String(data?.body ?? ''),
+        format: String(data?.format ?? 'sld').toLowerCase(),
+      };
+      styleCache.set(key, bundle);
+      return bundle;
+    } catch {
+      const bundle: StyleBundle = { props: {}, body: '', format: 'sld' };
+      styleCache.set(key, bundle);
+      return bundle;
+    } finally {
+      styleInflight.delete(key);
+    }
+  })();
+  styleInflight.set(key, p);
+  return p;
+}
 
 /** 관경(옆면 평면)과 동일 — 도형 옆면에 붙는 글자 */
 function createAttachedFeatureLabel(
@@ -76,33 +139,123 @@ function createAttachedFeatureLabel(
   return mesh;
 }
 
-/** SLD ExternalGraphic → 직육면체 윗면 텍스처 */
+/** 분할 레이어 스타일명. 부모 테이블 스타일을 쓰지 않는다. */
+function splitSymbolStyleName(
+  fieldsTable: string | undefined,
+  styleCode: string | undefined,
+  fallback: string
+): string {
+  const table = String(fieldsTable ?? '').trim().toLowerCase();
+  const code = String(styleCode ?? '').trim().toUpperCase();
+  if (table === 'swl_spot_ps') {
+    if (code === 'SBD002') return 'swl_spot_ps_sbd002';
+    if (code === 'SBD001' || code === 'SBD003' || code === 'SBD900' || code === 'SBD901') {
+      return 'swl_spot_ps_sbd001';
+    }
+    return 'swl_spot_ps_etc';
+  }
+  if (table === 'swl_manh_ps') {
+    if (code === 'SMU002') return 'swl_manh_ps_smu002';
+    if (code === 'SMU001') return 'swl_manh_ps_smu001';
+    if (code === 'SMU005') return 'swl_manh_ps_smu005';
+    if (code === 'SMU004') return 'swl_manh_ps_smu004';
+    if (code === 'SMU003') return 'swl_manh_ps_smu003';
+    return 'swl_manh_ps_etc';
+  }
+  return fallback;
+}
+
+function sldMarkStyle(body: string): { shape: string; fill: string; stroke: string } | null {
+  if (!/<(?:[\w]+:)?Mark\b/i.test(body)) return null;
+  const shape =
+    body.match(
+      /<(?:[\w]+:)?WellKnownName\b[^>]*>[\s\S]*?<(?:[\w]+:)?Literal>\s*([a-zA-Z_]+)\s*<\/(?:[\w]+:)?Literal>\s*<\/(?:[\w]+:)?WellKnownName>/i
+    )?.[1] ?? 'circle';
+  const fillLit = body.match(
+    /name=["']fill["'][\s\S]*?<(?:[\w]+:)?Literal>\s*([0-9A-Fa-f]{6})\s*<\/(?:[\w]+:)?Literal>/i
+  )?.[1];
+  const strokeLit = body.match(
+    /name=["']stroke["'][\s\S]*?<(?:[\w]+:)?Literal>\s*([0-9A-Fa-f]{6})\s*<\/(?:[\w]+:)?Literal>/i
+  )?.[1];
+  return {
+    shape: shape.toLowerCase(),
+    fill: fillLit ? `#${fillLit}` : '#D6D6D6',
+    stroke: strokeLit ? `#${strokeLit}` : '#616161',
+  };
+}
+
+function addMarkOnTop(
+  root: THREE.Group,
+  mark: { shape: string; fill: string; stroke: string },
+  lx: number,
+  topY: number,
+  lz: number,
+  sideM: number
+): void {
+  const s = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = s;
+  canvas.height = s;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.clearRect(0, 0, s, s);
+  ctx.fillStyle = mark.fill;
+  ctx.strokeStyle = mark.stroke;
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  if (mark.shape === 'square') {
+    ctx.rect(14, 14, s - 28, s - 28);
+  } else if (mark.shape === 'triangle') {
+    ctx.moveTo(s / 2, 12);
+    ctx.lineTo(s - 12, s - 14);
+    ctx.lineTo(12, s - 14);
+    ctx.closePath();
+  } else {
+    ctx.arc(s / 2, s / 2, s / 2 - 14, 0, Math.PI * 2);
+  }
+  ctx.globalAlpha = 0.85;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.stroke();
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  const size = Math.max(0.28, sideM * 0.85);
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(size, size),
+    new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      depthTest: true,
+      side: THREE.DoubleSide,
+    })
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(lx, topY + 0.04, lz);
+  mesh.renderOrder = 5;
+  mesh.userData[MANHOLE_MESH_KEY] = true;
+  mesh.userData[MANHOLE_SYMBOL_KEY] = true;
+  mesh.raycast = () => {};
+  root.add(mesh);
+}
+
+/** SLD ExternalGraphic 또는 Mark. water 경로 추측 없음 */
 function attachSymbolOnTop(
   root: THREE.Group,
   styleName: string,
   lx: number,
   topY: number,
   lz: number,
-  sideM: number
+  sideM: number,
+  styleCode?: string
 ): void {
   const base = styleName.trim().toLowerCase().replace(/\.(svg|png)$/i, '');
   if (!base || !/^[a-z0-9_]+$/.test(base)) return;
 
-  const gsBase = getGeoServerPublicBase();
-  const candidates = [
-    resolveSymbolPreviewUrl(`${base}.svg`, gsBase),
-    resolveSymbolPreviewUrl(`${base}.png`, gsBase),
-    resolveSymbolPreviewUrl(`/www/symbol/water/${base}.svg`, gsBase),
-    resolveSymbolPreviewUrl(`/www/symbol/water/${base}.png`, gsBase),
-  ].filter((u, i, arr): u is string => !!u && arr.indexOf(u) === i);
-
-  if (!candidates.length) return;
-
   const size = Math.max(0.28, sideM * 0.85);
+  const gsBase = getGeoServerPublicBase();
 
-  const tryLoad = (idx: number) => {
-    const url = candidates[idx];
-    if (!url) return;
+  const placeFromUrl = (url: string) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
@@ -134,13 +287,47 @@ function attachSymbolOnTop(
       mesh.raycast = () => {};
       root.add(mesh);
     };
-    img.onerror = () => {
-      tryLoad(idx + 1);
-    };
     img.src = url;
   };
 
-  tryLoad(0);
+  void (async () => {
+    const { props, body, format } = await fetchStyleBundle(base);
+    let symbolRaw = '';
+    const code = String(styleCode ?? '').trim().toUpperCase();
+    if (format !== 'css' && body && code) {
+      const cases = parseSldConditionalSymbols(body);
+      const hit = cases.find((c) => String(c.value).trim().toUpperCase() === code);
+      if (hit?.symbolUrl) symbolRaw = hit.symbolUrl;
+    }
+    if (!symbolRaw) {
+      symbolRaw = String(props.symbolUrl ?? '').trim();
+    }
+    if (!symbolRaw && format !== 'css' && body) {
+      const first = parseSldConditionalSymbols(body)[0];
+      if (first?.symbolUrl) symbolRaw = first.symbolUrl;
+    }
+    // 조건 Rule 없고 styleProps 비었을 때 — 본문 첫 ExternalGraphic
+    if (!symbolRaw && body) {
+      const href =
+        body.match(
+          /<(?:[\w]+:)?ExternalGraphic\b[\s\S]*?xlink:href=["']([^"']+)["']/i
+        )?.[1] ?? '';
+      if (href) symbolRaw = href.trim();
+    }
+    // 분할 스타일이 원·사각형 표식이면 부모 외부그림을 쓰지 않고 표식을 그린다.
+    if ((!symbolRaw || !/www\/symbol\//i.test(symbolRaw)) && body) {
+      const mark = sldMarkStyle(body);
+      if (mark) {
+        addMarkOnTop(root, mark, lx, topY, lz, sideM);
+        return;
+      }
+    }
+    // 전체 경로(www/symbol/…)만 허용 — 파일명만이면 water 폴더로 추측되므로 스킵
+    if (!symbolRaw || !/www\/symbol\//i.test(symbolRaw)) return;
+    const href = resolveSymbolPreviewUrl(symbolRaw, gsBase);
+    if (!href) return;
+    placeFromUrl(href);
+  })();
 }
 
 function meterToProjAtY3857(y3857: number): number {
@@ -182,6 +369,7 @@ function resolveSurfaceY(
 
 /**
  * 상수 POINT(ps) 시설 → 지표에 앉힌 직육면체 + 옆면 라벨 + 윗면 SLD 심볼.
+ * 물받이·배수설비·하수맨홀: 윗면=지표, 몸통은 지하.
  */
 export function createManholesOverlay(opts: {
   centerX: number;
@@ -190,10 +378,12 @@ export function createManholesOverlay(opts: {
   color?: string;
   opacity?: number;
   field?: GroundHeightField | null;
-  /** SLD 스타일명 → `/www/symbol/water/{name}.svg` */
+  /** GeoServer 스타일명 — SLD ExternalGraphic만 부착 */
   symbolStyleName?: string;
   /** 호버 툴팁용 레이어 한글명 */
   layerKorName?: string;
+  /** true면 전 시설 윗면 지표(물받이 일괄) */
+  topAtGrade?: boolean;
 }): THREE.Group {
   const root = new THREE.Group();
   root.name = 'manholesOverlay';
@@ -214,11 +404,25 @@ export function createManholesOverlay(opts: {
       m2p
     );
     const surfY = resolveSurfaceY(m, lx, lz, opts.field);
-    const side = Math.max(0.16, m.diameterM || 0.6);
-    const h = Math.max(0.2, m.depthM || 0.4);
-    const topY = surfY + h;
-    const halfW = side / 2;
-    const geo = new THREE.BoxGeometry(side, h, side);
+    const table = String(m.fieldsTable ?? '').trim().toLowerCase();
+    const isSpot = table === 'swl_spot_ps';
+    // 점 시설 평면 크기는 배수설비 기본 크기(0.2m). 우수받이·오수받이도 동일
+    const side = 0.2;
+    const widthM = 0.2;
+    const lengthM = 0.2;
+    const isSewerManhole = table === 'swl_manh_ps';
+    // 하수맨홀은 납작한 뚜껑 형태
+    const h = isSewerManhole ? 0.05 : Math.max(0.2, m.depthM || 0.4);
+    const topAtGrade =
+      !!opts.topAtGrade || isTopAtGradePointTable(table);
+    // 물받이: 윗면=지표·아래로. 그 외: 바닥=지표·위로
+    const topY = topAtGrade ? surfY : surfY + h;
+    const centerY = topAtGrade ? surfY - h / 2 : surfY + h / 2;
+    const halfW = Math.max(widthM, lengthM) / 2;
+    const geo =
+      isSpot && m.circular
+        ? new THREE.CylinderGeometry(side / 2, side / 2, h, 24)
+        : new THREE.BoxGeometry(widthM, h, lengthM);
     const mesh = new THREE.Mesh(
       geo,
       new THREE.MeshStandardMaterial({
@@ -231,8 +435,10 @@ export function createManholesOverlay(opts: {
         depthWrite: true,
       })
     );
-    // 바닥면이 지표에 닿도록
-    mesh.position.set(lx, surfY + h / 2, lz);
+    mesh.position.set(lx, centerY, lz);
+    if (isSpot && !m.circular && m.angleDeg != null && Number.isFinite(m.angleDeg)) {
+      mesh.rotation.y = -THREE.MathUtils.degToRad(m.angleDeg);
+    }
     mesh.userData[MANHOLE_MESH_KEY] = true;
     mesh.userData.isFill = true;
     mesh.userData.manholeId = m.id;
@@ -264,13 +470,49 @@ export function createManholesOverlay(opts: {
     rim.raycast = () => {};
     root.add(rim);
 
+    if (
+      (isSpot || table === 'swl_bssb_ps') &&
+      m.riserToDepthM != null &&
+      Number.isFinite(m.riserToDepthM) &&
+      m.riserToDepthM > h + 0.05
+    ) {
+      const riserH = m.riserToDepthM - h;
+      const riserR = 0.05;
+      const riser = new THREE.Mesh(
+        new THREE.CylinderGeometry(riserR, riserR, riserH, 16),
+        new THREE.MeshStandardMaterial({
+          color: m.riserColor || '#F08B5A',
+          metalness: 0.15,
+          roughness: 0.55,
+          side: THREE.DoubleSide,
+        })
+      );
+      riser.position.set(lx, surfY - h - riserH / 2, lz);
+      riser.userData[MANHOLE_MESH_KEY] = true;
+      riser.userData.isFill = true;
+      riser.userData.manholeId = m.id;
+      riser.userData.featureId = m.id;
+      riser.userData.tooltipLayer = '하수연결관';
+      riser.userData.tooltipLabel = String(m.label ?? '').trim() || m.id;
+      riser.renderOrder = 3;
+      root.add(riser);
+    }
+
     if (opts.symbolStyleName) {
-      attachSymbolOnTop(root, opts.symbolStyleName, lx, topY, lz, side);
+      attachSymbolOnTop(
+        root,
+        splitSymbolStyleName(m.fieldsTable, m.styleCode, opts.symbolStyleName),
+        lx,
+        topY,
+        lz,
+        side,
+        m.styleCode
+      );
     }
 
     const labelText = m.label?.trim();
     if (labelText) {
-      const mid = new THREE.Vector3(lx, surfY + h / 2, lz);
+      const mid = new THREE.Vector3(lx, centerY, lz);
       const faceOut = new THREE.Vector3(1, 0, 0);
       root.add(createAttachedFeatureLabel(labelText, mid, faceOut, halfW));
     }

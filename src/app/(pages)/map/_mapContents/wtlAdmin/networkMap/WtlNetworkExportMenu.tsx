@@ -536,10 +536,10 @@ export function WtlNetworkExportMenu({
               opts.onToggleGroup(!allOn)
             }}
           />
-          <span className="text-[11px] font-semibold text-muted-foreground">
-            {opts.title}
+          <span className="inline-flex min-w-0 max-w-full items-start text-[11px] font-semibold text-muted-foreground">
+            <span className="shrink-0">{opts.title}</span>
             {hint ? (
-              <span className="ml-1 font-normal text-muted-foreground/80">
+              <span className="ml-1 min-w-0 break-keep font-normal text-muted-foreground/80">
                 ({hint})
               </span>
             ) : null}
@@ -619,7 +619,7 @@ export function WtlNetworkExportMenu({
           : '«화면에 보이는 시설만» 기준 현재 화면 범위로 요청됩니다.'
   /** 배경영상 — 모든 자료 비활성 / 검색조건=시설과 동일(무도형이면 화면) */
   const aerialStatusHint = aerialDisabled
-    ? '「지금 조회한 자료만」에서 화면 표시 구역 또는 설정한 검색 구역에 대해 제공합니다'
+    ? '「지금 조회한 자료만」에서 제공됩니다.'
     : hasSearchAreaGeom && onlyInViewFacilities
       ? '검색 도형과 현재 화면이 겹치는 범위로 요청됩니다.'
       : hasSearchAreaGeom

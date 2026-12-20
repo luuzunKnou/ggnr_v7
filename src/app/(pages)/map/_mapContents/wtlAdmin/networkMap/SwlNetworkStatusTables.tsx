@@ -77,12 +77,15 @@ const MANH_COLS: { key: keyof SwlManhStatRow; label: string }[] = [
   { key: 'hapManh', label: '합류' },
   { key: 'osuManh', label: '오수' },
   { key: 'usuManh', label: '우수' },
-  { key: 'coverTotal', label: '뚜껑계' },
   { key: 'coverCastIron', label: '주철' },
   { key: 'coverCastIronDecor', label: '주철(조화)' },
   { key: 'coverConcrete', label: '콘크리트' },
   { key: 'coverEtc', label: '기타' },
 ]
+
+/** 우수 열 오른쪽 — 계통·뚜껑 구간 구분 이중선 */
+const manhUsuSplit =
+  '[border-right-style:double] border-r-[3px] border-r-foreground/55'
 
 /** 최소 12px */
 const tableText = 'text-xs leading-snug'
@@ -745,10 +748,10 @@ export function SwlManhStatsTable({
                 (개)
               </BrLabel>
             </th>
-            <th className={thGroup} style={headTop(0)} colSpan={2}>
+            <th className={cn(thGroup, manhUsuSplit)} style={headTop(0)} colSpan={2}>
               분류식
             </th>
-            <th className={thGroup} style={headTop(0)} colSpan={5}>
+            <th className={thGroup} style={headTop(0)} colSpan={4}>
               맨홀 뚜껑 재질(개)
             </th>
           </tr>
@@ -763,15 +766,12 @@ export function SwlManhStatsTable({
                 (개)
               </BrLabel>
             </th>
-            <th className={thLeaf} style={headTop(1)}>
+            <th className={cn(thLeaf, manhUsuSplit)} style={headTop(1)}>
               <BrLabel>
                 우수
                 <br />
                 (개)
               </BrLabel>
-            </th>
-            <th className={thLeaf} style={headTop(1)}>
-              계
             </th>
             <th className={thLeaf} style={headTop(1)}>
               주철
@@ -791,7 +791,11 @@ export function SwlManhStatsTable({
               총계
             </th>
             {MANH_COLS.map((c) => (
-              <th key={c.key} className={thTotalNum} style={totalTop}>
+              <th
+                key={c.key}
+                className={cn(thTotalNum, c.key === 'usuManh' && manhUsuSplit)}
+                style={totalTop}
+              >
                 {fmtCnt(columnTotals[c.key] ?? 0)}
               </th>
             ))}
@@ -802,7 +806,10 @@ export function SwlManhStatsTable({
             <tr key={row.emdCd}>
               <td className={tdSticky}>{row.emdNm || row.emdCd}</td>
               {MANH_COLS.map((c) => (
-                <td key={c.key} className={tdNum}>
+                <td
+                  key={c.key}
+                  className={cn(tdNum, c.key === 'usuManh' && manhUsuSplit)}
+                >
                   {fmtCnt(Number(row[c.key]) || 0)}
                 </td>
               ))}
@@ -859,14 +866,16 @@ export function summarizeDipBars(rows: SwlStdDipStatRow[]) {
   }))
 }
 
-/** 맨홀 그래프 — 읍면동별 총계 */
+/** 맨홀 그래프 — 읍면동별 합류식·오수·우수 (검색 조건 반영 수치) */
 export function summarizeManhBars(rows: SwlManhStatRow[]) {
   return rows
     .map((r) => ({
       label: r.emdNm || r.emdCd,
-      meters: r.totalCnt,
+      hap: r.hapManh || 0,
+      osu: r.osuManh || 0,
+      usu: r.usuManh || 0,
     }))
-    .filter((r) => r.meters > 0)
+    .filter((r) => r.hap + r.osu + r.usu > 0)
 }
 
 /** 맨홀 간략 도표 — 전체 합계 열 */

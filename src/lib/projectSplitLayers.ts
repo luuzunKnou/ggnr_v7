@@ -41,6 +41,8 @@ export type ProjectSplitEtc = {
   korName?: string
   group?: string
   idx?: string
+  /** 있으면 나머지(NOT IN) 대신 이 조건으로 기타 레이어를 만든다 */
+  divQuery?: string
 }
 
 export type ProjectSplitParentConfig = {
@@ -156,6 +158,9 @@ function normalizeProjectSplitConfig(raw: Record<string, unknown>): ProjectSplit
             : {}),
           ...(String(etcRaw.group ?? '').trim() ? { group: String(etcRaw.group).trim() } : {}),
           ...(String(etcRaw.idx ?? '').trim() ? { idx: String(etcRaw.idx).trim() } : {}),
+          ...(String(etcRaw.divQuery ?? '').trim()
+            ? { divQuery: String(etcRaw.divQuery).trim() }
+            : {}),
         }
       : undefined
     out[parent] = { items, ...(etc && Object.keys(etc).length > 0 ? { etc } : {}) }
@@ -284,13 +289,15 @@ export function materializeParentSplitChildren(
     parentGroup
   const etcExistingIdx = meaningfulDefineIdx(etcExisting?.define_table_idx)
   const etcIdx = etcExistingIdx || String(config.etc?.idx ?? '').trim() || ''
+  const etcDivQuery =
+    String(config.etc?.divQuery ?? '').trim() || splitEtcDivQuery(column, excludedCodes)
   rows.push(
     buildChildRow(
       parentRow,
       parent,
       etcName,
       etcKor,
-      splitEtcDivQuery(column, excludedCodes),
+      etcDivQuery,
       etcGroup,
       etcIdx,
       etcExisting

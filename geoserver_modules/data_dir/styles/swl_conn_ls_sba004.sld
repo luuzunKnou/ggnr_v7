@@ -18,7 +18,7 @@
                   <ogc:Literal>#</ogc:Literal>
                   <ogc:Function name="env">
                     <ogc:Literal>swl_conn_ls_sba004_stroke</ogc:Literal>
-                    <ogc:Literal>4d4d84</ogc:Literal>
+                    <ogc:Literal>F08B5A</ogc:Literal>
                   </ogc:Function>
                 </ogc:Function>
               </sld:CssParameter>
@@ -34,17 +34,7 @@
                   <ogc:Literal>1</ogc:Literal>
                 </ogc:Function>
               </sld:CssParameter>
-              <sld:CssParameter name="stroke-width">
-                <ogc:Function name="Categorize">
-                  <ogc:Function name="env">
-                    <ogc:Literal>wms_scale_denominator</ogc:Literal>
-                    <ogc:Literal>2</ogc:Literal>
-                  </ogc:Function>
-                  <ogc:Literal>2</ogc:Literal>
-                  <ogc:Literal>5000</ogc:Literal>
-                  <ogc:Literal>1</ogc:Literal>
-                </ogc:Function>
-              </sld:CssParameter>
+              <sld:CssParameter name="stroke-width">1</sld:CssParameter>
             </sld:Stroke>
           </sld:LineSymbolizer>
         </sld:Rule>

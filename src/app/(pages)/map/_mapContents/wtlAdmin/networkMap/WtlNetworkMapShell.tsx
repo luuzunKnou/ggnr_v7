@@ -282,9 +282,11 @@ const SWL_DISPLAY_GROUPS: { title: string; items: DisplayItem[] }[] = [
       { define_table_name: 'swl_pipe_lm_sba002', define_table_kor_name: '차집관' },
       { define_table_name: 'swl_pipe_lm_sba001', define_table_kor_name: '합류관' },
       { define_table_name: 'swl_pipe_lm_sba003', define_table_kor_name: '우수관' },
+      { define_table_name: 'swl_pipe_lm_etc', define_table_kor_name: '하수관거(기타)' },
       { define_table_name: 'swl_pipe_as', define_table_kor_name: '면형하수관거' },
       { define_table_name: 'swl_conn_ls_sba004', define_table_kor_name: '하수연결관(오수)' },
       { define_table_name: 'swl_conn_ls_sba003', define_table_kor_name: '하수연결관(우수)' },
+      { define_table_name: 'swl_conn_ls_etc', define_table_kor_name: '하수연결관(기타)' },
       { define_table_name: 'swl_side_ls', define_table_kor_name: '측구' },
     ],
   },
@@ -415,6 +417,7 @@ const SWL_FILTER_META_KEYS = [
   'swl_pipe_lm_etc',
   'swl_conn_ls_sba004',
   'swl_conn_ls_sba003',
+  'swl_conn_ls_etc',
 ]
 
 export type WtlNetworkDomain = 'wtl' | 'swl'
@@ -3504,7 +3507,14 @@ export function WtlNetworkMapShell({
               </button>
             </div>
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              <div className="scrollbar-thin max-h-[58%] shrink-0 overflow-y-auto">
+              <div
+                className={cn(
+                  'shrink-0',
+                  domain === 'swl'
+                    ? 'overflow-visible'
+                    : 'scrollbar-thin max-h-[58%] overflow-y-auto'
+                )}
+              >
                 <div className="standard-filter-section border-b-0 pb-[13px]!">
                   {domain === 'swl' ? null : (
                   <div className="grid grid-cols-3 gap-1">

@@ -506,12 +506,15 @@ export function createPipesOverlay(opts: CreatePipesOverlayOpts): THREE.Group {
       Number.isFinite(pipe.diameterM) && pipe.diameterM > 0 ? pipe.diameterM : 0.1
     );
     const outerR = diameterM / 2;
-    // 심도 0·결측이어도 관 전체가 지면 아래 (중심 ≥ 반경+5cm)
-    const minBurialM = outerR + 0.05;
-    const fallbackDepthM = Math.max(
-      minBurialM,
-      Number.isFinite(pipe.depthM) && pipe.depthM > 0 ? pipe.depthM : 1.2
-    );
+    // 측구·폐관 등: 중심=지표(지상·지하 50%). 그 외 지하관: 중심 ≥ 반경+5cm
+    const gradeCentered = !!pipe.gradeCentered;
+    const minBurialM = gradeCentered ? 0 : outerR + 0.05;
+    const fallbackDepthM = gradeCentered
+      ? 0
+      : Math.max(
+          minBurialM,
+          Number.isFinite(pipe.depthM) && pipe.depthM > 0 ? pipe.depthM : 1.2
+        );
 
     const pts: THREE.Vector3[] = [];
     for (let vi = 0; vi < pipe.coords3857.length; vi++) {
@@ -522,10 +525,12 @@ export function createPipesOverlay(opts: CreatePipesOverlayOpts): THREE.Group {
           ? pipe.depthsM[vi]
           : pipe.depthM;
       const depthNum = Number(depthRaw);
-      const depth = Math.max(
-        minBurialM,
-        Number.isFinite(depthNum) && depthNum > 0 ? depthNum : fallbackDepthM
-      );
+      const depth = gradeCentered
+        ? 0
+        : Math.max(
+            minBurialM,
+            Number.isFinite(depthNum) && depthNum > 0 ? depthNum : fallbackDepthM
+          );
       const surfY = resolvePipeSurfaceY(pipe, lx, lz, surfaceMode, opts.field);
       pts.push(new THREE.Vector3(lx, surfY - depth, lz));
     }

@@ -7,7 +7,16 @@ export type DefineCodeRow = {
 };
 
 export function isDefineFieldCodeType(type: unknown): boolean {
-  return String(type ?? '').trim().toUpperCase() === 'CODE';
+  const t = String(type ?? '').trim().toUpperCase();
+  return t === 'CODE' || t === 'CODE:EMD' || t === 'CODE:RI';
+}
+
+/** CODE:EMD·CODE:RI — 코드표가 비면 행정구역 이름표로 한글화 */
+export function defineFieldAdminCodeKind(type: unknown): 'emd' | 'ri' | null {
+  const t = String(type ?? '').trim().toUpperCase();
+  if (t === 'CODE:EMD') return 'emd';
+  if (t === 'CODE:RI') return 'ri';
+  return null;
 }
 
 export function isDefineFieldBooleanType(type: unknown): boolean {

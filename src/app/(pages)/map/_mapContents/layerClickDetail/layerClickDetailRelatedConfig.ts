@@ -108,6 +108,50 @@ export const FACILITY_INFO_BY_FTR_IDN_FIELDS_BY_SOURCE: Record<
 }
 
 /**
+ * 칸 값과 대상 테이블의 같은 항목이 일치하면 상세를 연다.
+ * 배수설비 «배수구역» → 배수설비구역 지형지물부호.
+ */
+export type FacilityInfoByFieldMatchDef = {
+  sourceTable: string
+  fieldName: string
+  table: string
+  title: string
+  fieldsTable: string
+  matchField: string
+}
+
+export const FACILITY_INFO_BY_FIELD_MATCH: FacilityInfoByFieldMatchDef[] = [
+  {
+    sourceTable: 'swl_bssb_ps',
+    fieldName: 'ftr_cde',
+    table: 'swl_bssb_as',
+    title: '배수설비구역',
+    fieldsTable: 'swl_bssb_as',
+    matchField: 'ftr_cde',
+  },
+]
+
+export function resolveFacilityInfoByFieldMatch(
+  sourceTable: string,
+  fieldName: string
+): FacilityInfoByFieldMatchDef | null {
+  const source = String(sourceTable ?? '')
+    .trim()
+    .toLowerCase()
+  const field = String(fieldName ?? '')
+    .trim()
+    .toLowerCase()
+  if (!source || !field) return null
+  return (
+    FACILITY_INFO_BY_FIELD_MATCH.find(
+      (def) =>
+        def.sourceTable.toLowerCase() === source &&
+        def.fieldName.toLowerCase() === field
+    ) ?? null
+  )
+}
+
+/**
  * 염소투입·수질계측기 — 시설명 컬럼 값을
  * 가압장·배수지·정수장 시설명과 매칭해 시설 열기 (show_title 미사용)
  */

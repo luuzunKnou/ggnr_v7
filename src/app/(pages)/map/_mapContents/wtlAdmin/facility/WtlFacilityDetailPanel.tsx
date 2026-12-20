@@ -64,9 +64,11 @@ import type { WtlNetworkRow } from '../networkMap/wtlNetworkTypes'
 import { WtlFacilityDataHistoryTab } from './WtlFacilityDataHistoryTab'
 import type { WtlFacilityListRow } from './WtlFacilityListView'
 import {
+  buildFacilityInfoByFieldMatchTarget,
   buildFacilityInfoByFtrIdnTarget,
   lookupFacilityByShowTitleValue,
   shouldShowFacilityInfoSearch,
+  type FacilityInfoSearchKind,
 } from '../../layerClickDetail/layerClickFacilityInfo'
 import {
   WtlFacilityRelatedDetailFloating,
@@ -490,12 +492,26 @@ export function WtlFacilityDetailPanel({
 
   const openFacilityInfoSearch = useCallback(
     async (
-      kind: 'byFtrIdn' | 'byNameLookup',
+      kind: FacilityInfoSearchKind,
       fieldKey: string,
       korName: unknown,
       rawValue: unknown
     ) => {
       setFacilityLookupError(null)
+      if (kind === 'byFieldMatch') {
+        const { target, error } = buildFacilityInfoByFieldMatchTarget(
+          sourceTableKey,
+          fieldKey,
+          rawValue,
+          schema
+        )
+        if (!target) {
+          setFacilityLookupError(error || '배수설비구역을 찾을 수 없습니다.')
+          return
+        }
+        setFacilityInfo(target)
+        return
+      }
       if (kind === 'byFtrIdn') {
         const target = buildFacilityInfoByFtrIdnTarget(
           fieldKey,
@@ -526,7 +542,7 @@ export function WtlFacilityDetailPanel({
         setFacilityLookupBusy(false)
       }
     },
-    [ftrIdn, schema]
+    [ftrIdn, schema, sourceTableKey]
   )
 
   const editTarget = useMemo(() => {

@@ -57,6 +57,8 @@ export type PipeSegment = {
   layerKorName?: string;
   /** layer.ogc_fid — 관망 시설목록 선택 id용 */
   ogcFid?: number;
+  /** true면 관 중심을 지표에 둠(측구·폐관 등 지상·지하 50%) */
+  gradeCentered?: boolean;
 };
 
 /** @deprecated PipeSegment 사용 */
@@ -78,12 +80,26 @@ export type ManholeFeature = {
   depthM: number;
   /** 지표 해발(m) */
   surfaceElevM?: number;
+  /** 스타일·용도 코드 (SMU/SBD/FTR 등) — 하수 분할 키 매칭 */
+  styleCode?: string;
   /** define 목록(show_list) 표시용 원본 속성 */
   props?: Record<string, unknown>;
   /** define_field 테이블명 */
   fieldsTable?: string;
   /** layer.ogc_fid — 관망 시설목록 선택 id용 */
   ogcFid?: number;
+  /** 물받이 각형 가로(m) */
+  widthM?: number;
+  /** 물받이 각형 세로(m) */
+  lengthM?: number;
+  /** 물받이 원형이면 true */
+  circular?: boolean;
+  /** 방향각(도) */
+  angleDeg?: number;
+  /** 물받이 바닥에서 하수관로 심도까지 내리는 수직관 끝 심도(m) */
+  riserToDepthM?: number;
+  /** 수직관 색 — 연결된 하수연결관 색 */
+  riserColor?: string;
 };
 
 /** 실제 등고선 세그먼트 (elevation.cont, 범위 클립) */
