@@ -18,14 +18,14 @@ export type WimsHistoryColumn = {
   computed?: boolean
 }
 
-/** 필지 탭 목록 (showList) */
+/** 필지 탭 목록 (showList). 고지종류·업종은 th 문구 폭만 쓰도록 최소 비율 */
 export const WIMS_HISTORY_LIST_COLUMNS: WimsHistoryColumn[] = [
-  { key: 'gojikind', label: '고지종류', kind: 'code', widthPct: 10 },
-  { key: 'nabgiDate', label: '납기마감일', kind: 'date', widthPct: 16 },
-  { key: 'meterDay', label: '검침일', kind: 'date', widthPct: 16 },
-  { key: 'meterNo', label: '계량기번호', kind: 'text', widthPct: 16 },
-  { key: 'induty', label: '업종', kind: 'text', widthPct: 12 },
-  { key: 'useQty', label: '사용량', kind: 'number', widthPct: 12 },
+  { key: 'gojikind', label: '고지종류', kind: 'code', widthPct: 1 },
+  { key: 'nabgiDate', label: '납기마감일', kind: 'date', widthPct: 18 },
+  { key: 'meterDay', label: '검침일', kind: 'date', widthPct: 18 },
+  { key: 'meterNo', label: '계량기번호', kind: 'text', widthPct: 18 },
+  { key: 'induty', label: '업종', kind: 'text', widthPct: 1 },
+  { key: 'useQty', label: '사용량', kind: 'number', widthPct: 14 },
   { key: 'totalQty', label: '총사용료', kind: 'number', widthPct: 16, computed: true },
 ]
 
@@ -69,4 +69,31 @@ export const WIMS_HISTORY_DETAIL_COLUMNS: WimsHistoryColumn[] = [
   { key: 'hgafreeQty', label: '하수도 가산금', kind: 'number' },
   { key: 'wgafreeQty', label: '물이용부담금 가산금', kind: 'number' },
   { key: 'totalQty', label: '총사용료', kind: 'number', computed: true },
+]
+
+/** 상세 1행 = th·td·th·td. 사용료·가산금은 같은 행에 배치 */
+export type WimsHistoryDetailPair = [WimsHistoryColumn, WimsHistoryColumn | null]
+
+function col(key: keyof WimsHistoryRow): WimsHistoryColumn {
+  const found = WIMS_HISTORY_DETAIL_COLUMNS.find((c) => c.key === key)
+  if (!found) throw new Error(`WIMS detail column missing: ${String(key)}`)
+  return found
+}
+
+export const WIMS_HISTORY_DETAIL_PAIRS: WimsHistoryDetailPair[] = [
+  [col('ymCustNo'), col('gojikind')],
+  [col('nabgiDate'), col('meterYm')],
+  [col('meterDay'), col('nowgumDate')],
+  [col('customerNo'), col('meterNo')],
+  [col('blockName'), col('blockName2')],
+  [col('admDong'), col('suname')],
+  [col('suytelno'), col('lostnoAddr')],
+  [col('roadAddr'), col('befgumchim')],
+  [col('nowgumchim'), col('induty')],
+  [col('diam'), col('delYn')],
+  [col('useQty'), col('jojQty')],
+  [col('freeQty'), col('gafreeQty')],
+  [col('hfreeQty'), col('hgafreeQty')],
+  [col('wfreeQty'), col('wgafreeQty')],
+  [col('totalQty'), null],
 ]

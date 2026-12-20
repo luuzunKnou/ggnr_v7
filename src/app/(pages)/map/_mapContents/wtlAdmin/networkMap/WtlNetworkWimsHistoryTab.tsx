@@ -30,7 +30,7 @@ import {
   type RelatedChildModalPlacement,
 } from '@/app/(pages)/map/_mapContents/layerClickDetail/relatedChildModalPlacement'
 import {
-  WIMS_HISTORY_DETAIL_COLUMNS,
+  WIMS_HISTORY_DETAIL_PAIRS,
   WIMS_HISTORY_WIMS_LIST_COLUMNS,
 } from '@/lib/wimsHistoryColumns'
 import {
@@ -43,7 +43,7 @@ import { WtlFacilityTableLoadingRow } from '../facility/WtlFacilityTableLoadingR
 import type { WtlNetworkRow } from './wtlNetworkTypes'
 
 const LIST_COLUMNS = WIMS_HISTORY_WIMS_LIST_COLUMNS
-const DETAIL_COLUMNS = WIMS_HISTORY_DETAIL_COLUMNS
+const DETAIL_PAIRS = WIMS_HISTORY_DETAIL_PAIRS
 const COL_COUNT = LIST_COLUMNS.length
 /** 화면에 보이는 th 컬럼 키 — 통합검색 대상 */
 const SEARCH_KEYS = LIST_COLUMNS.map((c) => c.key)
@@ -501,7 +501,7 @@ export function WtlNetworkWimsHistoryTab({
           key={`wims-${selectedRow.ymCustNo}-${selectedRow.meterDay}-${detailAnchor?.left ?? 'd'}-${detailAnchor?.top ?? 'd'}`}
           viewport
           zLayer="detailRelated"
-          width="420px"
+          width="560px"
           maxHeight={
             detailAnchor?.maxHeightPx != null
               ? `${detailAnchor.maxHeightPx}px`
@@ -562,29 +562,63 @@ export function WtlNetworkWimsHistoryTab({
             )}
           >
             <div className="standard-detail-scroll">
-              <div className="standard-detail-attr-table">
-                {DETAIL_COLUMNS.map((col) => {
-                  const text = cellText(
-                    formatCell(selectedRow, col.key, col.kind)
-                  )
-                  return (
-                    <div key={col.key} className="contents">
-                      <div className="standard-detail-attr-label standard-detail-attr-cell-border">
-                        {col.label}
-                      </div>
-                      <div
-                        className={cn(
-                          'standard-detail-attr-value standard-detail-attr-cell-border text-foreground',
-                          col.title && 'standard-detail-attr-value-title'
-                        )}
-                        title={text}
-                      >
-                        {text}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
+              <table className="standard-detail-attr-table w-full">
+                <tbody>
+                  {DETAIL_PAIRS.map(([left, right]) => {
+                    const leftText = cellText(
+                      formatCell(selectedRow, left.key, left.kind)
+                    )
+                    const rightText = right
+                      ? cellText(formatCell(selectedRow, right.key, right.kind))
+                      : ''
+                    return (
+                      <tr key={`${left.key}_${right?.key ?? 'solo'}`}>
+                        <th
+                          scope="row"
+                          className="standard-detail-attr-label standard-detail-attr-cell-border"
+                          title={left.label}
+                        >
+                          {left.label}
+                        </th>
+                        <td
+                          className={cn(
+                            'standard-detail-attr-value standard-detail-attr-cell-border',
+                            left.title
+                              ? 'standard-detail-attr-value-title'
+                              : 'text-foreground'
+                          )}
+                          colSpan={right ? 1 : 3}
+                          title={leftText}
+                        >
+                          {leftText}
+                        </td>
+                        {right ? (
+                          <>
+                            <th
+                              scope="row"
+                              className="standard-detail-attr-label standard-detail-attr-cell-border"
+                              title={right.label}
+                            >
+                              {right.label}
+                            </th>
+                            <td
+                              className={cn(
+                                'standard-detail-attr-value standard-detail-attr-cell-border',
+                                right.title
+                                  ? 'standard-detail-attr-value-title'
+                                  : 'text-foreground'
+                              )}
+                              title={rightText}
+                            >
+                              {rightText}
+                            </td>
+                          </>
+                        ) : null}
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
             </div>
             <div className="standard-detail-edit-footer">
               <button
