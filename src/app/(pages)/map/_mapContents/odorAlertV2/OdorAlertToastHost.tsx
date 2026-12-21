@@ -107,7 +107,7 @@ type Props = {
 export function OdorAlertToastHost({
   enabled,
   onOpenAlertList,
-  showSimulateButton = true,
+  showSimulateButton = false,
 }: Props) {
   const { alerts } = useOdorAlertStore()
   const [toasts, setToasts] = useState<Toast[]>([])

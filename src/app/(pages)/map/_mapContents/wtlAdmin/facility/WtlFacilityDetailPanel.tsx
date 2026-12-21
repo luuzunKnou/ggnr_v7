@@ -10,10 +10,12 @@ import {
 } from 'react'
 import {
   ClipboardList,
+  Factory,
   FileText,
   History,
   Loader2,
   Paperclip,
+  Users,
   Pencil,
   Printer,
   Search,
@@ -35,6 +37,16 @@ import { cn } from '@/lib/utils'
 import { useSerWriteAccess } from '@/hooks/useSerWriteAccess'
 import { useResolvedThemeSafe } from '@/app/(pages)/(index)/theme-provider'
 import { MapFloatingPanel } from '../../../_mapComponents/MapFloatingPanel'
+import { SwlPlantInnerTab } from '../../swlAdmin/SwlPlantInnerTab'
+import { swlInnerKindOfTable } from '../../swlAdmin/swlPlantInnerSample'
+import {
+  SwlAssetTabBody,
+  SwlEquipModeToggle,
+  isSwlAssetTab,
+  swlAssetTabsForTable,
+  type SwlEquipSubMode,
+} from '../../swlAdmin/SwlAssetTabs'
+import { SwlDrainageCustomerTab } from '../../swlAdmin/SwlDrainageCustomerTab'
 import { useMapContext } from '../../../_mapComponents/MapContext'
 import { COMPLAINT_DETAIL_PANEL_DEFAULT_TOP } from '../../../_mapComponents/complaint/complaintPanelLayout'
 import {
@@ -821,8 +833,29 @@ export function WtlFacilityDetailPanel({
   const historyCardEnabled =
     showHistoryCard || isTankHistoryGubun(String(row.tableName ?? ''))
 
+  /** 하수펌프장 — 내부시설(예시) 탭. 하수처리장은 자산등록양식 탭(부지·건물·구축물·공정·설비·기술진단 이력)으로 */
+  const swlInnerKind = swlInnerKindOfTable(String(row.tableName ?? '')) === 'pump' ? 'pump' : null
+  /** 하수 처리장·처리장 설비 — 의성 자산등록양식 탭 */
+  const swlAssetTabs = useMemo(() => swlAssetTabsForTable(String(row.tableName ?? '')), [row.tableName])
+  /** [임시] 처리장 설비 탭 2단 기준 비교 */
+  const [swlEquipMode, setSwlEquipMode] = useState<SwlEquipSubMode>('system')
+
+  /** 하수 배수설비 — 하단 탭 고정: 수용가정보(WIMS)·첨부파일·이력 카드·데이터 이력관리 (#4154) */
+  const isSwlDrainage = String(row.tableName ?? '').trim().toLowerCase().replace(/^.*\./, '') === 'swl_bssb_ps'
+  /** 하수(swl_*) 테이블 — 기본정보 속성명 칸 150px */
+  const isSwlTable = String(row.tableName ?? '').trim().toLowerCase().replace(/^.*\./, '').startsWith('swl_')
+
   const tabs = useMemo(() => {
     const out: { id: ActiveTab; label: string; icon: ElementType }[] = []
+    if (isSwlDrainage) {
+      out.push({ id: 'swlCustomer', label: '수용가정보', icon: Users })
+      out.push({ id: 'attach', label: '첨부파일', icon: Paperclip })
+      out.push({ id: 'historyCard', label: '이력 카드', icon: ClipboardList })
+      out.push({ id: 'dataHistory', label: '데이터 이력관리', icon: History })
+      return out
+    }
+    if (swlInnerKind) out.push({ id: 'swlInner', label: '내부시설', icon: Factory })
+    for (const t of swlAssetTabs) out.push({ id: t.id, label: t.label, icon: Factory })
     for (const t of relatedTabs) {
       out.push({ id: t.table, label: t.label, icon: FileText })
     }
@@ -832,7 +865,7 @@ export function WtlFacilityDetailPanel({
     out.push({ id: 'attach', label: '첨부파일', icon: Paperclip })
     out.push({ id: 'dataHistory', label: '데이터 이력관리', icon: History })
     return out
-  }, [relatedTabs, historyCardEnabled])
+  }, [relatedTabs, historyCardEnabled, swlInnerKind, swlAssetTabs, isSwlDrainage])
 
   useEffect(() => {
     const first = tabs[0]?.id
@@ -1333,7 +1366,13 @@ export function WtlFacilityDetailPanel({
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <section className="standard-detail-section flex min-h-0 flex-1 flex-col overflow-hidden">
+        {/* 하수: 기본정보 스크롤 영역과 하단 탭을 50:50 (하단 최소 250px) */}
+        <section
+          className={cn(
+            'standard-detail-section flex min-h-0 flex-col overflow-hidden',
+            isSwlTable ? 'flex-[3] basis-0' : 'flex-1'
+          )}
+        >
           <div className="standard-detail-section-header">
             <span className="standard-detail-section-title min-w-0 flex-1">기본정보</span>
             {canWrite ? (
@@ -1386,7 +1425,7 @@ export function WtlFacilityDetailPanel({
               </div>
             ) : null}
           </div>
-          <div className="standard-detail-section-body min-h-0 flex-1 overflow-auto scrollbar-thin">
+          <div className="standard-detail-section-body min-h-0 flex-1 overflow-auto">
             {fieldsLoading ? (
               <p className="standard-detail-loading justify-center px-3">
                 <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden />
@@ -1395,7 +1434,12 @@ export function WtlFacilityDetailPanel({
             ) : detailFields.length === 0 ? (
               <p className="standard-detail-attr-empty">표시할 상세 필드가 없습니다.</p>
             ) : (
-              <div className="standard-detail-attr-table">
+              <div
+                className={cn(
+                  'standard-detail-attr-table',
+                  isSwlTable && 'grid-cols-[160px_minmax(0,1fr)]!'
+                )}
+              >
                 {(detailFields as FieldEditMeta[]).map((f, i) => {
                   const key = String(f.define_field_name ?? '').trim()
                   const label = getDefineFieldDisplayLabel(key, f.define_field_kor_name)
@@ -1554,7 +1598,12 @@ export function WtlFacilityDetailPanel({
           </div>
         </section>
 
-        <div className="flex min-h-0 shrink-0 flex-col border-t border-border">
+        <div
+          className={cn(
+            'flex min-h-0 flex-col border-t border-border',
+            isSwlTable ? 'flex-[3] basis-0' : 'shrink-0'
+          )}
+        >
           <div className="flex shrink-0 flex-wrap border-b border-border">
             {tabs.map(({ id, label, icon: TabIcon }) => (
               <button
@@ -1577,10 +1626,37 @@ export function WtlFacilityDetailPanel({
                 <span className="truncate">{label}</span>
               </button>
             ))}
+            {activeTab === 'swlA:eq' ? (
+              <SwlEquipModeToggle value={swlEquipMode} onChange={setSwlEquipMode} />
+            ) : null}
           </div>
 
-          <div className="h-[250px] shrink-0 overflow-hidden">
-            {activeTab === 'attach' ? (
+          <div
+            className={cn(
+              'overflow-hidden',
+              isSwlTable ? 'min-h-[250px] flex-1' : 'h-[250px] shrink-0'
+            )}
+          >
+            {activeTab === 'swlCustomer' && isSwlDrainage ? (
+              <SwlDrainageCustomerTab record={(row.record ?? {}) as Record<string, unknown>} />
+            ) : activeTab === 'swlInner' && swlInnerKind ? (
+              <SwlPlantInnerTab
+                kind={swlInnerKind}
+                facilityKey={String(ftrIdn || row.id || row.ogcFid || '')}
+                builtYear={String(
+                  getRowValueByField(row.record ?? {}, 'ist_ymd') ??
+                    getRowValueByField(row.record ?? {}, '설치일자') ??
+                    ''
+                )}
+              />
+            ) : isSwlAssetTab(activeTab) ? (
+              <SwlAssetTabBody
+                tab={activeTab}
+                tableName={String(row.tableName ?? '')}
+                record={(row.record ?? {}) as Record<string, unknown>}
+                equipMode={swlEquipMode}
+              />
+            ) : activeTab === 'attach' ? (
               <div className="flex h-full min-h-0 flex-col overflow-hidden px-3 py-2">
                 <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card">
                   <WtlNetworkMapAttachmentSection
