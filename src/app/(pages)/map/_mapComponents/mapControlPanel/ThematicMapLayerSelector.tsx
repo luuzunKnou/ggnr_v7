@@ -27,9 +27,9 @@ const FALLBACK_LEGEND_COLOR = 'rgb(148,163,184)';
 /** 범례 GetLegendGraphic 동시 요청 상한 — Next 프록시 aborted/ECONNRESET 완화 */
 const LEGEND_MAX_CONCURRENT = 4;
 
-/** 그룹 헤더 — 부모(slate-100)와 같은 계열, 한 단계 진하게 */
+/** 그룹 헤더 — 기존 slate-200보다 채도·밝기를 조금 높인 배경, 부모 행(slate-100)보다는 한 단계 진하게 */
 const GROUP_HEADER_CLASS =
-  'flex w-full items-center justify-between gap-2 bg-slate-200 px-3 py-2 pl-3 pr-4 text-[13px] font-medium text-primary transition-colors hover:bg-slate-300 dark:bg-white/15 dark:text-white/90 dark:hover:bg-white/20 dark_v2:hover:bg-primary/10 dark_v2:hover:text-white';
+  'flex w-full items-center justify-between gap-2 bg-[#d9e5f2] px-3 py-2 pl-3 pr-4 text-[13px] font-medium text-primary transition-colors hover:bg-[#cbdbed] dark:bg-sky-300/30 dark:text-white/90 dark:hover:bg-sky-300/35 dark_v2:hover:bg-primary/10 dark_v2:hover:text-white';
 
 /** 부모 폴더 행 — 기존 standard-map-float-header 톤(slate-100) */
 const PARENT_HEADER_CLASS = 'standard-map-float-header gap-2 py-1.5 pl-3 pr-4';
