@@ -186,7 +186,7 @@ export function MyMapFieldsModal({ open, tableName, layerTitle, onOpenChange, on
                   </thead>
                   <tbody>
                     {fields.map((f, idx) => (
-                      <tr key={f.defineFieldName} className="border-t border-border/60">
+                      <tr key={`${idx}:${f.defineFieldName}`} className="border-t border-border/60">
                         <td className="px-2 py-1 font-mono">{f.defineFieldName}</td>
                         <td className="px-2 py-1 text-center">
                           <input

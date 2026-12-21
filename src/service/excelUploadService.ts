@@ -803,6 +803,27 @@ export async function createTableFromExcel(params: {
    * 5179·5186 등 다른 TM은 미지원(자동이면 5181로 오인될 수 있음)
    */
   geomInputSrid?: 4326 | 5181 | 'auto';
+  /**
+   * 부모 테이블 PK 컬럼명. 기본 'id'(dev 엑셀 업로드).
+   * 나의지도는 SHP 레이어(ogr2ogr)와 같게 'ogc_fid' 를 쓴다.
+   */
+  primaryKeyColumn?: 'id' | 'ogc_fid';
+  /**
+   * geom 공간 인덱스(GIST) 생성. 기본 true.
+   * 지도 그리기(GetMap)·지도 클릭 조회·공간 검색 속도를 위해 SHP(ogr2ogr) 업로드와 같게 만든다.
+   */
+  spatialIndex?: boolean;
+  /**
+   * true면 parcels.geom 이 없는 필지를 주소로 다시 찾지 않는다 (도형 없이 저장).
+   * 나의지도는 주소 매칭을 미리 끝내고 실패 행을 추정하지 않으므로 켠다.
+   */
+  noAddressFallback?: boolean;
+  /**
+   * 한 행의 여러 필지 도형을 부모 geom 으로 합치는 방식.
+   * union(기본): ST_UnaryUnion — 붙은 필지는 경계 없이 한 덩어리
+   * collect: ST_Collect — 녹이지 않고 묶기만 (MULTIPOLYGON / MULTIPOINT, 필지별 경계 유지)
+   */
+  parentGeomMerge?: 'union' | 'collect';
 }): Promise<{
   success: boolean;
   error?: string;
@@ -821,8 +842,11 @@ export async function createTableFromExcel(params: {
   const geometryType = params.geometryType ?? 'Point';
   const rows = params.rows ?? [];
   const appendOnly = params.appendOnly === true;
+  const pkCol = params.primaryKeyColumn === 'ogc_fid' ? 'ogc_fid' : 'id';
   const geomSridOverride = params.geomInputSrid ?? 'auto';
   const separateJijukTable = params.separateJijukTable === true;
+  const noAddressFallback = params.noAddressFallback === true;
+  const parentGeomMerge = params.parentGeomMerge === 'collect' ? 'collect' : 'union';
   const jijukTableName = separateJijukTable ? safeTableName(`${tableName}_jijuk`) : null;
   const jijukTableComment =
     (params.jijukTableComment ?? `${params.tableKorName || tableName}_필지목록`).trim() || `${tableName}_필지목록`;
@@ -837,7 +861,10 @@ export async function createTableFromExcel(params: {
     new Set(
       columns
         .map((c) => safeColumnName(c.define_field_name))
-        .filter((c): c is string => !!c && !EXCEL_LAYER_SYSTEM_COLUMNS.has(c.toLowerCase()))
+        .filter(
+          (c): c is string =>
+            !!c && !EXCEL_LAYER_SYSTEM_COLUMNS.has(c.toLowerCase()) && c.toLowerCase() !== pkCol
+        )
     )
   ) as string[];
   if (!colNames.includes(keyField)) return { success: false, error: 'keyField가 columns에 없습니다.' };
@@ -850,7 +877,7 @@ export async function createTableFromExcel(params: {
     const geomType = 'Geometry';
     // 엑셀 업로드 결과 테이블은 jijuk과 동일하게 EPSG:5181(Korea 2000) 저장
     const geomSrid = 5181;
-    const createParts = ['id SERIAL PRIMARY KEY', `geom geometry(${geomType}, ${geomSrid})`, `${PARCEL_ADDRESS_COL} text`];
+    const createParts = [`${pkCol} SERIAL PRIMARY KEY`, `geom geometry(${geomType}, ${geomSrid})`, `${PARCEL_ADDRESS_COL} text`];
     const seenCols = new Set<string>(['geom', PARCEL_ADDRESS_COL]);
     for (const col of columns) {
       const cname = safeColumnName(col.define_field_name);
@@ -890,14 +917,18 @@ export async function createTableFromExcel(params: {
     // 기존 테이블(IF NOT EXISTS no-op)에도 columns에 있는 필드가 있도록 보장 (신규 키 등)
     for (const col of columns) {
       const cname = safeColumnName(col.define_field_name);
-      if (!cname || cname === 'id' || cname === 'geom' || cname === PARCEL_ADDRESS_COL) continue;
+      if (!cname || cname === 'id' || cname === pkCol || cname === 'geom' || cname === PARCEL_ADDRESS_COL) continue;
       await db.execute(sql.raw(`ALTER TABLE ${fqTable} ADD COLUMN IF NOT EXISTS ${cname} text`));
     }
     const setColumnComment = async (colIdent: string, korLabel: string) => {
       const body = escapePostgresStringLiteral(korLabel);
       await db.execute(sql.raw(`COMMENT ON COLUMN ${fqTable}.${colIdent} IS '${body}'`));
     };
-    await setColumnComment('id', 'id');
+    try {
+      await setColumnComment(pkCol, pkCol === 'id' ? 'id' : '고유번호');
+    } catch {
+      /* 이전 방식(id PK)으로 만든 테이블에 추가하는 경우 — PK 컬럼명이 달라도 INSERT 는 가능 */
+    }
     await setColumnComment('geom', 'geom');
     await setColumnComment(PARCEL_ADDRESS_COL, '필지이름');
     const commentedCols = new Set<string>();
@@ -912,7 +943,7 @@ export async function createTableFromExcel(params: {
     if (separateJijukTable && quotedJijuk) {
       const jijukCreate = `CREATE TABLE IF NOT EXISTS layer.${quotedJijuk} (
         id SERIAL PRIMARY KEY,
-        parent_id integer NOT NULL REFERENCES layer.${quotedTable}(id) ON DELETE CASCADE,
+        parent_id integer NOT NULL REFERENCES layer.${quotedTable}(${pkCol}) ON DELETE CASCADE,
         geom geometry(Geometry, ${geomSrid}),
         ${PARCEL_ADDRESS_COL} text
       )`;
@@ -928,7 +959,7 @@ export async function createTableFromExcel(params: {
     if (separateMulgunjiTable && quotedMulgunji) {
       const mulgunjiCreate = `CREATE TABLE IF NOT EXISTS layer.${quotedMulgunji} (
         id SERIAL PRIMARY KEY,
-        parent_id integer NOT NULL REFERENCES layer.${quotedTable}(id) ON DELETE CASCADE,
+        parent_id integer NOT NULL REFERENCES layer.${quotedTable}(${pkCol}) ON DELETE CASCADE,
         geom geometry(Geometry, ${geomSrid}),
         ${PARCEL_ADDRESS_COL} text
       )`;
@@ -1010,7 +1041,7 @@ export async function createTableFromExcel(params: {
     const colList = ['geom', PARCEL_ADDRESS_COL, ...colNames].join(', ');
     const valuePlaceholders = ['$3', ...colNames.map((_, i) => `$${4 + i}`)].join(', ');
     const insertText = `INSERT INTO layer.${quotedTable} (${colList}) VALUES (${geomCaseExpr}, ${valuePlaceholders})`;
-    const insertParentReturning = `${insertText} RETURNING id`;
+    const insertParentReturning = `${insertText} RETURNING ${pkCol} AS id`;
 
     const resolveOneParcel = async (parcel: {
       address?: string;
@@ -1032,7 +1063,7 @@ export async function createTableFromExcel(params: {
           geomInputSrid = 4326;
         } else {
           let wkt = await getJijukGeom(parcel.x, parcel.y, parcel.address);
-          if (!wkt && parcel.address?.trim()) {
+          if (!wkt && parcel.address?.trim() && !noAddressFallback) {
             pnuAttemptCount++;
             const parsed = parseAddressForPnu(parcel.address);
             const resolved = parsed ? await resolvePnuFromAddress(parcel.address) : null;
@@ -1060,7 +1091,7 @@ export async function createTableFromExcel(params: {
             polygonNullCount++;
           }
         }
-      } else if (geometryType === 'Polygon' && parcel.address?.trim()) {
+      } else if (geometryType === 'Polygon' && parcel.address?.trim() && !noAddressFallback) {
         pnuAttemptCount++;
         const parsed = parseAddressForPnu(parcel.address);
         const resolved = parsed ? await resolvePnuFromAddress(parcel.address) : null;
@@ -1114,7 +1145,13 @@ export async function createTableFromExcel(params: {
       if (wkts5181.length === 1) return wkts5181[0]!;
       const esc = (w: string) => w.replace(/'/g, "''");
       const literals = wkts5181.map((w) => `ST_GeomFromText('${esc(w)}', ${geomSrid})`);
-      const unionSql = `SELECT ST_AsText(ST_UnaryUnion(ST_Collect(ARRAY[${literals.join(', ')}]::geometry[]))) AS wkt`;
+      // collect: 녹이지 않고 묶기만 (붙은 필지도 각자 경계 유지 → MULTIPOLYGON / MULTIPOINT)
+      //  필지 도형이 이미 MULTIPOLYGON 이어도 GEOMETRYCOLLECTION 이 되지 않게 낱개 면으로 풀어서 묶는다
+      const arr = `ARRAY[${literals.join(', ')}]::geometry[]`;
+      const unionSql =
+        parentGeomMerge === 'collect'
+          ? `SELECT ST_AsText(ST_Collect(d.geom)) AS wkt FROM (SELECT (ST_Dump(g)).geom AS geom FROM unnest(${arr}) AS g) d`
+          : `SELECT ST_AsText(ST_UnaryUnion(ST_Collect(${arr}))) AS wkt`;
       const mr = await pool.query(unionSql);
       const mw = mr.rows[0]?.wkt;
       return mw != null ? String(mw) : null;
@@ -1202,6 +1239,30 @@ export async function createTableFromExcel(params: {
       }
     }
 
+    // 공간 인덱스: 행을 다 넣은 뒤 만든다 (넣기 전에 만들면 INSERT 마다 인덱스 갱신으로 느림).
+    // 이어서 추가(appendOnly)면 IF NOT EXISTS 로 그대로 둔다. 실패해도 업로드는 성공으로 본다.
+    if (params.spatialIndex !== false) {
+      const targets = [quotedTable, quotedJijuk, quotedMulgunji].filter(Boolean);
+      for (const q of targets) {
+        const bare = q.replace(/^"|"$/g, '').replace(/""/g, '"');
+        // 인덱스 이름은 스키마 안에서 유일해야 한다. 긴 이름을 앞 50자로만 자르면
+        // 부모와 «_jijuk» 자식이 같은 이름이 되어 자식 인덱스가 만들어지지 않으므로, 길면 해시를 붙인다
+        const safeBare = bare.replace(/[^a-zA-Z0-9_]/g, '_').toLowerCase();
+        let hash = 5381;
+        for (let i = 0; i < safeBare.length; i++) hash = ((hash * 33) ^ safeBare.charCodeAt(i)) >>> 0;
+        const indexBase = safeBare.length <= 50 ? safeBare : `${safeBare.slice(0, 41)}_${hash.toString(36).slice(0, 8)}`;
+        const indexName = `${indexBase}_geom_gix`;
+        try {
+          await db.execute(sql.raw(`CREATE INDEX IF NOT EXISTS "${indexName}" ON layer.${q} USING gist (geom)`));
+          await db.execute(sql.raw(`ANALYZE layer.${q}`));
+        } catch (e: unknown) {
+          console.warn(
+            `[excelUploadService] 공간 인덱스 생성 실패 (${bare}):`,
+            e instanceof Error ? e.message : String(e)
+          );
+        }
+      }
+    }
     if (geometryType === 'Polygon' && (polygonMatchedCount > 0 || polygonNullCount > 0)) {
       console.log(`[excelUploadService] 폴리곤 매칭 결과: 성공 ${polygonMatchedCount}건, 미매칭(geom NULL) ${polygonNullCount}건`);
     }
