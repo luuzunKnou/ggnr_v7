@@ -307,6 +307,8 @@ type Props = {
   writeSerEng?: string
   /** 속성 저장 후 선택 hit 갱신 */
   onSelectedUpdated?: (hit: LayerClickHit) => void
+  /** 공사대장 설명 «조회» — 현재 상세를 해당 공사 hit 로 교체 */
+  onNavigateToHit?: (hit: LayerClickHit) => void
 }
 
 function parseFieldMaxLength(raw: unknown): number {
@@ -374,6 +376,7 @@ export function LayerClickDetailFloating({
   undergroundFacilityTableNames = null,
   writeSerEng,
   onSelectedUpdated,
+  onNavigateToHit,
 }: Props) {
   const mapContext = useMapContext()
   const router = useRouter()
@@ -1784,6 +1787,7 @@ export function LayerClickDetailFloating({
           relatedChildAsModal
           relatedModalAnchorHostRef={panelRef}
           serviceName={viewLogServiceName}
+          onNavigateToHit={onNavigateToHit}
         />
       ) : null}
       {showOpenFullDetail || canToggleDetail || showEditButton || editing || Boolean(consLedgerJump) ? (

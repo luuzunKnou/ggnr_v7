@@ -22,6 +22,8 @@ type Props = {
   relatedModalAnchorHostRef?: RefObject<HTMLElement | null>
   /** 데이터 이력관리 조회 서비스명 */
   serviceName?: string | null
+  /** 공사대장 설명 «조회» — 부모 상세 hit 교체 */
+  onNavigateToHit?: (hit: LayerClickHit) => void
 }
 
 /**
@@ -37,6 +39,7 @@ export function LayerClickDetailRelatedTabs({
   relatedChildAsModal = false,
   relatedModalAnchorHostRef,
   serviceName,
+  onNavigateToHit,
 }: Props) {
   const item = useMemo(() => layerClickHitToNetworkRow(hit), [hit])
   const onRelatedMapLayer = useCallback((_next: WtlNetworkDetailRelatedOverlay) => {
@@ -54,6 +57,7 @@ export function LayerClickDetailRelatedTabs({
       relatedChildAsModal={relatedChildAsModal}
       relatedModalAnchorHostRef={relatedModalAnchorHostRef}
       serviceName={serviceName}
+      onNavigateToHit={onNavigateToHit}
     />
   )
 }

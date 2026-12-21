@@ -4887,6 +4887,9 @@ export default function OpenLayersMap({
                 onSelectedUpdated={(hit) => {
                   layerClickDetail.patchSelectedHit(hit)
                 }}
+                onNavigateToHit={(hit) => {
+                  layerClickDetail.replaceWithHit(hit)
+                }}
               />
             ) : null}
             {layerClickDetail.keptModals.map((kept) => {
@@ -4925,6 +4928,9 @@ export default function OpenLayersMap({
                   onClose={() => layerClickDetail.closeKeep(kept.key)}
                   onSelectedUpdated={(hit) => {
                     layerClickDetail.patchKeepHit(kept.key, hit)
+                  }}
+                  onNavigateToHit={(hit) => {
+                    layerClickDetail.replaceKeepWithHit(kept.key, hit)
                   }}
                 />
               )

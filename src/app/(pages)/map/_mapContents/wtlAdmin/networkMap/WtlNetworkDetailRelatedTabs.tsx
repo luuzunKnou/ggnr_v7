@@ -55,6 +55,7 @@ import {
   WtlNetworkWimsHistoryTab,
 } from './WtlNetworkWimsHistoryTab'
 import { WtlNetworkConsLedgerTab } from './WtlNetworkConsLedgerTab'
+import type { LayerClickHit } from '../../layerClickDetail/useLayerClickDetail'
 import { isRelatedChildParentKey } from '../../layerClickDetail/layerClickDetailRelatedConfig'
 import {
   computeRelatedChildModalBesideParent,
@@ -100,6 +101,8 @@ type Props = {
   relatedModalAnchorHostRef?: RefObject<HTMLElement | null>
   /** 데이터 이력관리 조회 서비스명 (펌프현황 등 자식 상세) */
   serviceName?: string | null
+  /** 공사대장 설명 «조회» — 부모 상세를 해당 공사로 교체 */
+  onNavigateToHit?: (hit: LayerClickHit) => void
 }
 
 type ActiveTab =
@@ -280,6 +283,7 @@ export function WtlNetworkDetailRelatedTabs({
   relatedChildAsModal = false,
   relatedModalAnchorHostRef,
   serviceName = '관망조회',
+  onNavigateToHit,
 }: Props) {
   const hasMapTab = mapTabContent != null
   const consFolderAttach = resolveConsFolderAttach(item, fields)
@@ -831,6 +835,7 @@ export function WtlNetworkDetailRelatedTabs({
             ogcFid={resolveOgcFid(item)}
             excludeConsCode={resolveOpenedConsCode(item)}
             explainAsNewWindow={hasMapTab}
+            onNavigateToHit={onNavigateToHit}
           />
         ) : active === 'dataHistory' ? (
           <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card">

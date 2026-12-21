@@ -15,6 +15,7 @@ import {
 } from '../../layerClickDetail/openLayerClickDetailBlank'
 import type { LayerClickHit } from '../../layerClickDetail/useLayerClickDetail'
 import { WtlConsWorkAttrTable } from '../constructionLedger/WtlConsWorkAttrTable'
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            import { WTL_CONS_FIELD_LABEL } from '../constructionLedger/wtlConsUtils'
 import {
   geom4326ToWkt5181,
   loadWtlConsDetail,
@@ -22,6 +23,62 @@ import {
   type WtlConsIntersectHit,
   type WtlConsLedgerItem,
 } from '../constructionLedger/wtlConsLedgerApi'
+
+const EXPLAIN_COMPACT_W = 360
+const EXPLAIN_EXPANDED_W = 480
+const EXPLAIN_COMPACT_H = 260
+const EXPLAIN_EXPANDED_H = 520
+const EXPLAIN_EDGE = 8
+const EXPLAIN_GAP = 10
+
+function clamp(n: number, min: number, max: number): number {
+  if (max < min) return min
+  return Math.min(Math.max(n, min), max)
+}
+
+/** 클릭(버튼)을 모달 하단 앵커로 — 위로 펼쳐 너무 밑에 뜨지 않게 */
+function placeExplainPanel(
+  anchor: DOMRect,
+  panelW: number,
+  panelH: number
+): { top: number; left: number } {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800
+  const w = Math.min(panelW, Math.max(160, vw - EXPLAIN_EDGE * 2))
+  const h = Math.min(panelH, Math.max(120, vh - EXPLAIN_EDGE * 2))
+
+  // A: 버튼 왼쪽 아래 ≈ 모달 왼쪽 아래 → 위·오른쪽 펼침
+  const leftA = anchor.left
+  const topA = anchor.top - h - EXPLAIN_GAP
+  // B: 버튼 오른쪽 아래 ≈ 모달 오른쪽 아래 → 위·왼쪽 펼침
+  const leftB = anchor.right - w
+  const topB = anchor.top - h - EXPLAIN_GAP
+
+  const overflow = (left: number, top: number) => {
+    const oL = Math.max(0, EXPLAIN_EDGE - left)
+    const oT = Math.max(0, EXPLAIN_EDGE - top)
+    const oR = Math.max(0, left + w - (vw - EXPLAIN_EDGE))
+    const oB = Math.max(0, top + h - (vh - EXPLAIN_EDGE))
+    return oL + oT + oR + oB
+  }
+
+  const scoreA = overflow(leftA, topA)
+  const scoreB = overflow(leftB, topB)
+  let left = leftA
+  let top = topA
+  if (scoreB < scoreA) {
+    left = leftB
+    top = topB
+  } else if (scoreB === scoreA && anchor.left > vw / 2) {
+    left = leftB
+    top = topB
+  }
+
+  return {
+    left: clamp(left, EXPLAIN_EDGE, Math.max(EXPLAIN_EDGE, vw - w - EXPLAIN_EDGE)),
+    top: clamp(top, EXPLAIN_EDGE, Math.max(EXPLAIN_EDGE, vh - h - EXPLAIN_EDGE)),
+  }
+}
 
 type Props = {
   /** 시설 도형. 경위도 GeoJSON. 새창보기는 저장 용량 때문에 비어 있다 */
@@ -33,6 +90,8 @@ type Props = {
   excludeConsCode?: string | null
   /** 새창 보기 안에서는 설명 모달 대신 공사대장 새 창 */
   explainAsNewWindow?: boolean
+  /** «조회» — 부모 레이어 상세를 해당 공사 hit 로 교체 (공사이력과 동일) */
+  onNavigateToHit?: (hit: LayerClickHit) => void
 }
 
 const GEOM_KEYS = ['geom', 'wkb_geometry', 'shape', 'the_geom', 'geometry']
@@ -73,14 +132,13 @@ function doneLabel(row: WtlConsIntersectHit): string {
 
 type WaterSewerKind = Extract<ConsLedgerKind, 'wtl' | 'swl'>
 
-function openConsLedgerBlank(
+function buildConsLedgerLayerHit(
   work: WtlConsLedgerItem,
-  fallbackGeom: WtlConsIntersectHit['geom4326'],
   kind: WaterSewerKind,
-  target?: Window | null
-): Window | null {
+  fallbackGeom?: WtlConsIntersectHit['geom4326']
+): LayerClickHit {
   const variant = getConsLedgerVariant(kind)
-  const geom = work.geom4326 ?? fallbackGeom
+  const geom = work.geom4326 ?? fallbackGeom ?? null
   const data: Record<string, unknown> = {
     cons_code: work.consCode,
     cons_name: work.name,
@@ -104,7 +162,7 @@ function openConsLedgerBlank(
     descript: work.descript,
   }
   if (geom) data.geom = geom
-  const hit: LayerClickHit = {
+  return {
     key: `${variant.mainTable}:${work.consCode}`,
     tableName: variant.mainTable,
     fieldsTable: variant.mainTable,
@@ -112,7 +170,20 @@ function openConsLedgerBlank(
     titleValue: work.name || work.consCode,
     data,
   }
-  return openLayerClickDetailBlank(hit, null, null, target)
+}
+
+function openConsLedgerBlank(
+  work: WtlConsLedgerItem,
+  fallbackGeom: WtlConsIntersectHit['geom4326'],
+  kind: WaterSewerKind,
+  target?: Window | null
+): Window | null {
+  return openLayerClickDetailBlank(
+    buildConsLedgerLayerHit(work, kind, fallbackGeom),
+    null,
+    null,
+    target
+  )
 }
 
 /**
@@ -124,13 +195,14 @@ export function WtlNetworkConsLedgerTab({
   ogcFid,
   excludeConsCode,
   explainAsNewWindow = false,
+  onNavigateToHit,
 }: Props) {
   const kind: WaterSewerKind = waterSewerLedgerKindFromTable(table) ?? 'wtl'
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [rows, setRows] = useState<WtlConsIntersectHit[]>([])
   const [missingGeom, setMissingGeom] = useState(false)
-  const [explainCode, setExplainCode] = useState<string | null>(null)
+  const [explainHit, setExplainHit] = useState<WtlConsIntersectHit | null>(null)
   const [explainPos, setExplainPos] = useState({ top: 96, left: 96 })
   const [keyword, setKeyword] = useState('')
   const [openingCode, setOpeningCode] = useState<string | null>(null)
@@ -317,11 +389,10 @@ export function WtlNetworkConsLedgerTab({
                             return
                           }
                           const rect = e.currentTarget.getBoundingClientRect()
-                          setExplainPos({
-                            top: Math.max(8, rect.top - 8),
-                            left: Math.max(8, rect.left - 400),
-                          })
-                          setExplainCode(row.consCode)
+                          setExplainPos(
+                            placeExplainPanel(rect, EXPLAIN_COMPACT_W, EXPLAIN_COMPACT_H)
+                          )
+                          setExplainHit(row)
                         }}
                       >
                         <SquareArrowOutUpRight className="h-3.5 w-3.5" aria-hidden />
@@ -334,12 +405,14 @@ export function WtlNetworkConsLedgerTab({
           </table>
         )}
       </div>
-      {explainCode ? (
+      {explainHit ? (
         <ConsExplainModal
-          consCode={explainCode}
+          hit={explainHit}
           kind={kind}
           position={explainPos}
-          onClose={() => setExplainCode(null)}
+          onPositionChange={setExplainPos}
+          onClose={() => setExplainHit(null)}
+          onNavigateToHit={onNavigateToHit}
         />
       ) : null}
     </div>
@@ -347,25 +420,41 @@ export function WtlNetworkConsLedgerTab({
 }
 
 function ConsExplainModal({
-  consCode,
+  hit,
   kind,
   position,
+  onPositionChange,
   onClose,
+  onNavigateToHit,
 }: {
-  consCode: string
+  hit: WtlConsIntersectHit
   kind: WaterSewerKind
   position: { top: number; left: number }
+  onPositionChange: (next: { top: number; left: number }) => void
   onClose: () => void
+  onNavigateToHit?: (next: LayerClickHit) => void
 }) {
-  const [loading, setLoading] = useState(true)
+  const consCode = hit.consCode
+  const [expanded, setExpanded] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [navigating, setNavigating] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [work, setWork] = useState<WtlConsLedgerItem | null>(null)
+  const [focusToken, setFocusToken] = useState(0)
 
   useEffect(() => {
+    setExpanded(false)
+    setWork(null)
+    setError(null)
+    setLoading(false)
+  }, [consCode])
+
+  useEffect(() => {
+    if (!expanded) return
+    if (work?.consCode === consCode) return
     let cancelled = false
     setLoading(true)
     setError(null)
-    setWork(null)
     void loadWtlConsDetail(kind, consCode).then((result) => {
       if (cancelled) return
       setLoading(false)
@@ -378,27 +467,163 @@ function ConsExplainModal({
     return () => {
       cancelled = true
     }
-  }, [consCode, kind])
+  }, [expanded, consCode, kind, work?.consCode])
+
+  const compactRows = useMemo(
+    () => [
+      {
+        key: 'consCode',
+        label: WTL_CONS_FIELD_LABEL.consCode,
+        value: consCode || '—',
+      },
+      {
+        key: 'name',
+        label: WTL_CONS_FIELD_LABEL.name,
+        value: hit.consName || consCode || '—',
+      },
+      {
+        key: 'location',
+        label: WTL_CONS_FIELD_LABEL.location,
+        value: hit.consLocat || '—',
+      },
+      {
+        key: 'doneDate',
+        label: WTL_CONS_FIELD_LABEL.doneDate,
+        value: doneLabel(hit),
+      },
+    ],
+    [consCode, hit]
+  )
+
+  const toggleExpanded = (next: boolean) => {
+    setExpanded(next)
+    const panelW = next ? EXPLAIN_EXPANDED_W : EXPLAIN_COMPACT_W
+    const panelH = next ? EXPLAIN_EXPANDED_H : EXPLAIN_COMPACT_H
+    // 현재 패널 좌상단을 유지하되, 커지면 화면 안으로만 클램프
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1280
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 800
+    const w = Math.min(panelW, Math.max(160, vw - EXPLAIN_EDGE * 2))
+    const h = Math.min(panelH, Math.max(120, vh - EXPLAIN_EDGE * 2))
+    const nextPos = {
+      left: clamp(position.left, EXPLAIN_EDGE, Math.max(EXPLAIN_EDGE, vw - w - EXPLAIN_EDGE)),
+      top: clamp(position.top, EXPLAIN_EDGE, Math.max(EXPLAIN_EDGE, vh - h - EXPLAIN_EDGE)),
+    }
+    onPositionChange(nextPos)
+    setFocusToken((n) => n + 1)
+  }
 
   return (
     <MapDetailFloatingPanel
-      key={consCode}
+      key={`${consCode}-${expanded ? 'full' : 'sum'}`}
       layer="공사대장"
-      title={work?.name || consCode}
+      title={hit.consName || work?.name || consCode}
       allowMinimize={false}
       onClose={onClose}
-      width="min(420px, calc(100vw - 2rem))"
-      maxHeight="70vh"
+      focusToken={focusToken}
+      width={
+        expanded
+          ? `min(${EXPLAIN_EXPANDED_W}px, calc(100vw - 2rem))`
+          : `min(${EXPLAIN_COMPACT_W}px, calc(100vw - 2rem))`
+      }
+      maxHeight={expanded ? '78vh' : '50vh'}
       defaultPosition={position}
     >
       <div className="standard-detail-scroll px-2 py-2">
-        {loading ? (
-          <p className="standard-detail-loading">공사 설명을 불러오는 중…</p>
-        ) : error ? (
-          <p className="standard-detail-attr-empty">{error}</p>
-        ) : work ? (
-          <WtlConsWorkAttrTable work={work} kind={kind} />
-        ) : null}
+        {expanded ? (
+          loading ? (
+            <p className="standard-detail-loading">공사 설명을 불러오는 중…</p>
+          ) : error ? (
+            <p className="standard-detail-attr-empty">{error}</p>
+          ) : work ? (
+            <WtlConsWorkAttrTable work={work} kind={kind} />
+          ) : null
+        ) : (
+          <>
+            <table className="standard-detail-attr-table">
+              <tbody>
+                {compactRows.map((row) => (
+                  <tr key={row.key}>
+                    <th
+                      scope="row"
+                      className="standard-detail-attr-label standard-detail-attr-cell-border"
+                      title={row.label}
+                    >
+                      {row.label}
+                    </th>
+                    <td
+                      className="standard-detail-attr-value standard-detail-attr-cell-border text-foreground"
+                      title={row.value}
+                    >
+                      {row.value}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {error ? (
+              <p className="mt-1 px-1 text-[11px] text-destructive" role="alert">
+                {error}
+              </p>
+            ) : null}
+          </>
+        )}
+      </div>
+      <div className="standard-detail-edit-footer flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          {expanded ? (
+            <button
+              type="button"
+              className="standard-detail-hdr-btn cursor-pointer"
+              onClick={() => toggleExpanded(false)}
+            >
+              요약
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="standard-detail-hdr-btn cursor-pointer text-primary"
+              onClick={() => toggleExpanded(true)}
+            >
+              자세히
+            </button>
+          )}
+          {onNavigateToHit ? (
+            <button
+              type="button"
+              className="standard-detail-hdr-btn cursor-pointer text-primary"
+              title="해당 공사 속성·관련목록으로 이동"
+              disabled={navigating}
+              onClick={() => {
+                void (async () => {
+                  setNavigating(true)
+                  setError(null)
+                  try {
+                    let row = work
+                    if (!row || row.consCode !== consCode) {
+                      const result = await loadWtlConsDetail(kind, consCode)
+                      if (!result.row) {
+                        setError(result.error || '공사 정보를 불러오지 못했습니다.')
+                        return
+                      }
+                      row = result.row
+                      setWork(result.row)
+                    }
+                    onNavigateToHit(buildConsLedgerLayerHit(row, kind, hit.geom4326))
+                    onClose()
+                  } catch (err: unknown) {
+                    setError(
+                      err instanceof Error ? err.message : '공사 정보를 불러오지 못했습니다.'
+                    )
+                  } finally {
+                    setNavigating(false)
+                  }
+                })()
+              }}
+            >
+              {navigating ? '조회 중…' : '조회'}
+            </button>
+          ) : null}
+        </div>
       </div>
     </MapDetailFloatingPanel>
   )

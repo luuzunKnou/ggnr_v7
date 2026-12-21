@@ -397,6 +397,12 @@ function BlankBody() {
           bodyHeightPx={300}
           relatedChildAsModal
           relatedModalAnchorHostRef={rootRef}
+          onNavigateToHit={(next) => {
+            setLiveHit(next)
+            if (typeof document !== 'undefined' && next.titleValue) {
+              document.title = String(next.titleValue)
+            }
+          }}
           mapTabContent={
             <LayerClickDetailBlankMapTab
               hit={hit}

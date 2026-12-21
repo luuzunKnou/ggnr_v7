@@ -1,5 +1,7 @@
 'use client'
 
+import { CONS_LEDGER_VARIANTS } from '@/lib/consLedgerVariant'
+
 type LedgerKind = 'wtl' | 'swl'
 type PendingJump = { kind: LedgerKind; consCode: string }
 
@@ -38,8 +40,14 @@ export function requestConsLedgerRowRefresh(kind: LedgerKind, consCode: string) 
   )
 }
 
+/**
+ * URL opened 토큰.
+ * - 상수: wtlAdmin 메뉴 키(wtlConstructionLedger) — 빈셸 경로
+ * - 하수: consLedgerVariant.swl.openedKey (sewerConstructionLedger)
+ */
 export function consLedgerOpenedKey(kind: LedgerKind): string {
-  return kind === 'swl' ? 'swlConstructionLedger' : 'wtlConstructionLedger'
+  if (kind === 'swl') return CONS_LEDGER_VARIANTS.swl.openedKey
+  return 'wtlConstructionLedger'
 }
 
 export function consLedgerSystemKey(kind: LedgerKind): string {
