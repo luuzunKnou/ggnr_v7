@@ -3,7 +3,7 @@
 /**
  * 해당 행의 data_log 이력 조회 (시설관리·관망조회 등 공용)
  */
-import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { Loader2, Undo2 } from 'lucide-react'
 import { call } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -161,11 +161,36 @@ export function WtlFacilityDataHistoryTab({
     [row.tableName, row.fieldsTable]
   )
 
-  const keyValues = useMemo(() => {
+  /**
+   * 키 값은 문자열로 묶어 비교한다 — row·fields 가 새 객체로 와도(필드 정의 늦게 도착, 목록 새로고침)
+   * 값이 같으면 목록을 다시 부르지 않는다. (다시 부르면 열리던 상세 모달이 닫혔다 열려 오버레이가 꼬였음)
+   */
+  const keyValuesKey = useMemo(() => {
     const base = collectKeyValues(row, fields)
     const extra = (extraKeyValues ?? []).map((v) => String(v ?? '').trim()).filter(Boolean)
-    return [...new Set([...base, ...extra])]
+    return [...new Set([...base, ...extra])].join('\u0000')
   }, [row, fields, extraKeyValues])
+  const keyValues = useMemo(() => (keyValuesKey ? keyValuesKey.split('\u0000') : []), [keyValuesKey])
+  /** 상세 요청 번호 — 닫았거나 다른 행을 연 뒤 도착한 응답은 버린다 */
+  const detailReqRef = useRef(0)
+  const closeDetail = useCallback(() => {
+    detailReqRef.current += 1
+    setDetailRow(null)
+    setDetailLoading(false)
+  }, [])
+  /** 다른 시설로 바뀌면 상세 닫기 (렌더 중 이전 값 비교) */
+  const facilityKey = `${tableName}|${String(row.id ?? '')}`
+  const [prevFacilityKey, setPrevFacilityKey] = useState(facilityKey)
+  if (prevFacilityKey !== facilityKey) {
+    setPrevFacilityKey(facilityKey)
+    setDetailRow(null)
+    setDetailLoading(false)
+  }
+  /** 응답이 왔을 때 시설이 그대로인지 보는 용도 */
+  const facilityKeyRef = useRef(facilityKey)
+  useEffect(() => {
+    facilityKeyRef.current = facilityKey
+  }, [facilityKey])
 
   const loadList = useCallback(async () => {
     if (!tableName || keyValues.length === 0) {
@@ -281,12 +306,15 @@ export function WtlFacilityDataHistoryTab({
   }, [tableName, keyValues, flatRows])
 
   useEffect(() => {
-    setDetailRow(null)
     void loadList()
-  }, [loadList, row.id])
+  }, [loadList])
 
   const openDetail = async (item: HistoryRow) => {
     if (!item.canDetail) return
+    const req = ++detailReqRef.current
+    const openedFor = facilityKeyRef.current
+    /** 닫았거나 다른 행·시설로 바뀐 뒤 도착한 응답이면 true */
+    const stale = () => req !== detailReqRef.current || openedFor !== facilityKeyRef.current
     setDetailLoading(true)
     setDetailRow({ ...item, details: [] })
     try {
@@ -295,6 +323,7 @@ export function WtlFacilityDataHistoryTab({
         action: 'getDataHistoryDetail',
         params: { id: item.id },
       })
+      if (stale()) return
       const data = res?.data ?? res
       if (!data?.success || !data?.data) {
         setDetailRow({ ...item, details: [] })
@@ -307,9 +336,10 @@ export function WtlFacilityDataHistoryTab({
         details: Array.isArray(d.details) ? d.details : [],
       })
     } catch {
+      if (stale()) return
       setDetailRow({ ...item, details: [] })
     } finally {
-      setDetailLoading(false)
+      if (!stale()) setDetailLoading(false)
     }
   }
 
@@ -340,7 +370,7 @@ export function WtlFacilityDataHistoryTab({
       window.alert(
         n > 0 ? `되돌리기 완료 (${n}개 속성)` : '되돌리기를 완료했습니다.'
       )
-      setDetailRow(null)
+      closeDetail()
       void loadList()
       onReverted?.()
     } catch (err: unknown) {
@@ -663,7 +693,7 @@ export function WtlFacilityDataHistoryTab({
             <button
               type="button"
               className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground"
-              onClick={() => setDetailRow(null)}
+              onClick={closeDetail}
             >
               닫기
             </button>
@@ -673,7 +703,7 @@ export function WtlFacilityDataHistoryTab({
       ) : null}
 
       {!detailInline ? (
-        <Dialog open={!!detailRow} onOpenChange={(open) => !open && setDetailRow(null)}>
+        <Dialog open={!!detailRow} onOpenChange={(open) => !open && closeDetail()}>
           <DialogContent className="flex max-h-[80vh] flex-col gap-2 overflow-hidden sm:max-w-2xl">
             <DialogHeader className="shrink-0">
               <DialogTitle className="text-base">데이터 이력 상세</DialogTitle>

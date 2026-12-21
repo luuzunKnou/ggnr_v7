@@ -138,6 +138,24 @@ export async function listEquipmentTabs(): Promise<{
   return { tabs, enabledTabs };
 }
 
+/**
+ * adminTabs.json 의 임의 키(swlFacility·swlManhole·swlDrainage 등) 탭 종류 + DB·레이어 활성 목록.
+ * 탭 값은 define_table_name(영문)이며 시설관리와 같은 방식(tables.json·DB 존재)으로 활성 판정.
+ */
+export async function listAdminTabs(params?: { key?: string }): Promise<{
+  tabs: string[];
+  enabledTabs: string[];
+}> {
+  const key = String(params?.key ?? '').trim();
+  const json = readAdminTabsJson();
+  if (!key || !Object.prototype.hasOwnProperty.call(json, key)) {
+    return { tabs: [], enabledTabs: [] };
+  }
+  const tabs = normalizeTabLabels(json[key]);
+  const enabledTabs = await resolveEnabledTabs(tabs, 'facility');
+  return { tabs, enabledTabs };
+}
+
 const GEOM_COLS = new Set(['geom', 'geometry', 'the_geom', 'wkb_geometry', 'shape']);
 
 /** pg json/text → GeoJSON geometry (목록 클릭·지도 이동용) */
