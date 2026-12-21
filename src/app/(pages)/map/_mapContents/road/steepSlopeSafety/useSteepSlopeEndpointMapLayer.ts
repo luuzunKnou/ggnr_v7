@@ -11,6 +11,7 @@ import { Fill, Stroke, Style, Circle as CircleStyle, Text } from "ol/style";
 import type { FeatureLike } from "ol/Feature";
 import type { Map as OLMap } from "ol";
 import type { MapBrowserEvent } from "ol";
+import type { EventsKey } from "ol/events";
 import { unByKey } from "ol/Observable";
 import type { EventsKey } from "ol/events";
 import { useMapContext } from "../../../_mapComponents/MapContext";

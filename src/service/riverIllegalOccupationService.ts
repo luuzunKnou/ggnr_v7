@@ -1,14 +1,22 @@
 /**
  * 불법점용 관리카드 — layer.illegal_usage_as
  */
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { sql } from 'drizzle-orm';
 import { db } from '@/database/db';
 import {
+  RIVER_ILLEGAL_FOCUS_YN,
+  RIVER_ILLEGAL_GUGEO_STATUS_SUFFIXES,
+  RIVER_ILLEGAL_MAINTENANCE_FIELDS,
   RIVER_ILLEGAL_MGMT_NO_DEFAULT,
   RIVER_ILLEGAL_MGMT_NO_DIGITS,
   RIVER_ILLEGAL_MGMT_NO_PREFIX,
+  RIVER_ILLEGAL_OCCUPATION_FILE_LAYER,
   RIVER_ILLEGAL_OCCUPATION_SCHEMA,
   RIVER_ILLEGAL_OCCUPATION_TABLE,
+  RIVER_ILLEGAL_SELF_RCV,
+  RIVER_ILLEGAL_STATUS_ROWS,
 } from '@/app/(pages)/map/_mapContents/river/riverIllegalOccupation/riverIllegalOccupationConfig';
 import {
   riverIllegalCardToDbRow,
@@ -16,6 +24,7 @@ import {
 } from '@/app/(pages)/map/_mapContents/river/riverIllegalOccupation/riverIllegalOccupationDb';
 import type { RiverIllegalOccupationCard } from '@/app/(pages)/map/_mapContents/river/riverIllegalOccupation/riverIllegalOccupationModel';
 import { isNewRiverIllegalOccupationId } from '@/app/(pages)/map/_mapContents/river/riverIllegalOccupation/riverIllegalOccupationModel';
+import { resolveGgnrDataDir } from '@/lib/turbopackFsPath';
 function esc(value: string): string {
   return value.replace(/'/g, "''");
 }
@@ -90,6 +99,50 @@ type TableCtx = {
   hasGeom: boolean;
 };
 
+/** 구거 조치현황(나무식재·주차장·진출입로) — 없으면 ADD COLUMN */
+async function ensureGugeoStatusColumns(
+  schema: string,
+  table: string,
+  columns: string[]
+): Promise<string[]> {
+  const existing = new Set(columns.map((c) => c.toLowerCase()));
+  const comments: Record<(typeof RIVER_ILLEGAL_GUGEO_STATUS_SUFFIXES)[number], string> = {
+    TRE: '나무식재',
+    PRK: '주차장',
+    ENT: '진출입로',
+  };
+  const qSchema = quoteIdent(schema);
+  const qTable = quoteIdent(table);
+  let next = columns;
+  for (const suffix of RIVER_ILLEGAL_GUGEO_STATUS_SUFFIXES) {
+    for (const row of RIVER_ILLEGAL_STATUS_ROWS) {
+      const name = `${row.prefix}${suffix}`.toLowerCase();
+      if (existing.has(name)) continue;
+      try {
+        await db.execute(
+          sql.raw(`ALTER TABLE ${qSchema}.${qTable} ADD COLUMN IF NOT EXISTS ${quoteIdent(name)} text`)
+        );
+        const label =
+          row.key === 'detected'
+            ? `적발_${comments[suffix]}`
+            : row.key === 'acted'
+              ? `조치_${comments[suffix]}`
+              : `미조치_${comments[suffix]}`;
+        await db.execute(
+          sql.raw(
+            `COMMENT ON COLUMN ${qSchema}.${qTable}.${quoteIdent(name)} IS '${esc(label)}'`
+          )
+        );
+        existing.add(name);
+        next = [...next, name];
+      } catch {
+        /* 권한·동시성 등 — 다음 조회에서 재시도 */
+      }
+    }
+  }
+  return next;
+}
+
 async function requireTable(): Promise<TableCtx | { missing: true; message: string }> {
   const meta = await resolveTable();
   if (!meta) {
@@ -98,7 +151,8 @@ async function requireTable(): Promise<TableCtx | { missing: true; message: stri
       message: '목록이 비어 있습니다. 데이터 적재 후 새로고침하세요.',
     };
   }
-  const columns = await getColumns(meta.schema, meta.table);
+  let columns = await getColumns(meta.schema, meta.table);
+  columns = await ensureGugeoStatusColumns(meta.schema, meta.table, columns);
   const pkCol = resolvePkCol(columns);
   if (!pkCol) {
     return {
@@ -112,6 +166,27 @@ async function requireTable(): Promise<TableCtx | { missing: true; message: stri
     columns,
     pkCol,
     hasGeom: Boolean(findCol(columns, 'geom')),
+  };
+}
+
+/** DB 컬럼 유무 — 상세에서 중점·자진·정비실적 블록 표시 여부 (프로젝트명 분기 없음) */
+export type RiverIllegalExtraFields = {
+  focusYn: boolean;
+  selfRcv: boolean;
+  maintenance: boolean;
+};
+
+const EMPTY_EXTRA_FIELDS: RiverIllegalExtraFields = {
+  focusYn: false,
+  selfRcv: false,
+  maintenance: false,
+};
+
+export function resolveRiverIllegalExtraFields(columns: string[]): RiverIllegalExtraFields {
+  return {
+    focusYn: Boolean(findCol(columns, RIVER_ILLEGAL_FOCUS_YN.column)),
+    selfRcv: Boolean(findCol(columns, RIVER_ILLEGAL_SELF_RCV.column)),
+    maintenance: RIVER_ILLEGAL_MAINTENANCE_FIELDS.some((f) => Boolean(findCol(columns, f.column))),
   };
 }
 
@@ -197,26 +272,31 @@ export async function nextMgmtNo(): Promise<{ mgmtNo: string; warning?: string }
   }
 }
 
-/** 목록 — 테이블 없으면 빈 목록 + warning */
+/** 목록 — 테이블 없으면 빈 목록 + warning. extraFields = 확장 칸 UI 게이트 */
 export async function list(_params?: { keyword?: string }): Promise<{
   items: RiverIllegalOccupationCard[];
+  extraFields: RiverIllegalExtraFields;
   warning?: string;
 }> {
   const ctx = await requireTable();
-  if ('missing' in ctx) return { items: [], warning: ctx.message };
+  if ('missing' in ctx) {
+    return { items: [], extraFields: EMPTY_EXTRA_FIELDS, warning: ctx.message };
+  }
 
+  const extraFields = resolveRiverIllegalExtraFields(ctx.columns);
   try {
     const res = await db.execute(sql.raw(buildSelectSql(ctx)));
     const items = (res.rows ?? []).map((r) => rowToCard(r as Record<string, unknown>));
-    return { items };
+    return { items, extraFields };
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
-    return { items: [], warning: msg };
+    return { items: [], extraFields, warning: msg };
   }
 }
 
 export async function get(params: { id: string }): Promise<{
   item: RiverIllegalOccupationCard | null;
+  extraFields?: RiverIllegalExtraFields;
   error?: string;
 }> {
   const id = String(params?.id ?? '').trim();
@@ -249,8 +329,11 @@ export async function get(params: { id: string }): Promise<{
         LIMIT 1`)
     );
     const row = res.rows?.[0] as Record<string, unknown> | undefined;
-    if (!row) return { item: null };
-    return { item: rowToCard(row) };
+    if (!row) return { item: null, extraFields: resolveRiverIllegalExtraFields(ctx.columns) };
+    return {
+      item: rowToCard(row),
+      extraFields: resolveRiverIllegalExtraFields(ctx.columns),
+    };
   } catch (e: unknown) {
     return { item: null, error: e instanceof Error ? e.message : String(e) };
   }
@@ -481,4 +564,39 @@ export async function getPdfCacheStatus(): Promise<{
   );
   const s = await getRiverIllegalOccupationPdfCacheWarmStatus();
   return { success: true, ...s };
+}
+
+/**
+ * 첨부(사진·위치도)가 있는 관리번호 폴더 목록 — file_data/illegal_usage_as/{MGMT_NO}/
+ * 불법점용2 표에서 «사진 있음» 행 구분용.
+ */
+export async function listPhotoMgmtNos(): Promise<{ keys: string[]; warning?: string }> {
+  const root = path.join(resolveGgnrDataDir(), 'file_data', RIVER_ILLEGAL_OCCUPATION_FILE_LAYER);
+  try {
+    const entries = await fs.readdir(root, { withFileTypes: true });
+    const keys: string[] = [];
+    for (const ent of entries) {
+      if (!ent.isDirectory()) continue;
+      const name = String(ent.name ?? '').trim();
+      if (!name || name.startsWith('.')) continue;
+      let hasFile = false;
+      try {
+        const files = await fs.readdir(path.join(root, name));
+        hasFile = files.some((f) => {
+          const n = String(f ?? '').trim();
+          return n && !n.startsWith('.') && /\.(jpe?g|png|webp|gif|pdf)$/i.test(n);
+        });
+      } catch {
+        continue;
+      }
+      if (hasFile) keys.push(name);
+    }
+    keys.sort((a, b) => a.localeCompare(b, 'ko'));
+    return { keys };
+  } catch (e: unknown) {
+    return {
+      keys: [],
+      warning: e instanceof Error ? e.message : String(e),
+    };
+  }
 }

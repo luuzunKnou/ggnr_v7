@@ -159,6 +159,22 @@ function locationEupMyeonRi(parts: {
   return kept.join(' ') || addr || '-';
 }
 
+/** 재난안전 목록: 한글로 시작하는 값 먼저, 그다음 숫자. 안의 숫자는 크기 순 */
+function hangulThenNumberOrderSql(expr: string, idExpr: string): string {
+  const v = `btrim(COALESCE(${expr}, ''))`;
+  return `
+    CASE
+      WHEN ${v} ~ '^[가-힣]' THEN 0
+      WHEN ${v} ~ '^[0-9]' THEN 1
+      ELSE 2
+    END ASC,
+    regexp_replace(${v}, '[0-9].*$', '') ASC,
+    NULLIF(substring(${v} from '[0-9]+'), '')::bigint ASC NULLS LAST,
+    ${v} ASC,
+    ${idExpr} ASC
+  `;
+}
+
 function makeKey(source: SecurityLightSource, id: string): string {
   return `${source}:${id}`;
 }
@@ -389,7 +405,12 @@ async function listPublic(
       ${geomSelect('t', cols.geom)}
     FROM layer.${escIdent(PUBLIC_TABLE)} t
     WHERE ${whereParts.join(' AND ')}
-    ORDER BY t.${escIdent(idCol)} DESC
+    ORDER BY ${hangulThenNumberOrderSql(
+      `COALESCE(${cols.manageNo ? `NULLIF(btrim(t.${escIdent(cols.manageNo)}::text), '')` : 'NULL'}, ${
+        cols.addr ? `NULLIF(btrim(t.${escIdent(cols.addr)}::text), '')` : 'NULL'
+      }, '')`,
+      `t.${escIdent(idCol)}`
+    )}
     LIMIT $${params.length - 1} OFFSET $${params.length}
   `;
   const res = await pool.query<Record<string, unknown>>(sql, params);

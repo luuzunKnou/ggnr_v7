@@ -13,11 +13,13 @@ import { extractZip, withAdvisoryLock } from '@/integrations/core';
 import { appendLinkageError, formatLinkageError } from '@/integrations/linkageErrorLog';
 import {
   buildKrasQuery,
+  decodeGatewayBody,
   fetchKrasBytes,
   krasRequestUrl,
   requireKorepsConn,
   requireKrasConn,
 } from '@/integrations/krasGateway';
+import { KlipError, klipBytes, klipConn, providerFor } from '@/integrations/klipGateway';
 import {
   KOREPS_PRICE_FILE_QUERY_ID,
   KOREPS_PRICE_FILE_TABLE,
@@ -241,13 +243,21 @@ function pickXmlTag(block: string, tag: string): string {
   return block.match(re)?.[1]?.trim() ?? '';
 }
 
+/** KRAS layer_order ↔ KLIP layer_no 등 목록 열 이름 맞춤 */
+function normalizeCatalogRow(rec: Record<string, string>): Record<string, string> {
+  if (rec.grp_nm && !rec.grp_id) rec.grp_id = rec.grp_nm;
+  // 전환기: 예전 망 layer_order / 통합플랫폼 layer_no
+  if (rec.layer_order && !rec.layer_no) rec.layer_no = rec.layer_order;
+  if (rec.layer_no && !rec.layer_order) rec.layer_order = rec.layer_no;
+  return rec;
+}
+
 function parseLayerCatalogXml(xml: string): Record<string, string>[] {
   const fromMaps = parseKrasBodyFieldMaps(xml)
     .map((m) => {
       const rec: Record<string, string> = {};
       for (const [k, v] of Object.entries(m)) rec[colIdent(k)] = String(v ?? '').trim();
-      if (rec.grp_nm && !rec.grp_id) rec.grp_id = rec.grp_nm;
-      return rec;
+      return normalizeCatalogRow(rec);
     })
     .filter((r) => r.layer_cd);
   if (fromMaps.length) return fromMaps;
@@ -256,14 +266,16 @@ function parseLayerCatalogXml(xml: string): Record<string, string>[] {
   return blocks
     .map((block) => {
       const grpNm = pickXmlTag(block, 'GRP_NM');
+      const layerNo = pickXmlTag(block, 'LAYER_NO') || pickXmlTag(block, 'LAYER_ORDER');
       const rec: Record<string, string> = {
         grp_nm: grpNm,
         grp_id: grpNm,
         layer_nm: pickXmlTag(block, 'LAYER_NM'),
-        layer_no: pickXmlTag(block, 'LAYER_NO'),
+        layer_no: layerNo,
+        layer_order: layerNo,
         layer_cd: pickXmlTag(block, 'LAYER_CD'),
       };
-      return rec;
+      return normalizeCatalogRow(rec);
     })
     .filter((r) => r.layer_cd);
 }
@@ -276,11 +288,37 @@ function pickCols(row: Record<string, string>, wanted: readonly string[]): Recor
   return out;
 }
 
-export async function refreshKrasLayerCatalog(): Promise<KrasStepResult> {
+async function fetchKrasLayerCatalogXml(): Promise<string> {
   const conn = requireKrasConn();
   const q = buildKrasQuery({ key: conn.key, queryId: KRAS_CATALOG_QUERY_ID, sgg: conn.sgg });
   const buf = await fetchKrasBytes(krasRequestUrl(conn.url, q), { allowSuccessXml: true });
-  const rows = parseLayerCatalogXml(buf.toString('utf8'));
+  return decodeGatewayBody(buf);
+}
+
+export async function refreshKrasLayerCatalog(): Promise<KrasStepResult> {
+  // KLIP 우선 → 오류·빈목록이면 KRAS 폴백. 스위치보다 접속검사 먼저 하지 않음.
+  let xml = '';
+  let from: 'klip' | 'kras' = 'kras';
+  if (providerFor(KRAS_CATALOG_QUERY_ID) === 'klip' && klipConn()) {
+    try {
+      const buf = await klipBytes('KRAS000037', {});
+      xml = decodeGatewayBody(buf);
+      const klipRows = parseLayerCatalogXml(xml);
+      if (klipRows.length) {
+        from = 'klip';
+      } else {
+        console.warn('[kras-land-file] 레이어 목록 KLIP 0건 → KRAS 폴백');
+        xml = await fetchKrasLayerCatalogXml();
+      }
+    } catch (e) {
+      const reason = e instanceof KlipError ? `${e.code} ${e.message}` : e instanceof Error ? e.message : String(e);
+      console.warn(`[kras-land-file] 레이어 목록 KLIP 실패 → KRAS 폴백 (${reason})`);
+      xml = await fetchKrasLayerCatalogXml();
+    }
+  } else {
+    xml = await fetchKrasLayerCatalogXml();
+  }
+  const rows = parseLayerCatalogXml(xml);
   if (!rows.length) {
     return { status: 'skip', detail: '레이어 목록 0건 — 기존 유지' };
   }
@@ -288,13 +326,17 @@ export async function refreshKrasLayerCatalog(): Promise<KrasStepResult> {
   const colSet = new Set<string>();
   for (const r of rows) for (const k of Object.keys(r)) colSet.add(k);
   const columns = [...colSet];
-  return loadVarcharTable({
+  const loaded = await loadVarcharTable({
     schema: KRAS_LAYER_CATALOG_SCHEMA,
     table: KRAS_LAYER_CATALOG_TABLE,
     columns,
     rows,
     label: '레이어 목록',
   });
+  return {
+    ...loaded,
+    detail: `${loaded.detail}${from === 'klip' ? ' (KLIP)' : providerFor(KRAS_CATALOG_QUERY_ID) === 'klip' ? ' (KRAS 폴백)' : ''}`,
+  };
 }
 
 export async function refreshKrasLandBasic(): Promise<KrasStepResult> {

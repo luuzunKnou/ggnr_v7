@@ -1,0 +1,19 @@
+<layer>
+  <name>safemap</name>
+  <id>LayerInfoImpl--fbb5f5:1a25f2276b4:-7da1</id>
+  <type>VECTOR</type>
+  <defaultStyle>
+    <id>StyleInfoImpl--fbb5f5:1a25f2276b4:-7da0</id>
+  </defaultStyle>
+  <resource class="featureType">
+    <id>FeatureTypeInfoImpl--fbb5f5:1a25f2276b4:-7da2</id>
+  </resource>
+  <queryable>true</queryable>
+  <opaque>false</opaque>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-12-11 00:23:46.57 UTC</dateCreated>
+  <dateModified>2026-12-11 00:23:46.635 UTC</dateModified>
+</layer>

@@ -5,26 +5,20 @@ import Feature from 'ol/Feature';
 import Point from 'ol/geom/Point';
 import VectorLayer from 'ol/layer/Vector';
 import VectorSource from 'ol/source/Vector';
-import { Circle as CircleStyle, Fill, Stroke, Style } from 'ol/style';
+import { Circle as CircleStyle, Fill, Stroke, Style, Text } from 'ol/style';
 import { fromLonLat } from 'ol/proj';
 import type { Map as OlMap } from 'ol';
 import type { MapBrowserEvent } from 'ol';
 import { unByKey } from 'ol/Observable';
+import { DATA_QUERY_SELECTION_PULSE_STEP } from '@/lib/mapDataQueryMapHighlight';
 
 const LAYER_KEY = 'panelBoxLinkedStreetLights';
-
-const pointStyle = new Style({
-  image: new CircleStyle({
-    radius: 5,
-    fill: new Fill({ color: 'rgba(245, 158, 11, 0.95)' }),
-    stroke: new Stroke({ color: '#fff', width: 1.5 }),
-  }),
-});
 
 type LampPoint = {
   key: string;
   lon: number | null;
   lat: number | null;
+  manageNo?: string;
 };
 
 function findLayer(map: OlMap): VectorLayer<VectorSource> | null {
@@ -36,10 +30,50 @@ function findLayer(map: OlMap): VectorLayer<VectorSource> | null {
 
 function hitRadiusPx(zoom: number | undefined): number {
   const z = Number.isFinite(zoom) ? (zoom as number) : 15;
-  if (z <= 12) return 22;
-  if (z <= 14) return 18;
-  if (z <= 16) return 14;
-  return 12;
+  if (z <= 12) return 26;
+  if (z <= 14) return 22;
+  if (z <= 16) return 18;
+  return 16;
+}
+
+function linkedLabel(item: LampPoint): string {
+  const no = String(item.manageNo ?? '').trim();
+  if (no && no !== '-') return `연결 가로등\n${no}`;
+  return '연결 가로등';
+}
+
+function linkedStyles(phase: number, label: string): Style[] {
+  const t = Math.sin(phase);
+  const pulse = 0.7 + 0.4 * t;
+  return [
+    new Style({
+      zIndex: 1,
+      image: new CircleStyle({
+        radius: 14 + 4 * pulse,
+        fill: new Fill({ color: `rgba(245, 158, 11, ${0.14 + 0.1 * t})` }),
+        stroke: new Stroke({
+          color: `rgba(217, 119, 6, ${0.55 + 0.35 * t})`,
+          width: 3,
+        }),
+      }),
+    }),
+    new Style({
+      zIndex: 2,
+      image: new CircleStyle({
+        radius: 8,
+        fill: new Fill({ color: 'rgba(217, 119, 6, 1)' }),
+        stroke: new Stroke({ color: '#ffffff', width: 2.5 }),
+      }),
+      text: new Text({
+        text: label,
+        font: '700 11px sans-serif',
+        textAlign: 'center',
+        fill: new Fill({ color: '#92400e' }),
+        stroke: new Stroke({ color: '#ffffff', width: 4 }),
+        offsetY: -20,
+      }),
+    }),
+  ];
 }
 
 /** 클릭 위치의 연결 가로등 키. 없으면 null. 분전함 클릭보다 우선한다. */
@@ -66,22 +100,27 @@ export function linkedStreetLightKeyAt(map: OlMap, pixel: number[]): string | nu
   return best?.key ?? null;
 }
 
-/** 선택한 분전함에 연결된 가로등만 노란 점으로 그린다. 목록이 비면 지운다. */
+/** 선택한 분전함에 연결된 가로등을 펄스·라벨로 구분 표시한다. 목록이 비면 지운다. */
 export function usePanelBoxLinkedStreetLights(
   map: OlMap | null | undefined,
   items: LampPoint[],
   onOpen?: (key: string) => void
 ) {
   const onOpenRef = useRef(onOpen);
+  const pulsePhaseRef = useRef(0);
   useEffect(() => {
     onOpenRef.current = onOpen;
   }, [onOpen]);
+
   useEffect(() => {
     if (!map) return;
     const layer = new VectorLayer({
       source: new VectorSource(),
-      zIndex: 54,
-      style: pointStyle,
+      zIndex: 61,
+      style: (feature) => {
+        const label = String(feature.get('linkedLabel') ?? '연결 가로등');
+        return linkedStyles(pulsePhaseRef.current, label);
+      },
       properties: { [LAYER_KEY]: true },
     });
     map.addLayer(layer);
@@ -102,9 +141,24 @@ export function usePanelBoxLinkedStreetLights(
       const feature = new Feature({ geometry: new Point(fromLonLat([item.lon, item.lat])) });
       feature.setId(item.key);
       feature.set('streetLightKey', item.key);
+      feature.set('linkedLabel', linkedLabel(item));
       features.push(feature);
     }
     source.addFeatures(features);
+  }, [map, items]);
+
+  useEffect(() => {
+    if (!map || items.length === 0) return;
+    let frame = 0;
+    const tick = () => {
+      pulsePhaseRef.current += DATA_QUERY_SELECTION_PULSE_STEP;
+      findLayer(map)?.changed();
+      frame = window.requestAnimationFrame(tick);
+    };
+    frame = window.requestAnimationFrame(tick);
+    return () => {
+      window.cancelAnimationFrame(frame);
+    };
   }, [map, items]);
 
   useEffect(() => {

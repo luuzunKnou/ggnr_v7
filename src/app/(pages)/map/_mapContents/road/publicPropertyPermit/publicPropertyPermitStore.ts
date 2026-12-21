@@ -16,6 +16,7 @@ type Snap = {
 
 let snap: Snap = { rows: [], loading: false, error: '' };
 let started = false;
+let loadSeq = 0;
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -33,9 +34,10 @@ function getSnapshot() {
   return snap;
 }
 
-async function ensureLoaded() {
-  if (started) return;
+async function ensureLoaded(force = false) {
+  if (started && !force) return;
   started = true;
+  const seq = ++loadSeq;
   snap = { ...snap, loading: true, error: '' };
   emit();
   try {
@@ -44,18 +46,24 @@ async function ensureLoaded() {
       action: 'listPublicPropertyPermits',
       params: {},
     });
+    if (seq !== loadSeq) return;
     const data = res?.data ?? res;
     if (data?.error) throw new Error(String(data.error));
     const rows = Array.isArray(data?.rows) ? (data.rows as PublicPropertyPermit[]) : [];
     snap = { rows, loading: false, error: '' };
   } catch (e: unknown) {
+    if (seq !== loadSeq) return;
     snap = {
-      rows: [],
+      rows: force ? snap.rows : [],
       loading: false,
       error: e instanceof Error ? e.message : '목록을 불러오지 못했습니다.',
     };
   }
   emit();
+}
+
+export function reloadPublicPropertyPermits(): Promise<void> {
+  return ensureLoaded(true);
 }
 
 export function usePublicPropertyPermits(): Snap {
