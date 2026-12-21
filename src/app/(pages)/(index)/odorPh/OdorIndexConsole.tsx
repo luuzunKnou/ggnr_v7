@@ -27,7 +27,11 @@ import {
   type OdorAlertModalFocus,
 } from '@/app/(pages)/(index)/odorPh/OdorIndexAlertModal'
 import { OdorSidebarUserAccount } from '@/app/(pages)/(index)/odorPh/OdorSidebarUserAccount'
-import { seedOdorIndexAlertNotifs } from '@/app/(pages)/(index)/odorPh/odorIndexAlertNotifSeed'
+import {
+  seedOdorIndexAlertNotifs,
+  useOdorAlertNotifSync,
+  useOdorAlertRandomSimulation,
+} from '@/app/(pages)/(index)/odorPh/odorIndexAlertNotifSeed'
 import { OdorSystemStatusPanel } from '@/app/(pages)/(index)/odorPh/systemStatus/OdorSystemStatusPanel'
 import { setPendingOdorStationFocus } from '@/app/(pages)/(index)/odorPh/systemStatus/odorSystemStatusFocus'
 import { OdorAlertPopupHost } from '@/app/(pages)/map/_mapContents/odorAlert/OdorAlertPopupHost'
@@ -71,6 +75,8 @@ export function OdorIndexConsole({ title, sensors, footerAddr, footerRss, querie
   useEffect(() => {
     seedOdorIndexAlertNotifs()
   }, [])
+  useOdorAlertNotifSync()
+  useOdorAlertRandomSimulation()
 
   const goMenu = (menuId: OdorIndexMenuId) => {
     setSelectMenuSignal((prev) => ({ menuId, nonce: (prev?.nonce ?? 0) + 1 }))
