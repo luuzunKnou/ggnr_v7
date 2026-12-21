@@ -38,7 +38,11 @@ import { cn } from '@/lib/utils'
 import { useMapContext } from '../../../_mapComponents/MapContext'
 import { canStartMapDrawInteraction } from '../../../_mapComponents/mapDrawInteraction'
 import { computeMapDetailDockPin } from '../../../_mapComponents/mapDetailFloatingDock'
-import { MAP_FLOATING_DETAIL_CLOSE_EVENT } from '../../../_mapComponents/mapFloatingDetailEvent'
+import {
+  MAP_FLOATING_DETAIL_CLOSE_EVENT,
+  MAP_RIGHT_CLICK_EVENT,
+  getMapRightClickSeq,
+} from '../../../_mapComponents/mapFloatingDetailEvent'
 import { notifyLayerClickDetailMatchClose } from '../../layerClickDetail/notifyLayerClickDetailMatchClose'
 import { LayerClickDetailFloating } from '../../layerClickDetail/LayerClickDetailFloating'
 import type {
@@ -1178,6 +1182,17 @@ export function WtlNetworkMapShell({
     setCommonDetailMinimized(false)
     setSelected(null)
   }, [])
+
+  /** 지도 우클릭 시 관망조회 레이어 선택·기본 상세 닫기(고정창 유지) */
+  useEffect(() => {
+    const onMapRightClick = () => {
+      dismissPrimaryDetail()
+    }
+    window.addEventListener(MAP_RIGHT_CLICK_EVENT, onMapRightClick)
+    return () => {
+      window.removeEventListener(MAP_RIGHT_CLICK_EVENT, onMapRightClick)
+    }
+  }, [dismissPrimaryDetail])
 
   // 단면도·구역 등 지도 그리기 시작 시 레이어선택·기본 상세 닫기(고정창 유지)
   useEffect(() => {
@@ -2486,6 +2501,8 @@ export function WtlNetworkMapShell({
       openDetail?: boolean
       hitRows?: WtlNetworkRow[]
       screenAnchor?: { top: number; left: number } | null
+      /** 지도 좌클릭에서 시작한 경우 — 이후 우클릭이 있으면 상세를 열지 않음 */
+      rightClickSeq?: number
     }
   ) => {
     const openDetail = opts?.openDetail !== false
@@ -2502,6 +2519,13 @@ export function WtlNetworkMapShell({
       next = row ?? item
     } catch {
       next = item
+    }
+    if (
+      openDetail &&
+      opts?.rightClickSeq != null &&
+      opts.rightClickSeq !== getMapRightClickSeq()
+    ) {
+      return
     }
     if (openDetail) {
       notifyLayerClickDetailMatchClose({
@@ -2718,7 +2742,11 @@ export function WtlNetworkMapShell({
         return
       }
       const primary = hitRows[0] ?? row
-      void pickRow(primary, { hitRows, screenAnchor })
+      void pickRow(primary, {
+        hitRows,
+        screenAnchor,
+        rightClickSeq: screenAnchor != null ? getMapRightClickSeq() : undefined,
+      })
     },
     onMapMoveStart: () => {
       // 화면 체크가 켜져 있어도 이동 시작만으로 조회를 끊지 않는다.

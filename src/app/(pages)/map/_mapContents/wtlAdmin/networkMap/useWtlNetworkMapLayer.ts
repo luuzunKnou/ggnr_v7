@@ -27,6 +27,7 @@ import {
   UNDERGROUND_FACILITY_LAYERS,
 } from '../../../_mapComponents/layerFactory/undergroundFacilityLayerFactory'
 import { useMapContext } from '../../../_mapComponents/MapContext'
+import { getMapRightClickSeq } from '../../../_mapComponents/mapFloatingDetailEvent'
 import {
   buildWtlNetSearchCql,
   matchWtlNetLayerDefForTable,
@@ -236,6 +237,7 @@ export function useWtlNetworkMapLayer({
       const sources = [...sourcesRef.current]
       if (keys.length === 0 || sources.length === 0) return
       const f = searchFilterRef.current
+      const rightClickSeqAtClick = getMapRightClickSeq()
       void (async () => {
         try {
           const res = await call('', 'POST', {
@@ -265,6 +267,8 @@ export function useWtlNetworkMapLayer({
               ? [data.row]
               : []
           const row = rows[0] ?? data?.row ?? null
+          // 조회 중 우클릭했으면 좌클릭 상세·레이어 선택을 다시 열지 않음
+          if (rightClickSeqAtClick !== getMapRightClickSeq()) return
           if (row) {
             const oe = evt.originalEvent
             const screenAnchor =
