@@ -343,6 +343,36 @@ const SWL_DISPLAY_GROUPS: { title: string; items: DisplayItem[] }[] = [
   },
 ]
 
+/** 하수 레이어 버튼 — tables.json define_table_idx 오름차순. 같은 순번은 정의 파일 순서 */
+const SWL_DEFINE_TABLE_ORDER = (() => {
+  const map = new Map<string, { idx: number; pos: number }>()
+  const rows = (Array.isArray(tablesJson) ? tablesJson : []) as {
+    define_table_name?: string
+    define_table_idx?: string | number
+  }[]
+  rows.forEach((row, pos) => {
+    const name = String(row.define_table_name ?? '')
+      .trim()
+      .toLowerCase()
+    if (!name || map.has(name)) return
+    const raw = String(row.define_table_idx ?? '').trim()
+    const idx = raw === '' ? Number.NaN : Number(raw)
+    map.set(name, { idx: Number.isFinite(idx) ? idx : Number.MAX_SAFE_INTEGER, pos })
+  })
+  return map
+})()
+
+for (const group of SWL_DISPLAY_GROUPS) {
+  group.items.sort((a, b) => {
+    const oa = SWL_DEFINE_TABLE_ORDER.get(a.define_table_name.toLowerCase())
+    const ob = SWL_DEFINE_TABLE_ORDER.get(b.define_table_name.toLowerCase())
+    const ia = oa?.idx ?? Number.MAX_SAFE_INTEGER
+    const ib = ob?.idx ?? Number.MAX_SAFE_INTEGER
+    if (ia !== ib) return ia - ib
+    return (oa?.pos ?? Number.MAX_SAFE_INTEGER) - (ob?.pos ?? Number.MAX_SAFE_INTEGER)
+  })
+}
+
 /**
  * 하수 [오수계]·[우수계] — 업무 단위로 한 번에 켜는 레이어.
  * 오수계 = 처리장 쪽, 우수계 = 하천 쪽.
