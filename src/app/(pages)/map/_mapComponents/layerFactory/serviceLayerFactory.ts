@@ -2,6 +2,9 @@ import { useEffect, useRef } from 'react';
 import ImageLayer from 'ol/layer/Image';
 import ImageWMS from 'ol/source/ImageWMS';
 import ImageWrapper from 'ol/Image';
+import type { ImageSourceEvent } from 'ol/source/Image';
+import { unByKey } from 'ol/Observable';
+import type { EventsKey } from 'ol/events';
 import type { Map as OLMap } from 'ol';
 import {
   sortLayerNamesForWmsStack,
@@ -204,6 +207,60 @@ function loadWmsImage(
     .catch((err) => fail('WMS load failed', err));
 }
 
+/** 요청한 WMS 이미지별 «레이어·스타일·필터» 조건 — 늦게 도착한 이전 요청 이미지를 가려내는 데 쓴다 */
+const wmsImageRequestKey = new WeakMap<object, string>();
+
+/** GetMap URL 에서 레이어 목록 조건 키 (LAYERS|STYLES|CQL_FILTER) */
+function wmsRequestKeyFromSrc(src: string): string {
+  try {
+    const u = new URL(src, typeof window !== 'undefined' ? window.location.href : 'http://localhost');
+    const g = (k: string) => u.searchParams.get(k) ?? u.searchParams.get(k.toLowerCase()) ?? '';
+    return wmsRequestKey(g('LAYERS'), g('STYLES'), g('CQL_FILTER'));
+  } catch {
+    return '';
+  }
+}
+function wmsRequestKey(layers: string, styles: string, cql: string): string {
+  return `${layers}|${styles}|${cql}`;
+}
+
+type StaleHide = { keys: EventsKey[]; timer: ReturnType<typeof setTimeout>; opacity: number };
+const staleHideByLayer = new WeakMap<object, StaleHide>();
+/** 새 조건의 이미지가 끝내 안 오면 이 시간 뒤 다시 보이게 한다 */
+const STALE_HIDE_MAX_MS = 10_000;
+
+/**
+ * 켠 레이어 목록이 바뀐 직후, 새 조건의 이미지가 도착할 때까지 serviceLayer 를 투명하게 한다.
+ * ImageWMS 는 새 이미지가 올 때까지 직전 이미지를 계속 그려서, 방금 끈 레이어가 잠깐 남아 보이기 때문.
+ * 이전 조건으로 요청해 늦게 도착한 이미지는 무시한다. 지도 이동·확대는 이 함수를 거치지 않는다.
+ */
+function hideServiceLayerUntilImage(layer: ImageLayer<ImageWMS>, expectedKey: string): void {
+  const source = layer.getSource();
+  if (!source) return;
+  const prev = staleHideByLayer.get(layer);
+  const opacity = prev ? prev.opacity : layer.getOpacity();
+  if (prev) {
+    unByKey(prev.keys);
+    clearTimeout(prev.timer);
+  }
+  const restore = () => {
+    const cur = staleHideByLayer.get(layer);
+    if (cur) {
+      unByKey(cur.keys);
+      clearTimeout(cur.timer);
+    }
+    staleHideByLayer.delete(layer);
+    layer.setOpacity(opacity);
+  };
+  const onImage = (e: ImageSourceEvent) => {
+    if (wmsImageRequestKey.get(e.image) === expectedKey) restore();
+  };
+  const keys = [source.on('imageloadend', onImage), source.on('imageloaderror', onImage)];
+  const timer = setTimeout(restore, STALE_HIDE_MAX_MS);
+  staleHideByLayer.set(layer, { keys, timer, opacity });
+  layer.setOpacity(0);
+}
+
 /**
  * WMS GetMap 로드 (serviceLayer 전용).
  * - 짧은 URL: GET fetch — `img.src` 직결 시 XML 예외가 EncodingError로 터지는 것 방지
@@ -212,6 +269,7 @@ function loadWmsImage(
  * - 실패 시 투명 픽셀 + console.warn (디버깅용)
  */
 function imageLoadFunctionPost(image: ImageWrapper, src: string): void {
+  wmsImageRequestKey.set(image, wmsRequestKeyFromSrc(src));
   const img = image.getImage() as HTMLImageElement;
   const fail = (reason: string, detail?: unknown) => {
     warnServiceWmsFallback(reason, detail);
@@ -347,6 +405,8 @@ export function useServiceLayerSync(
   const extraCqlRef = useRef(serviceWmsCqlByLayer);
   extraCqlRef.current = serviceWmsCqlByLayer;
   const lastSyncKeyRef = useRef<string | null>(null);
+  /** 마지막으로 그리게 한 LAYERS (빈 값 제외) — 모두 껐다가 다시 켤 때 남아 있는 옛 이미지 판단용 */
+  const lastDrawnLayersRef = useRef<string>('');
   const forceBottomKey = Array.from(wmsForceBottomLayerNames ?? [])
     .map((n) => String(n).trim().toLowerCase())
     .filter(Boolean)
@@ -439,6 +499,21 @@ export function useServiceLayerSync(
       return;
     }
     lastSyncKeyRef.current = syncKey;
+
+    // 직전에 그린 레이어 중 하나라도 빠졌으면(=레이어를 끔), 새 이미지가 올 때까지 직전 이미지를 감춘다.
+    // 켜기만 했을 때·필터만 바뀌었을 때는 예전처럼 직전 이미지를 유지한다 (잘못된 레이어가 보이지 않으므로)
+    const nextLayerSet = new Set(names.map((n) => `${WORKSPACE}:${n}`));
+    const layerRemoved = lastDrawnLayersRef.current
+      .split(',')
+      .filter(Boolean)
+      .some((l) => !nextLayerSet.has(l));
+    if (layerRemoved) {
+      hideServiceLayerUntilImage(
+        serviceLayer as unknown as ImageLayer<ImageWMS>,
+        wmsRequestKey(layersParam, stylesParam, cqlParam)
+      );
+    }
+    lastDrawnLayersRef.current = layersParam;
 
     if (allInclude) {
       update({

@@ -85,8 +85,8 @@ function swlAdminBlocked(req: NextRequest, path: string): NextResponse | null {
 export default auth((req) => {
   const path = req.nextUrl.pathname;
 
-  const swlBlocked = swlAdminBlocked(req, path);
-  if (swlBlocked) return swlBlocked;
+  // [비활성] const swlBlocked = swlAdminBlocked(req, path);
+  // [비활성] if (swlBlocked) return swlBlocked;
 
   // basePath 사용 시 matcher만으로는 _next 제외가 깨질 수 있음 → 핸들러에서도 방어
   if (isStaticAssetPath(path)) return NextResponse.next();

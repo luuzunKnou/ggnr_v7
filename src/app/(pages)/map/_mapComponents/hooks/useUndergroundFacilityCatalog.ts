@@ -3,7 +3,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { call } from '@/lib/api';
 import { sortLayersByDefineIdx } from '@/lib/defineTableOrder';
-import { buildUndergroundFacilityLayerGroups } from '../layerFactory/undergroundFacilityLayerFactory';
+import {
+  buildUndergroundFacilityLayerGroups,
+  UNDERGROUND_FACILITY_EXPLICIT_ONLY_GROUPS,
+} from '../layerFactory/undergroundFacilityLayerFactory';
 import type {
   ThematicMapLayerGroup,
   ThematicMapLayerOption,
@@ -38,6 +41,7 @@ export function useUndergroundFacilityCatalog(systemKey = ''): UndergroundFacili
   const [defineTables, setDefineTables] = useState<DefineTableRow[] | null>(null);
   const [allSystems, setAllSystems] = useState<SysRow[] | null>(null);
   const [enabledSystems, setEnabledSystems] = useState<SysRow[] | null>(null);
+  const [groupAllow, setGroupAllow] = useState<string[] | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -63,8 +67,13 @@ export function useUndergroundFacilityCatalog(systemKey = ''): UndergroundFacili
         action: 'getSystemList',
         params: {},
       }),
+      call('', 'POST', {
+        service: 'configService',
+        action: 'getUndergroundFacilityGroups',
+        params: {},
+      }),
     ])
-      .then(([availRes, tablesRes, sysAllRes, sysEnabledRes]) => {
+      .then(([availRes, tablesRes, sysAllRes, sysEnabledRes, allowRes]) => {
         if (cancelled) return;
         const avail = (availRes?.data ?? availRes) as {
           success?: boolean;
@@ -90,6 +99,8 @@ export function useUndergroundFacilityCatalog(systemKey = ''): UndergroundFacili
         const enabledSys: SysRow[] = Array.isArray((sysEnabledRes?.data ?? sysEnabledRes)?.systems)
           ? ((sysEnabledRes?.data ?? sysEnabledRes).systems as SysRow[])
           : [];
+        const allowData = (allowRes?.data ?? allowRes) as { groups?: string[] };
+        setGroupAllow(Array.isArray(allowData?.groups) ? allowData.groups : []);
         setAllSystems(allSys);
         setEnabledSystems(enabledSys);
       })
@@ -99,6 +110,7 @@ export function useUndergroundFacilityCatalog(systemKey = ''): UndergroundFacili
           setDefineTables([]);
           setAllSystems([]);
           setEnabledSystems([]);
+          setGroupAllow([]);
         }
       })
       .finally(() => {
@@ -110,7 +122,7 @@ export function useUndergroundFacilityCatalog(systemKey = ''): UndergroundFacili
   }, []);
 
   const groups = useMemo(() => {
-    if (layersWithData == null || defineTables == null || allSystems == null || enabledSystems == null) {
+    if (layersWithData == null || defineTables == null || allSystems == null || enabledSystems == null || groupAllow == null) {
       return [];
     }
 
@@ -139,12 +151,19 @@ export function useUndergroundFacilityCatalog(systemKey = ''): UndergroundFacili
     };
 
     return buildUndergroundFacilityLayerGroups(null, layersWithData, defineTables)
+      .filter((group) => {
+        const title = String(group.title ?? '').trim();
+        if (groupAllow.includes(title)) return true;
+        // 명시 전용 그룹(하수도과)은 UNDERGROUND_FACILITY_GROUPS 에 적힌 프로젝트에서만 노출
+        if (UNDERGROUND_FACILITY_EXPLICIT_ONLY_GROUPS.has(title)) return false;
+        return groupAllow.length === 0;
+      })
       .filter((group) => isGroupVisible(String(group.title ?? '').trim()))
       .map((group) => ({
         ...group,
         layers: sortLayersByDefineIdx(group.layers),
       }));
-  }, [layersWithData, defineTables, allSystems, enabledSystems, systemKey]);
+  }, [layersWithData, defineTables, allSystems, enabledSystems, groupAllow, systemKey]);
 
   const layers = useMemo(() => groups.flatMap((g) => g.layers), [groups]);
 
