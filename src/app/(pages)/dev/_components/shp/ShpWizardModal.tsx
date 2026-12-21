@@ -1485,32 +1485,6 @@ export function ShpWizardModal({
           extraPayload[pathKey] = maps;
         }
       }
-      // #region agent log
-      fetch('http://127.0.0.1:7353/ingest/77cac651-6745-4e00-bb84-3f2a3e31b934', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': '1c82ab' },
-        body: JSON.stringify({
-          sessionId: '1c82ab',
-          runId: 'pre-fix',
-          hypothesisId: 'A-E',
-          location: 'ShpWizardModal.tsx:runComponentSetup:entry',
-          message: 'component setup start',
-          data: {
-            readyPath,
-            statusCount: statusRows.length,
-            needBefore: statusRows.filter((r) => !r.table || !r.layer || !r.style || !r.define).length,
-            sampleBefore: statusRows.slice(0, 3).map((r) => ({
-              file: r.sourceFile,
-              table: r.table,
-              layer: r.layer,
-              style: r.style,
-              define: r.define,
-            })),
-          },
-          timestamp: Date.now(),
-        }),
-      }).catch(() => {});
-      // #endregion
       const res = await call('', 'POST', {
         service: 'shpUploadService',
         action: 'processShpBatch',
@@ -1611,21 +1585,6 @@ export function ShpWizardModal({
         setLayersError(String(d.error));
       }
     } catch (e: unknown) {
-      // #region agent log
-      fetch('http://127.0.0.1:7353/ingest/77cac651-6745-4e00-bb84-3f2a3e31b934', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': '1c82ab' },
-        body: JSON.stringify({
-          sessionId: '1c82ab',
-          runId: 'pre-fix',
-          hypothesisId: 'C',
-          location: 'ShpWizardModal.tsx:runComponentSetup:catch',
-          message: 'component setup threw',
-          data: { error: e instanceof Error ? e.message : String(e) },
-          timestamp: Date.now(),
-        }),
-      }).catch(() => {});
-      // #endregion
       setLayersError(e instanceof Error ? e.message : String(e));
     } finally {
       setComponentSetupRunning(false);
