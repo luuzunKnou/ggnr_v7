@@ -112,3 +112,13 @@ next-env.d.ts
 /ggnr_start.bat
 /00_ggnr_build_project.bat
 /ggnr_build_project.bat
+
+# 로컬 진단/임시 산출물
+*.stackdump
+/d/
+/temp/_*
+/testdata/myMap/*.xlsx
+/testdata/myMap/*.csv
+/testdata/myMap/answers/
+/testdata/myMap/real_parcels.json
+/testdata/myMap/diagnose_result.txt
