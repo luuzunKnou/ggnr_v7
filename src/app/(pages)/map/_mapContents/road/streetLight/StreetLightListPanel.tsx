@@ -6,13 +6,25 @@ import Overlay from 'ol/Overlay';
 import { call } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useMapContext } from '../../../_mapComponents/MapContext';
-import type { StreetLightListItem, StreetLightSourceFilter } from './streetLightTypes';
+import type { PanelBoxListItem } from '../panelBox/panelBoxTypes';
+import { RoadLightingListPager } from '../roadLighting/RoadLightingListPager';
+import {
+  ROAD_LIGHTING_PAGE_SIZE,
+  ROAD_LIGHTING_SEARCH_DEBOUNCE_MS,
+  roadLightingPageMeta,
+} from '../roadLighting/roadLightingListPaging';
+import {
+  parseStreetLightKey,
+  type StreetLightListItem,
+  type StreetLightSourceFilter,
+} from './streetLightTypes';
 import { SecurityLightHitPopup } from '../securityLight/SecurityLightHitPopup';
 import {
   flyToStreetLight,
   useStreetLightMapHighlight,
   type StreetLightMapHit,
 } from './useStreetLightMapHighlight';
+import { useStreetLightLinkedPanelBox } from './useStreetLightLinkedPanelBox';
 
 const SOURCE_TABS: { key: StreetLightSourceFilter; label: string }[] = [
   { key: 'all', label: '전체' },
@@ -24,9 +36,19 @@ type Props = {
   onClose: () => void;
   selectedKey: string | null;
   onSelectKey: (key: string | null) => void;
+  /** 도로조명 탭 안에 넣을 때 제목·닫기 줄을 숨긴다 */
+  embedded?: boolean;
+  /** 연결 분전함 점 클릭. null이면 상세만 닫는다 */
+  onOpenPanelBox?: (key: string | null) => void;
 };
 
-export function StreetLightListPanel({ onClose, selectedKey, onSelectKey }: Props) {
+export function StreetLightListPanel({
+  onClose,
+  selectedKey,
+  onSelectKey,
+  embedded = false,
+  onOpenPanelBox,
+}: Props) {
   const mapContext = useMapContext();
   const map = mapContext?.mapInstanceRef?.current ?? null;
   const applyMapViewPaddingRef = mapContext?.applyMapViewPaddingRef;
@@ -35,42 +57,96 @@ export function StreetLightListPanel({ onClose, selectedKey, onSelectKey }: Prop
   }, [applyMapViewPaddingRef]);
 
   const [items, setItems] = useState<StreetLightListItem[]>([]);
+  const [mapPoints, setMapPoints] = useState<StreetLightListItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sourceFilter, setSourceFilter] = useState<StreetLightSourceFilter>('all');
   const [keyword, setKeyword] = useState('');
+  const [debouncedKeyword, setDebouncedKeyword] = useState('');
+  const [linkedBox, setLinkedBox] = useState<PanelBoxListItem | null>(null);
   const [mapHits, setMapHits] = useState<StreetLightMapHit[]>([]);
   const overlayRef = useRef<Overlay | null>(null);
   const popupElRef = useRef<HTMLDivElement | null>(null);
   const [, setPopupReady] = useState(0);
 
-  const fetchList = useCallback(async (source: StreetLightSourceFilter) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await call('', 'POST', {
-        service: 'streetLightService',
-        action: 'list',
-        params: {
-          keyword: '',
-          source: source === 'all' ? 'all' : source,
-          limit: 20000,
-        },
-      });
-      const data = res?.data ?? res;
-      const rows = Array.isArray(data?.items) ? (data.items as StreetLightListItem[]) : [];
-      setItems(rows);
-    } catch (e: unknown) {
-      setItems([]);
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setDebouncedKeyword(keyword.trim());
+      setPage(1);
+    }, ROAD_LIGHTING_SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(t);
+  }, [keyword]);
 
   useEffect(() => {
-    void fetchList(sourceFilter);
-  }, [sourceFilter, fetchList]);
+    const { pageCount } = roadLightingPageMeta(total, page);
+    if (total > 0 && page > pageCount) setPage(pageCount);
+  }, [total, page]);
+
+  /** 목록만 페이지 단위 */
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    void call('', 'POST', {
+      service: 'streetLightService',
+      action: 'list',
+      params: {
+        keyword: debouncedKeyword,
+        source: sourceFilter === 'all' ? 'all' : sourceFilter,
+        limit: ROAD_LIGHTING_PAGE_SIZE,
+        offset: (page - 1) * ROAD_LIGHTING_PAGE_SIZE,
+      },
+    })
+      .then((res) => {
+        if (cancelled) return;
+        const data = res?.data ?? res;
+        const rows = Array.isArray(data?.items)
+          ? (data.items as StreetLightListItem[])
+          : [];
+        setItems(rows);
+        setTotal(Number(data?.total ?? rows.length) || 0);
+      })
+      .catch((e: unknown) => {
+        if (cancelled) return;
+        setItems([]);
+        setTotal(0);
+        setError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sourceFilter, debouncedKeyword, page]);
+
+  /** 지도 점은 필터 기준으로 전체(페이지와 무관) */
+  useEffect(() => {
+    let cancelled = false;
+    void call('', 'POST', {
+      service: 'streetLightService',
+      action: 'listPoints',
+      params: {
+        keyword: debouncedKeyword,
+        source: sourceFilter === 'all' ? 'all' : sourceFilter,
+      },
+    })
+      .then((res) => {
+        if (cancelled) return;
+        const data = res?.data ?? res;
+        setMapPoints(
+          Array.isArray(data?.items) ? (data.items as StreetLightListItem[]) : []
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setMapPoints([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sourceFilter, debouncedKeyword]);
 
   const clearMapHitPopup = useCallback(() => {
     setMapHits([]);
@@ -79,7 +155,63 @@ export function StreetLightListPanel({ onClose, selectedKey, onSelectKey }: Prop
 
   useEffect(() => {
     clearMapHitPopup();
-  }, [sourceFilter, keyword, clearMapHitPopup]);
+  }, [sourceFilter, debouncedKeyword, clearMapHitPopup]);
+
+  const selectedSupplyId = useMemo(() => {
+    const parsed = parseStreetLightKey(selectedKey);
+    return parsed?.source === 'supply' ? parsed.id : '';
+  }, [selectedKey]);
+
+  /** 상세(선택) 시 소속 분전함을 지도에 강조. 버튼은 범위 맞춤용 */
+  useEffect(() => {
+    if (!selectedSupplyId) {
+      setLinkedBox(null);
+      return;
+    }
+    let cancel = false;
+    setLinkedBox(null);
+    void (async () => {
+      try {
+        const detailRes = await call('', 'POST', {
+          service: 'streetLightService',
+          action: 'getSupply',
+          params: { id: selectedSupplyId },
+        });
+        const detailData = detailRes?.data ?? detailRes;
+        const panelName = String(detailData?.item?.panelBox ?? '').trim();
+        if (!panelName || panelName === '-' || cancel) {
+          if (!cancel) setLinkedBox(null);
+          return;
+        }
+        const boxRes = await call('', 'POST', {
+          service: 'panelBoxService',
+          action: 'getByManageNo',
+          params: { manageNo: panelName },
+        });
+        const boxData = boxRes?.data ?? boxRes;
+        const item = (boxData?.item ?? null) as PanelBoxListItem | null;
+        if (!cancel) setLinkedBox(item);
+      } catch {
+        if (!cancel) setLinkedBox(null);
+      }
+    })();
+    return () => {
+      cancel = true;
+    };
+  }, [selectedSupplyId]);
+
+  const openLinkedPanelBox = useCallback(
+    (key: string) => {
+      onOpenPanelBox?.(key);
+    },
+    [onOpenPanelBox]
+  );
+
+  useStreetLightLinkedPanelBox(
+    map,
+    selectedSupplyId ? linkedBox : null,
+    selectedSupplyId ? openLinkedPanelBox : undefined
+  );
 
   useEffect(() => {
     if (!map) return;
@@ -101,37 +233,30 @@ export function StreetLightListPanel({ onClose, selectedKey, onSelectKey }: Prop
     };
   }, [map]);
 
-  const filtered = useMemo(() => {
-    const q = keyword.trim().toLowerCase();
-    let rows =
-      sourceFilter === 'all' ? items : items.filter((r) => r.source === sourceFilter);
-    if (q) {
-      rows = rows.filter(
-        (r) =>
-          r.location.toLowerCase().includes(q) ||
-          r.manageNo.toLowerCase().includes(q) ||
-          r.sourceLabel.includes(q)
-      );
-    }
-    return rows;
-  }, [items, sourceFilter, keyword]);
+  const filtered = items;
 
   useEffect(() => {
     if (!selectedKey) return;
-    if (filtered.some((r) => r.key === selectedKey)) return;
+    if (mapPoints.some((r) => r.key === selectedKey)) return;
+    if (mapPoints.length === 0) return;
     onSelectKey(null);
-  }, [filtered, selectedKey, onSelectKey]);
+  }, [mapPoints, selectedKey, onSelectKey]);
+
+  const findMapPoint = useCallback(
+    (key: string) =>
+      mapPoints.find((r) => r.key === key) ?? items.find((r) => r.key === key) ?? null,
+    [mapPoints, items]
+  );
 
   const applyHit = useCallback(
     (key: string, flyOpts?: { minZoom?: number; duration?: number }) => {
       onSelectKey(key);
-      const hit = filtered.find((r) => r.key === key) ?? null;
-      flyToStreetLight(map, hit, { ...flyOpts, applyMapViewPadding });
+      flyToStreetLight(map, findMapPoint(key), { ...flyOpts, applyMapViewPadding });
     },
-    [filtered, map, onSelectKey, applyMapViewPadding]
+    [findMapPoint, map, onSelectKey, applyMapViewPadding]
   );
 
-  useStreetLightMapHighlight(map, filtered, selectedKey, {
+  useStreetLightMapHighlight(map, mapPoints, selectedKey, {
     onMapHits: ({ hits, coordinate }) => {
       if (hits.length <= 1) {
         clearMapHitPopup();
@@ -156,18 +281,20 @@ export function StreetLightListPanel({ onClose, selectedKey, onSelectKey }: Prop
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
-        <span className="text-sm font-semibold text-foreground">가로등</span>
-        <button
-          type="button"
-          onClick={onClose}
-          className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          title="닫기"
-          aria-label="닫기"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
+      {!embedded && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+          <span className="text-sm font-semibold text-foreground">가로등</span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            title="닫기"
+            aria-label="닫기"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       <div className="shrink-0 space-y-2 border-b border-border px-2.5 py-2">
         <div className="relative min-w-0">
@@ -187,7 +314,10 @@ export function StreetLightListPanel({ onClose, selectedKey, onSelectKey }: Prop
               <button
                 key={tab.key}
                 type="button"
-                onClick={() => setSourceFilter(tab.key)}
+                onClick={() => {
+                  setSourceFilter(tab.key);
+                  setPage(1);
+                }}
                 title={tab.label}
                 className={cn(
                   'flex-auto whitespace-nowrap rounded border px-1 py-1 text-center text-[10px] font-medium leading-tight transition-colors',
@@ -201,11 +331,6 @@ export function StreetLightListPanel({ onClose, selectedKey, onSelectKey }: Prop
               </button>
             );
           })}
-        </div>
-
-        <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-          <span>목록 {filtered.length.toLocaleString('ko-KR')}건</span>
-          {loading ? <span>조회 중…</span> : null}
         </div>
       </div>
 
@@ -290,6 +415,13 @@ export function StreetLightListPanel({ onClose, selectedKey, onSelectKey }: Prop
           </table>
         )}
       </div>
+
+      <RoadLightingListPager
+        total={total}
+        page={page}
+        loading={loading}
+        onPageChange={setPage}
+      />
 
       {mapHits.length > 1 && popupElRef.current ? (
         <SecurityLightHitPopup

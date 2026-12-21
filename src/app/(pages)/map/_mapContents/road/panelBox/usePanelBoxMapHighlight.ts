@@ -16,6 +16,7 @@ import {
 } from '@/lib/mapDataQueryMapHighlight';
 import { scheduleAnimateMapToCenter3857 } from '../../../_mapComponents/config/mapAutoNavigation';
 import type { PanelBoxListItem } from './panelBoxTypes';
+import { linkedStreetLightKeyAt } from './usePanelBoxLinkedStreetLights';
 
 /** 전체 분전함 점 */
 const POINT_LAYER_KEY = 'panelBoxPoints';
@@ -185,6 +186,7 @@ export function usePanelBoxMapHighlight(
   useEffect(() => {
     if (!map || !onMapHits) return;
     const handleClick = (evt: MapBrowserEvent<PointerEvent>) => {
+      if (linkedStreetLightKeyAt(map, evt.pixel)) return;
       const layer = findLayer(map, POINT_LAYER_KEY);
       const source = layer?.getSource();
       if (!source) return;

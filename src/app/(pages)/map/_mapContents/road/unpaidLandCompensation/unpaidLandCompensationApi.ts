@@ -1,5 +1,8 @@
 import { call } from "@/lib/api";
-import type { UnpaidLandRow } from "./unpaidLandCompensationModel";
+import {
+  unpaidLandPlaceExpenseFeeRows,
+  type UnpaidLandRow,
+} from "./unpaidLandCompensationModel";
 
 export type UnpaidLandRowDtoClient = {
   id?: string;
@@ -96,6 +99,7 @@ export function unpaidLandRowToSaveValues(row: UnpaidLandRow) {
     expNm: row.expNm,
     expAmt: row.expAmt,
     match: row.match || "N",
+    geometry3857: row.geometry3857 ?? null,
   };
 }
 
@@ -116,12 +120,17 @@ export async function fetchUnpaidLandRows(opts?: {
   const data = res?.data ?? res;
   if (data?.error) return { rows: [], error: String(data.error) };
   const raw = Array.isArray(data?.rows) ? (data.rows as UnpaidLandRowDtoClient[]) : [];
-  return { rows: raw.map(mapUnpaidLandDtoToRow) };
+  return { rows: unpaidLandPlaceExpenseFeeRows(raw.map(mapUnpaidLandDtoToRow)) };
 }
 
 export async function saveUnpaidLandRows(
   rows: Array<{ mgbsId?: string; row: UnpaidLandRow }>
-): Promise<{ success: boolean; saved: number; errors: string[] }> {
+): Promise<{
+  success: boolean;
+  saved: number;
+  errors: string[];
+  results: Array<{ success: boolean; mgbsId?: string; error?: string }>;
+}> {
   const res = await call("", "POST", {
     service: "unpaidLandCompensationService",
     action: "saveRows",
@@ -133,10 +142,20 @@ export async function saveUnpaidLandRows(
     },
   });
   const data = res?.data ?? res;
+  const results = Array.isArray(data?.results)
+    ? (data.results as Array<{ success?: boolean; mgbsId?: string; error?: string }>).map(
+        (r) => ({
+          success: r?.success !== false,
+          mgbsId: r?.mgbsId ? String(r.mgbsId) : undefined,
+          error: r?.error ? String(r.error) : undefined,
+        })
+      )
+    : [];
   return {
     success: data?.success !== false && !(Array.isArray(data?.errors) && data.errors.length),
     saved: Number(data?.saved ?? 0) || 0,
     errors: Array.isArray(data?.errors) ? data.errors.map(String) : [],
+    results,
   };
 }
 

@@ -288,7 +288,10 @@ export function WtlMeterLocationShell({ leftOffsetPx, onTotalWidthChange, onClos
     setBulkLoading(false)
   }
 
-  const handleBulkAdd = async (meters: MeterBulkCandidate[]) => {
+  const handleBulkAdd = async (
+    meters: MeterBulkCandidate[],
+    signal?: AbortSignal
+  ) => {
     const selected = meters
       .map((m) => ({
         meterNo: m.meterNo.trim(),
@@ -311,12 +314,13 @@ export function WtlMeterLocationShell({ leftOffsetPx, onTotalWidthChange, onClos
       const next = await locateMetersFromKnown({
         meters: selected,
         apiKey,
+        signal,
         onProgress: async () => {
-          if (runRef.current !== runId) return
+          if (runRef.current !== runId || signal?.aborted) return
           await yieldToUi()
         },
       })
-      if (runRef.current !== runId) return
+      if (runRef.current !== runId || signal?.aborted) return
       setRows((prev) => [...prev, ...next])
     } finally {
       if (runRef.current === runId) setBulkLoading(false)
@@ -558,29 +562,6 @@ export function WtlMeterLocationShell({ leftOffsetPx, onTotalWidthChange, onClos
             <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
-                title={
-                  printing
-                    ? '캡처 중…'
-                    : running
-                      ? '조회 중에는 인쇄할 수 없습니다'
-                      : reportCheckedCount === 0
-                        ? '인쇄할 목록이 없습니다'
-                        : '보고서 인쇄'
-                }
-                disabled={
-                  running ||
-                  bulkLoading ||
-                  printing ||
-                  reportCheckedCount === 0
-                }
-                onClick={() => void handlePrintReport()}
-                className="standard-detail-hdr-btn"
-              >
-                <Printer className="h-3 w-3" aria-hidden />
-                {printing ? '캡처 중…' : '보고서 인쇄'}
-              </button>
-              <button
-                type="button"
                 className="standard-panel-close cursor-pointer"
                 aria-label="닫기"
                 title="닫기"
@@ -598,12 +579,26 @@ export function WtlMeterLocationShell({ leftOffsetPx, onTotalWidthChange, onClos
               </p>
               <button
                 type="button"
-                disabled={running || bulkLoading}
-                title="일괄 입력"
-                onClick={() => setBulkOpen(true)}
-                className="standard-detail-hdr-btn shrink-0"
+                title={
+                  printing
+                    ? '캡처 중…'
+                    : running
+                      ? '조회 중에는 인쇄할 수 없습니다'
+                      : reportCheckedCount === 0
+                        ? '인쇄할 목록이 없습니다'
+                        : '보고서 인쇄'
+                }
+                disabled={
+                  running ||
+                  bulkLoading ||
+                  printing ||
+                  reportCheckedCount === 0
+                }
+                onClick={() => void handlePrintReport()}
+                className="standard-detail-hdr-btn shrink-0 text-[12px]!"
               >
-                일괄 입력
+                <Printer className="h-3 w-3" aria-hidden />
+                {printing ? '캡처 중…' : '보고서 인쇄'}
               </button>
             </div>
             <div className="flex items-center gap-1.5">
@@ -620,7 +615,7 @@ export function WtlMeterLocationShell({ leftOffsetPx, onTotalWidthChange, onClos
                 disabled={running || bulkLoading}
                 title={running ? '조회 중' : '추가'}
                 onClick={() => void handleAdd()}
-                className="standard-detail-hdr-btn-save shrink-0"
+                className="standard-detail-hdr-btn-save shrink-0 text-[12px]!"
               >
                 {running ? '조회 중' : '추가'}
               </button>
@@ -628,9 +623,18 @@ export function WtlMeterLocationShell({ leftOffsetPx, onTotalWidthChange, onClos
                 type="button"
                 title="초기화"
                 onClick={handleClear}
-                className="standard-detail-hdr-btn shrink-0"
+                className="standard-detail-hdr-btn shrink-0 text-[12px]!"
               >
                 초기화
+              </button>
+              <button
+                type="button"
+                disabled={running || bulkLoading}
+                title="일괄 입력"
+                onClick={() => setBulkOpen(true)}
+                className="standard-detail-hdr-btn shrink-0 text-[12px]!"
+              >
+                일괄 입력
               </button>
             </div>
             {notice ? (
@@ -867,7 +871,7 @@ export function WtlMeterLocationShell({ leftOffsetPx, onTotalWidthChange, onClos
       <MeterBulkAddModal
         open={bulkOpen}
         onClose={() => setBulkOpen(false)}
-        onAdd={(meters) => void handleBulkAdd(meters)}
+        onAdd={(meters, signal) => handleBulkAdd(meters, signal)}
         existingKeys={existingKeys}
       />
 

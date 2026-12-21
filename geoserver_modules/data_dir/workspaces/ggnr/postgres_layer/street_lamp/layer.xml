@@ -1,0 +1,19 @@
+<layer>
+  <name>street_lamp</name>
+  <id>LayerInfoImpl--fbb5f5:1a25f2276b4:-7d9e</id>
+  <type>VECTOR</type>
+  <defaultStyle>
+    <id>StyleInfoImpl--fbb5f5:1a25f2276b4:-7d9d</id>
+  </defaultStyle>
+  <resource class="featureType">
+    <id>FeatureTypeInfoImpl--fbb5f5:1a25f2276b4:-7d9f</id>
+  </resource>
+  <queryable>true</queryable>
+  <opaque>false</opaque>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-12-11 00:23:54.462 UTC</dateCreated>
+  <dateModified>2026-12-11 00:23:54.599 UTC</dateModified>
+</layer>

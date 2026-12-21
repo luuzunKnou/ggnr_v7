@@ -1,16 +1,25 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, Search, X } from 'lucide-react';
+import { call } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { useMapContext } from '../../../_mapComponents/MapContext';
 import { LayerRowAddButton } from '../../../_mapComponents/layerRowEdit';
 import {
-  PUBLIC_PROPERTY_PERMIT_NEW_ID,
   derivePermitStatus,
   formatParcelAddress,
+  isNewPublicPropertyPermitId,
   type PublicPropertyOwnership,
   type PublicPropertyPermit,
 } from './publicPropertyPermitMock';
+import {
+  PUBLIC_PROPERTY_PERMIT_OPENED_KEY,
+  PUBLIC_PROPERTY_PERMIT_WMS_LAYER_ID,
+  PUBLIC_PROPERTY_STRUCK_ROW_CLASS,
+} from './publicPropertyPermitConfig';
+import { PublicPropertyMarkedText } from './PublicPropertyMarkedText';
+import { stripHashMarks } from './publicPropertyPermitMarks';
 import { usePublicPropertyPermits } from './publicPropertyPermitStore';
 import { usePublicPropertyPermitMapHighlight } from './usePublicPropertyPermitMapHighlight';
 
@@ -25,10 +34,16 @@ const SORT_COLUMNS: { key: SortKey; label: string; align: 'left' | 'center' }[] 
   { key: 'periodEnd', label: '종료일', align: 'center' },
 ];
 
+function endYmdOf(row: PublicPropertyPermit): string {
+  return stripHashMarks(row.renewEnd || row.periodEnd).slice(0, 10);
+}
+
 function compareRows(a: PublicPropertyPermit, b: PublicPropertyPermit, sorts: SortSpec[]): number {
   for (const { key, dir } of sorts) {
-    const av = String(a[key] ?? '').trim();
-    const bv = String(b[key] ?? '').trim();
+    const av =
+      key === 'periodEnd' ? endYmdOf(a) : stripHashMarks(a[key as keyof PublicPropertyPermit] as string);
+    const bv =
+      key === 'periodEnd' ? endYmdOf(b) : stripHashMarks(b[key as keyof PublicPropertyPermit] as string);
     if (!av && bv) return 1;
     if (av && !bv) return -1;
     const c = av.localeCompare(bv, 'ko', { numeric: true });
@@ -37,9 +52,39 @@ function compareRows(a: PublicPropertyPermit, b: PublicPropertyPermit, sorts: So
   return 0;
 }
 
+function endYmdTime(ymd: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return null;
+  const t = new Date(`${ymd}T23:59:59`).getTime();
+  return Number.isNaN(t) ? null : t;
+}
+
+/** 기본: 진행중 → 종료, 같은 상태면 종료일이 오늘에 가까운 순(임박·최근 먼저) */
+function compareDefault(a: PublicPropertyPermit, b: PublicPropertyPermit): number {
+  const sa = derivePermitStatus(endYmdOf(a));
+  const sb = derivePermitStatus(endYmdOf(b));
+  if (sa !== sb) return sa === '진행중' ? -1 : 1;
+
+  const now = Date.now();
+  const ta = endYmdTime(endYmdOf(a));
+  const tb = endYmdTime(endYmdOf(b));
+  if (ta == null && tb != null) return 1;
+  if (ta != null && tb == null) return -1;
+  if (ta != null && tb != null) {
+    const da = Math.abs(ta - now);
+    const db = Math.abs(tb - now);
+    if (da !== db) return da - db;
+    // 동일 거리면 진행중은 더 빠른 종료일, 종료는 더 늦은(최근) 종료일
+    if (sa === '진행중') return ta - tb;
+    return tb - ta;
+  }
+  return stripHashMarks(a.permitNo).localeCompare(stripHashMarks(b.permitNo), 'ko', {
+    numeric: true,
+  });
+}
+
 function formatYmd(ymd: string): string {
-  const s = String(ymd ?? '').trim();
-  if (!s) return '—';
+  const s = stripHashMarks(ymd);
+  if (!s) return '';
   const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!m) return s;
   return `${m[1]}.${m[2]}.${m[3]}`;
@@ -49,6 +94,7 @@ type Props = {
   selectedId: string | null;
   onSelectId: (id: string) => void;
   onClose: () => void;
+  onAdd?: () => void;
 };
 
 /** 국공유재산 사용허가 목록 — 점용대장 목록 패턴(검색·필터·표) */
@@ -56,8 +102,13 @@ export function PublicPropertyPermitListPanel({
   selectedId,
   onSelectId,
   onClose,
+  onAdd,
 }: Props) {
-  const rows = usePublicPropertyPermits();
+  const { rows, loading, error } = usePublicPropertyPermits();
+  const mapContext = useMapContext();
+  const mapContextRef = useRef(mapContext);
+  mapContextRef.current = mapContext;
+  const layerAddedByPanelRef = useRef(false);
   const [keyword, setKeyword] = useState('');
   const [ownershipFilter, setOwnershipFilter] = useState<'' | PublicPropertyOwnership>('');
   const [statusFilter, setStatusFilter] = useState<'' | '진행중' | '종료'>('');
@@ -67,7 +118,7 @@ export function PublicPropertyPermitListPanel({
   const items = useMemo(() => {
     const q = keyword.trim().toLowerCase();
     let filtered = rows.filter((r) => {
-      if (ownershipFilter && r.ownership !== ownershipFilter) return false;
+      if (ownershipFilter && stripHashMarks(r.ownership) !== ownershipFilter) return false;
       const status = derivePermitStatus(r.renewEnd || r.periodEnd);
       if (statusFilter && status !== statusFilter) return false;
       if (!q) return true;
@@ -82,22 +133,59 @@ export function PublicPropertyPermitListPanel({
       ]
         .join(' ')
         .toLowerCase();
-      return hay.includes(q);
+      return stripHashMarks(hay).includes(q);
     });
     if (sorts.length > 0) {
       filtered = filtered.slice().sort((a, b) => compareRows(a, b, sorts));
     } else {
-      filtered = filtered.slice().sort((a, b) =>
-        String(a.permitNo).localeCompare(String(b.permitNo), 'ko', { numeric: true })
-      );
+      filtered = filtered.slice().sort(compareDefault);
     }
     return filtered;
   }, [rows, keyword, ownershipFilter, statusFilter, sorts]);
 
   useEffect(() => {
+    const ctx = mapContextRef.current;
+    const lid = PUBLIC_PROPERTY_PERMIT_WMS_LAYER_ID.toLowerCase();
+    if (!ctx?.setVisibleLayerNames) return;
+    const alreadyOn = (ctx.visibleLayerNames ?? new Set<string>()).has(lid);
+    if (!alreadyOn) {
+      ctx.setVisibleLayerNames((prev) => new Set(prev).add(lid));
+      layerAddedByPanelRef.current = true;
+    }
+    return () => {
+      const c = mapContextRef.current;
+      if (!layerAddedByPanelRef.current || !c?.setVisibleLayerNames) return;
+      c.setVisibleLayerNames((prev) => {
+        if (!prev.has(lid)) return prev;
+        const next = new Set(prev);
+        next.delete(lid);
+        return next;
+      });
+      layerAddedByPanelRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
     const row = rows.find((r) => r.id === selectedId) ?? null;
-    if (row) highlightRow(row);
-    else clearHighlight();
+    if (!row) {
+      clearHighlight();
+      return;
+    }
+    highlightRow(row);
+    let cancel = false;
+    void call('', 'POST', {
+      service: 'publicPropertyPermitService',
+      action: 'getPublicPropertyPermitGeom',
+      params: { id: row.id },
+    }).then((res) => {
+      if (cancel) return;
+      const data = res?.data ?? res;
+      const geometry = data?.geometry;
+      if (geometry) highlightRow(row, { geometry, fly: false });
+    });
+    return () => {
+      cancel = true;
+    };
   }, [selectedId, rows, highlightRow, clearHighlight]);
 
   useEffect(() => {
@@ -122,10 +210,13 @@ export function PublicPropertyPermitListPanel({
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
         <span className="text-sm font-semibold text-foreground">국공유재산 사용허가</span>
         <div className="flex items-center gap-1">
-          <LayerRowAddButton
-            onClick={() => onSelectId(PUBLIC_PROPERTY_PERMIT_NEW_ID)}
-            disabled={selectedId === PUBLIC_PROPERTY_PERMIT_NEW_ID}
-          />
+          {onAdd ? (
+            <LayerRowAddButton
+              onClick={() => onAdd()}
+              disabled={isNewPublicPropertyPermitId(selectedId)}
+              serEng={PUBLIC_PROPERTY_PERMIT_OPENED_KEY}
+            />
+          ) : null}
           <button
             type="button"
             onClick={onClose}
@@ -203,11 +294,18 @@ export function PublicPropertyPermitListPanel({
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="shrink-0 px-3 py-1 text-[10px] text-muted-foreground">
+          {loading
+            ? '불러오는 중'
+            : error
+              ? error
+              : `${items.length.toLocaleString()}건`}
+        </div>
         <div className="min-h-0 flex-1 overflow-auto scrollbar-thin">
           <table className="w-full table-fixed border-collapse text-left text-xs">
             <colgroup>
               <col className="w-[52px]" />
-              <col className="w-[72px]" />
+              <col className="w-[88px]" />
               <col className="w-[64px]" />
               <col />
               <col className="w-[88px]" />
@@ -251,7 +349,7 @@ export function PublicPropertyPermitListPanel({
               {items.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="px-3 py-8 text-center text-muted-foreground">
-                    검색 결과가 없습니다.
+                    {loading ? '불러오는 중' : '검색 결과가 없습니다.'}
                   </td>
                 </tr>
               ) : (
@@ -266,7 +364,8 @@ export function PublicPropertyPermitListPanel({
                       onClick={() => onSelectId(row.id)}
                       className={cn(
                         'cursor-pointer border-b border-border/70 transition-colors',
-                        selected ? 'bg-primary/10' : 'hover:bg-muted/50'
+                        selected ? 'bg-primary/10' : 'hover:bg-muted/50',
+                        row.struck && PUBLIC_PROPERTY_STRUCK_ROW_CLASS
                       )}
                     >
                       <td className="px-1 py-1.5 text-center">
@@ -281,13 +380,22 @@ export function PublicPropertyPermitListPanel({
                           {status}
                         </span>
                       </td>
-                      <td className="truncate px-2 py-1.5 font-medium">{row.permitNo || '—'}</td>
-                      <td className="px-1 py-1.5 text-center">{row.ownership}</td>
-                      <td className="truncate px-2 py-1.5" title={row.purpose}>
-                        {row.purpose || '—'}
+                      <td
+                        className="whitespace-nowrap px-2 py-1.5 font-medium tabular-nums"
+                        title={stripHashMarks(row.permitNo)}
+                      >
+                        <span className="block truncate">
+                          <PublicPropertyMarkedText value={row.permitNo} />
+                        </span>
+                      </td>
+                      <td className="px-1 py-1.5 text-center">
+                        <PublicPropertyMarkedText value={row.ownership} />
+                      </td>
+                      <td className="truncate px-2 py-1.5" title={stripHashMarks(row.purpose)}>
+                        <PublicPropertyMarkedText value={row.purpose} />
                       </td>
                       <td className="px-2 py-1.5 text-center tabular-nums">
-                        {formatYmd(end)}
+                        <PublicPropertyMarkedText value={end} format={formatYmd} />
                       </td>
                     </tr>
                   );
@@ -297,7 +405,7 @@ export function PublicPropertyPermitListPanel({
           </table>
         </div>
         <div className="shrink-0 border-t border-border px-3 py-1.5 text-[11px] text-muted-foreground">
-          {items.length}건 · 프로토타입(목업)
+          국공유재산 허가대장
         </div>
       </div>
     </div>

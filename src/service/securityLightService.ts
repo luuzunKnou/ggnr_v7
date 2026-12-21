@@ -159,6 +159,22 @@ function locationEupMyeonRi(parts: {
   return kept.join(' ') || addr || '-';
 }
 
+/** 재난안전 목록: 한글로 시작하는 값 먼저, 그다음 숫자. 안의 숫자는 크기 순 */
+function hangulThenNumberOrderSql(expr: string, idExpr: string): string {
+  const v = `btrim(COALESCE(${expr}, ''))`;
+  return `
+    CASE
+      WHEN ${v} ~ '^[가-힣]' THEN 0
+      WHEN ${v} ~ '^[0-9]' THEN 1
+      ELSE 2
+    END ASC,
+    regexp_replace(${v}, '[0-9].*$', '') ASC,
+    NULLIF(substring(${v} from '[0-9]+'), '')::bigint ASC NULLS LAST,
+    ${v} ASC,
+    ${idExpr} ASC
+  `;
+}
+
 function makeKey(source: SecurityLightSource, id: string): string {
   return `${source}:${id}`;
 }
@@ -251,9 +267,56 @@ function geomSelect(alias: string, geomCol: string): string {
   `;
 }
 
+async function countSupply(keyword: string): Promise<number> {
+  const cols = await resolveSupplyCols();
+  if (!cols?.geom) return 0;
+  const whereParts: string[] = [`t.${escIdent(cols.geom)} IS NOT NULL`];
+  const params: unknown[] = [];
+  if (keyword) {
+    params.push(`%${keyword}%`);
+    const i = params.length;
+    whereParts.push(
+      `(t.manage_no ILIKE $${i} OR t.addr ILIKE $${i} OR t.hangdong ILIKE $${i} OR t.detail_area ILIKE $${i} OR t.pole_no ILIKE $${i})`
+    );
+  }
+  const res = await pool.query<{ c: string }>(
+    `SELECT COUNT(*)::text AS c FROM layer.${escIdent(SUPPLY_TABLE)} t WHERE ${whereParts.join(' AND ')}`,
+    params
+  );
+  return Number(res.rows[0]?.c ?? 0) || 0;
+}
+
+async function countPublic(keyword: string): Promise<number> {
+  const cols = await resolvePublicCols();
+  if (!cols?.geom) return 0;
+  const whereParts: string[] = [`t.${escIdent(cols.geom)} IS NOT NULL`];
+  const params: unknown[] = [];
+  if (keyword) {
+    params.push(`%${keyword}%`);
+    const i = params.length;
+    const searchCols = [
+      cols.manageNo,
+      cols.addr,
+      cols.roadNmAddr,
+      cols.parcelAddress,
+      cols.seculightKey,
+      cols.id,
+    ]
+      .filter(Boolean)
+      .map((c) => `t.${escIdent(c!)}::text ILIKE $${i}`);
+    if (searchCols.length) whereParts.push(`(${searchCols.join(' OR ')})`);
+  }
+  const res = await pool.query<{ c: string }>(
+    `SELECT COUNT(*)::text AS c FROM layer.${escIdent(PUBLIC_TABLE)} t WHERE ${whereParts.join(' AND ')}`,
+    params
+  );
+  return Number(res.rows[0]?.c ?? 0) || 0;
+}
+
 async function listSupply(
   keyword: string,
-  limit: number
+  limit: number,
+  offset: number
 ): Promise<SecurityLightListItem[]> {
   const cols = await resolveSupplyCols();
   if (!cols?.geom) return [];
@@ -268,7 +331,7 @@ async function listSupply(
     );
   }
 
-  params.push(limit);
+  params.push(limit, offset);
   const sql = `
     SELECT
       t.id::text AS row_id,
@@ -280,7 +343,7 @@ async function listSupply(
     FROM layer.${escIdent(SUPPLY_TABLE)} t
     WHERE ${whereParts.join(' AND ')}
     ORDER BY t.id ASC
-    LIMIT $${params.length}
+    LIMIT $${params.length - 1} OFFSET $${params.length}
   `;
   const res = await pool.query<Record<string, unknown>>(sql, params);
   return res.rows.map((row) => {
@@ -306,7 +369,8 @@ async function listSupply(
 
 async function listPublic(
   keyword: string,
-  limit: number
+  limit: number,
+  offset: number
 ): Promise<SecurityLightListItem[]> {
   const cols = await resolvePublicCols();
   if (!cols?.geom) return [];
@@ -330,7 +394,7 @@ async function listPublic(
     if (searchCols.length) whereParts.push(`(${searchCols.join(' OR ')})`);
   }
 
-  params.push(limit);
+  params.push(limit, offset);
   const sql = `
     SELECT
       t.${escIdent(idCol)}::text AS row_id,
@@ -341,8 +405,13 @@ async function listPublic(
       ${geomSelect('t', cols.geom)}
     FROM layer.${escIdent(PUBLIC_TABLE)} t
     WHERE ${whereParts.join(' AND ')}
-    ORDER BY t.${escIdent(idCol)} DESC
-    LIMIT $${params.length}
+    ORDER BY ${hangulThenNumberOrderSql(
+      `COALESCE(${cols.manageNo ? `NULLIF(btrim(t.${escIdent(cols.manageNo)}::text), '')` : 'NULL'}, ${
+        cols.addr ? `NULLIF(btrim(t.${escIdent(cols.addr)}::text), '')` : 'NULL'
+      }, '')`,
+      `t.${escIdent(idCol)}`
+    )}
+    LIMIT $${params.length - 1} OFFSET $${params.length}
   `;
   const res = await pool.query<Record<string, unknown>>(sql, params);
   return res.rows.map((row) => {
@@ -369,18 +438,45 @@ export async function list(
 ): Promise<{ items: SecurityLightListItem[]; total: number }> {
   const keyword = tx(p.keyword);
   const source = tx(p.source) as SecurityLightSource | 'all' | '';
-  const limit = Math.min(20000, Math.max(1, Number(p.limit ?? 5000)));
+  const limit = Math.min(2000, Math.max(1, Number(p.limit ?? 200)));
+  const offset = Math.max(0, Math.trunc(Number(p.offset ?? 0)));
 
   const wantSupply = !source || source === 'all' || source === 'supply';
   const wantPublic = !source || source === 'all' || source === 'public';
 
-  const [supply, pub] = await Promise.all([
-    wantSupply ? listSupply(keyword, limit) : Promise.resolve([]),
-    wantPublic ? listPublic(keyword, limit) : Promise.resolve([]),
-  ]);
+  if (wantSupply && !wantPublic) {
+    const [items, total] = await Promise.all([
+      listSupply(keyword, limit, offset),
+      countSupply(keyword),
+    ]);
+    return { items, total };
+  }
+  if (wantPublic && !wantSupply) {
+    const [items, total] = await Promise.all([
+      listPublic(keyword, limit, offset),
+      countPublic(keyword),
+    ]);
+    return { items, total };
+  }
 
-  const items = [...supply, ...pub].slice(0, limit);
-  return { items, total: items.length };
+  const [supplyTotal, publicTotal] = await Promise.all([
+    countSupply(keyword),
+    countPublic(keyword),
+  ]);
+  const total = supplyTotal + publicTotal;
+  let items: SecurityLightListItem[] = [];
+  if (offset < supplyTotal) {
+    const supply = await listSupply(keyword, limit, offset);
+    items = supply;
+    const remain = limit - supply.length;
+    if (remain > 0) {
+      const pub = await listPublic(keyword, remain, 0);
+      items = [...items, ...pub];
+    }
+  } else {
+    items = await listPublic(keyword, limit, offset - supplyTotal);
+  }
+  return { items, total };
 }
 
 export async function getSupply(

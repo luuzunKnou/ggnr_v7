@@ -20,6 +20,7 @@
  * - 공사 알림설정: cons_alert_setting
  * - 도로 업무편람: rd_work_target_review, rd_hbook_mat
  * - 개별공시지가 필지 메모: land_price_memo
+ * - 자전거도로 정비내역: gsan_jjg_excel
  * - 시설 이력: public.data_history (구 safedata_history rename)
  * - 악취 연계(odor_ph): odor_linkage.odor_sensor
  */
@@ -1138,6 +1139,43 @@ COMMENT ON COLUMN layer.rd_hbook_mat.remark IS '비고';
 COMMENT ON COLUMN layer.rd_hbook_mat.mat_url IS '자료 링크';
 COMMENT ON COLUMN layer.rd_hbook_mat.xml_url IS '자료 xml';
 COMMENT ON COLUMN layer.rd_hbook_mat.orig_url IS '원문';
+`;
+
+const GSAN_JJG_EXCEL_SQL = `
+CREATE TABLE IF NOT EXISTS layer.gsan_jjg_excel (
+  id SERIAL PRIMARY KEY,
+  ogc_fid integer,
+  seq_no text NOT NULL,
+  code text NOT NULL,
+  route_nm text,
+  category text,
+  bike_kind text,
+  road_kind text,
+  install_side text,
+  length_km text,
+  boundary_pos text,
+  priority text,
+  goal text,
+  safety_check text,
+  history text
+);
+CREATE UNIQUE INDEX IF NOT EXISTS gsan_jjg_excel_seq_code_uidx ON layer.gsan_jjg_excel (seq_no, code);
+CREATE INDEX IF NOT EXISTS gsan_jjg_excel_fid_idx ON layer.gsan_jjg_excel (ogc_fid);
+COMMENT ON TABLE layer.gsan_jjg_excel IS '자전거도로 정비내역';
+COMMENT ON COLUMN layer.gsan_jjg_excel.ogc_fid IS '자전거도로 구간 번호';
+COMMENT ON COLUMN layer.gsan_jjg_excel.seq_no IS '일련번호';
+COMMENT ON COLUMN layer.gsan_jjg_excel.code IS '노선코드';
+COMMENT ON COLUMN layer.gsan_jjg_excel.route_nm IS '노선명';
+COMMENT ON COLUMN layer.gsan_jjg_excel.category IS '구분';
+COMMENT ON COLUMN layer.gsan_jjg_excel.bike_kind IS '자전거도로 유형';
+COMMENT ON COLUMN layer.gsan_jjg_excel.road_kind IS '도로 유형';
+COMMENT ON COLUMN layer.gsan_jjg_excel.install_side IS '도로 양측 설치 유무';
+COMMENT ON COLUMN layer.gsan_jjg_excel.length_km IS '연장(km)';
+COMMENT ON COLUMN layer.gsan_jjg_excel.boundary_pos IS '분리형 경계 도로 위치';
+COMMENT ON COLUMN layer.gsan_jjg_excel.priority IS '정비 우선순위';
+COMMENT ON COLUMN layer.gsan_jjg_excel.goal IS '정비 목표';
+COMMENT ON COLUMN layer.gsan_jjg_excel.safety_check IS '안전점검';
+COMMENT ON COLUMN layer.gsan_jjg_excel.history IS '정비내역';
 `;
 
 const LAND_PRICE_MEMO_SQL = `
@@ -2930,6 +2968,20 @@ export async function ensureRoadWorkHandbookTables(result?: EnsureResult): Promi
   return out;
 }
 
+/** 자전거도로 정비내역. 원본 레이어가 있는 DB에만 만든다. */
+export async function ensureGsanJjgExcelTable(result?: EnsureResult): Promise<EnsureResult> {
+  const out: EnsureResult = result ?? { created: [], moved: [], existed: [], errors: [] };
+  const layerType = await tableExists('layer', 'gsan_jjg_lm');
+  if (layerType !== 'BASE TABLE') return out;
+  await ensureSchemaLayer();
+  await ensureBaseTable({
+    table: 'gsan_jjg_excel',
+    createSql: GSAN_JJG_EXCEL_SQL,
+    result: out,
+  });
+  return out;
+}
+
 /** 개별공시지가 필지 메모 */
 export async function ensureLandPriceMemoTable(result?: EnsureResult): Promise<EnsureResult> {
   const out: EnsureResult = result ?? { created: [], moved: [], existed: [], errors: [] };
@@ -3370,6 +3422,7 @@ export async function ensureLayerAppTables(): Promise<EnsureResult> {
     await ensureConsAlertSettingTable(result);
     await ensureRoadWorkHandbookTables(result);
     await ensureLandPriceMemoTable(result);
+    await ensureGsanJjgExcelTable(result);
     await ensureLayerDownloadAuthTable(result);
     await ensureDataRequestFileTable(result);
     if ((process.env.GGNR_PROJECT ?? '').trim() === 'odor_ph') {

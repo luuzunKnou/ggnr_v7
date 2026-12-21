@@ -10,6 +10,7 @@ import { getSessionUsrId } from '@/lib/auth/guard';
 import { formatTimestampWallClock } from '@/lib/formatTimestampWallClock';
 import { shouldMaskPersonInfoForSession } from '@/service/systemControlService';
 import { resolveAuditClientIp } from '@/lib/requestClientMeta';
+import { providerFor } from '@/integrations/klipGateway';
 import { getSystemListAll } from '@/service/configService';
 import { headers } from 'next/headers';
 
@@ -46,8 +47,9 @@ export function llqHasPiiForSvc(svcId: string): boolean {
   return LLQ_PII_KRAS_SVC_IDS.has(svcId);
 }
 
-export function llqSystemForSvc(svcId: string): 'kras' | 'koreps' {
-  return String(svcId).startsWith('KOREPS') ? 'koreps' : 'kras';
+export function llqSystemForSvc(svcId: string): 'kras' | 'koreps' | 'klip' {
+  if (String(svcId).startsWith('KOREPS')) return 'koreps';
+  return providerFor(svcId) === 'klip' ? 'klip' : 'kras';
 }
 
 /** 목록 집계·필터용 — 현재 PII 서비스 ID SQL in 절 */
@@ -64,7 +66,7 @@ export type QueryLogStatus = 'ok' | 'empty' | 'skip' | 'fail';
 export type QueryLogInsert = {
   groupKey?: string | null;
   channel: string;
-  system?: 'kras' | 'koreps';
+  system?: 'kras' | 'koreps' | 'klip';
   svcId: string;
   pnu: string;
   sgg?: string | null;

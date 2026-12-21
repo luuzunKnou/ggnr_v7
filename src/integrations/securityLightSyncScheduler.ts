@@ -1,6 +1,6 @@
 /**
  * 공공 보안등 분량 적재 — 매일 03:00 슬롯, 매월 1·2·3일만 실행 (미완료면 ~5일까지 이어받기).
- * 1일: 새 회차 시작. 2·3일: 체크포인트 이어받기. 기동 직후 실행 없음.
+ * 1일: 새 회차 시작(지난 첫 매칭 페이지의 두 페이지 앞). 2·3일: 체크포인트 이어받기. 기동 직후 실행 없음.
  */
 import { calendarSlotKey } from '@/integrations/integrationSchedule';
 import { shouldRunMonthChunkedSync } from '@/lib/chunkedSafetydataSyncSchedule';

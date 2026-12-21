@@ -6,21 +6,40 @@ import Overlay from 'ol/Overlay';
 import { call } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useMapContext } from '../../../_mapComponents/MapContext';
+import { RoadLightingListPager } from '../roadLighting/RoadLightingListPager';
+import {
+  ROAD_LIGHTING_PAGE_SIZE,
+  ROAD_LIGHTING_SEARCH_DEBOUNCE_MS,
+  roadLightingPageMeta,
+} from '../roadLighting/roadLightingListPaging';
+import type { StreetLightListItem } from '../streetLight/streetLightTypes';
 import type { PanelBoxListItem } from './panelBoxTypes';
 import { SecurityLightHitPopup } from '../securityLight/SecurityLightHitPopup';
+import { flyToStreetLight } from '../streetLight/useStreetLightMapHighlight';
 import {
   flyToPanelBox,
   usePanelBoxMapHighlight,
   type PanelBoxMapHit,
 } from './usePanelBoxMapHighlight';
+import { usePanelBoxLinkedStreetLights } from './usePanelBoxLinkedStreetLights';
 
 type Props = {
   onClose: () => void;
   selectedKey: string | null;
   onSelectKey: (key: string | null) => void;
+  /** 도로조명 탭 안에 넣을 때 제목·닫기 줄을 숨긴다 */
+  embedded?: boolean;
+  /** 연결 가로등 점 클릭. null이면 상세만 닫는다 */
+  onOpenStreetLight?: (key: string | null) => void;
 };
 
-export function PanelBoxListPanel({ onClose, selectedKey, onSelectKey }: Props) {
+export function PanelBoxListPanel({
+  onClose,
+  selectedKey,
+  onSelectKey,
+  embedded = false,
+  onOpenStreetLight,
+}: Props) {
   const mapContext = useMapContext();
   const map = mapContext?.mapInstanceRef?.current ?? null;
   const applyMapViewPaddingRef = mapContext?.applyMapViewPaddingRef;
@@ -29,38 +48,92 @@ export function PanelBoxListPanel({ onClose, selectedKey, onSelectKey }: Props) 
   }, [applyMapViewPaddingRef]);
 
   const [items, setItems] = useState<PanelBoxListItem[]>([]);
+  const [mapPoints, setMapPoints] = useState<PanelBoxListItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [keyword, setKeyword] = useState('');
+  const [debouncedKeyword, setDebouncedKeyword] = useState('');
+  const [linkedLamps, setLinkedLamps] = useState<StreetLightListItem[]>([]);
   /** 지도 위 데이터 목록(Overlay) — 보안등·가로등과 같은 패턴 */
   const [mapHits, setMapHits] = useState<PanelBoxMapHit[]>([]);
   const overlayRef = useRef<Overlay | null>(null);
   const popupElRef = useRef<HTMLDivElement | null>(null);
   const [, setPopupReady] = useState(0);
 
-  const fetchList = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await call('', 'POST', {
-        service: 'panelBoxService',
-        action: 'list',
-        params: { keyword: '', limit: 20000 },
-      });
-      const data = res?.data ?? res;
-      const rows = Array.isArray(data?.items) ? (data.items as PanelBoxListItem[]) : [];
-      setItems(rows);
-    } catch (e: unknown) {
-      setItems([]);
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setDebouncedKeyword(keyword.trim());
+      setPage(1);
+    }, ROAD_LIGHTING_SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(t);
+  }, [keyword]);
 
   useEffect(() => {
-    void fetchList();
-  }, [fetchList]);
+    const { pageCount } = roadLightingPageMeta(total, page);
+    if (total > 0 && page > pageCount) setPage(pageCount);
+  }, [total, page]);
+
+  /** 목록만 페이지 단위 */
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    void call('', 'POST', {
+      service: 'panelBoxService',
+      action: 'list',
+      params: {
+        keyword: debouncedKeyword,
+        limit: ROAD_LIGHTING_PAGE_SIZE,
+        offset: (page - 1) * ROAD_LIGHTING_PAGE_SIZE,
+      },
+    })
+      .then((res) => {
+        if (cancelled) return;
+        const data = res?.data ?? res;
+        const rows = Array.isArray(data?.items)
+          ? (data.items as PanelBoxListItem[])
+          : [];
+        setItems(rows);
+        setTotal(Number(data?.total ?? rows.length) || 0);
+      })
+      .catch((e: unknown) => {
+        if (cancelled) return;
+        setItems([]);
+        setTotal(0);
+        setError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedKeyword, page]);
+
+  /** 지도 점은 필터 기준으로 전체(페이지와 무관) */
+  useEffect(() => {
+    let cancelled = false;
+    void call('', 'POST', {
+      service: 'panelBoxService',
+      action: 'listPoints',
+      params: { keyword: debouncedKeyword },
+    })
+      .then((res) => {
+        if (cancelled) return;
+        const data = res?.data ?? res;
+        setMapPoints(
+          Array.isArray(data?.items) ? (data.items as PanelBoxListItem[]) : []
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setMapPoints([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedKeyword]);
 
   const clearMapHitPopup = useCallback(() => {
     setMapHits([]);
@@ -69,7 +142,57 @@ export function PanelBoxListPanel({ onClose, selectedKey, onSelectKey }: Props) 
 
   useEffect(() => {
     clearMapHitPopup();
-  }, [keyword, clearMapHitPopup]);
+  }, [debouncedKeyword, clearMapHitPopup]);
+
+  const selectedManageNo = useMemo(() => {
+    const row =
+      mapPoints.find((r) => r.key === selectedKey) ??
+      items.find((r) => r.key === selectedKey);
+    const no = row?.manageNo?.trim() ?? '';
+    return no && no !== '-' ? no : '';
+  }, [mapPoints, items, selectedKey]);
+
+  /** 상세(선택) 시 연결 가로등을 지도에 강조. 버튼은 범위 맞춤용 */
+  useEffect(() => {
+    if (!selectedManageNo) {
+      setLinkedLamps([]);
+      return;
+    }
+    let cancel = false;
+    setLinkedLamps([]);
+    void (async () => {
+      try {
+        const res = await call('', 'POST', {
+          service: 'streetLightService',
+          action: 'listByPanelBox',
+          params: { manageNo: selectedManageNo },
+        });
+        const data = res?.data ?? res;
+        const rows = Array.isArray(data?.items) ? (data.items as StreetLightListItem[]) : [];
+        if (!cancel) setLinkedLamps(rows);
+      } catch {
+        if (!cancel) setLinkedLamps([]);
+      }
+    })();
+    return () => {
+      cancel = true;
+    };
+  }, [selectedManageNo]);
+
+  const openLinkedStreetLight = useCallback(
+    (key: string) => {
+      onOpenStreetLight?.(key);
+      const lamp = linkedLamps.find((row) => row.key === key) ?? null;
+      flyToStreetLight(map, lamp, { minZoom: 18, duration: 400, applyMapViewPadding });
+    },
+    [applyMapViewPadding, linkedLamps, map, onOpenStreetLight]
+  );
+
+  usePanelBoxLinkedStreetLights(
+    map,
+    selectedManageNo ? linkedLamps : [],
+    selectedManageNo ? openLinkedStreetLight : undefined
+  );
 
   useEffect(() => {
     if (!map) return;
@@ -91,30 +214,30 @@ export function PanelBoxListPanel({ onClose, selectedKey, onSelectKey }: Props) 
     };
   }, [map]);
 
-  const filtered = useMemo(() => {
-    const q = keyword.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter(
-      (r) => r.location.toLowerCase().includes(q) || r.manageNo.toLowerCase().includes(q)
-    );
-  }, [items, keyword]);
+  const filtered = items;
 
   useEffect(() => {
     if (!selectedKey) return;
-    if (filtered.some((r) => r.key === selectedKey)) return;
+    if (mapPoints.some((r) => r.key === selectedKey)) return;
+    if (mapPoints.length === 0) return;
     onSelectKey(null);
-  }, [filtered, selectedKey, onSelectKey]);
+  }, [mapPoints, selectedKey, onSelectKey]);
+
+  const findMapPoint = useCallback(
+    (key: string) =>
+      mapPoints.find((r) => r.key === key) ?? items.find((r) => r.key === key) ?? null,
+    [mapPoints, items]
+  );
 
   const applyHit = useCallback(
     (key: string, flyOpts?: { minZoom?: number; duration?: number }) => {
       onSelectKey(key);
-      const hit = filtered.find((r) => r.key === key) ?? null;
-      flyToPanelBox(map, hit, { ...flyOpts, applyMapViewPadding });
+      flyToPanelBox(map, findMapPoint(key), { ...flyOpts, applyMapViewPadding });
     },
-    [filtered, map, onSelectKey, applyMapViewPadding]
+    [findMapPoint, map, onSelectKey, applyMapViewPadding]
   );
 
-  usePanelBoxMapHighlight(map, filtered, selectedKey, {
+  usePanelBoxMapHighlight(map, mapPoints, selectedKey, {
     onMapHits: ({ hits, coordinate }) => {
       if (hits.length <= 1) {
         clearMapHitPopup();
@@ -139,18 +262,20 @@ export function PanelBoxListPanel({ onClose, selectedKey, onSelectKey }: Props) 
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
-        <span className="text-sm font-semibold text-foreground">분전함</span>
-        <button
-          type="button"
-          onClick={onClose}
-          className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          title="닫기"
-          aria-label="닫기"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
+      {!embedded && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+          <span className="text-sm font-semibold text-foreground">분전함</span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            title="닫기"
+            aria-label="닫기"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       <div className="shrink-0 space-y-2 border-b border-border px-2.5 py-2">
         <div className="relative min-w-0">
@@ -161,10 +286,6 @@ export function PanelBoxListPanel({ onClose, selectedKey, onSelectKey }: Props) 
             placeholder="위치·관리번호 검색"
             className="h-8 w-full rounded border border-border bg-background pl-7 pr-2.5 text-xs outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
           />
-        </div>
-        <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-          <span>목록 {filtered.length.toLocaleString('ko-KR')}건</span>
-          {loading ? <span>조회 중…</span> : null}
         </div>
       </div>
 
@@ -234,6 +355,13 @@ export function PanelBoxListPanel({ onClose, selectedKey, onSelectKey }: Props) 
           </table>
         )}
       </div>
+
+      <RoadLightingListPager
+        total={total}
+        page={page}
+        loading={loading}
+        onPageChange={setPage}
+      />
 
       {mapHits.length > 1 && popupElRef.current ? (
         <SecurityLightHitPopup
