@@ -20,6 +20,12 @@ import {
   interpolateElevationFromCandidates,
   type ElevCandidate,
 } from '@/service/elevationInterpolate';
+import {
+  contourPolylinesFromGeoJson,
+  contourSegmentsFromPolylines,
+  visibleContourCandidates,
+  type ContourPolyline,
+} from '@/service/elevationContourRays';
 
 export { interpolateElevationFromCandidates } from '@/service/elevationInterpolate';
 
@@ -207,30 +213,45 @@ export async function getElevationAtPoint(params: {
     // 검색 반경 내, 높이(cont)별 최근접 선 → 가까운 순 후보
     const res = await db.execute(
       sql.raw(
-        `WITH by_elev AS (
-           SELECT DISTINCT ON ((cont::double precision))
-             cont::double precision AS elevation,
-             ST_Distance(${elevGeom}, ${pointSql}) AS distance_m
-           FROM ${elevFrom}
-           WHERE ${elevGeomCol} IS NOT NULL AND cont IS NOT NULL
-             AND ST_DWithin(${elevGeom}, ${pointSql}, ${SEARCH_RADIUS_M})
-           ORDER BY (cont::double precision), ${elevGeom} <-> ${pointSql}
+        `WITH box AS (
+           SELECT ${pointSql} AS p,
+             ST_SetSRID(ST_Expand(${pointSql}, ${SEARCH_RADIUS_M}), ${elevMeta.srid}) AS b
          )
-         SELECT elevation, distance_m
-         FROM by_elev
-         ORDER BY distance_m ASC
-         LIMIT ${CANDIDATE_DISTINCT_ELEV}`
+         SELECT 'line' AS kind, cont::double precision AS elevation,
+           ST_AsGeoJSON((ST_Dump(ST_Intersection(${elevGeom}, box.b))).geom) AS geojson,
+           NULL::double precision AS px, NULL::double precision AS py
+         FROM ${elevFrom}, box
+         WHERE ${elevGeomCol} IS NOT NULL AND cont IS NOT NULL
+           AND ${elevGeom} && box.b
+           AND ST_Intersects(${elevGeom}, box.b)
+         UNION ALL
+         SELECT 'point', NULL, NULL, ST_X(p), ST_Y(p)
+         FROM box`
       )
     );
 
-    const candidates: ElevCandidate[] = [];
+    const polylines: ContourPolyline[] = [];
+    let px = NaN;
+    let py = NaN;
     for (const raw of res.rows ?? []) {
-      const row = raw as { elevation?: number | string; distance_m?: number | string };
-      const elevation = Number(row.elevation);
-      const distanceM = Number(row.distance_m);
-      if (!Number.isFinite(elevation) || !Number.isFinite(distanceM)) continue;
-      candidates.push({ elevation, distanceM });
+      const row = raw as {
+        kind?: string;
+        elevation?: number | string | null;
+        geojson?: string | null;
+        px?: number | string | null;
+        py?: number | string | null;
+      };
+      if (row.kind === 'point') {
+        px = Number(row.px);
+        py = Number(row.py);
+        continue;
+      }
+      polylines.push(...contourPolylinesFromGeoJson(Number(row.elevation), row.geojson));
     }
+    const candidates: ElevCandidate[] =
+      Number.isFinite(px) && Number.isFinite(py)
+        ? visibleContourCandidates(px, py, contourSegmentsFromPolylines(polylines), SEARCH_RADIUS_M)
+        : [];
 
     if (!candidates.length) {
       return {
@@ -372,7 +393,8 @@ async function fetchElevationGridIdwBatch(opts: {
          ) AS env
        ),
        elev_local AS MATERIALIZED (
-         SELECT ${elevGeom} AS geom, cont::double precision AS elevation
+         SELECT cont::double precision AS elevation,
+           (ST_Dump(ST_Intersection(${elevGeom}, (SELECT env FROM grid_env)))).geom AS geom
          FROM ${elevFrom}
          WHERE ${elevGeomCol} IS NOT NULL
            AND cont IS NOT NULL
@@ -395,43 +417,47 @@ async function fetchElevationGridIdwBatch(opts: {
          FROM generate_series(0, ${last}) AS i
          CROSS JOIN generate_series(0, ${last}) AS j
        )
-       SELECT g.i, g.j, c.elevation, c.distance_m
-       FROM grid g
-       LEFT JOIN LATERAL (
-         SELECT elevation, distance_m
-         FROM (
-           SELECT DISTINCT ON ((e.elevation))
-             e.elevation,
-             ST_Distance(e.geom, g.pt) AS distance_m
-           FROM elev_local e
-           WHERE ST_DWithin(e.geom, g.pt, ${searchR})
-           ORDER BY e.elevation, e.geom <-> g.pt
-         ) u
-         ORDER BY distance_m ASC
-         LIMIT ${CANDIDATE_DISTINCT_ELEV}
-       ) c ON true`
+       SELECT 'line' AS kind, elevation, ST_AsGeoJSON(geom) AS geojson,
+         NULL::integer AS i, NULL::integer AS j,
+         NULL::double precision AS px, NULL::double precision AS py
+       FROM elev_local
+       UNION ALL
+       SELECT 'point', NULL, NULL, i, j, ST_X(pt), ST_Y(pt)
+       FROM grid`
     )
   );
 
-  const candByCell = new Map<string, ElevCandidate[]>();
+  const polylines: ContourPolyline[] = [];
+  const gridPoints: Array<{ key: string; x: number; y: number }> = [];
   for (const raw of res.rows ?? []) {
     const row = raw as {
+      kind?: string;
       i?: number;
       j?: number;
       elevation?: number | string | null;
-      distance_m?: number | string | null;
+      geojson?: string | null;
+      px?: number | string | null;
+      py?: number | string | null;
     };
-    const i = Number(row.i);
-    const j = Number(row.j);
-    if (!Number.isInteger(i) || !Number.isInteger(j)) continue;
+    if (row.kind === 'point') {
+      const i = Number(row.i);
+      const j = Number(row.j);
+      const x = Number(row.px);
+      const y = Number(row.py);
+      if (!Number.isInteger(i) || !Number.isInteger(j)) continue;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      gridPoints.push({ key: `${i},${j}`, x, y });
+      continue;
+    }
     if (row.elevation == null) continue;
-    const elevation = Number(row.elevation);
-    const distanceM = Number(row.distance_m);
-    if (!Number.isFinite(elevation) || !Number.isFinite(distanceM)) continue;
-    const key = `${i},${j}`;
-    const list = candByCell.get(key) ?? [];
-    list.push({ elevation, distanceM });
-    candByCell.set(key, list);
+    polylines.push(...contourPolylinesFromGeoJson(Number(row.elevation), row.geojson));
+  }
+
+  const segments = contourSegmentsFromPolylines(polylines);
+  const candByCell = new Map<string, ElevCandidate[]>();
+  for (const pt of gridPoints) {
+    const candidates = visibleContourCandidates(pt.x, pt.y, segments, searchR);
+    if (candidates.length) candByCell.set(pt.key, candidates);
   }
 
   const map = new Map<string, number>();
@@ -840,7 +866,8 @@ async function fetchElevationContoursInExtent(opts: {
          FROM ${opts.elevFrom}
          WHERE ${opts.elevGeomCol} IS NOT NULL
            AND cont IS NOT NULL
-           AND ST_Intersects(${elevIn3857}, ${env3857})
+           AND ${opts.elevGeomCol} && ST_Transform(${env3857}, ST_SRID(${opts.elevGeom}))
+           AND ST_Intersects(${opts.elevGeom}, ST_Transform(${env3857}, ST_SRID(${opts.elevGeom})))
          LIMIT 800
        )
        SELECT elev, ST_AsGeoJSON(clip) AS geojson
@@ -2395,8 +2422,10 @@ export async function getWtlManholesInExtent(params: {
 /**
  * EPSG:3857 점들의 지표 해발 — cont별 최근접 후 상·하 등고 IDW (getElevationAtPoint와 동일).
  */
-async function fetchSurfaceElevIdwAtPoints3857(
-  points: [number, number][]
+export async function fetchSurfaceElevIdwAtPoints3857(
+  points: [number, number][],
+  inputSrid = 3857,
+  roundToTenth = true
 ): Promise<(number | null)[]> {
   const out: (number | null)[] = points.map(() => null);
   if (!points.length) return out;
@@ -2430,65 +2459,76 @@ async function fetchSurfaceElevIdwAtPoints3857(
          SELECT * FROM (VALUES ${valuesSql}) AS t(idx, x, y)
        ),
        elev_local AS MATERIALIZED (
-         SELECT ${elevGeom} AS geom, cont::double precision AS elevation
+         SELECT cont::double precision AS elevation,
+           (ST_Dump(
+             ST_Intersection(
+               ${elevGeom},
+               ST_Transform(
+                 ST_Expand(ST_MakeEnvelope(${minx}, ${miny}, ${maxx}, ${maxy}, ${inputSrid}), ${pad}),
+                 ${elevMeta.srid}
+               )
+             )
+           )).geom AS geom
          FROM ${elevFrom}
          WHERE ${elevGeomCol} IS NOT NULL
            AND cont IS NOT NULL
            AND ST_Intersects(
              ${elevGeom},
              ST_Transform(
-               ST_Expand(ST_MakeEnvelope(${minx}, ${miny}, ${maxx}, ${maxy}, 3857), ${pad}),
+               ST_Expand(ST_MakeEnvelope(${minx}, ${miny}, ${maxx}, ${maxy}, ${inputSrid}), ${pad}),
                ${elevMeta.srid}
              )
            )
+       ),
+       qpts AS (
+         SELECT p.idx,
+           ST_Transform(ST_SetSRID(ST_MakePoint(p.x, p.y), ${inputSrid}), ${elevMeta.srid}) AS pt
+         FROM pts p
        )
-       SELECT p.idx, c.elevation, c.distance_m
-       FROM pts p
-       LEFT JOIN LATERAL (
-         SELECT elevation, distance_m
-         FROM (
-           SELECT DISTINCT ON ((e.elevation))
-             e.elevation,
-             ST_Distance(
-               e.geom,
-               ST_Transform(ST_SetSRID(ST_MakePoint(p.x, p.y), 3857), ${elevMeta.srid})
-             ) AS distance_m
-           FROM elev_local e
-           WHERE ST_DWithin(
-             e.geom,
-             ST_Transform(ST_SetSRID(ST_MakePoint(p.x, p.y), 3857), ${elevMeta.srid}),
-             ${SEARCH_RADIUS_M}
-           )
-           ORDER BY e.elevation,
-             e.geom <-> ST_Transform(ST_SetSRID(ST_MakePoint(p.x, p.y), 3857), ${elevMeta.srid})
-         ) u
-         ORDER BY distance_m ASC
-         LIMIT ${CANDIDATE_DISTINCT_ELEV}
-       ) c ON true`
+       SELECT 'line' AS kind, elevation, ST_AsGeoJSON(geom) AS geojson,
+         NULL::integer AS idx,
+         NULL::double precision AS px, NULL::double precision AS py
+       FROM elev_local
+       UNION ALL
+       SELECT 'point', NULL, NULL, idx, ST_X(pt), ST_Y(pt)
+       FROM qpts`
     )
   );
 
-  const candByIdx = new Map<number, ElevCandidate[]>();
+  const polylines: ContourPolyline[] = [];
+  const queryPoints: Array<{ idx: number; x: number; y: number }> = [];
   for (const raw of res.rows ?? []) {
     const row = raw as {
+      kind?: string;
       idx?: number;
       elevation?: number | string | null;
-      distance_m?: number | string | null;
+      geojson?: string | null;
+      px?: number | string | null;
+      py?: number | string | null;
     };
-    const idx = Number(row.idx);
-    if (!Number.isInteger(idx) || row.elevation == null) continue;
-    const elevation = Number(row.elevation);
-    const distanceM = Number(row.distance_m);
-    if (!Number.isFinite(elevation) || !Number.isFinite(distanceM)) continue;
-    const list = candByIdx.get(idx) ?? [];
-    list.push({ elevation, distanceM });
-    candByIdx.set(idx, list);
+    if (row.kind === 'point') {
+      const idx = Number(row.idx);
+      const x = Number(row.px);
+      const y = Number(row.py);
+      if (!Number.isInteger(idx) || !Number.isFinite(x) || !Number.isFinite(y)) continue;
+      queryPoints.push({ idx, x, y });
+      continue;
+    }
+    if (row.elevation == null) continue;
+    polylines.push(...contourPolylinesFromGeoJson(Number(row.elevation), row.geojson));
+  }
+
+  const segments = contourSegmentsFromPolylines(polylines);
+  const candByIdx = new Map<number, ElevCandidate[]>();
+  for (const pt of queryPoints) {
+    const candidates = visibleContourCandidates(pt.x, pt.y, segments, SEARCH_RADIUS_M);
+    if (candidates.length) candByIdx.set(pt.idx, candidates);
   }
 
   for (const [idx, candidates] of candByIdx) {
     const { elevation } = interpolateElevationFromCandidates(candidates);
     if (!Number.isFinite(elevation)) continue;
-    out[idx] = Math.round(elevation * 10) / 10;
+    out[idx] = roundToTenth ? Math.round(elevation * 10) / 10 : elevation;
   }
   return out;
 }
