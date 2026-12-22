@@ -2357,6 +2357,16 @@ ORDER BY
     const msg = e instanceof Error ? e.message : String(e);
     out.errors.push(`spf_latest_geoserver: ${msg}`);
   }
+  /** 저장된 좌표계와 지도 서버 선언이 다른 레이어를 맞춘다 */
+  try {
+    const { syncPublishedLayerSrsFromStored } = await import('./devTestService');
+    const srsSync = await syncPublishedLayerSrsFromStored();
+    for (const e of srsSync.errors) out.errors.push(`layer_srs_sync: ${e}`);
+    for (const u of srsSync.updated) out.moved.push(`geoserver-srs:${u}`);
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    out.errors.push(`layer_srs_sync: ${msg}`);
+  }
   await ensureSpfPlanFacBridgeColumns(out);
   try {
     await db.execute(

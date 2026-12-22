@@ -365,6 +365,11 @@ function ogrSrsTransformArgs(sourceSrs: string | null, targetSrs: string): strin
   return ['-s_srs', sourceSrs, '-t_srs', targetSrs];
 }
 
+/** 소규모공공시설은 공공시설 화면과 같이 동부원점(5187)으로 둔다. */
+function shpTargetSrsForTable(tableName: string, targetSrs: string): string {
+  return isSpfAccumTable(tableName) ? 'EPSG:5187' : targetSrs;
+}
+
 /**
  * DBF 본문 샘플: 앞·뒤 레코드를 함께 모아 인코딩 오판을 줄인다.
  * (앞쪽만 ASCII·뒤쪽 한글 CP949인 SHP에서 UTF-8로 잘못 판정되는 경우 방지)
@@ -2167,7 +2172,7 @@ async function createEmptyLayerTableFromShp(dbSchema: string, tableName: string)
   await db.execute(sql.raw(
     `CREATE TABLE ${fq} (
       ogc_fid serial PRIMARY KEY,
-      geom geometry(Geometry, ${SHP_UPLOAD_TARGET_SRID})
+      geom geometry(Geometry, ${isSpfAccumTable(tableName) ? 5187 : SHP_UPLOAD_TARGET_SRID})
     )`
   ));
 }
@@ -2306,11 +2311,14 @@ export async function createTableFromShp(params: {
 
   const dir = path.dirname(absolutePath);
   const emptyBundle = isShpBundleEmptyOrUnreadable(dir, basename);
-  const { sourceSrs, targetSrs, sourceSrsError } = await resolveShpSrs(
+  const resolvedSrs = await resolveShpSrs(
     dir,
     basename,
     params.sourceSrsOverride
   );
+  const sourceSrs = resolvedSrs.sourceSrs;
+  const targetSrs = shpTargetSrsForTable(tableName, resolvedSrs.targetSrs);
+  const sourceSrsError = resolvedSrs.sourceSrsError;
   const srsArgs = ogrSrsTransformArgs(sourceSrs, targetSrs);
   if (!emptyBundle && !srsArgs) {
     return { success: false, error: sourceSrsError ?? SOURCE_SRS_UNKNOWN_KO };
@@ -4932,11 +4940,14 @@ async function importShpToSyncTempForHydrate(params: {
       return { success: false, error: `빈 SHP 임시 테이블 생성 실패: ${msg}` };
     }
   } else {
-    const { sourceSrs, targetSrs, sourceSrsError } = await resolveShpSrs(
+    const resolvedSrs = await resolveShpSrs(
       dir,
       basename,
       params.sourceSrsOverride
     );
+    const sourceSrs = resolvedSrs.sourceSrs;
+    const targetSrs = shpTargetSrsForTable(tableName, resolvedSrs.targetSrs);
+    const sourceSrsError = resolvedSrs.sourceSrsError;
     const srsArgs = ogrSrsTransformArgs(sourceSrs, targetSrs);
     if (!srsArgs) {
       return {
@@ -5376,11 +5387,14 @@ async function compareShpWithTableImpl(params: {
   const dbSchema = await resolveDefineTableSchema(tableName);
 
   const dir = path.dirname(absolutePath);
-  const { sourceSrs, targetSrs, sourceSrsError } = await resolveShpSrs(
+  const resolvedSrs = await resolveShpSrs(
     dir,
     basename,
     params.sourceSrsOverride
   );
+  const sourceSrs = resolvedSrs.sourceSrs;
+  const targetSrs = shpTargetSrsForTable(tableName, resolvedSrs.targetSrs);
+  const sourceSrsError = resolvedSrs.sourceSrsError;
   const srsArgs = ogrSrsTransformArgs(sourceSrs, targetSrs);
   const emptySyncBundle = isShpBundleEmptyOrUnreadable(dir, basename);
   if (!emptySyncBundle && !srsArgs) {
@@ -8210,7 +8224,10 @@ export async function readShpValues(params: {
 
   const dir = path.dirname(absolutePath);
   const basename = path.basename(shpPath, '.shp');
-  const { sourceSrs, targetSrs, sourceSrsError } = await resolveShpSrs(dir, basename);
+  const resolvedSrs = await resolveShpSrs(dir, basename);
+  const sourceSrs = resolvedSrs.sourceSrs;
+  const targetSrs = shpTargetSrsForTable(tableName, resolvedSrs.targetSrs);
+  const sourceSrsError = resolvedSrs.sourceSrsError;
   const srsArgs = ogrSrsTransformArgs(sourceSrs, targetSrs);
   if (!srsArgs) {
     return { success: false, rows: {}, error: sourceSrsError ?? SOURCE_SRS_UNKNOWN_KO };

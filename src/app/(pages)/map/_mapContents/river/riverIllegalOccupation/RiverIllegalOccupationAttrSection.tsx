@@ -44,14 +44,16 @@ function Th({
   className,
   colSpan,
   rowSpan,
+  title,
 }: {
   children?: ReactNode;
   className?: string;
   colSpan?: number;
   rowSpan?: number;
+  title?: string;
 }) {
   return (
-    <th rowSpan={rowSpan} colSpan={colSpan} className={cn(thClass, className)}>
+    <th rowSpan={rowSpan} colSpan={colSpan} title={title} className={cn(thClass, className)}>
       {children}
     </th>
   );

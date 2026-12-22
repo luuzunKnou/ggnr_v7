@@ -469,6 +469,8 @@ export { useSearchBarOffset } from "./searchBarOffsetContext"
 const STANDARD_LIST_MIN_WIDTH = 280
 const STANDARD_LIST_DEFAULT_WIDTH = STANDARD_LIST_MIN_WIDTH
 const STANDARD_LIST_MAX_WIDTH = 900
+/** 데이터조회 레이어 목록 — 검색 탭 4개가 한 줄에 들어가는 폭 */
+const DATA_QUERY_LIST_DEFAULT_WIDTH = 360
 
 const COMPLAINT_PANEL_DEFAULT_WIDTH = 460
 const COMPLAINT_PANEL_MIN_WIDTH = 320
@@ -599,7 +601,7 @@ const ROAD_CCTV_PANEL_DEFAULT_WIDTH = 380
 const ROAD_CCTV_PANEL_MIN_WIDTH = 300
 const ROAD_CCTV_PANEL_MAX_WIDTH = 560
 
-const ROAD_INFRA_PANEL_DEFAULT_WIDTH = STANDARD_LIST_DEFAULT_WIDTH
+const ROAD_INFRA_PANEL_DEFAULT_WIDTH = DATA_QUERY_LIST_DEFAULT_WIDTH
 const ROAD_INFRA_PANEL_MIN_WIDTH = STANDARD_LIST_MIN_WIDTH
 const ROAD_INFRA_PANEL_MAX_WIDTH = STANDARD_LIST_MAX_WIDTH
 
@@ -751,10 +753,12 @@ const USAGE_DATA_AS_DETAIL_DEFAULT_WIDTH = 400
 const USAGE_DATA_AS_DETAIL_MIN_WIDTH = 320
 const USAGE_DATA_AS_DETAIL_MAX_WIDTH = 640
 
-const OCCUPATION_LEDGER_PANEL_DEFAULT_WIDTH = 619
-const OCCUPATION_LEDGER_PANEL_MIN_WIDTH = 619
+/** 목록 열이 가로 스크롤 없이 보이는 폭. 더 줄이면 목록이 가로로 밀린다 */
+const OCCUPATION_LEDGER_PANEL_DEFAULT_WIDTH = 540
+const OCCUPATION_LEDGER_PANEL_MIN_WIDTH = 440
 const OCCUPATION_LEDGER_PANEL_MAX_WIDTH = 960
-const OCCUPATION_LEDGER_DETAIL_DEFAULT_WIDTH = 400
+/** 사용허가 상세와 같은 기본 폭. 두 칸 표의 기간 글자가 한 줄로 보이게 */
+const OCCUPATION_LEDGER_DETAIL_DEFAULT_WIDTH = 480
 const OCCUPATION_LEDGER_DETAIL_MIN_WIDTH = 320
 const OCCUPATION_LEDGER_DETAIL_MAX_WIDTH = 640
 
@@ -1365,7 +1369,7 @@ function MapLayoutContent({
     setRiverBasicPlanPreferredPlan(null)
     setOccupationLedgerDetailId(null)
   }, [systemDefaultLayersOn, systemKeyFromUrl])
-  const [standardListPanelWidth, setStandardListPanelWidth] = useState(STANDARD_LIST_DEFAULT_WIDTH)
+  const [standardListPanelWidth, setStandardListPanelWidth] = useState(DATA_QUERY_LIST_DEFAULT_WIDTH)
   const [complaintPanelWidth, setComplaintPanelWidth] = useState(COMPLAINT_PANEL_DEFAULT_WIDTH)
   const [map3dDataPanelWidth, setMap3dDataPanelWidth] = useState(MAP_3D_DATA_PANEL_DEFAULT_WIDTH)
   const [riverBasicPlanListWidth, setRiverBasicPlanListWidth] = useState(RIVER_BASIC_PLAN_LIST_DEFAULT_WIDTH)
@@ -5416,10 +5420,6 @@ function MapLayoutContent({
               leftOffsetPx={smallPublicPlanPanelLeftPx}
               onTotalWidthChange={setSmallPublicPlanTotalWidth}
               onClose={handleCloseSmallPublicPlan}
-              onOpenCandidate={() => {
-                setSmallPublicPlanTotalWidth(0)
-                setOpened([SMALL_PUBLIC_CANDIDATE_OPENED_KEY])
-              }}
             />
           )}
           {worksRegisterOpen && (

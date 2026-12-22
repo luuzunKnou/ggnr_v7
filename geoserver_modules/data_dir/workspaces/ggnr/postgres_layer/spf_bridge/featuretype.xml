@@ -29,19 +29,19 @@
   AXIS[&quot;x&quot;, EAST], &#xd;
   AXIS[&quot;y&quot;, NORTH], &#xd;
   AUTHORITY[&quot;EPSG&quot;,&quot;5181&quot;]]</nativeCRS>
-  <srs>EPSG:5181</srs>
+  <srs>EPSG:5187</srs>
   <nativeBoundingBox>
-    <minx>385935.627666921</minx>
-    <maxx>421237.4141031846</maxx>
-    <miny>354653.8294864865</miny>
-    <maxy>407825.99260165665</maxy>
+    <minx>207789.68129724</minx>
+    <maxx>242494.69029724</maxx>
+    <miny>451994.240557792</miny>
+    <maxy>505272.100857792</maxy>
     <crs class="projected">EPSG:5181</crs>
   </nativeBoundingBox>
   <latLonBoundingBox>
-    <minx>129.08745844546786</minx>
-    <maxx>129.4758726627434</maxx>
-    <miny>36.66565753031271</miny>
-    <maxy>37.14594987273048</maxy>
+    <minx>129.08713383015902</minx>
+    <maxx>129.47831750961993</maxx>
+    <miny>36.66547299807487</miny>
+    <maxy>37.1464740871804</maxy>
     <crs>EPSG:4326</crs>
   </latLonBoundingBox>
   <projectionPolicy>FORCE_DECLARED</projectionPolicy>

@@ -62,14 +62,19 @@ export async function republishSpfLatestNativeNames(): Promise<{
         skipped.push(`${layerName}: featureType 파싱 실패`)
         continue
       }
-      if (String(ft.nativeName ?? '') === nativeName) {
+      const srsOk = String(ft.srs ?? '') === 'EPSG:5187'
+      if (String(ft.nativeName ?? '') === nativeName && srsOk) {
         skipped.push(`${layerName}: 이미 ${nativeName}`)
         continue
       }
       ft.nativeName = nativeName
+      /** 올린 좌표(동부원점)대로 읽는다. 예전 5181 선언이 남아 있으면 서쪽으로 밀린다. */
+      ft.srs = 'EPSG:5187'
+      ft.projectionPolicy = 'FORCE_DECLARED'
+      delete ft.nativeCRS
       const putRes = await geoserverFetch(
         baseUrl,
-        `/rest/workspaces/${WORKSPACE}/datastores/${DATASTORE}/featuretypes/${layerName}.json`,
+        `/rest/workspaces/${WORKSPACE}/datastores/${DATASTORE}/featuretypes/${layerName}.json?recalculate=nativebbox,latlonbbox`,
         {
           method: 'PUT',
           body: JSON.stringify({ featureType: ft }),

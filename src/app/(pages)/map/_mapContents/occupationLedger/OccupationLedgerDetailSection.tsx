@@ -1,55 +1,33 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
-import { MapSideDetailScroll } from '../../_mapComponents/MapSideDetailScroll';
 
 type Props = {
   title: string;
   defaultOpen?: boolean;
   children: ReactNode;
   className?: string;
-  /** 접혀 있어도 헤더 오른쪽에 표시 */
+  /** 카드 머리 오른쪽 */
   headerActions?: ReactNode;
 };
 
-/** 속성정보·추가속성 — 보상편입용지 속성정보 접기와 같은 머리줄 */
+/** 점용 상세 카드 — 사용허가 허가정보와 같은 항상 펼친 머리 */
 export function OccupationLedgerDetailSection({
   title,
-  defaultOpen = true,
   children,
   className,
   headerActions,
 }: Props) {
-  const [open, setOpen] = useState(defaultOpen);
-
   return (
-    <section className={cn('shrink-0', className)}>
-      <div className="-mx-1 mb-1 flex min-h-8 items-center gap-1 py-0.5">
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          className="standard-detail-section-toggle"
-          title={open ? `${title} 접기` : `${title} 펼치기`}
-          aria-expanded={open}
-        >
-          {open ? (
-            <ChevronDown className="standard-detail-section-chevron" />
-          ) : (
-            <ChevronRight className="standard-detail-section-chevron" />
-          )}
-          <span className="standard-detail-section-toggle-label">{title}</span>
-        </button>
+    <section className={cn('mb-2 rounded border border-border bg-background p-2 shadow-sm', className)}>
+      <div className="mb-1.5 flex min-h-5 items-center gap-1">
+        <h3 className="text-[11px] font-semibold text-foreground">{title}</h3>
         {headerActions ? (
-          <div className="standard-detail-section-header-actions ml-auto min-w-0">
-            {headerActions}
-          </div>
+          <div className="ml-auto min-w-0">{headerActions}</div>
         ) : null}
       </div>
-      {open ? (
-        <MapSideDetailScroll className="max-h-[42vh]">{children}</MapSideDetailScroll>
-      ) : null}
+      {children}
     </section>
   );
 }

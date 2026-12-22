@@ -14,6 +14,30 @@ export const SPF_TYPE_TABLES = [
 export type SpfFacTypeName = (typeof SPF_TYPE_TABLES)[number]['type']
 export type SpfTypeTableName = (typeof SPF_TYPE_TABLES)[number]['table']
 
+/** 울진 시설 자료 좌표계. DB 도형 숫자가 이 좌표계인데 메타는 5181로 잡혀 있는 경우가 있다. */
+export const SPF_GEOM_SRID = 5187
+
+const SPF_GEOM_TABLES = new Set<string>(SPF_TYPE_TABLES.map((t) => t.table))
+
+/** 소규모공공시설 물리 테이블·최신 뷰 */
+export function isSpfGeomRelation(table: string): boolean {
+  const t = String(table ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/_latest$/, '')
+  return SPF_GEOM_TABLES.has(t)
+}
+
+/** 조회에 쓸 SRID. 소규모공공시설은 저장된 숫자 기준(5187). */
+export function spfAwareSrid(table: string, declaredSrid: number): number {
+  return isSpfGeomRelation(table) ? SPF_GEOM_SRID : declaredSrid
+}
+
+/** 소규모공공시설 도형은 메타 SRID와 좌표 숫자가 달라, 숫자 기준 SRID로 다시 붙인다. */
+export function spfAwareGeomSql(table: string, geomSql: string): string {
+  return isSpfGeomRelation(table) ? `ST_SetSRID(${geomSql}, ${SPF_GEOM_SRID})` : geomSql
+}
+
 export function spfTypeTableByType(type: string): (typeof SPF_TYPE_TABLES)[number] | undefined {
   const t = String(type ?? '').trim()
   return SPF_TYPE_TABLES.find((x) => x.type === t)
