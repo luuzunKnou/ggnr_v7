@@ -4,6 +4,7 @@
  * odor-index 전용 — 미인지 경보를 내 정보 알림 목록에 목업 시드
  */
 
+import { useEffect, useRef } from 'react'
 import {
   getProtoNotifs,
   setProtoNotifs,
@@ -16,6 +17,10 @@ import {
   type OdorAlertGrade,
 } from '@/app/(pages)/map/_mapContents/odorAlert/odorAlertConfig'
 import { createOdorAlertMockRows } from '@/app/(pages)/map/_mapContents/odorAlert/odorAlertMock'
+import {
+  pushMockNewOdorAlert,
+  useOdorAlertStore,
+} from '@/app/(pages)/map/_mapContents/odorAlert/odorAlertStore'
 
 const SEED_PREFIX = 'odor-alert-notif-'
 let seeded = false
@@ -52,6 +57,42 @@ export function seedOdorIndexAlertNotifs(max = 5): void {
     .map(alertToNotif)
 
   setProtoNotifs([...unacked, ...existing])
+}
+
+/** 신규 경보(수동 시뮬 버튼 포함)가 생기면 내 정보 알림 목록에 추가 */
+export function useOdorAlertNotifSync(): void {
+  const { alerts } = useOdorAlertStore()
+  const knownRef = useRef<Set<string> | null>(null)
+  useEffect(() => {
+    if (knownRef.current === null) {
+      knownRef.current = new Set(alerts.map((a) => a.id))
+      return
+    }
+    const known = knownRef.current
+    const added = alerts.filter((a) => !known.has(a.id))
+    if (added.length === 0) return
+    added.forEach((a) => known.add(a.id))
+    const current = getProtoNotifs()
+    const fresh = added.map(alertToNotif).filter((n) => !current.some((c) => c.id === n.id))
+    if (fresh.length > 0) setProtoNotifs([...fresh, ...current])
+  }, [alerts])
+}
+
+/** 랜덤 간격(최소~최대 초)으로 신규 경보 목업을 자동 발생 */
+export function useOdorAlertRandomSimulation(minSec = 10, maxSec = 90, enabled = true): void {
+  useEffect(() => {
+    if (!enabled) return
+    let timer: number | undefined
+    const schedule = () => {
+      const ms = (minSec + Math.random() * (maxSec - minSec)) * 1000
+      timer = window.setTimeout(() => {
+        pushMockNewOdorAlert()
+        schedule()
+      }, ms)
+    }
+    schedule()
+    return () => window.clearTimeout(timer)
+  }, [minSec, maxSec, enabled])
 }
 
 export function isOdorAlertNotif(item: ProtoNotifItem): boolean {

@@ -1,5 +1,10 @@
 'use client';
 
+import {
+  findMyMapIdentifyHit,
+  MY_MAP_IDENTIFY_PICK_EVENT,
+  type MyMapIdentifyPickDetail,
+} from '../_mapContents/myMap/myMapTableRegistry';
 import { useRef, useState, useEffect, useCallback, useMemo, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -63,7 +68,12 @@ import {
   writeLastMapSystemKey,
 } from './hooks/useMapStatePersist';
 import { useServiceLayerSync } from './layerFactory/serviceLayerFactory';
-import { applyIconScaleWmsEnv } from './layerFactory/iconScaleWmsEnv';
+import {
+  applyIconScaleWmsEnv,
+  applyIconScaleWmsEnvToLayer,
+  getMapIconScaleIgnore,
+  mergeIgnoreScaleEnv,
+} from './layerFactory/iconScaleWmsEnv';
 import {
   useCadastralLayerSync,
   useBuildingRoadLayerSync,
@@ -614,12 +624,15 @@ export default function OpenLayersMap({
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!mapReady || !map) return;
-    const apply = () => applyIconScaleWmsEnv(map, iconScaleSizeOn);
-    apply();
+    // 토글 값이 바뀔 때만 전체 레이어를 갱신한다. 값이 같은 레이어는 다시 요청하지 않는다.
+    applyIconScaleWmsEnv(map, iconScaleSizeOn);
+    // 레이어가 추가될 때는 추가된 레이어만 처리한다(기존 레이어 전체 재요청 방지).
     const layers = map.getLayers();
-    layers.on('add', apply);
+    const onAdd = (e: { element: Parameters<typeof applyIconScaleWmsEnvToLayer>[0] }) =>
+      applyIconScaleWmsEnvToLayer(e.element, iconScaleSizeOn);
+    layers.on('add', onAdd);
     return () => {
-      layers.un('add', apply);
+      layers.un('add', onAdd);
     };
   }, [mapReady, iconScaleSizeOn, mapInstanceRef]);
   const [activeControls, setActiveControls] = useState<string[]>([]);
@@ -1747,7 +1760,9 @@ export default function OpenLayersMap({
         if (!source?.updateParams) continue;
         const params = source.getParams?.() ?? {};
         if (env) {
-          source.updateParams({ ...params, ENV: env, _meterBldg: Date.now() });
+          // 교체되는 ENV에도 현재 축척 무시 토글 값을 유지한다
+          const envWithScale = mergeIgnoreScaleEnv(env, getMapIconScaleIgnore(map));
+          source.updateParams({ ...params, ENV: envWithScale, _meterBldg: Date.now() });
         } else {
           const next = { ...params };
           delete next.ENV;
@@ -3448,6 +3463,21 @@ export default function OpenLayersMap({
         }
       }
 
+      /** 나의지도 레이어 → 공통 상세 모달 대신 나의지도 상세 패널 */
+      const myMapHit = await findMyMapIdentifyHit(withFeat);
+      if (cancelled) return;
+      if (myMapHit) {
+        const row = myMapHit.features[0]?.data;
+        if (row && typeof row === 'object') {
+          const detail: MyMapIdentifyPickDetail = {
+            tableName: myMapHit.tableName,
+            row: row as Record<string, unknown>,
+          };
+          window.dispatchEvent(new CustomEvent(MY_MAP_IDENTIFY_PICK_EVENT, { detail }));
+        }
+        clearIdentifyIntake();
+        return;
+      }
       if (hitOpenScan) {
         if (cancelled) return;
         window.alert('하천 기본계획 패널이 열린 상태입니다. 스캔 보기는 추후 구현 예정입니다.');

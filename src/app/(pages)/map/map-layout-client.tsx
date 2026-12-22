@@ -1,6 +1,10 @@
 // src/app/(pages)/map/map-layout-client.tsx
 "use client"
 
+import {
+  MY_MAP_IDENTIFY_PICK_EVENT,
+  type MyMapIdentifyPickDetail,
+} from "./_mapContents/myMap/myMapTableRegistry"
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, Suspense } from "react"
 import { createPortal } from "react-dom"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
@@ -51,6 +55,7 @@ import { BikeRoadMaintenancePanel } from "./_mapContents/road/bikeRoad/BikeRoadM
 import { BikeRoadMapOverlay } from "./_mapContents/road/bikeRoad/BikeRoadMapOverlay"
 import { BikeRoadMapLegend } from "./_mapContents/road/bikeRoad/BikeRoadMapLegend"
 import { patchBikeRoadSegmentMaintenance } from "./_mapContents/road/bikeRoad/bikeRoadMaintenance"
+// [비활성] import { SwlMockNetworkOverlay } from "./_mapContents/swlAdmin/SwlMockNetworkOverlay"
 import {
   createEmptyBikeRoadRoute,
   isNewBikeRoadRouteId,
@@ -212,6 +217,7 @@ import {
 import { BuildPublicLandListPanel } from "./_mapContents/buildPublicLand/BuildPublicLandListPanel"
 import { BuildPublicLandDetailPanel } from "./_mapContents/buildPublicLand/BuildPublicLandDetailPanel"
 import { MemoListPanel } from "./_mapContents/memo/MemoListPanel"
+import { IntegratedEditorProjectPanel } from "./_mapContents/integratedEditor/IntegratedEditorProjectPanel"
 import { MemoDetailPanel } from "./_mapContents/memo/MemoDetailPanel"
 import { WaterAdminShell } from "./_mapContents/waterAdminMemoComplaint/WaterAdminShell"
 import { WaterComplaintFloat } from "./_mapContents/waterAdminMemoComplaint/WaterComplaintFloat"
@@ -258,6 +264,7 @@ import {
   findOpenedWorksInquirySerEng,
   isWorksInquiryOpenedToken,
 } from "./_mapContents/worksInquiry/worksInquiryBinding"
+import { ConstructionHistoryShell } from "./_mapContents/constructionHistory/ConstructionHistory.shell"
 import {
   SMALL_PUBLIC_FAC_OPENED_KEY,
   SmallPublicFacShell,
@@ -270,10 +277,18 @@ import {
 import { SmallPublicCandidateShell } from "./_mapContents/smallPublic/candidate/SmallPublicCandidate.shell"
 import { SmallPublicInspectionShell } from "./_mapContents/smallPublic/inspection/SmallPublicInspection.shell"
 import { SmallPublicPlanShell } from "./_mapContents/smallPublic/plan/SmallPublicPlan.shell"
+import { SharedDocsShell } from "./_mapContents/sharedDocs/SharedDocs.shell"
+import { SHARED_DOCS_OPENED_KEY } from "./_mapContents/sharedDocs/sharedDocsData"
 import {
   WORKS_REGISTER_OPENED_KEY,
   WorksRegisterShell,
 } from "./_mapContents/worksRegister/WorksRegister.shell"
+import { requestWorksRegisterSelect } from "./_mapContents/worksRegister/worksRegisterStore"
+import { CivilBoardShell } from "./_mapContents/civilBoard/CivilBoard.shell"
+import {
+  findOpenedCivilBoardSerEng,
+  isCivilBoardOpenedToken,
+} from "./_mapContents/civilBoard/civilBoardBinding"
 import {
   ODOR_ALERT_OPENED_KEY,
 } from "./_mapContents/odorAlert/odorAlertConfig"
@@ -352,6 +367,7 @@ import {
 } from "./_mapContents/userDataUpload/userDataUploadConfig"
 import { MyMapListPanel } from "./_mapContents/myMap/MyMapListPanel"
 import { MyMapCreatePanel } from "./_mapContents/myMap/MyMapCreatePanel"
+import { MyMapParcelList } from "./_mapContents/myMap/MyMapParcelList"
 import {
   MY_MAP_DETAIL_DEFAULT_WIDTH,
   MY_MAP_DETAIL_MAX_WIDTH,
@@ -482,6 +498,9 @@ const POLICY_MAP_PANEL_MIN_WIDTH = 320
 const POLICY_MAP_PANEL_MAX_WIDTH = 520
 const MEMO_PANEL_MIN_WIDTH = 320
 const MEMO_PANEL_MAX_WIDTH = 720
+const INTEGRATED_EDITOR_PANEL_DEFAULT_WIDTH = 360
+const INTEGRATED_EDITOR_PANEL_MIN_WIDTH = 300
+const INTEGRATED_EDITOR_PANEL_MAX_WIDTH = 560
 
 const MAP_3D_DATA_PANEL_DEFAULT_WIDTH = 360
 const MAP_3D_DATA_PANEL_MIN_WIDTH = 280
@@ -631,6 +650,7 @@ const COMPLAINT_OPENED_KEY = "complaintManagement"
 const COMPLAINT_COMMON_OPENED_KEY = "complaintCommon"
 const MEMO_OPENED_KEY = "memoManagement"
 const POLICY_MAP_OPENED_KEY = "policyMap"
+const INTEGRATED_EDITOR_OPENED_KEY = "integratedEditor"
 const MAP_3D_DATA_OPENED_KEY = "map3dData"
 const RIVER_BASIC_PLAN_OPENED_KEY = "riverBasicPlan"
 const ROAD_LEDGER_OPENED_KEY = "roadLedger"
@@ -907,6 +927,7 @@ function MapLayoutContent({
   const complaintManagementOpen =
     openedWindows.includes(COMPLAINT_OPENED_KEY) || complaintCommonUi
   const memoManagementOpen = openedWindows.includes(MEMO_OPENED_KEY)
+  const integratedEditorOpen = openedWindows.includes(INTEGRATED_EDITOR_OPENED_KEY)
   const waterAdminMenu = findOpenedWaterAdminMenu(openedWindows)
   const waterAdminOpen = waterAdminMenu != null
   const policyMapOpen = openedWindows.includes(POLICY_MAP_OPENED_KEY)
@@ -1068,12 +1089,15 @@ function MapLayoutContent({
   const smallPublicCandidateOpen = openedWindows.includes(SMALL_PUBLIC_CANDIDATE_OPENED_KEY)
   const smallPublicInspectionOpen = openedWindows.includes(SMALL_PUBLIC_INSPECTION_OPENED_KEY)
   const smallPublicPlanOpen = openedWindows.includes(SMALL_PUBLIC_PLAN_OPENED_KEY)
+  const sharedDocsOpen = openedWindows.includes(SHARED_DOCS_OPENED_KEY)
   const odorDashboard2Open = openedWindows.includes(ODOR_DASHBOARD2_OPENED_KEY)
   const odorAlertOpen = openedWindows.includes(ODOR_ALERT_OPENED_KEY)
   const odorAlertView2Open = openedWindows.includes(ODOR_ALERT_VIEW2_OPENED_KEY)
   const odorReportViewOpen = openedWindows.includes(ODOR_REPORT_VIEW_OPENED_KEY)
   const odorSystemStatusOpen = openedWindows.includes(ODOR_SYSTEM_STATUS_OPENED_KEY)
   const worksRegisterOpen = openedWindows.includes(WORKS_REGISTER_OPENED_KEY)
+  const civilBoardSerEng = findOpenedCivilBoardSerEng(openedWindows)
+  const civilBoardOpen = Boolean(civilBoardSerEng)
   const wtlAdminEmptySerEng = findOpenedWtlAdminEmptySerEng(openedWindows)
   const wtlAdminEmptyOpen = Boolean(wtlAdminEmptySerEng)
   const fmsLinkageOpen = openedWindows.some((w) => isFmsOpenedToken(w))
@@ -1109,6 +1133,8 @@ function MapLayoutContent({
     )
   }, [])
   const [myMapSelectedTable, setMyMapSelectedTable] = useState<string | null>(null)
+  /** 나의지도 필드 설정 저장 시 상세 패널 재조회용 */
+  const [myMapDetailReloadKey, setMyMapDetailReloadKey] = useState(0)
   const [myMapListRefreshKey, setMyMapListRefreshKey] = useState(0)
   const [myMapCreateOpen, setMyMapCreateOpen] = useState(false)
   const [myMapSeedFiles, setMyMapSeedFiles] = useState<File[] | null>(null)
@@ -1264,6 +1290,7 @@ function MapLayoutContent({
   const [smallPublicCandidateTotalWidth, setSmallPublicCandidateTotalWidth] = useState(0)
   const [smallPublicInspectionTotalWidth, setSmallPublicInspectionTotalWidth] = useState(0)
   const [smallPublicPlanTotalWidth, setSmallPublicPlanTotalWidth] = useState(0)
+  const [sharedDocsTotalWidth, setSharedDocsTotalWidth] = useState(0)
   const [odorDashboard2TotalWidth, setOdorDashboard2TotalWidth] = useState(0)
   const [odorAlertTotalWidth, setOdorAlertTotalWidth] = useState(0)
   const [odorAlertView2TotalWidth, setOdorAlertView2TotalWidth] = useState(0)
@@ -1271,6 +1298,7 @@ function MapLayoutContent({
   const [odorReportViewTotalWidth, setOdorReportViewTotalWidth] = useState(0)
   const [odorSystemStatusTotalWidth, setOdorSystemStatusTotalWidth] = useState(0)
   const [worksRegisterTotalWidth, setWorksRegisterTotalWidth] = useState(0)
+  const [civilBoardTotalWidth, setCivilBoardTotalWidth] = useState(0)
   const [wtlAdminEmptyTotalWidth, setWtlAdminEmptyTotalWidth] = useState(0)
   const [protoUserAccountOpen, setProtoUserAccountOpen] = useState(false)
   const [systemFeedbackKind, setSystemFeedbackKind] = useState<
@@ -1559,6 +1587,9 @@ function MapLayoutContent({
   const [fmsLinkageDetailWidth, setFmsLinkageDetailWidth] = useState(FMS_DETAIL_DEFAULT_WIDTH)
   const [fmsGeomToastMsg, setFmsGeomToastMsg] = useState<string | null>(null)
   const [memoPanelWidth, setMemoPanelWidth] = useState(MEMO_PANEL_DEFAULT_WIDTH)
+  const [integratedEditorPanelWidth, setIntegratedEditorPanelWidth] = useState(
+    INTEGRATED_EDITOR_PANEL_DEFAULT_WIDTH
+  )
   const [waterAdminPanelWidth, setWaterAdminPanelWidth] = useState(0)
   const [waterComplaintKey, setWaterComplaintKey] = useState<number | null>(null)
   const [waterComplaintFly, setWaterComplaintFly] = useState(false)
@@ -1637,6 +1668,7 @@ function MapLayoutContent({
     (roadFrontageMarkerDetailOpen ? roadFrontageMarkerDetailWidth : 0) +
 
     (policyMapOpen ? policyMapPanelWidth : 0) +
+    (integratedEditorOpen ? integratedEditorPanelWidth : 0) +
     (memoManagementOpen ? memoPanelWidth : 0) +
     (complaintManagementOpen ? complaintPanelWidth : 0) +
     (waterAdminOpen ? waterAdminPanelWidth : 0) +
@@ -1669,7 +1701,9 @@ function MapLayoutContent({
     (smallPublicCandidateOpen ? smallPublicCandidateTotalWidth : 0) +
     (smallPublicInspectionOpen ? smallPublicInspectionTotalWidth : 0) +
     (smallPublicPlanOpen ? smallPublicPlanTotalWidth : 0) +
+    (sharedDocsOpen ? sharedDocsTotalWidth : 0) +
     (worksRegisterOpen ? worksRegisterTotalWidth : 0) +
+    (civilBoardOpen ? civilBoardTotalWidth : 0) +
     (wtlAdminEmptyOpen ? wtlAdminEmptyTotalWidth : 0) +
     (fmsLinkageOpen ? fmsLinkagePanelWidth : 0) +
     (fmsLinkageDetailOpen ? fmsLinkageDetailWidth : 0) +
@@ -1812,8 +1846,10 @@ function MapLayoutContent({
   const policyMapPanelLeftPx =
     roadFrontageMarkerDetailLeftPx +
     (roadFrontageMarkerDetailOpen ? roadFrontageMarkerDetailWidth : 0)
-  const memoPanelLeftPx =
+  const integratedEditorPanelLeftPx =
     policyMapPanelLeftPx + (policyMapOpen ? policyMapPanelWidth : 0)
+  const memoPanelLeftPx =
+    integratedEditorPanelLeftPx + (integratedEditorOpen ? integratedEditorPanelWidth : 0)
   const memoDetailLeftPx = memoPanelLeftPx + (memoManagementOpen ? memoPanelWidth : 0)
   const complaintPanelLeftPx =
     memoPanelLeftPx + (memoManagementOpen ? memoPanelWidth : 0)
@@ -1882,8 +1918,10 @@ function MapLayoutContent({
     (smallPublicInspectionOpen ? smallPublicInspectionTotalWidth : 0)
   const worksRegisterPanelLeftPx =
     smallPublicPlanPanelLeftPx + (smallPublicPlanOpen ? smallPublicPlanTotalWidth : 0)
-  const wtlAdminEmptyPanelLeftPx =
+  const civilBoardPanelLeftPx =
     worksRegisterPanelLeftPx + (worksRegisterOpen ? worksRegisterTotalWidth : 0)
+  const wtlAdminEmptyPanelLeftPx =
+    civilBoardPanelLeftPx + (civilBoardOpen ? civilBoardTotalWidth : 0)
   const fmsLinkagePanelLeftPx =
     wtlAdminEmptyPanelLeftPx + (wtlAdminEmptyOpen ? wtlAdminEmptyTotalWidth : 0)
   const fmsLinkageDetailLeftPx =
@@ -2897,6 +2935,11 @@ function MapLayoutContent({
     setOpened(next)
   }
 
+  const handleCloseIntegratedEditor = () => {
+    const next = openedWindows.filter((w) => w !== INTEGRATED_EDITOR_OPENED_KEY)
+    setOpened(next)
+  }
+
   const handleCloseMemoManagement = () => {
     setMemoDetailId(null)
     setMemoAddTable(null)
@@ -2988,10 +3031,30 @@ function MapLayoutContent({
     setOpened(openedWindows.filter((w) => w !== SMALL_PUBLIC_PLAN_OPENED_KEY))
   }
 
+  const handleCloseSharedDocs = () => {
+    setSharedDocsTotalWidth(0)
+    setOpened(openedWindows.filter((w) => w !== SHARED_DOCS_OPENED_KEY))
+  }
+
   const handleCloseWorksRegister = () => {
     setWorksRegisterTotalWidth(0)
     const next = openedWindows.filter((w) => w !== WORKS_REGISTER_OPENED_KEY)
     setOpened(next)
+  }
+
+  const handleCloseCivilBoard = () => {
+    setCivilBoardTotalWidth(0)
+    const next = openedWindows.filter((w) => !isCivilBoardOpenedToken(w))
+    setOpened(next)
+  }
+
+  const handleOpenWorksRegisterProject = (id: string, stage: Parameters<typeof requestWorksRegisterSelect>[1]) => {
+    setCivilBoardTotalWidth(0)
+    requestWorksRegisterSelect(id, stage)
+    const next = openedWindows.filter(
+      (w) => !isCivilBoardOpenedToken(w) && w !== WORKS_REGISTER_OPENED_KEY
+    )
+    setOpened([...next, WORKS_REGISTER_OPENED_KEY])
   }
 
   const handleCloseOdorDashboard2 = () => {
@@ -3079,68 +3142,85 @@ function MapLayoutContent({
     },
     [currentSystemHasMyMap, openedWindows, setOpened]
   )
+  /** 지도에서 나의지도 레이어 도형 클릭 → 나의지도 패널·상세 패널 열고 해당 행 선택 */
+  useEffect(() => {
+    const onPick = (e: Event) => {
+      const d = (e as CustomEvent<MyMapIdentifyPickDetail>).detail
+      const tableName = String(d?.tableName ?? "").trim()
+      if (!tableName || !d?.row) return
+      if (!currentSystemHasMyMap) return
+      setMyMapSelectedTable(tableName)
+      setDataQueryMapPick?.({ tableName, row: d.row })
+      if (!openedWindows.includes(MY_MAP_OPENED_KEY)) {
+        setOpened([...openedWindows, MY_MAP_OPENED_KEY])
+      }
+    }
+    window.addEventListener(MY_MAP_IDENTIFY_PICK_EVENT, onPick)
+    return () => window.removeEventListener(MY_MAP_IDENTIFY_PICK_EVENT, onPick)
+  }, [currentSystemHasMyMap, openedWindows, setOpened, setDataQueryMapPick])
 
   const resetMyMapMapFileDrag = useCallback(() => {
     myMapMapFileDragDepthRef.current = 0
     setMyMapMapFileDragOver(false)
   }, [])
 
-  const handleMyMapMapDragEnter = useCallback(
-    (event: React.DragEvent) => {
-      if (!currentSystemHasMyMap) return
-      if (![...event.dataTransfer.types].includes("Files")) return
-      event.preventDefault()
-      event.stopPropagation()
+  /**
+   * 지도 화면 어디에 끌어놓아도(다른 메뉴의 패널·목록·모달 위 포함) 나의지도 레이어 추가 마법사를 연다.
+   * 창(window) 단위로 받고, 자기 드롭을 따로 처리하는 곳(나의지도 목록, 다른 업로드 화면 등)은
+   * 그쪽 핸들러가 preventDefault/stopPropagation 하므로 건드리지 않는다.
+   */
+  const myMapDropOpenRef = useRef(openMyMapCreateWithFiles)
+  myMapDropOpenRef.current = openMyMapCreateWithFiles
+  useEffect(() => {
+    if (!currentSystemHasMyMap) return
+    const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files")
+    const onEnter = (e: DragEvent) => {
+      if (!hasFiles(e) || e.defaultPrevented) return
+      e.preventDefault()
       myMapMapFileDragDepthRef.current += 1
       setMyMapMapFileDragOver(true)
-    },
-    [currentSystemHasMyMap]
-  )
-
-  const handleMyMapMapDragLeave = useCallback(
-    (event: React.DragEvent) => {
-      if (!currentSystemHasMyMap) return
-      if (![...event.dataTransfer.types].includes("Files")) return
-      event.preventDefault()
-      event.stopPropagation()
+    }
+    const onLeave = (e: DragEvent) => {
+      if (!hasFiles(e)) return
       myMapMapFileDragDepthRef.current = Math.max(0, myMapMapFileDragDepthRef.current - 1)
-      if (myMapMapFileDragDepthRef.current === 0) setMyMapMapFileDragOver(false)
-    },
-    [currentSystemHasMyMap]
-  )
-
-  const handleMyMapMapDragOver = useCallback(
-    (event: React.DragEvent) => {
-      if (!currentSystemHasMyMap) return
-      if (![...event.dataTransfer.types].includes("Files")) return
-      event.preventDefault()
-      event.stopPropagation()
-      event.dataTransfer.dropEffect = "copy"
-    },
-    [currentSystemHasMyMap]
-  )
-
-  const handleMyMapMapDrop = useCallback(
-    (event: React.DragEvent) => {
-      event.preventDefault()
-      event.stopPropagation()
+      // 창 밖으로 나가면 relatedTarget 이 null
+      if (myMapMapFileDragDepthRef.current === 0 || e.relatedTarget == null) resetMyMapMapFileDrag()
+    }
+    const onOver = (e: DragEvent) => {
+      if (!hasFiles(e) || e.defaultPrevented) return
+      // 막지 않으면 브라우저가 파일을 새 탭에서 연다
+      e.preventDefault()
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"
+    }
+    const onDrop = (e: DragEvent) => {
       resetMyMapMapFileDrag()
-      if (!currentSystemHasMyMap) {
-        window.alert("이 시스템에서는 나의지도를 사용할 수 없습니다.")
-        return
-      }
-      const matched = matchMyMapDropFiles(event.dataTransfer.files)
+      if (!hasFiles(e) || e.defaultPrevented) return
+      e.preventDefault()
+      const files = e.dataTransfer?.files
+      const matched = files ? matchMyMapDropFiles(files) : null
       if (!matched) {
-        const n = event.dataTransfer.files?.length ?? 0
-        if (n > 0) {
-          window.alert("shp·shx·dbf 파일 혹은 Excel 파일 업로드를 지원합니다.")
+        if ((files?.length ?? 0) > 0) {
+          window.alert("shp·shx·dbf 파일 세트, zip, Excel(xlsx·xls), CSV 파일을 끌어놓을 수 있습니다.")
         }
         return
       }
-      openMyMapCreateWithFiles(matched)
-    },
-    [currentSystemHasMyMap, openMyMapCreateWithFiles, resetMyMapMapFileDrag]
-  )
+      myMapDropOpenRef.current(matched)
+    }
+    const onEnd = () => resetMyMapMapFileDrag()
+    window.addEventListener("dragenter", onEnter)
+    window.addEventListener("dragleave", onLeave)
+    window.addEventListener("dragover", onOver)
+    window.addEventListener("drop", onDrop)
+    window.addEventListener("dragend", onEnd)
+    return () => {
+      window.removeEventListener("dragenter", onEnter)
+      window.removeEventListener("dragleave", onLeave)
+      window.removeEventListener("dragover", onOver)
+      window.removeEventListener("drop", onDrop)
+      window.removeEventListener("dragend", onEnd)
+      resetMyMapMapFileDrag()
+    }
+  }, [currentSystemHasMyMap, resetMyMapMapFileDrag])
 
   const handleCloseDrawingDisplay = () => {
     setOpened(openedWindows.filter((w) => w !== DRAWING_DISPLAY_OPENED_KEY))
@@ -3362,6 +3442,10 @@ function MapLayoutContent({
   useEffect(() => {
     if (!worksRegisterOpen) setWorksRegisterTotalWidth(0)
   }, [worksRegisterOpen])
+
+  useEffect(() => {
+    if (!civilBoardOpen) setCivilBoardTotalWidth(0)
+  }, [civilBoardOpen])
 
   useEffect(() => {
     if (!odorDashboard2Open) setOdorDashboard2TotalWidth(0)
@@ -3726,25 +3810,15 @@ function MapLayoutContent({
             aria-hidden
           />
         )}
-        <div
-          className={cn(
-            "absolute inset-0 z-0",
-            myMapMapFileDragOver && currentSystemHasMyMap && "ring-2 ring-inset ring-primary"
-          )}
-          onDragEnter={handleMyMapMapDragEnter}
-          onDragLeave={handleMyMapMapDragLeave}
-          onDragOver={handleMyMapMapDragOver}
-          onDrop={handleMyMapMapDrop}
-        >
-          {children}
-          {myMapMapFileDragOver && currentSystemHasMyMap && (
-            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-primary/10">
-              <p className="rounded-md border border-primary/40 bg-background px-3 py-2 text-[12px] font-medium text-primary shadow-sm">
-                Excel 또는 SHP 묶음을 놓으면 업로드
-              </p>
-            </div>
-          )}
-        </div>
+        <div className="absolute inset-0 z-0">{children}</div>
+        {/* 지도 화면 어디서든 파일 끌어놓기 → 나의지도 레이어 추가 (화면 전체 안내) */}
+        {myMapMapFileDragOver && currentSystemHasMyMap && (
+          <div className="pointer-events-none fixed inset-0 z-[200] flex items-center justify-center bg-primary/10 ring-2 ring-inset ring-primary">
+            <p className="rounded-md border border-primary/40 bg-background px-3 py-2 text-[12px] font-medium text-primary shadow-sm">
+              SHP 세트·Excel·CSV 파일을 놓으면 나의지도 레이어로 추가합니다
+            </p>
+          </div>
+        )}
 
         <MapSidebar indexLogoSrc={indexLogoSrc} />
         <UsageDataAsNotifBootstrap />
@@ -4014,6 +4088,8 @@ function MapLayoutContent({
               </MapSideListPanel>
             </div>
           )}
+          {/* 하수행정 시안 — GeoServer 대신 목업 관망 벡터 레이어 (system=swlAdmin 일 때만) */}
+          {/* [비활성] <SwlMockNetworkOverlay /> */}
           <BikeRoadMapOverlay
             open={bikeRoadOpen}
             selectedId={bikeRoadSelectedId}
@@ -4903,6 +4979,19 @@ function MapLayoutContent({
               </MapSideListPanel>
             </div>
           )}
+          {integratedEditorOpen && (
+            <div className="pointer-events-auto shrink-0">
+              <MapSideListPanel
+                width={integratedEditorPanelWidth}
+                minWidth={INTEGRATED_EDITOR_PANEL_MIN_WIDTH}
+                maxWidth={INTEGRATED_EDITOR_PANEL_MAX_WIDTH}
+                leftOffsetPx={integratedEditorPanelLeftPx}
+                onWidthChange={setIntegratedEditorPanelWidth}
+              >
+                <IntegratedEditorProjectPanel onClose={handleCloseIntegratedEditor} />
+              </MapSideListPanel>
+            </div>
+          )}
           {memoManagementOpen && (
             <div className="pointer-events-auto shrink-0">
               <MapSideListPanel
@@ -5382,7 +5471,16 @@ function MapLayoutContent({
               </MapSideListPanel>
             </div>
           )}
-          {worksInquiryOpen && worksInquirySerEng && (
+          {worksInquiryOpen && worksInquirySerEng === "civilConstructionHistory" && (
+            <ConstructionHistoryShell
+              leftOffsetPx={worksInquiryPanelLeftPx}
+              onTotalWidthChange={setWorksInquiryTotalWidth}
+              onClose={handleCloseWorksInquiry}
+            />
+          )}
+          {worksInquiryOpen &&
+            worksInquirySerEng &&
+            worksInquirySerEng !== "civilConstructionHistory" && (
             <WorksInquiryShell
               serEng={worksInquirySerEng}
               leftOffsetPx={worksInquiryPanelLeftPx}
@@ -5422,11 +5520,27 @@ function MapLayoutContent({
               onClose={handleCloseSmallPublicPlan}
             />
           )}
+          {sharedDocsOpen && (
+            <SharedDocsShell
+              leftOffsetPx={worksRegisterPanelLeftPx}
+              onTotalWidthChange={setSharedDocsTotalWidth}
+              onClose={handleCloseSharedDocs}
+            />
+          )}
           {worksRegisterOpen && (
             <WorksRegisterShell
               leftOffsetPx={worksRegisterPanelLeftPx}
               onTotalWidthChange={setWorksRegisterTotalWidth}
               onClose={handleCloseWorksRegister}
+            />
+          )}
+          {civilBoardOpen && civilBoardSerEng && (
+            <CivilBoardShell
+              serEng={civilBoardSerEng}
+              leftOffsetPx={civilBoardPanelLeftPx}
+              onTotalWidthChange={setCivilBoardTotalWidth}
+              onClose={handleCloseCivilBoard}
+              onOpenProject={handleOpenWorksRegisterProject}
             />
           )}
           {wtlAdminEmptyOpen && wtlAdminEmptySerEng && (
@@ -5535,11 +5649,14 @@ function MapLayoutContent({
               >
                 <MyMapListPanel
                   onClose={handleCloseMyMap}
-                  onDropFiles={(files) => openMyMapCreateWithFiles(files)}
+                  onAdd={() => openMyMapCreateWithFiles(null)}
                   selectedTableName={myMapSelectedTable}
                   onSelectTableName={setMyMapSelectedTable}
                   refreshKey={myMapListRefreshKey}
                   onOpenDataPanel={handleOpenDataPanel}
+                  onLayerFieldsChanged={(tableName) => {
+                    if (tableName === myMapSelectedTable) setMyMapDetailReloadKey((k) => k + 1)
+                  }}
                 />
               </MapSideListPanel>
             </div>
@@ -5578,6 +5695,7 @@ function MapLayoutContent({
               >
                 <LayerDataPanel
                   dataTable={myMapSelectedTable}
+                  reloadKey={myMapDetailReloadKey}
                   onClose={() => {
                     setMyMapSelectedTable(null)
                     handleDataKeyChange(null)
@@ -5594,6 +5712,9 @@ function MapLayoutContent({
                       : undefined
                   }
                   emphasizeEditableFields
+                  renderDetailExtra={({ tableName, row, highlightGeom3857 }) => (
+                    <MyMapParcelList tableName={tableName} row={row} highlightGeom3857={highlightGeom3857} />
+                  )}
                   panelFooterExtra={
                     <button
                       type="button"

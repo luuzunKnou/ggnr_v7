@@ -74,7 +74,8 @@ import * as cadastralControlPointService from './cadastralControlPointService';
 import * as mapAnalyseService from './mapAnalyseService';
 import * as elevationService from './elevationService';
 import * as floodRiskService from './floodRiskService';
-import * as populationChangeService from './populationChangeService';
+import * as floodSimService from './floodSimService';
+import * as terrainDemService from './terrainDemService';
 import * as landLinkageService from './landLinkageService';
 import * as landLinkageQueryLogService from './landLinkageQueryLogService';
 import * as krasPiiPermissionService from './krasPiiPermissionService';
@@ -200,7 +201,8 @@ export {
   mapAnalyseService,
   elevationService,
   floodRiskService,
-  populationChangeService,
+  floodSimService,
+  terrainDemService,
   landLinkageService,
   landLinkageQueryLogService,
   krasPiiPermissionService,

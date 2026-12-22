@@ -17,12 +17,18 @@ import {
 } from './WorksRegisterPanel'
 import {
   createEmptyWorksRegisterRecord,
-  getInitialWorksRegisterRows,
   nextWorksRegisterId,
   WORKS_REGISTER_NEW_ID,
   type WorksRegisterRecord,
   type WorksRegisterScope,
 } from './worksRegisterMock'
+import {
+  clearWorksRegisterSelectRequest,
+  setWorksRegisterRecords as setRecords,
+  useWorksRegisterRecords,
+  useWorksRegisterSelectRequest,
+  type WorksRegisterSelectRequest,
+} from './worksRegisterStore'
 import {
   useWorksRegisterDrawSession,
   type WorksRegisterScopeArea,
@@ -43,7 +49,8 @@ type Props = {
 }
 
 export function WorksRegisterShell({ leftOffsetPx, onTotalWidthChange, onClose }: Props) {
-  const [records, setRecords] = useState<WorksRegisterRecord[]>(() => getInitialWorksRegisterRows())
+  const records = useWorksRegisterRecords()
+  const selectRequest = useWorksRegisterSelectRequest()
   const [listWidth, setListWidth] = useState(WORKS_REGISTER_PANEL_DEFAULT_WIDTH)
   const [formWidth, setFormWidth] = useState(WORKS_REGISTER_FORM_DEFAULT_WIDTH)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -57,6 +64,15 @@ export function WorksRegisterShell({ leftOffsetPx, onTotalWidthChange, onClose }
     if (selectedId === WORKS_REGISTER_NEW_ID) return createEmptyWorksRegisterRecord()
     return records.find((r) => r.id === selectedId) ?? null
   }, [records, selectedId])
+
+  const [focusRequest, setFocusRequest] = useState<WorksRegisterSelectRequest | null>(null)
+
+  useEffect(() => {
+    if (!selectRequest) return
+    setSelectedId(selectRequest.id)
+    setFocusRequest(selectRequest)
+    clearWorksRegisterSelectRequest()
+  }, [selectRequest])
 
   const formOpen = Boolean(formRecord)
   const total = listWidth + (formOpen ? formWidth : 0)
@@ -204,6 +220,7 @@ export function WorksRegisterShell({ leftOffsetPx, onTotalWidthChange, onClose }
               record={formRecord}
               confirmedScope={displayScope}
               scopeSummaryLoading={scopeSummaryLoading}
+              focusRequest={focusRequest}
               onClose={handleCloseForm}
               onSave={handleSave}
               onStartZoneDraw={() => {

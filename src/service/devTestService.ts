@@ -3291,7 +3291,12 @@ async function fetchLayerFeatureType(
     `/rest/workspaces/${workspace}/layers/${encodeURIComponent(layerName)}.json`
   );
   if (!layerRes.ok) {
-    return { success: false, error: '레이어 조회 실패', layerMissing: layerRes.status === 404 };
+    const detail = (await layerRes.text().catch(() => '')).slice(0, 200);
+    return {
+      success: false,
+      error: `레이어 조회 실패: ${layerRes.status}${detail ? ` ${detail}` : ''}`,
+      layerMissing: layerRes.status === 404,
+    };
   }
   const layerData = await layerRes.json();
   const resourceHref: string | undefined =
@@ -3696,21 +3701,6 @@ export async function applyDefaultStyleToLayer(params: {
     /** 생성 도중 같은 이름 스타일이 생긴 경우에도 내용은 덮어쓰지 않고 연결만 */
     if (createRes.success && 'alreadyExists' in createRes && createRes.alreadyExists) {
       if (!(await geoServerStyleExists(baseUrl, layerName))) {
-        // #region agent log
-        fetch('http://127.0.0.1:7353/ingest/77cac651-6745-4e00-bb84-3f2a3e31b934', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': '1c82ab' },
-          body: JSON.stringify({
-            sessionId: '1c82ab',
-            runId: 'post-fix',
-            hypothesisId: 'B',
-            location: 'devTestService.ts:applyDefaultStyleToLayer',
-            message: 'orphan style alreadyExists without catalog',
-            data: { layerName },
-            timestamp: Date.now(),
-          }),
-        }).catch(() => {});
-        // #endregion
         removeOrphanStyleFiles(layerName);
         createRes = await createGeoServerStyle({
           url: baseUrl,

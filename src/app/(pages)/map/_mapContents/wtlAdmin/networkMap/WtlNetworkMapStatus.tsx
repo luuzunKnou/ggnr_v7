@@ -26,6 +26,7 @@ import type {
   WtlNetworkStatusListFilter,
   WtlNetworkStatusStats,
 } from './wtlNetworkTypes'
+import { saaWord } from './wtlNetworkTypes'
 
 /** 메뉴 이탈 등 상위 abort 시 자식 요청도 끊는다. */
 function followAbortSignal(
@@ -43,23 +44,25 @@ function followAbortSignal(
 }
 
 function useRise(duration = 1600, resetKey = '') {
-  const [progress, setProgress] = useState(0)
+  // 진행도를 resetKey와 함께 저장한다. 키가 바뀌면 effect에서 0으로 되돌리지 않아도
+  // 아래 progress 계산에서 곧바로 0으로 취급된다.
+  const [rise, setRise] = useState({ key: resetKey, value: 0 })
+  const progress = rise.key === resetKey ? rise.value : 0
   const rootRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const node = rootRef.current
     let frame = 0
     let started = false
-    setProgress(0)
 
     const play = () => {
       if (started) return
       started = true
-      setProgress(0)
+      setRise({ key: resetKey, value: 0 })
       const start = performance.now()
       const tick = (now: number) => {
         const t = Math.min(1, (now - start) / duration)
-        setProgress(1 - (1 - t) ** 3)
+        setRise({ key: resetKey, value: 1 - (1 - t) ** 3 })
         if (t < 1) frame = requestAnimationFrame(tick)
       }
       frame = requestAnimationFrame(tick)
@@ -302,10 +305,13 @@ function StatsExpandFloatingModal({
   const dragRef = useRef<{ ox: number; oy: number; px: number; py: number } | null>(null)
   const resizeRef = useRef<{ ox: number; oy: number; w: number; h: number } | null>(null)
 
-  useEffect(() => {
-    if (!open) return
-    setSize(defaultSize)
-  }, [open, defaultSize.width, defaultSize.height])
+  // 열릴 때(또는 기본 크기가 바뀔 때) 기본 크기로 되돌린다. 열려 있는 동안 사용자가 바꾼 크기는 유지.
+  const resetSig = open ? `${defaultSize.width}x${defaultSize.height}` : null
+  const [appliedResetSig, setAppliedResetSig] = useState<string | null>(resetSig)
+  if (resetSig !== appliedResetSig) {
+    setAppliedResetSig(resetSig)
+    if (resetSig !== null) setSize(defaultSize)
+  }
 
   useEffect(() => {
     if (!open) return
@@ -576,13 +582,13 @@ function AxisMatrixTable({
           </div>
         ) : null}
         <div className="flex max-w-[140px] flex-1 flex-col gap-0.5">
-          <span className="standard-detail-hit-label text-[11px]">관용도</span>
+          <span className="standard-detail-hit-label text-[11px]">{saaWord()}</span>
           <CheckboxSelectDropdown
             placeholder="미선택"
             options={filterOptions.saas}
             value={filterDisplayValue(filters.saaCodes, saaAll)}
             onChange={(v) => setSaa(toFilterValue(v, saaAll))}
-            title="관용도"
+            title={saaWord()}
           />
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-3 pb-0.5 text-[11px] text-muted-foreground">
@@ -991,7 +997,7 @@ function SaaMatrixTable({
                   className="sticky border-b border-border bg-slate-100 dark:bg-muted p-0 font-medium text-foreground"
                   style={dipStickyStyle('label', { isHead: true, top: 0 })}
                 >
-                  <DiagonalCornerLabel rowLabel="관재질" colLabel="관용도" />
+                  <DiagonalCornerLabel rowLabel="관재질" colLabel={saaWord()} />
                 </th>
                 <th
                   className="sticky border-b border-l border-border bg-slate-100 dark:bg-muted p-[6px] font-medium text-foreground"
@@ -1099,7 +1105,12 @@ const EXPAND_META: Record<
   byDiameter: { title: '관경별 관로 연장', rowsKey: 'byDiameter' },
   byMaterial: { title: '관재질별 관로 연장', rowsKey: 'byMaterial' },
   byYear: { title: '연도별 관로 연장', rowsKey: 'byYear' },
-  bySaa: { title: '관용도별 관로 연장', rowsKey: 'bySaa' },
+  bySaa: {
+    get title() {
+      return `${saaWord()}별 관로 연장`
+    },
+    rowsKey: 'bySaa',
+  },
 }
 
 /** null = 전체(레거시 기본) */
@@ -1206,6 +1217,7 @@ export function WtlNetworkMapStatus({
   solidSectionHeader = false,
   queryEnabled = true,
   abortSignal,
+  onInitialLoaded,
 }: {
   mapSources?: string[]
   listFilter?: WtlNetworkStatusListFilter
@@ -1217,7 +1229,11 @@ export function WtlNetworkMapStatus({
   queryEnabled?: boolean
   /** 메뉴 전환·닫기 시 상위가 abort — 통계 요청 커넥션을 즉시 해제 */
   abortSignal?: AbortSignal
+  /** 통계 조회가 끝났을 때(취소된 조회는 제외) — 상위가 후순위 작업을 시작하는 신호 */
+  onInitialLoaded?: () => void
 }) {
+  const onInitialLoadedRef = useRef(onInitialLoaded)
+  onInitialLoadedRef.current = onInitialLoaded
   /** 기본 그래프 — «관로 통계» 헤더 [그래프|도표]로 전환 */
   const [viewMode, setViewMode] = useState<WtlNetworkStatsViewMode>('graph')
   const showGraph = viewMode === 'graph'
@@ -1287,7 +1303,10 @@ export function WtlNetworkMapStatus({
       } catch {
         if (!ac.signal.aborted) setStats(EMPTY_STATS)
       } finally {
-        if (!ac.signal.aborted) setLoading(false)
+        if (!ac.signal.aborted) {
+          setLoading(false)
+          onInitialLoadedRef.current?.()
+        }
       }
     })()
     return () => {
@@ -1602,7 +1621,7 @@ export function WtlNetworkMapStatus({
             onExpand={() => setExpandKind('byYear')}
           />
           <LengthTable
-            title="관용도별 관로 연장"
+            title={`${saaWord()}별 관로 연장`}
             rows={stats.bySaa}
             progress={progress}
             pending={pending}
@@ -1659,7 +1678,7 @@ export function WtlNetworkMapStatus({
         ) : isSaaExpand ? (
           <div className="flex min-h-0 flex-1 flex-col">
             {saaLoading && !saaMatrix ? (
-              <p className="text-[11px] text-muted-foreground">관용도별 교차표 집계 중…</p>
+              <p className="text-[11px] text-muted-foreground">{saaWord()}별 교차표 집계 중…</p>
             ) : (
               <SaaMatrixTable
                 matrix={saaMatrix}

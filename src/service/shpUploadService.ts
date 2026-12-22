@@ -12,6 +12,7 @@ import { PassThrough } from 'node:stream';
 import { finished } from 'node:stream/promises';
 import archiver from 'archiver';
 import iconv from 'iconv-lite';
+import { detectDbfEncoding, parseCpgLabel } from '@/lib/dbfEncoding';
 import { getLayerTableList, getDefineLayerTables, getLayerTableGeometryTypes, getTableColumnInfo, createOrUpdateGeoServerLayer, applyDefaultStyleToLayer } from './devTestService';
 import { reorderDefineLayerTableRow, reorderDefineLayerTablesArray } from '@/lib/defineLayerTableRowOrder';
 import { matchEpsgFromLooseText } from '@/lib/matchCoordinateSystemText';
@@ -371,131 +372,45 @@ function shpTargetSrsForTable(tableName: string, targetSrs: string): string {
 }
 
 /**
- * DBF 본문 샘플: 앞·뒤 레코드를 함께 모아 인코딩 오판을 줄인다.
- * (앞쪽만 ASCII·뒤쪽 한글 CP949인 SHP에서 UTF-8로 잘못 판정되는 경우 방지)
- */
-function sampleDbfRecordDataBytes(buf: Buffer, maxSample: number): Buffer {
-  if (buf.length < 32) return Buffer.alloc(0);
-  const headerSize = buf.readUInt16LE(8);
-  const recordLen = buf.readUInt16LE(10);
-  if (headerSize < 32 || headerSize > buf.length || recordLen < 2) return Buffer.alloc(0);
-  const bodyLen = buf.length - headerSize;
-  const recordCount = Math.floor(bodyLen / recordLen);
-  if (recordCount <= 0) return Buffer.alloc(0);
-
-  const half = Math.max(1, Math.floor(maxSample / 2));
-  const maxRecordsPerSide = 400;
-  const chunks: Buffer[] = [];
-  let total = 0;
-
-  const takeRecords = (fromIndex: number, count: number, budget: number) => {
-    let used = 0;
-    for (let i = 0; i < count && used < budget; i++) {
-      const idx = fromIndex + i;
-      if (idx < 0 || idx >= recordCount) break;
-      const offset = headerSize + idx * recordLen;
-      if (offset + recordLen > buf.length) break;
-      const slice = buf.subarray(offset + 1, offset + recordLen);
-      const n = Math.min(slice.length, budget - used);
-      if (n > 0) {
-        chunks.push(slice.subarray(0, n));
-        used += n;
-      }
-    }
-    return used;
-  };
-
-  total += takeRecords(0, maxRecordsPerSide, half);
-  const endStart = Math.max(0, recordCount - maxRecordsPerSide);
-  total += takeRecords(endStart, maxRecordsPerSide, maxSample - total);
-  if (chunks.length === 0 || total === 0) return Buffer.alloc(0);
-  return Buffer.concat(chunks, total);
-}
-
-function bufferHasHighBit(sample: Buffer): boolean {
-  for (let i = 0; i < sample.length; i++) {
-    if ((sample[i] as number) >= 0x80) return true;
-  }
-  return false;
-}
-
-/**
- * UTF-8(strict)로 읽히고 비ASCII(멀티바이트)가 있으면 UTF-8, 그 외는 CP949.
- * ASCII만 있으면 국내 SHP 기본인 CP949를 택한다.
- */
-function sniffDbfBytesEncoding(sample: Buffer): 'UTF-8' | 'CP949' {
-  if (sample.length === 0) return 'CP949';
-  if (!bufferHasHighBit(sample)) return 'CP949';
-  try {
-    new TextDecoder('utf-8', { fatal: true }).decode(sample);
-    return 'UTF-8';
-  } catch {
-    return 'CP949';
-  }
-}
-
-/**
  * Shapefile 속성(.dbf) 문자 인코딩 → ogr2ogr `-oo ENCODING=…`
- * - 같은 이름의 `.cpg`에 한 줄 이상 있으면 그대로(예: UTF-8, CP949)
- * - `.cpg`가 없거나 비어 있으면 `GGNR_SHP_DBF_ENCODING` (전역 강제)
- * - 그다음 `.dbf` 앞·뒤 샘플로 UTF-8 vs CP949 자동 판정 (`GGNR_SHP_DBF_AUTO=0` 이면 생략)
+ * - `.cpg` 가 알려진 값이면 사용하되 본문과 모순되면 본문을 따른다 (lib/dbfEncoding.ts)
+ * - `.cpg` 가 없으면 `GGNR_SHP_DBF_ENCODING` (전역 강제)
+ * - 그다음 LDID·`.dbf` 앞·뒤 샘플로 UTF-8 vs CP949 자동 판정 (`GGNR_SHP_DBF_AUTO=0` 이면 생략)
  * - 최종 기본값 `CP949`
  */
 function resolveShapefileDbfEncoding(dir: string, basename: string): string {
   const fromEnv = process.env.GGNR_SHP_DBF_ENCODING?.trim();
   const cpgPath = path.join(dir, `${basename}.cpg`);
+  let cpgText: string | null = null;
   try {
     if (fsSync.existsSync(cpgPath)) {
       const raw = fsSync.readFileSync(cpgPath);
-      let line =
-        raw
-          .toString('utf8')
-          .replace(/^\uFEFF/, '')
-          .split(/\r?\n/)[0]
-          ?.trim() ?? '';
-      if (!line && raw.length > 0) {
-        line = raw.toString('ascii').split(/\r?\n/)[0]?.trim() ?? '';
-      }
-      if (line) {
-        const norm = line.replace(/\s+/g, '').toUpperCase().replace(/_/g, '');
-        const aliases: Record<string, string> = {
-          UTF8: 'UTF-8',
-          UTF8BIT: 'UTF-8',
-          CP949: 'CP949',
-          WINDOWS949: 'CP949',
-          MS949: 'CP949',
-          EUCKR: 'EUC-KR',
-          KS56011987: 'EUC-KR',
-          KSC56011987: 'EUC-KR',
-          LATIN1: 'ISO-8859-1',
-          ISO88591: 'ISO-8859-1',
-        };
-        if (aliases[norm]) return aliases[norm];
-        if (/^UTF-?8$/i.test(line.trim())) return 'UTF-8';
-        return line.trim();
-      }
+      cpgText = raw.toString('utf8');
+      if (!cpgText.trim() && raw.length > 0) cpgText = raw.toString('ascii');
+      cpgText = cpgText.trim() ? cpgText : null;
     }
   } catch {
-    // ignore, fall through
+    cpgText = null;
   }
-  if (fromEnv) return fromEnv;
-
+  // .cpg 가 있어도 알 수 없는 코드페이지(예: ISO-8859-2)면 값을 그대로 ogr2ogr 에 넘긴다
+  if (cpgText && parseCpgLabel(cpgText) === null) {
+    const line = cpgText.replace(/^\uFEFF/, '').split(/\r?\n/)[0]?.trim();
+    if (line) return line;
+  }
+  if (!cpgText && fromEnv) return fromEnv;
   const autoOff = /^(0|false|no)$/i.test(process.env.GGNR_SHP_DBF_AUTO?.trim() ?? '');
-  if (!autoOff) {
-    const dbfPath = path.join(dir, `${basename}.dbf`);
+  let dbfBytes: Uint8Array | null = null;
+  if (!autoOff || cpgText) {
     try {
-      if (fsSync.existsSync(dbfPath)) {
-        const buf = fsSync.readFileSync(dbfPath);
-        const sample = sampleDbfRecordDataBytes(buf, 65536);
-        if (sample.length > 0) return sniffDbfBytesEncoding(sample);
-      }
+      const dbfPath = path.join(dir, `${basename}.dbf`);
+      if (fsSync.existsSync(dbfPath)) dbfBytes = fsSync.readFileSync(dbfPath);
     } catch {
-      // ignore
+      dbfBytes = null;
     }
   }
-  return 'CP949';
+  // .cpg 표기와 본문이 모순되면 본문을 따른다 (자세한 규칙은 lib/dbfEncoding.ts)
+  return detectDbfEncoding(autoOff && !cpgText ? null : dbfBytes, cpgText);
 }
-
 /** DBF 필드명 슬롯(최대 10바이트)에서 null 전까지의 바이트 */
 function dbfFieldNamePayload(slot11: Buffer): Buffer {
   let end = 0;
@@ -3138,49 +3053,6 @@ async function processShpBatchImpl(params: {
 
   const allSuccess = results.every((r) => r.table.success && r.layer.success && r.style.success && r.define.success);
 
-  // #region agent log
-  {
-    const failed = results.filter(
-      (r) => !r.table.success || !r.layer.success || !r.style.success || !r.define.success
-    );
-    const payload = {
-      sessionId: '1c82ab',
-      runId: 'post-fix',
-      hypothesisId: 'A-C',
-      location: 'shpUploadService.ts:processShpBatch',
-      message: 'processShpBatch done',
-      data: {
-        inputRowCount: rows.length,
-        resultCount: results.length,
-        allSuccess,
-        failCount: failed.length,
-        sample: results.slice(0, 5).map((r) => ({
-          file: r.file,
-          table: r.table,
-          layer: r.layer,
-          style: r.style,
-          define: r.define,
-        })),
-        failedSample: failed.slice(0, 5).map((r) => ({
-          file: r.file,
-          table: r.table,
-          layer: r.layer,
-          style: r.style,
-          define: r.define,
-        })),
-      },
-      timestamp: Date.now(),
-    };
-    try {
-      fsSync.appendFileSync(path.join(process.cwd(), 'debug-1c82ab.log'), `${JSON.stringify(payload)}\n`);
-    } catch { /* ignore */ }
-    fetch('http://127.0.0.1:7353/ingest/77cac651-6745-4e00-bb84-3f2a3e31b934', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': '1c82ab' },
-      body: JSON.stringify(payload),
-    }).catch(() => {});
-  }
-  // #endregion
 
   try {
     const { createLayerHistory, createLayerDetailHistoryBatch } = await import('./layerHistoryService');
@@ -6452,7 +6324,55 @@ export async function applySyncEntries(params: {
     const { db } = await import('@/database/db');
     const { sql } = await import('drizzle-orm');
 
-    const keyList = slKeys.join(', ');
+    const keyList = slKeys
+      .map((k) => Math.trunc(Number(k)))
+      .filter((k) => Number.isFinite(k) && k > 0)
+      .join(', ');
+    if (!keyList) return { success: false, appendedCount: 0, updatedCount: 0, removedCount: 0, error: 'slKeys가 필요합니다.' };
+
+    // 의도만 기록: geom 하이드레이트·테이블 쓰기 없이 operation만 설정 (applied_at은 NULL 유지).
+    // JSONB를 앱으로 읽어 행마다 UPDATE 하면 건수만큼 왕복하므로, 판정과 갱신을 SQL 한 번으로 처리한다.
+    // «비어 있지 않음» 판정은 JS 의 `v != null && Object.keys(v).length > 0` 과 같게 맞춘다.
+    if (intentOnly) {
+      const dhKeyNum = params.dhKey != null ? Math.trunc(Number(params.dhKey)) : NaN;
+      const dhKeyVal = Number.isFinite(dhKeyNum) ? String(dhKeyNum) : 'NULL';
+      const nonEmpty = (col: string) =>
+        `(CASE jsonb_typeof(${col})
+            WHEN 'object' THEN ${col} <> '{}'::jsonb
+            WHEN 'array' THEN jsonb_array_length(${col}) > 0
+            WHEN 'string' THEN ${col} <> '""'::jsonb
+            ELSE false END)`;
+      const res = await db.execute(sql.raw(
+        `WITH t AS (
+           SELECT sl_key, ${nonEmpty('sl_old_data')} AS ho, ${nonEmpty('sl_new_data')} AS hn
+           FROM sync_log
+           WHERE sl_key IN (${keyList}) AND sl_operation IS NULL
+         ), v AS (
+           SELECT sl_key,
+             CASE WHEN NOT ho AND hn THEN 'append'
+                  WHEN ho AND hn THEN 'conflict'
+                  WHEN ho AND NOT hn THEN 'remove' END AS op
+           FROM t
+         ), u AS (
+           UPDATE sync_log s
+           SET sl_operation = v.op, sl_applied_at = NULL, sl_dh_key = ${dhKeyVal}
+           FROM v
+           WHERE s.sl_key = v.sl_key AND v.op IS NOT NULL
+           RETURNING v.op
+         )
+         SELECT op, COUNT(*)::int AS cnt FROM u GROUP BY op`
+      ));
+      const cnt = new Map(
+        (res.rows as Array<{ op: string; cnt: number }>).map((r) => [r.op, Number(r.cnt) || 0])
+      );
+      return {
+        success: true,
+        appendedCount: cnt.get('append') ?? 0,
+        updatedCount: cnt.get('conflict') ?? 0,
+        removedCount: cnt.get('remove') ?? 0,
+      };
+    }
+
     const logRes = await db.execute(sql.raw(
       `SELECT sl_key, sl_table_name, sl_key_field, sl_key_value, sl_old_data, sl_new_data
        FROM sync_log WHERE sl_key IN (${keyList}) AND sl_operation IS NULL ORDER BY sl_key`
@@ -6464,35 +6384,6 @@ export async function applySyncEntries(params: {
     }>;
 
     if (logs.length === 0) return { success: true, appendedCount: 0, updatedCount: 0, removedCount: 0 };
-
-    // 의도만 기록: geom 하이드레이트·테이블 쓰기 없이 operation만 설정 (applied_at은 NULL 유지)
-    if (intentOnly) {
-      let appendedCount = 0;
-      let updatedCount = 0;
-      let removedCount = 0;
-      const dhKeyVal = params.dhKey != null ? String(params.dhKey) : 'NULL';
-      for (const log of logs) {
-        const hasOld = log.sl_old_data != null && Object.keys(log.sl_old_data).length > 0;
-        const hasNew = log.sl_new_data != null && Object.keys(log.sl_new_data).length > 0;
-        if (!hasOld && hasNew) {
-          await db.execute(sql.raw(
-            `UPDATE sync_log SET sl_operation = 'append', sl_applied_at = NULL, sl_dh_key = ${dhKeyVal} WHERE sl_key = ${log.sl_key}`
-          ));
-          appendedCount++;
-        } else if (hasOld && hasNew) {
-          await db.execute(sql.raw(
-            `UPDATE sync_log SET sl_operation = 'conflict', sl_applied_at = NULL, sl_dh_key = ${dhKeyVal} WHERE sl_key = ${log.sl_key}`
-          ));
-          updatedCount++;
-        } else if (hasOld && !hasNew) {
-          await db.execute(sql.raw(
-            `UPDATE sync_log SET sl_operation = 'remove', sl_applied_at = NULL, sl_dh_key = ${dhKeyVal} WHERE sl_key = ${log.sl_key}`
-          ));
-          removedCount++;
-        }
-      }
-      return { success: true, appendedCount, updatedCount, removedCount };
-    }
 
     // 테이블별 SHP 임시 import (geom 메타 하이드레이트 + extra 원본 컬럼 반영)
     for (const log of logs) {
@@ -7529,6 +7420,19 @@ function normalizeSyncLogFieldFilters(raw: unknown): string[] | undefined {
   return undefined;
 }
 
+/**
+ * drizzle는 "Failed query: ..."만 message에 담고 실제 DB 오류는 cause에 둔다.
+ * 원인(timeout·연결 고갈 등)이 로그와 응답에 남도록 cause를 풀어서 기록한다.
+ */
+function describeSyncLogDbError(label: string, e: unknown): string {
+  const err = e as { cause?: { message?: string; code?: string } } | null;
+  const head = e instanceof Error ? e.message.split('\n')[0] : String(e);
+  const cause = err?.cause;
+  const causeMsg = cause?.message ? `${cause.code ? `[${cause.code}] ` : ''}${cause.message}` : '';
+  console.error(`[${label}] 실패:`, head, causeMsg ? `| 원인: ${causeMsg}` : '', e);
+  return causeMsg ? `${head} — 원인: ${causeMsg}` : (e instanceof Error ? e.message : String(e));
+}
+
 export async function getSyncLogs(params: {
   dhKey?: number;
   tableName?: string;
@@ -7726,7 +7630,7 @@ export async function getSyncLogs(params: {
       ...(counts ? { counts } : {}),
     };
   } catch (e: unknown) {
-    return { success: false, rows: [], error: e instanceof Error ? e.message : String(e) };
+    return { success: false, rows: [], error: describeSyncLogDbError('getSyncLogs', e) };
   }
 }
 
@@ -7857,7 +7761,7 @@ export async function getSyncLogOpOptions(params: {
       options: candidates.filter((c) => c.count > 0).map(({ id, label }) => ({ id, label })),
     };
   } catch (e: unknown) {
-    return { success: false, options: [], error: e instanceof Error ? e.message : String(e) };
+    return { success: false, options: [], error: describeSyncLogDbError('getSyncLogOpOptions', e) };
   }
 }
 
@@ -7916,7 +7820,7 @@ export async function getSyncLogFieldNames(params: {
     const filtered = fields.filter((f) => resolved.colMap.has(f.toLowerCase()));
     return { success: true, fields: filtered };
   } catch (e: unknown) {
-    return { success: false, fields: [], error: e instanceof Error ? e.message : String(e) };
+    return { success: false, fields: [], error: describeSyncLogDbError('getSyncLogFieldNames', e) };
   }
 }
 

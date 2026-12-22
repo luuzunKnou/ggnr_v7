@@ -13,6 +13,10 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { BoardAttachmentsPanel } from './BoardAttachmentsPanel';
 import { useSerWriteAccess } from '@/hooks/useSerWriteAccess';
 
+/** dark_v2(odor_ph·odorAdminV2) 기본 동작 버튼 — 내부 시스템 화면과 같은 반투명 하늘색 톤 */
+const BOARD_PRIMARY_DARK_V2 =
+  'dark_v2:border dark_v2:border-sky-400/70 dark_v2:bg-sky-400/15 dark_v2:text-sky-200 dark_v2:hover:bg-sky-400/25 dark_v2:active:bg-sky-400/30'
+
 function readApiError(e: unknown, fallback: string): string {
   if (e instanceof Error && e.message) return e.message;
   if (e && typeof e === 'object') {
@@ -391,7 +395,7 @@ export function BoardScreen(props: { kind: BoardKind; postId?: number }) {
           <h2 className="text-lg font-bold text-foreground truncate">{meta.title}</h2>
         </div>
         {view === 'list' && loggedIn && canWrite ? (
-          <Button type="button" size="sm" onClick={startWrite} className="shrink-0">
+          <Button type="button" size="sm" onClick={startWrite} className={`shrink-0 ${BOARD_PRIMARY_DARK_V2}`}>
             글쓰기
           </Button>
         ) : null}
@@ -492,7 +496,7 @@ export function BoardScreen(props: { kind: BoardKind; postId?: number }) {
                             </td>
                             <td className="p-2.5 text-center hidden md:table-cell">
                               {row.noticeIsActive ? (
-                                <span className="inline-flex rounded bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
+                                <span className="inline-flex rounded bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary dark_v2:bg-sky-400/15 dark_v2:text-sky-300">
                                   Y
                                 </span>
                               ) : (
@@ -549,7 +553,7 @@ export function BoardScreen(props: { kind: BoardKind; postId?: number }) {
           <div className="mb-4 shrink-0 border-b border-border pb-4">
             <div className="flex flex-wrap items-center gap-2 mb-2">
               {kind === 'notice' && detail.noticeIsActive ? (
-                <span className="inline-flex items-center gap-1 rounded bg-primary/10 px-2 py-0.5 text-xs text-primary">
+                <span className="inline-flex items-center gap-1 rounded bg-primary/10 px-2 py-0.5 text-xs text-primary dark_v2:bg-sky-400/15 dark_v2:text-sky-300">
                   공지
                 </span>
               ) : null}
@@ -653,7 +657,7 @@ export function BoardScreen(props: { kind: BoardKind; postId?: number }) {
             >
               취소
             </Button>
-            <Button type="button" onClick={() => void submitForm()} disabled={saving}>
+            <Button type="button" onClick={() => void submitForm()} disabled={saving} className={BOARD_PRIMARY_DARK_V2}>
               {saving ? '저장 중…' : '저장'}
             </Button>
           </div>

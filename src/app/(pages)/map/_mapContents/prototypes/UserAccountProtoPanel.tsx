@@ -20,10 +20,20 @@ import { cn } from '@/lib/utils'
 import {
   dismissAllBizNotifs,
   dismissBizNotif,
+  getBizNotifActiveSystem,
   markBizNotifRead,
   PROTO_NOTIF_CHANGED_EVENT,
   refreshBizNotifs,
 } from '../bizNotif/bizNotifClient'
+
+/** 악취 시스템(odorAdmin·odorAdminV2) 또는 odor-index 화면인지 */
+function isOdorSystemActive(): boolean {
+  const sys = (getBizNotifActiveSystem() ?? '').toLowerCase()
+  if (sys.startsWith('odor')) return true
+  if (typeof window === 'undefined') return false
+  const urlSys = new URLSearchParams(window.location.search).get('system') ?? ''
+  return urlSys.toLowerCase().startsWith('odor') || window.location.pathname.includes('odor')
+}
 import {
   getProtoNotifs,
   getProtoPastNotifs,
@@ -780,8 +790,10 @@ function InlineInbox({
     // 요청자 결과(승인/반려) — 대기 건은 «승인요청»에만 둠
     { key: 'dataReq', list: dataReqList, prefix: '처리 완료된 ', accent: '데이터요청' },
   ]
+  /* 악취 시스템에서는 경보 그룹을 0건이어도 표시 */
+  const odorSystemActive = isOdorSystemActive()
   for (const g of extraBiz) {
-    if (g.list.length === 0) continue
+    if (g.list.length === 0 && !(g.key === 'alert' && odorSystemActive)) continue
     groups.push({
       key: g.key,
       prefix: g.prefix,
