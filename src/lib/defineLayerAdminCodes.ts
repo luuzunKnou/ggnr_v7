@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { db } from '@/database/db'
+import emdRiCodesJson from '@/config/reference/emdRiCodes.json'
 
 export type DefineAdminCodeKind = 'emd' | 'ri'
 
@@ -101,6 +102,40 @@ function expandRows(pairs: { code: string; kor: string }[]): DefineAdminCodeRow[
   }))
 }
 
+type EmdCodeItem = {
+  emdCd: string
+  emdNm: string
+}
+
+let emdFileRows: DefineAdminCodeRow[] | null = null
+
+/** emdRiCodes.json — 모듈 로드 시 한 번 읽고, 8·10자리 변환도 한 번만 한다 */
+function listEmdFileCodes(): DefineAdminCodeRow[] {
+  if (emdFileRows) return emdFileRows
+  const pairs: { code: string; kor: string }[] = []
+  for (const item of emdRiCodesJson as EmdCodeItem[]) {
+    const code = String(item?.emdCd ?? '').trim()
+    const kor = String(item?.emdNm ?? '').trim()
+    if (code && kor) pairs.push({ code, kor })
+  }
+  emdFileRows = expandRows(pairs)
+  return emdFileRows
+}
+
+/** 앞 순서 DB 목록에 없는 코드만 emdRiCodes.json으로 보충한다. 같은 코드는 DB 이름을 유지한다 */
+function supplementWithEmdFile(dbRows: DefineAdminCodeRow[]): DefineAdminCodeRow[] {
+  const fileRows = listEmdFileCodes()
+  if (dbRows.length === 0) return fileRows
+  const keys = new Set(dbRows.map((row) => row.define_code_name))
+  const merged = dbRows.slice()
+  for (const row of fileRows) {
+    if (keys.has(row.define_code_name)) continue
+    keys.add(row.define_code_name)
+    merged.push(row)
+  }
+  return merged
+}
+
 async function loadKind(kind: DefineAdminCodeKind): Promise<DefineAdminCodeRow[]> {
   for (const source of SOURCES[kind]) {
     for (const schema of SCHEMAS) {
@@ -126,7 +161,8 @@ export async function listDefineAdminCodes(
 ): Promise<DefineAdminCodeRow[]> {
   const hit = cache[kind]
   if (hit && hit.length > 0) return hit
-  const rows = await loadKind(kind)
+  const loaded = await loadKind(kind)
+  const rows = kind === 'emd' ? supplementWithEmdFile(loaded) : loaded
   if (rows.length > 0) cache[kind] = rows
   return rows
 }
