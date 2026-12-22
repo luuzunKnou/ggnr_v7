@@ -508,7 +508,11 @@ export function createPipesOverlay(opts: CreatePipesOverlayOpts): THREE.Group {
     const outerR = diameterM / 2;
     // 측구·폐관 등: 중심=지표(지상·지하 50%). 그 외 지하관: 중심 ≥ 반경+5cm
     const gradeCentered = !!pipe.gradeCentered;
-    const minBurialM = gradeCentered ? 0 : outerR + 0.05;
+    const minBurialM = gradeCentered
+      ? 0
+      : pipe.props?.surfaceContact === true
+        ? outerR
+        : outerR + 0.05;
     const fallbackDepthM = gradeCentered
       ? 0
       : Math.max(

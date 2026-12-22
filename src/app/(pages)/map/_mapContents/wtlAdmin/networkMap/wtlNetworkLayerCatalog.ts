@@ -996,14 +996,19 @@ export function buildWtlNetSearchCql(
       .filter(Boolean)
     const codes = new Set<string>()
     let wantOther = false
+    let wantBlank = false
     for (const raw of mats) {
-      if (raw === '기타') {
+      const mapped = labelMap[raw]
+      if (raw === '기타' && !(mapped && mapped.length > 0)) {
         wantOther = true
         continue
       }
-      const mapped = labelMap[raw]
       if (mapped && mapped.length > 0) {
         for (const c of mapped) {
+          if (c === '\u0000blank') {
+            wantBlank = true
+            continue
+          }
           const code = String(c).trim()
           if (code) codes.add(code)
         }
@@ -1016,9 +1021,25 @@ export function buildWtlNetSearchCql(
       const list = [...codes].map((c) => `'${escCql(c)}'`).join(',')
       orParts.push(`${mopCol} IN (${list})`)
     }
-    if (wantOther && topCodes.length > 0) {
-      const topList = topCodes.map((c) => `'${escCql(c)}'`).join(',')
-      orParts.push(`(${mopCol} IS NULL OR ${mopCol} NOT IN (${topList}))`)
+    if (wantBlank) {
+      orParts.push(`(${mopCol} IS NULL OR ${mopCol} = '')`)
+    }
+    if (wantOther) {
+      const blankIsTop = topCodes.includes('\u0000blank')
+      const topList = topCodes
+        .filter((c) => c !== '\u0000blank')
+        .map((c) => `'${escCql(c)}'`)
+        .join(',')
+      const otherParts: string[] = []
+      if (topList) {
+        otherParts.push(
+          `(${mopCol} IS NULL OR ${mopCol} = '' OR ${mopCol} NOT IN (${topList}))`
+        )
+      }
+      if (blankIsTop) otherParts.push(`(${mopCol} IS NOT NULL AND ${mopCol} <> '')`)
+      if (otherParts.length === 2) orParts.push(`(${otherParts[0]} AND ${otherParts[1]})`)
+      else if (otherParts.length === 1) orParts.push(otherParts[0]!)
+      else orParts.push('INCLUDE')
     }
     if (orParts.length === 1) parts.push(orParts[0]!)
     else if (orParts.length > 1) parts.push(`(${orParts.join(' OR ')})`)

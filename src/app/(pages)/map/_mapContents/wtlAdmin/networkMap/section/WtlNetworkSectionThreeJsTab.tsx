@@ -77,8 +77,13 @@ function resolveGroundLayerKinds(enabledKeys: string[]): string[] {
     }
     tables.add(table)
   }
+  // 상수관로 심도·하수관거심도는 관로 깊이 계산에만 쓰고 3D 도형으로는 그리지 않는다.
   return WTL_LAYER_SHAPE_DEFS.filter(
-    (d) => d.fromGround && tables.has(d.table.toLowerCase())
+    (d) =>
+      d.fromGround &&
+      tables.has(d.table.toLowerCase()) &&
+      d.table !== 'wtl_pipe_ps' &&
+      d.table !== 'swl_dept_ps'
   ).map((d) => d.kind)
 }
 

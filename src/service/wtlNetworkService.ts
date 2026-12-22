@@ -579,7 +579,79 @@ async function ensureMaterialTopBundle(): Promise<MaterialTopBundle> {
   return materialTopBundle;
 }
 
-/** 재질 필터 선택 → SQL용 (상위 코드 IN / 기타 = 상위 제외) */
+/** 관로 재질 버튼 — 관로 테이블의 관재질을 값별로 묶은 상위 5개 + «기타» */
+const materialFilterBundles = new Map<NetworkDomain, MaterialTopBundle>();
+/** 관재질이 비어 있는 행을 매핑에 담는 표시 */
+const MATERIAL_BLANK_CODE = '\u0000blank';
+
+function materialDomainOfTable(table: string | null | undefined): NetworkDomain {
+  return String(table ?? '')
+    .trim()
+    .toLowerCase()
+    .startsWith('swl_')
+    ? 'swl'
+    : 'wtl';
+}
+
+async function ensureMaterialFilterBundle(
+  domain: NetworkDomain
+): Promise<MaterialTopBundle> {
+  const cached = materialFilterBundles.get(domain);
+  if (cached) return cached;
+
+  const table = domain === 'swl' ? 'swl_pipe_lm' : 'wtl_pipe_lm';
+  const countByCode = new Map<string, number>();
+  if ((await tableExists(table)) && (await tableHasColumn(table, 'mop_cde'))) {
+    const res = await db.execute(
+      sql.raw(
+        `SELECT CASE
+                  WHEN mop_cde IS NULL OR trim(mop_cde::text) = '' THEN ''
+                  ELSE trim(mop_cde::text)
+                END AS code,
+                COUNT(*)::int AS n
+         FROM layer."${table}"
+         GROUP BY 1
+         ORDER BY n DESC`
+      )
+    );
+    for (const row of res.rows ?? []) {
+      const code = asStr((row as { code?: string }).code);
+      const n = Number((row as { n?: number }).n) || 0;
+      countByCode.set(code, (countByCode.get(code) ?? 0) + n);
+    }
+  }
+
+  const byLabel = new Map<string, { n: number; codes: string[] }>();
+  for (const [code, n] of countByCode) {
+    let label = code === '' ? '미분류' : mopLabelForDomain(domain, code);
+    // 하수 코드표에 없는 코드는 상수 관재질 코드표의 한글명을 사용
+    if (domain === 'swl' && code !== '' && label === code) label = mopLabel(code);
+    const display = !label || label === '—' ? code || '미분류' : label;
+    const cur = byLabel.get(display) ?? { n: 0, codes: [] };
+    cur.n += n;
+    cur.codes.push(code === '' ? MATERIAL_BLANK_CODE : code);
+    byLabel.set(display, cur);
+  }
+
+  const ranked = [...byLabel.entries()]
+    .sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0], 'ko'))
+    .slice(0, MATERIAL_TOP_N);
+  const labelToCodes = new Map<string, string[]>();
+  const topCodes = new Set<string>();
+  const labels: string[] = [];
+  for (const [label, row] of ranked) {
+    labels.push(label);
+    labelToCodes.set(label, row.codes);
+    for (const c of row.codes) topCodes.add(c);
+  }
+  if (!labels.includes(MATERIAL_OTHER)) labels.push(MATERIAL_OTHER);
+
+  const bundle: MaterialTopBundle = { labels, labelToCodes, topCodes };
+  materialFilterBundles.set(domain, bundle);
+  return bundle;
+}
+
+/** 재질 필터 선택 → SQL용 (버튼 한글 라벨 → 관재질 코드) */
 function buildMaterialWhere(
   mopCol: string,
   selected: string[] | undefined,
@@ -588,18 +660,22 @@ function buildMaterialWhere(
   if (!selected?.length) return null;
   const parts: string[] = [];
   let wantOther = false;
+  let wantBlank = false;
   const codes = new Set<string>();
 
   for (const raw of selected) {
     const m = raw.trim();
     if (!m) continue;
-    if (m === MATERIAL_OTHER) {
+    const mapped = bundle.labelToCodes.get(m);
+    if (m === MATERIAL_OTHER && !mapped?.length) {
       wantOther = true;
       continue;
     }
-    const mapped = bundle.labelToCodes.get(m);
     if (mapped?.length) {
-      for (const c of mapped) codes.add(c);
+      for (const c of mapped) {
+        if (c === MATERIAL_BLANK_CODE) wantBlank = true;
+        else codes.add(c);
+      }
     } else {
       codes.add(m);
       for (const [label, cs] of bundle.labelToCodes) {
@@ -612,12 +688,26 @@ function buildMaterialWhere(
     const inList = [...codes].map((c) => `'${esc(c)}'`).join(',');
     parts.push(`COALESCE(t."${mopCol}"::text,'') IN (${inList})`);
   }
+  if (wantBlank) {
+    parts.push(
+      `(t."${mopCol}" IS NULL OR trim(COALESCE(t."${mopCol}"::text,'')) = '')`
+    );
+  }
   if (wantOther) {
-    if (bundle.topCodes.size > 0) {
-      const topList = [...bundle.topCodes].map((c) => `'${esc(c)}'`).join(',');
+    const topList = [...bundle.topCodes]
+      .filter((c) => c !== MATERIAL_BLANK_CODE)
+      .map((c) => `'${esc(c)}'`)
+      .join(',');
+    const blankIsTop = bundle.topCodes.has(MATERIAL_BLANK_CODE);
+    const blankPart = blankIsTop
+      ? `t."${mopCol}" IS NOT NULL AND trim(COALESCE(t."${mopCol}"::text,'')) <> ''`
+      : 'TRUE';
+    if (topList) {
       parts.push(
-        `(t."${mopCol}" IS NULL OR trim(COALESCE(t."${mopCol}"::text,'')) = '' OR COALESCE(t."${mopCol}"::text,'') NOT IN (${topList}))`
+        `(${blankPart} AND (t."${mopCol}" IS NULL OR trim(COALESCE(t."${mopCol}"::text,'')) = '' OR COALESCE(t."${mopCol}"::text,'') NOT IN (${topList})))`
       );
+    } else if (blankIsTop) {
+      parts.push(`(${blankPart})`);
     } else {
       parts.push(`TRUE`);
     }
@@ -899,8 +989,9 @@ async function collectListWheres(
     );
   }
 
-  if (mopCol && opts.materials && opts.materials.length > 0 && opts.materialBundle) {
-    const mw = buildMaterialWhere(mopCol, opts.materials, opts.materialBundle);
+  if (mopCol && opts.materials && opts.materials.length > 0) {
+    const bundle = await ensureMaterialFilterBundle(materialDomainOfTable(def.table));
+    const mw = buildMaterialWhere(mopCol, opts.materials, bundle);
     if (mw) wheres.push(mw);
   }
 
@@ -1498,10 +1589,6 @@ export async function getWtlNetworkListBatch(
   return { boxes };
 }
 
-function materialChoicesFromBundle(bundle: MaterialTopBundle): string[] {
-  return [...bundle.labels, MATERIAL_OTHER];
-}
-
 /**
  * 1건 상세 (+ geom WGS84)
  */
@@ -1719,7 +1806,8 @@ export async function getWtlNetworkAtPoint(params: {
           );
         }
         if (mopCol && params.materials && params.materials.length > 0) {
-          const mw = buildMaterialWhere(mopCol, params.materials, materialBundle);
+          const bundle = await ensureMaterialFilterBundle(materialDomainOfTable(def.table));
+          const mw = buildMaterialWhere(mopCol, params.materials, bundle);
           if (mw) attrParts.push(mw);
         }
         const kw = String(params.keyword ?? '').trim();
@@ -3990,7 +4078,16 @@ export async function getWtlNetworkFilterMeta(params: {
     }
   }
 
-  const bundle = await ensureMaterialTopBundle();
+  const domain: NetworkDomain = keys.some(
+    (k) =>
+      k.toLowerCase().startsWith('swl_') ||
+      String(getWtlNetLayerDef(k)?.table ?? '')
+        .toLowerCase()
+        .startsWith('swl_')
+  )
+    ? 'swl'
+    : 'wtl';
+  const bundle = await ensureMaterialFilterBundle(domain);
   const yMin = yearMin ?? 1970;
   const yMax = yearMax ?? new Date().getFullYear();
   const dMin = diameterMin ?? 0;
@@ -4006,7 +4103,7 @@ export async function getWtlNetworkFilterMeta(params: {
     yearMax: Math.max(yMin, yMax),
     diameterMin: Math.min(dMin, dMax),
     diameterMax: Math.max(dMin, dMax),
-    materials: materialChoicesFromBundle(bundle),
+    materials: [...bundle.labels],
     materialLabelToCodes,
     materialTopCodes: [...bundle.topCodes],
   };

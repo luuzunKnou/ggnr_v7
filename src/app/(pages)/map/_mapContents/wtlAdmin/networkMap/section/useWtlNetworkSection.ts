@@ -31,6 +31,7 @@ import {
   projectDistAlongDepthM,
   projectDistAlongLineM,
   sectionCutRectRing3857,
+  sectionDepthAxes3857,
   type Pt3857,
 } from './wtlNetworkSectionGeom'
 import type {
@@ -108,6 +109,22 @@ type PointRow = {
   styleCode?: string
   fieldsTable?: string
   ogcFid?: number
+  /** 하수맨홀 윗면 표고 — 하수맨홀 고도 */
+  topElevM?: number
+  /** 하수맨홀 바닥 표고 — 하수맨홀 저고 */
+  bottomElevM?: number
+  /** 단면도용 하수맨홀가로(m) */
+  sectionWidthM?: number
+  /** 단면도용 하수맨홀세로(m) */
+  sectionLengthM?: number
+  /** 단면도용 하수맨홀 방향각(도) */
+  sectionAngleDeg?: number
+  /** 물받이 가로길이(m) — 각형물받이가로길이, 없으면 원형물받이내경 */
+  widthM?: number
+  /** 물받이 세로길이(m) — 각형물받이세로길이, 없으면 원형물받이내경 */
+  lengthM?: number
+  /** 물받이 방향각(도) */
+  angleDeg?: number
 }
 
 /** 시설목록 pickRow id — `layerKey:ogcFid` */
@@ -127,7 +144,8 @@ export type SectionSupplyAreas = {
 }
 
 export type SectionSupplyBandSegment = {
-  role: 'zone' | 'subzone' | 'block'
+  role: string
+  roleLabel?: string
   name: string
   fromM: number
   toM: number
@@ -136,7 +154,8 @@ export type SectionSupplyBandSegment = {
 
 export type SectionSupplyElevRow = {
   elevM: number
-  role: 'zone' | 'subzone' | 'block'
+  role: string
+  roleLabel?: string
   segs: { name: string; color: string; pct: number }[]
 }
 
@@ -236,7 +255,15 @@ function resolveTables(enabledKeys: Iterable<string>) {
         t === 'wtl_wtssa_as' ||
         t.endsWith('_wtl_wtssa_as') ||
         t === 'wtl_wtsba_as' ||
-        t.endsWith('_wtl_wtsba_as')
+        t.endsWith('_wtl_wtsba_as') ||
+        [
+          'swl_aodp_as',
+          'swl_dodp_as',
+          'swl_aodr_as',
+          'swl_dodr_as',
+          'swl_pipe_as',
+          'swl_bssb_as',
+        ].some((base) => t === base || t.endsWith(`_${base}`))
       ) {
         supplyAreaTables.add(def.table)
       }
@@ -578,10 +605,113 @@ function buildFeatures(
         : undefined,
       layerKey: styleLayerKey,
       networkId: networkIdOf(styleLayerKey, pt.ogcFid),
+      ...sewerManholeFace(pt, table, line3857, isLongProfileTab(mode), surface),
     })
   }
 
   return out
+}
+
+/**
+ * 관망조회 단면도 그래프의 하수맨홀 면.
+ * 위아래는 고도·저고, 폭은 가로·세로를 그래프 가로축에 투영한다.
+ * 방향각 0이면 가로는 동서, 세로는 남북.
+ */
+function sewerManholeFace(
+  pt: PointRow,
+  table: string,
+  line3857: Pt3857[],
+  longProfile: boolean,
+  surfaceElevM?: number
+): Pick<
+  SectionFeatureMark,
+  'manholeTopElevM' | 'manholeBottomElevM' | 'manholeFaceWidthM'
+> {
+  const isSpot = table === 'swl_spot_ps'
+  if (table !== 'swl_manh_ps' && !isSpot) return {}
+  let top = pt.topElevM
+  let bottom = pt.bottomElevM
+  if (isSpot) {
+    // 물받이 윗면은 지표, 바닥은 지표에서 물받이깊이만큼 아래
+    if (surfaceElevM == null || !Number.isFinite(surfaceElevM)) return {}
+    const depth = Number.isFinite(pt.depthM) && pt.depthM > 0 ? pt.depthM : 0
+    top = surfaceElevM
+    bottom = surfaceElevM - depth
+  }
+  if (
+    top == null ||
+    bottom == null ||
+    !Number.isFinite(top) ||
+    !Number.isFinite(bottom) ||
+    top <= bottom ||
+    top - bottom > 20
+  ) {
+    return {}
+  }
+
+  let axisX = 1
+  let axisY = 0
+  if (longProfile) {
+    const axes = sectionDepthAxes3857(line3857, LONG_HALF_WIDTH_M)
+    if (axes) {
+      axisX = axes.perpX
+      axisY = axes.perpY
+    }
+  } else if (line3857.length >= 2) {
+    let best = Infinity
+    for (let i = 1; i < line3857.length; i++) {
+      const ax = line3857[i - 1]![0]
+      const ay = line3857[i - 1]![1]
+      const bx = line3857[i]![0]
+      const by = line3857[i]![1]
+      const dx = bx - ax
+      const dy = by - ay
+      const len2 = dx * dx + dy * dy
+      if (len2 < 1e-12) continue
+      let t = ((pt.x3857 - ax) * dx + (pt.y3857 - ay) * dy) / len2
+      t = Math.min(1, Math.max(0, t))
+      const qx = ax + dx * t
+      const qy = ay + dy * t
+      const d2 = (pt.x3857 - qx) ** 2 + (pt.y3857 - qy) ** 2
+      if (d2 < best) {
+        best = d2
+        const len = Math.sqrt(len2)
+        axisX = dx / len
+        axisY = dy / len
+      }
+    }
+  }
+
+  const spotWidth =
+    pt.widthM != null && Number.isFinite(pt.widthM) && pt.widthM > 0 ? pt.widthM : 0
+  const spotLength =
+    pt.lengthM != null && Number.isFinite(pt.lengthM) && pt.lengthM > 0
+      ? pt.lengthM
+      : spotWidth
+  const w = isSpot
+    ? spotWidth
+    : pt.sectionWidthM != null && Number.isFinite(pt.sectionWidthM) && pt.sectionWidthM > 0
+      ? pt.sectionWidthM
+      : 0
+  const l = isSpot
+    ? spotLength
+    : pt.sectionLengthM != null && Number.isFinite(pt.sectionLengthM) && pt.sectionLengthM > 0
+      ? pt.sectionLengthM
+      : w
+  const a = (((isSpot ? pt.angleDeg : pt.sectionAngleDeg) ?? 0) * Math.PI) / 180
+  const widthDirX = Math.cos(a)
+  const widthDirY = -Math.sin(a)
+  const lengthDirX = Math.sin(a)
+  const lengthDirY = Math.cos(a)
+  const width =
+    w * Math.abs(widthDirX * axisX + widthDirY * axisY) +
+    l * Math.abs(lengthDirX * axisX + lengthDirY * axisY)
+
+  return {
+    manholeTopElevM: top,
+    manholeBottomElevM: bottom,
+    manholeFaceWidthM: Math.max(0, width),
+  }
 }
 
 export function useWtlNetworkSection(enabledLayerKeys: string[]) {
@@ -658,7 +788,8 @@ export function useWtlNetworkSection(enabledLayerKeys: string[]) {
     return supplyAreaBands.filter((s) => {
       if (s.role === 'zone') return has('wtl_wtsa_as')
       if (s.role === 'subzone') return has('wtl_wtssa_as')
-      return has('wtl_wtsba_as')
+      if (s.role === 'block') return has('wtl_wtsba_as')
+      return has(s.role)
     })
   }, [supplyAreaBands, frozenKeys])
 
@@ -671,7 +802,8 @@ export function useWtlNetworkSection(enabledLayerKeys: string[]) {
     return supplyElevComposition.filter((s) => {
       if (s.role === 'zone') return has('wtl_wtsa_as')
       if (s.role === 'subzone') return has('wtl_wtssa_as')
-      return has('wtl_wtsba_as')
+      if (s.role === 'block') return has('wtl_wtsba_as')
+      return has(s.role)
     })
   }, [supplyElevComposition, frozenKeys])
 
@@ -847,19 +979,51 @@ export function useWtlNetworkSection(enabledLayerKeys: string[]) {
       const g = mapGroundPts(data.ground)
       const pipes = data.pipes ?? []
       const points = data.points ?? []
+      const totalLengthM =
+        Number(data.totalLengthM) ||
+        g[g.length - 1]?.distM ||
+        (isLongProfileTab(tab) ? LONG_HALF_WIDTH_M * 2 : lineLengthM(coords)) ||
+        0
+      const axes = isLongProfileTab(tab)
+        ? sectionDepthAxes3857(coords, LONG_HALF_WIDTH_M)
+        : null
+      // 서버 깊이축은 원래 방향이므로, 화면 오른쪽으로 맞춘 축과 반대면 지반·구역 거리를 뒤집는다.
+      const flipDepth =
+        !!axes &&
+        coords.length >= 2 &&
+        (() => {
+          let ax = coords[0]![0]
+          let ay = coords[0]![1]
+          let bx = coords[coords.length - 1]![0]
+          let by = coords[coords.length - 1]![1]
+          if (bx < ax || (bx === ax && by < ay)) {
+            ;[ax, ay, bx, by] = [bx, by, ax, ay]
+          }
+          const serverPerpX = -(by - ay)
+          return serverPerpX < -1e-9
+        })()
+      const mirrorGround = (rows: SectionGroundPt[]) =>
+        flipDepth
+          ? rows
+              .map((p) => ({ ...p, distM: totalLengthM - p.distM }))
+              .sort((a, b) => a.distM - b.distM)
+          : rows
+      const bands = Array.isArray(data.supplyAreaBands)
+        ? data.supplyAreaBands
+        : []
       return {
-        ground: g,
-        groundMin: mapGroundPts(data.groundMin),
-        groundMax: mapGroundPts(data.groundMax),
-        totalLengthM:
-          Number(data.totalLengthM) ||
-          g[g.length - 1]?.distM ||
-          (isLongProfileTab(tab) ? LONG_HALF_WIDTH_M * 2 : lineLengthM(coords)) ||
-          0,
+        ground: mirrorGround(g),
+        groundMin: mirrorGround(mapGroundPts(data.groundMin)),
+        groundMax: mirrorGround(mapGroundPts(data.groundMax)),
+        totalLengthM,
         supplyAreasRaw: data.supplyAreas ?? EMPTY_SUPPLY_AREAS,
-        supplyAreaBands: Array.isArray(data.supplyAreaBands)
-          ? data.supplyAreaBands
-          : [],
+        supplyAreaBands: flipDepth
+          ? bands.map((b) => ({
+              ...b,
+              fromM: totalLengthM - b.toM,
+              toM: totalLengthM - b.fromM,
+            }))
+          : bands,
         supplyElevComposition: Array.isArray(data.supplyElevComposition)
           ? data.supplyElevComposition
           : [],
@@ -919,6 +1083,25 @@ export function useWtlNetworkSection(enabledLayerKeys: string[]) {
     [fetchAxisCache, applyAxisCache]
   )
 
+  /** 단면도 왼쪽이 지도 화면의 왼쪽 끝과 맞도록 절단선 순서를 맞춘다. 세로선은 그린 순서를 유지한다. */
+  const orientSectionLineLeftToRight = useCallback(
+    (coords3857: Pt3857[]): Pt3857[] => {
+      if (coords3857.length < 2) return coords3857
+      const start = coords3857[0]!
+      const end = coords3857[coords3857.length - 1]!
+      const map = mapContext?.mapInstanceRef?.current
+      const startPx = map?.getPixelFromCoordinate(start)
+      const endPx = map?.getPixelFromCoordinate(end)
+      const dx = startPx && endPx ? endPx[0] - startPx[0] : end[0] - start[0]
+      const dy = startPx && endPx ? endPx[1] - startPx[1] : end[1] - start[1]
+      if (Math.abs(dx) < 1e-6 && Math.abs(dy) > 0) return coords3857
+      if (Math.abs(dx) <= Math.abs(dy) * 0.05) return coords3857
+      if (dx >= 0) return coords3857
+      return [...coords3857].reverse()
+    },
+    [mapContext?.mapInstanceRef]
+  )
+
   const finishWithLine3857 = useCallback(
     (coords3857: Pt3857[]) => {
       stopDrawingSession()
@@ -928,11 +1111,12 @@ export function useWtlNetworkSection(enabledLayerKeys: string[]) {
         setPanelOpen(true)
         return
       }
-      setLine3857(coords3857)
+      const oriented = orientSectionLineLeftToRight(coords3857)
+      setLine3857(oriented)
       setPanelOpen(true)
-      void loadSectionBoth(coords3857, tabRef.current)
+      void loadSectionBoth(oriented, tabRef.current)
     },
-    [stopDrawingSession, loadSectionBoth]
+    [stopDrawingSession, loadSectionBoth, orientSectionLineLeftToRight]
   )
 
   /** 그리기 완료 → 초안만 보관(적용 전). 패널·조회는 적용 시 */
@@ -949,7 +1133,7 @@ export function useWtlNetworkSection(enabledLayerKeys: string[]) {
       sketchControlRef.current = null
       clearRoadPreview()
       setMapDrawInputSuspended?.(false)
-      setPendingLine3857(coords3857)
+      setPendingLine3857(orientSectionLineLeftToRight(coords3857))
       setGuideMessage('')
       const suppress = mapContext?.suppressMapIdentifyUntilRef
       if (suppress) suppress.current = Date.now() + 500
@@ -959,6 +1143,7 @@ export function useWtlNetworkSection(enabledLayerKeys: string[]) {
       clearRoadPreview,
       setMapDrawInputSuspended,
       mapContext?.suppressMapIdentifyUntilRef,
+      orientSectionLineLeftToRight,
     ]
   )
 

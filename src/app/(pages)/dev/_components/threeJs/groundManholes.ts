@@ -266,8 +266,6 @@ function attachSymbolOnTop(
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       ctx.clearRect(0, 0, s, s);
-      ctx.fillStyle = 'rgba(255,255,255,0.92)';
-      ctx.fillRect(2, 2, s - 4, s - 4);
       ctx.drawImage(img, 8, 8, s - 16, s - 16);
       const tex = new THREE.CanvasTexture(canvas);
       tex.colorSpace = THREE.SRGBColorSpace;
@@ -367,6 +365,172 @@ function resolveSurfaceY(
   return 0;
 }
 
+const MANHOLE_DIM_COLOR = 0xfbbf24;
+
+function manholePropNumber(
+  props: Record<string, unknown> | null | undefined,
+  key: string
+): number | null {
+  if (!props) return null;
+  const found = Object.keys(props).find((k) => k.toLowerCase() === key);
+  const raw = found ? props[found] : undefined;
+  if (raw == null || String(raw).trim() === '') return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n === 0) return null;
+  return n;
+}
+
+function makeManholeDimSprite(text: string): THREE.Sprite {
+  const pad = 4;
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return new THREE.Sprite(new THREE.SpriteMaterial({ color: MANHOLE_DIM_COLOR }));
+  }
+  const fontCss = 'bold 18px "Malgun Gothic", "Nanum Gothic", sans-serif';
+  ctx.font = fontCss;
+  const tw = Math.ceil(ctx.measureText(text).width);
+  const th = 22;
+  canvas.width = tw + pad * 2;
+  canvas.height = th + pad * 2;
+  ctx.font = fontCss;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+  ctx.strokeStyle = '#fbbf24';
+  ctx.lineWidth = 1.25;
+  const r = 3;
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.beginPath();
+  ctx.moveTo(r, 0);
+  ctx.arcTo(w, 0, w, h, r);
+  ctx.arcTo(w, h, 0, h, r);
+  ctx.arcTo(0, h, 0, 0, r);
+  ctx.arcTo(0, 0, w, 0, r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#fef3c7';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, pad, h / 2);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  const sprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: tex,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+    })
+  );
+  sprite.scale.set(0.22 * (w / Math.max(1, h)), 0.22, 1);
+  sprite.renderOrder = 20;
+  sprite.raycast = () => {};
+  return sprite;
+}
+
+function manholeDimLines(positions: number[]): THREE.LineSegments {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  const lines = new THREE.LineSegments(
+    geo,
+    new THREE.LineBasicMaterial({
+      color: MANHOLE_DIM_COLOR,
+      depthTest: false,
+      transparent: true,
+      opacity: 0.95,
+    })
+  );
+  lines.renderOrder = 19;
+  lines.raycast = () => {};
+  return lines;
+}
+
+/** 하수맨홀 호버 치수 — 하수관로 관경·토피 표시와 같은 형태. 기본 숨김 */
+function createSewerManholeHoverDims(opts: {
+  lx: number;
+  lz: number;
+  topY: number;
+  bottomY: number;
+  surfaceY: number;
+  radiusM: number;
+  props: Record<string, unknown> | null | undefined;
+  featureId: string;
+}): THREE.Group | null {
+  const top = manholePropNumber(opts.props, 'mos_hsl');
+  const bottom = manholePropNumber(opts.props, 'lms_hsl');
+  const dip = manholePropNumber(opts.props, 'man_dip');
+  if (top == null && bottom == null && dip == null) return null;
+
+  const group = new THREE.Group();
+  group.name = 'sewerManholeHoverDims';
+  group.visible = false;
+  group.userData.isDepthBar = true;
+  group.userData.featureId = opts.featureId;
+  group.userData.manholeId = opts.featureId;
+  group.userData[MANHOLE_MESH_KEY] = true;
+
+  const { lx, lz, radiusM } = opts;
+  const sideX = lx + radiusM + 0.35;
+  const fmt = (n: number) => {
+    const v = Math.round(n * 100) / 100;
+    return Number.isInteger(v) ? String(v) : v.toFixed(2);
+  };
+
+  if (top != null) {
+    // 하수맨홀 고도: 지표면부터 도형 윗면까지. 관로 토피와 같은 세로 치수
+    const surfY = opts.surfaceY;
+    const shapeTopY = opts.topY;
+    const tick = 0.08;
+    const coverM = Math.abs(surfY - shapeTopY);
+    group.add(
+      manholeDimLines([
+        lx + radiusM, surfY, lz, sideX, surfY, lz,
+        lx + radiusM, shapeTopY, lz, sideX, shapeTopY, lz,
+        sideX, surfY, lz, sideX, shapeTopY, lz,
+        sideX - tick, surfY, lz, sideX + tick, surfY, lz,
+        sideX - tick, shapeTopY, lz, sideX + tick, shapeTopY, lz,
+      ])
+    );
+    const sprite = makeManholeDimSprite(`하수맨홀 고도 ${fmt(coverM)}m`);
+    sprite.position.set(sideX + 0.12 + sprite.scale.x / 2, (surfY + shapeTopY) / 2, lz);
+    group.add(sprite);
+  }
+  if (bottom != null) {
+    const leftX = lx - radiusM - 0.35;
+    group.add(
+      manholeDimLines([
+        lx - radiusM,
+        opts.bottomY,
+        lz,
+        leftX - 0.08,
+        opts.bottomY,
+        lz,
+      ])
+    );
+    const sprite = makeManholeDimSprite(`하수맨홀 저고 ${fmt(bottom)} m`);
+    sprite.position.set(leftX - 0.12 - sprite.scale.x / 2, opts.bottomY, lz);
+    group.add(sprite);
+  }
+  if (dip != null) {
+    const mm = dip > 10 ? dip : dip * 1000;
+    const y = opts.topY + 0.28;
+    const x0 = lx - radiusM;
+    const x1 = lx + radiusM;
+    group.add(
+      manholeDimLines([
+        x0, opts.topY, lz, x0, y, lz,
+        x1, opts.topY, lz, x1, y, lz,
+        x0, y, lz, x1, y, lz,
+      ])
+    );
+    const sprite = makeManholeDimSprite(`하수맨홀구경 ${Math.round(mm)}mm`);
+    sprite.position.set(lx, y + 0.16, lz);
+    group.add(sprite);
+  }
+  return group;
+}
+
 /**
  * 상수 POINT(ps) 시설 → 지표에 앉힌 직육면체 + 옆면 라벨 + 윗면 SLD 심볼.
  * 물받이·배수설비·하수맨홀: 윗면=지표, 몸통은 지하.
@@ -407,36 +571,95 @@ export function createManholesOverlay(opts: {
     const table = String(m.fieldsTable ?? '').trim().toLowerCase();
     const isSpot = table === 'swl_spot_ps';
     // 점 시설 평면 크기는 배수설비 기본 크기(0.2m). 우수받이·오수받이도 동일
-    const side = 0.2;
-    const widthM = 0.2;
-    const lengthM = 0.2;
     const isSewerManhole = table === 'swl_manh_ps';
-    // 하수맨홀은 납작한 뚜껑 형태
-    const h = isSewerManhole ? 0.05 : Math.max(0.2, m.depthM || 0.4);
+    const sewerDiameterM =
+      isSewerManhole && Number.isFinite(m.diameterM) && m.diameterM > 0 ? m.diameterM : 0;
+    const side = isSewerManhole ? sewerDiameterM : 0.2;
+    // 물받이: 각형물받이가로길이·세로길이. 없으면 원형 구경, 그것도 없으면 0
+    const spotFallback =
+      isSpot && Number.isFinite(m.diameterM) && m.diameterM > 0 && m.circular ? m.diameterM : 0;
+    const widthM = isSewerManhole
+      ? sewerDiameterM
+      : isSpot && Number.isFinite(m.widthM) && (m.widthM ?? 0) > 0
+        ? m.widthM!
+        : isSpot
+          ? spotFallback
+          : 0.2;
+    const lengthM = isSewerManhole
+      ? sewerDiameterM
+      : isSpot && Number.isFinite(m.lengthM) && (m.lengthM ?? 0) > 0
+        ? m.lengthM!
+        : isSpot
+          ? spotFallback
+          : 0.2;
+    // 하수맨홀 높이 = 고도 - 저고. 값이 없거나 0이면 0
+    // 물받이 높이는 물받이깊이. 0이면 0
+    const h = isSewerManhole
+      ? Number.isFinite(m.depthM) && m.depthM > 0
+        ? m.depthM
+        : 0
+      : isSpot
+        ? Number.isFinite(m.depthM) && m.depthM > 0
+          ? m.depthM
+          : 0
+        : Math.max(0.2, m.depthM || 0.4);
     const topAtGrade =
       !!opts.topAtGrade || isTopAtGradePointTable(table);
     // 물받이: 윗면=지표·아래로. 그 외: 바닥=지표·위로
-    const topY = topAtGrade ? surfY : surfY + h;
-    const centerY = topAtGrade ? surfY - h / 2 : surfY + h / 2;
+    // 하수맨홀: 윗면 = 하수맨홀 고도, 바닥 = 하수맨홀 저고
+    const sewerAbs =
+      isSewerManhole &&
+      m.topElevM != null &&
+      m.bottomElevM != null &&
+      Number.isFinite(m.topElevM) &&
+      Number.isFinite(m.bottomElevM) &&
+      m.topElevM > m.bottomElevM;
+    const topY = sewerAbs
+      ? elevToSceneY(m.topElevM!)
+      : topAtGrade
+        ? surfY
+        : surfY + h;
+    const centerY = sewerAbs
+      ? (elevToSceneY(m.topElevM!) + elevToSceneY(m.bottomElevM!)) / 2
+      : topAtGrade
+        ? surfY - h / 2
+        : surfY + h / 2;
     const halfW = Math.max(widthM, lengthM) / 2;
     const geo =
-      isSpot && m.circular
+      isSewerManhole
         ? new THREE.CylinderGeometry(side / 2, side / 2, h, 24)
         : new THREE.BoxGeometry(widthM, h, lengthM);
+    const bodyMaterial = new THREE.MeshStandardMaterial({
+      color: featureColor,
+      metalness: 0.15,
+      roughness: 0.55,
+      transparent: opacity < 0.99,
+      opacity,
+      side: THREE.DoubleSide,
+      depthWrite: true,
+    });
+    // 하수맨홀 원기둥: 옆면 불투명도 50%. 윗면·아랫면은 기존 투명도
+    const sideMaterial = isSewerManhole
+      ? new THREE.MeshStandardMaterial({
+          color: featureColor,
+          metalness: 0.15,
+          roughness: 0.55,
+          transparent: true,
+          opacity: 0.5,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      : bodyMaterial;
     const mesh = new THREE.Mesh(
       geo,
-      new THREE.MeshStandardMaterial({
-        color: featureColor,
-        metalness: 0.15,
-        roughness: 0.55,
-        transparent: opacity < 0.99,
-        opacity,
-        side: THREE.DoubleSide,
-        depthWrite: true,
-      })
+      isSewerManhole ? [sideMaterial, bodyMaterial, bodyMaterial] : bodyMaterial
     );
     mesh.position.set(lx, centerY, lz);
-    if (isSpot && !m.circular && m.angleDeg != null && Number.isFinite(m.angleDeg)) {
+    if (
+      isSpot &&
+      m.angleDeg != null &&
+      Number.isFinite(m.angleDeg)
+    ) {
       mesh.rotation.y = -THREE.MathUtils.degToRad(m.angleDeg);
     }
     mesh.userData[MANHOLE_MESH_KEY] = true;
@@ -451,13 +674,31 @@ export function createManholesOverlay(opts: {
     root.add(mesh);
 
     // 윗면 테두리
+    const rimPts = isSewerManhole
+      ? Array.from({ length: 32 }, (_, i) => {
+          const a = (i / 32) * Math.PI * 2;
+          return new THREE.Vector3(
+            lx + Math.cos(a) * halfW,
+            topY + 0.02,
+            lz + Math.sin(a) * halfW
+          );
+        })
+      : [
+          [-widthM / 2, -lengthM / 2],
+          [widthM / 2, -lengthM / 2],
+          [widthM / 2, lengthM / 2],
+          [-widthM / 2, lengthM / 2],
+        ].map(([dx, dz]) => {
+          const angle =
+            isSpot && m.angleDeg != null && Number.isFinite(m.angleDeg)
+              ? -THREE.MathUtils.degToRad(m.angleDeg)
+              : 0;
+          const rx = dx! * Math.cos(angle) + dz! * Math.sin(angle);
+          const rz = -dx! * Math.sin(angle) + dz! * Math.cos(angle);
+          return new THREE.Vector3(lx + rx, topY + 0.02, lz + rz);
+        });
     const rim = new THREE.LineLoop(
-      new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(lx - halfW, topY + 0.02, lz - halfW),
-        new THREE.Vector3(lx + halfW, topY + 0.02, lz - halfW),
-        new THREE.Vector3(lx + halfW, topY + 0.02, lz + halfW),
-        new THREE.Vector3(lx - halfW, topY + 0.02, lz + halfW),
-      ]),
+      new THREE.BufferGeometry().setFromPoints(rimPts),
       new THREE.LineBasicMaterial({
         color: featureColor,
         depthTest: true,
@@ -470,13 +711,16 @@ export function createManholesOverlay(opts: {
     rim.raycast = () => {};
     root.add(rim);
 
+    const isMeter = table === 'wtl_meta_ps';
+    // 급수전계량기는 몸통이 지표 위에 있으므로 수직관은 지표에서 급수관로까지 내린다.
+    const riserStartDepthM = isMeter ? 0 : h;
     if (
-      (isSpot || table === 'swl_bssb_ps') &&
+      (isSpot || table === 'swl_bssb_ps' || isMeter) &&
       m.riserToDepthM != null &&
       Number.isFinite(m.riserToDepthM) &&
-      m.riserToDepthM > h + 0.05
+      m.riserToDepthM > riserStartDepthM + 0.05
     ) {
-      const riserH = m.riserToDepthM - h;
+      const riserH = m.riserToDepthM - riserStartDepthM;
       const riserR = 0.05;
       const riser = new THREE.Mesh(
         new THREE.CylinderGeometry(riserR, riserR, riserH, 16),
@@ -487,12 +731,14 @@ export function createManholesOverlay(opts: {
           side: THREE.DoubleSide,
         })
       );
-      riser.position.set(lx, surfY - h - riserH / 2, lz);
+      riser.position.set(lx, surfY - riserStartDepthM - riserH / 2, lz);
       riser.userData[MANHOLE_MESH_KEY] = true;
       riser.userData.isFill = true;
       riser.userData.manholeId = m.id;
       riser.userData.featureId = m.id;
-      riser.userData.tooltipLayer = '하수연결관';
+      riser.userData.tooltipLayer = isMeter
+        ? '급수관로'
+        : String(m.riserLayer ?? '').trim() || '하수연결관';
       riser.userData.tooltipLabel = String(m.label ?? '').trim() || m.id;
       riser.renderOrder = 3;
       root.add(riser);
@@ -508,6 +754,20 @@ export function createManholesOverlay(opts: {
         side,
         m.styleCode
       );
+    }
+
+    if (isSewerManhole) {
+      const dims = createSewerManholeHoverDims({
+        lx,
+        lz,
+        topY,
+        bottomY: topY - h,
+        surfaceY: surfY,
+        radiusM: side / 2,
+        props: m.props ?? null,
+        featureId: m.id,
+      });
+      if (dims) root.add(dims);
     }
 
     const labelText = m.label?.trim();

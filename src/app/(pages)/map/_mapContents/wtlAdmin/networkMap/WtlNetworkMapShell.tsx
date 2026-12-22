@@ -1224,10 +1224,15 @@ export function WtlNetworkMapShell({
     }
   }, [dismissPrimaryDetail])
 
-  // 단면도·구역 등 지도 그리기 시작 시 레이어선택·기본 상세 닫기(고정창 유지)
+  // 단면도 그리기 시작 시 지도 기본 모달은 닫지 않고 최소화한다.
+  // 구역 등 다른 지도 그리기 시작 시 레이어선택·기본 상세 닫기(고정창 유지)
   useEffect(() => {
+    const sectionDrawingActive = section.drawing || section.modePickerOpen
+    if (sectionDrawingActive) {
+      if (commonDetailRef.current) setCommonDetailMinimized(true)
+      return
+    }
     const drawingActive =
-      section.drawing ||
       zoneDrawing ||
       Boolean(mapContext?.spatialDrawRequest) ||
       Boolean(mapContext?.mapDrawInputSuspended) ||
@@ -1237,6 +1242,7 @@ export function WtlNetworkMapShell({
     dismissPrimaryDetail()
   }, [
     section.drawing,
+    section.modePickerOpen,
     zoneDrawing,
     mapContext?.spatialDrawRequest,
     mapContext?.mapDrawInputSuspended,
@@ -3389,7 +3395,7 @@ export function WtlNetworkMapShell({
       return next
     })
   }
-  /** 하수 계통 단추 [오수계]·[우수계]·[전체]: 누른 단추의 레이어만 켬 */
+  /** 하수 계통 단추 [오수계]·[우수계]·[전체]: 누른 단추의 레이어만 켬. 켜진 단추를 다시 누르면 그 레이어를 끔 */
   const swlPresetKeys = (id: SwlSystemPresetId): string[] =>
     layerButtonsLoading
       ? []
@@ -3403,6 +3409,14 @@ export function WtlNetworkMapShell({
   const applySwlPreset = (id: SwlSystemPresetId) => {
     const keys = swlPresetKeys(id)
     if (keys.length === 0) return
+    if (isSwlPresetOn(id)) {
+      setExtraOn((prev) => {
+        const next = new Set(prev)
+        for (const k of keys) next.delete(k)
+        return next
+      })
+      return
+    }
     setExtraOn(new Set(keys))
   }
   const sourceButtons = availableSourceIds
@@ -3609,6 +3623,7 @@ export function WtlNetworkMapShell({
                               'standard-layer-toggle-chip cursor-pointer truncate font-medium',
                               on ? GROUP_BTN_ON : GROUP_BTN_OFF
                             )}
+                            title={swlPresetLabel(id)}
                             onClick={() => applySwlPreset(id)}
                           >
                             {swlPresetLabel(id)}
