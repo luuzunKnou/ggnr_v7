@@ -8,7 +8,7 @@ import { unByKey } from 'ol/Observable'
 import { useMapContext } from '../../_mapComponents/MapContext'
 import { SMALL_PUBLIC_DATA_PROJECTION } from './smallPublicConfig'
 
-/** 지도 클릭 한 번으로 위치 받기 — 켜져 있는 동안 커서가 십자로 바뀌고, 찍은 좌표(EPSG:5187)를 넘긴다 */
+/** 지도 클릭 한 번으로 위치 받기 — 켜져 있는 동안 커서가 십자로 바뀌고, 찍은 좌표(EPSG:5181)를 넘긴다 */
 export function useSmallPublicMapPick(active: boolean, onPick: (coord: [number, number]) => void) {
   const mapContext = useMapContext()
   const mapInstanceRef = mapContext?.mapInstanceRef
@@ -39,7 +39,7 @@ export function useSmallPublicMapPick(active: boolean, onPick: (coord: [number, 
   }, [active, mapReady, mapInstanceRef])
 }
 
-/** EPSG:5187 좌표 → 자료와 같은 «북위 37° 0' 31" 동경 129° 17' 9"» 글자 */
+/** EPSG:5181 좌표 → 자료와 같은 «북위 37° 0' 31" 동경 129° 17' 9"» 글자 */
 export function smallPublicCoordToDms(coord: [number, number]): string {
   const [lon, lat] = transform(coord, SMALL_PUBLIC_DATA_PROJECTION, 'EPSG:4326') as [number, number]
   const dms = (v: number) => {

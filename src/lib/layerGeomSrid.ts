@@ -5,7 +5,7 @@ export const PROJECT_LAYER_SRID = 5181
 
 /**
  * 데이터조회가 읽을 좌표계.
- * 테이블에 적힌 값을 쓰고, 비어 있으면 5181. 소규모공공시설은 올린 좌표(5187)를 따른다.
+ * 테이블에 적힌 값을 쓰고, 비어 있으면 5181.
  */
 export function readLayerSrid(table: string, catalogSrid: unknown): number {
   const n = Number(catalogSrid)

@@ -6,6 +6,7 @@ import fs from 'node:fs/promises'
 import fsSync from 'node:fs'
 import path from 'node:path'
 import iconv from 'iconv-lite'
+import proj4 from 'proj4'
 import { pool } from '@/database/db'
 import { GGNR_DATA_PATHS } from '@/lib/ggnrDataPaths'
 import { withBasePath } from '@/lib/basePath'
@@ -112,7 +113,27 @@ function round2(n: number): number {
 
 type ShpCoords = [number, number] | [number, number][] | null
 
-/** SHP point / polyline 좌표열 / polygon 중심 (EPSG:5187). 인덱스 = DBF 원본 레코드 순. */
+proj4.defs(
+  'EPSG:5187',
+  '+proj=tmerc +lat_0=38 +lon_0=129 +k=1 +x_0=200000 +y_0=600000 +ellps=GRS80 +units=m +no_defs'
+)
+proj4.defs(
+  'EPSG:5181',
+  '+proj=tmerc +lat_0=38 +lon_0=127 +k=1 +x_0=200000 +y_0=500000 +ellps=GRS80 +units=m +no_defs'
+)
+
+/** 원본 SHP(동부원점) 좌표를 저장 기준(중부원점)으로 옮긴다. */
+function shpCoordsTo5181(coords: ShpCoords): ShpCoords {
+  if (!coords) return null
+  const one = (c: [number, number]): [number, number] => {
+    const [x, y] = proj4('EPSG:5187', 'EPSG:5181', c) as [number, number]
+    return [round2(x), round2(y)]
+  }
+  if (Array.isArray(coords[0])) return (coords as [number, number][]).map(one)
+  return one(coords as [number, number])
+}
+
+/** SHP point / polyline 좌표열 / polygon 중심 (원본 EPSG:5187). 인덱스 = DBF 원본 레코드 순. */
 function readShpGeoms(shpPath: string, shxPath: string, count: number): ShpCoords[] {
   if (!fsSync.existsSync(shpPath) || !fsSync.existsSync(shxPath)) {
     return Array.from({ length: count }, () => null)
@@ -3242,7 +3263,7 @@ export async function buildSeedFromDisk(
       const att = mapAttachments(mngNo, fileEntries)
       const type = asFacType(row.TYPE || '', dbfPath)
       const candidate = asCandidate(row.CANDIDATE || '')
-      const coords = geoms[i] ?? null
+      const coords = shpCoordsTo5181(geoms[i] ?? null)
 
       seedFacilities.push({
         id: mngNo,

@@ -366,9 +366,9 @@ function ogrSrsTransformArgs(sourceSrs: string | null, targetSrs: string): strin
   return ['-s_srs', sourceSrs, '-t_srs', targetSrs];
 }
 
-/** 소규모공공시설은 공공시설 화면과 같이 동부원점(5187)으로 둔다. */
-function shpTargetSrsForTable(tableName: string, targetSrs: string): string {
-  return isSpfAccumTable(tableName) ? 'EPSG:5187' : targetSrs;
+/** 소규모공공시설도 다른 레이어와 같이 기본 저장 좌표계로 맞춘다. */
+function shpTargetSrsForTable(_tableName: string, targetSrs: string): string {
+  return targetSrs;
 }
 
 /**
@@ -2087,7 +2087,7 @@ async function createEmptyLayerTableFromShp(dbSchema: string, tableName: string)
   await db.execute(sql.raw(
     `CREATE TABLE ${fq} (
       ogc_fid serial PRIMARY KEY,
-      geom geometry(Geometry, ${isSpfAccumTable(tableName) ? 5187 : SHP_UPLOAD_TARGET_SRID})
+      geom geometry(Geometry, ${SHP_UPLOAD_TARGET_SRID})
     )`
   ));
 }

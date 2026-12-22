@@ -62,16 +62,22 @@ export async function republishSpfLatestNativeNames(): Promise<{
         skipped.push(`${layerName}: featureType 파싱 실패`)
         continue
       }
-      const srsOk = String(ft.srs ?? '') === 'EPSG:5187'
-      if (String(ft.nativeName ?? '') === nativeName && srsOk) {
+      const srsOk = String(ft.srs ?? '') === 'EPSG:5181'
+      const nativeBoxCrs = String(
+        (ft.nativeBoundingBox as { crs?: unknown } | undefined)?.crs ?? ''
+      )
+      const nativeBoxOk = nativeBoxCrs === 'EPSG:5181' || nativeBoxCrs.includes('5181')
+      if (String(ft.nativeName ?? '') === nativeName && srsOk && nativeBoxOk) {
         skipped.push(`${layerName}: 이미 ${nativeName}`)
         continue
       }
       ft.nativeName = nativeName
-      /** 올린 좌표(동부원점)대로 읽는다. 예전 5181 선언이 남아 있으면 서쪽으로 밀린다. */
-      ft.srs = 'EPSG:5187'
+      /** 저장 좌표(중부원점)대로 읽는다. */
+      ft.srs = 'EPSG:5181'
       ft.projectionPolicy = 'FORCE_DECLARED'
       delete ft.nativeCRS
+      const nativeBox = ft.nativeBoundingBox as { crs?: unknown } | undefined
+      if (nativeBox) nativeBox.crs = 'EPSG:5181'
       const putRes = await geoserverFetch(
         baseUrl,
         `/rest/workspaces/${WORKSPACE}/datastores/${DATASTORE}/featuretypes/${layerName}.json?recalculate=nativebbox,latlonbbox`,
