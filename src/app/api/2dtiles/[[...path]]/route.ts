@@ -5,6 +5,22 @@ import { readPmtilesTileAtPath } from '@/lib/digitalMapPmtiles';
 import { orthoPmtilesExists } from '@/lib/orthoPmtiles';
 import { resolveGgnrDataDir } from '@/lib/turbopackFsPath';
 
+/** 영상 범위·줌 밖 — 404 방지. JPEG는 투명이 없어 검은 칸이 되므로 PNG */
+const EMPTY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==',
+  'base64'
+);
+
+function emptyTileResponse(): NextResponse {
+  return new NextResponse(EMPTY_PNG, {
+    status: 200,
+    headers: {
+      'Content-Type': 'image/png',
+      'Cache-Control': 'public, max-age=86400',
+    },
+  });
+}
+
 function getTilesJpgBase(): string {
   return path.normalize(path.join(resolveGgnrDataDir(), 'tiles_jpg'));
 }
@@ -146,7 +162,7 @@ export async function GET(
     if (code === 'ENOENT') {
       const fromPm = await tryServePmtiles(pathSegments, zStr, xStr, yFile);
       if (fromPm) return fromPm;
-      return NextResponse.json({ error: 'Not found' }, { status: 404 });
+      return emptyTileResponse();
     }
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }

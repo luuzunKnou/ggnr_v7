@@ -52,11 +52,28 @@ def log(msg: str) -> None:
     print(f"[ortho-pmtiles] {msg}", flush=True)
 
 
-def file_crs(year: str, name: str) -> str:
+def detect_crs_from_origin(tif: Path) -> str | None:
+    """TFW/Origin X로 중부(5186)·동부(5187) 추정. 경산 2013(X≈35만)=5186, 타 연도(X≈17만)=5187."""
+    ext = extent_tfw(tif)
+    if not ext:
+        return None
+    cx = (ext[0] + ext[2]) / 2
+    if cx >= 280_000:
+        return "EPSG:5186"
+    if 50_000 <= cx < 280_000:
+        return "EPSG:5187"
+    return None
+
+
+def file_crs(year: str, name: str, tif: Path | None = None) -> str:
     ov = FILE_CRS_OVERRIDE.get(year, {})
     for token, crs in ov.items():
         if f"_{token}_" in name:
             return crs
+    if tif is not None:
+        detected = detect_crs_from_origin(tif)
+        if detected:
+            return detected
     return DEFAULT_CRS.get(year, "EPSG:5187")
 
 
@@ -178,7 +195,7 @@ def select_tifs(
     }
     selected: dict[str, list[Path]] = {}
     for tif in sorted(src.glob("*.tif")):
-        crs = file_crs(year, tif.name)
+        crs = file_crs(year, tif.name, tif)
         if bbox:
             ext = extent_tfw(tif)
             if not ext or not intersects_wgs(ext, crs, bbox, tr):
@@ -204,10 +221,13 @@ def warp_mixed(
         list_path.write_text("\n".join(str(p) for p in files) + "\n", encoding="utf-8")
         part_vrt = work / f"part_{tag}.vrt"
         part_warp = work / f"warp_{tag}_3857.tif"
+        # ERDAS/unnamed/null WKT가 섞여도 좌표는 동일 CRS인 경우가 많음(경산 2013).
+        # 없으면 gdalbuildvrt가 대부분 Skipping → 결과물 구멍.
         run(
             [
                 str(gdalbuildvrt),
                 "-overwrite",
+                "-allow_projection_difference",
                 "-srcnodata",
                 "0",
                 "-vrtnodata",
@@ -439,7 +459,32 @@ def main() -> int:
     # 서비스 경로: tiles_jpg/{id}.pmtiles (XYZ 폴더와 배타·폴백)
     tiles_jpg = DATA_ROOT / "tiles_jpg"
     tiles_jpg.mkdir(parents=True, exist_ok=True)
-    name = f"satellite_{year}_5187" if year != "2012" else f"satellite_{year}_5186"
+
+    env = qgis_env()
+    mosaic = work / "mosaic_3857.vrt"
+    tiles = work / "tiles_staging"
+    selected: dict[str, list[Path]] | None = None
+
+    if not args.skip_warp:
+        selected = select_tifs(src, year, bbox)
+        for crs, files in selected.items():
+            log(f"{crs}: {len(files)} TIF")
+        if not selected:
+            log("선택된 TIF 없음")
+            return 1
+    elif not mosaic.exists():
+        log(f"--skip-warp 인데 mosaic 없음: {mosaic}")
+        return 1
+    else:
+        log(f"reuse mosaic {mosaic}")
+
+    # 산출명: 실제 사용 CRS (경산 2013=5186 등)
+    if selected:
+        primary_crs = max(selected.items(), key=lambda kv: len(kv[1]))[0]
+        epsg = primary_crs.replace("EPSG:", "")
+    else:
+        epsg = "5186" if year == "2012" else "5187"
+    name = f"satellite_{year}_{epsg}"
     if bbox:
         name = f"{name}_seam"
     out = Path(args.out) if args.out else tiles_jpg / f"{name}.pmtiles"
@@ -449,24 +494,10 @@ def main() -> int:
     log(f"work={work}")
     log(f"out={out}")
 
-    env = qgis_env()
-    mosaic = work / "mosaic_3857.vrt"
-    tiles = work / "tiles_staging"
-
     if not args.skip_warp:
-        selected = select_tifs(src, year, bbox)
-        for crs, files in selected.items():
-            log(f"{crs}: {len(files)} TIF")
-        if not selected:
-            log("선택된 TIF 없음")
-            return 1
+        assert selected is not None
         te = bbox_3857(bbox) if bbox else None
         mosaic = warp_mixed(work, selected, te, env)
-    elif not mosaic.exists():
-        log(f"--skip-warp 인데 mosaic 없음: {mosaic}")
-        return 1
-    else:
-        log(f"reuse mosaic {mosaic}")
 
     if not args.skip_tiles:
         tile_xyz(mosaic, tiles, args.zmin, args.zmax, args.processes, env)

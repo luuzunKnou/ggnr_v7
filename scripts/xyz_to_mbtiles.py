@@ -8,6 +8,7 @@ import argparse
 import os
 import sqlite3
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 
@@ -29,6 +30,8 @@ def main() -> int:
     ap.add_argument("--ymin", type=int, default=None)
     ap.add_argument("--ymax", type=int, default=None)
     ap.add_argument("--bbox-zoom", type=int, default=None, help="zoom of xmin..ymax")
+    # 네트워크 드라이브(SMB)는 순차 읽기가 매우 느림 → 동시 읽기
+    ap.add_argument("--workers", type=int, default=1)
     args = ap.parse_args()
 
     root = Path(args.xyz_dir)
@@ -76,41 +79,49 @@ def main() -> int:
         py0, py1 = args.ymin // scale, args.ymax // scale
         return px0 <= x <= px1 and py0 <= y <= py1
 
+    def iter_x_dirs():
+        for z_dir in sorted(root.iterdir(), key=lambda p: int(p.name) if p.name.isdigit() else 999):
+            if not z_dir.is_dir() or not z_dir.name.isdigit():
+                continue
+            z = int(z_dir.name)
+            if z < args.zmin or z > args.zmax:
+                continue
+            for x_dir in z_dir.iterdir():
+                if x_dir.is_dir() and x_dir.name.isdigit():
+                    yield z, int(x_dir.name), x_dir
+
+    def read_x_dir(item):
+        z, x, x_dir = item
+        out_rows = []
+        for f in x_dir.iterdir():
+            if f.suffix.lower() not in exts or not f.stem.isdigit():
+                continue
+            y = int(f.stem)
+            if not in_bbox(z, x, y):
+                continue
+            out_rows.append((z, x, y, f.read_bytes()))
+        return out_rows
+
     n = 0
     bytes_sum = 0
     zmin_seen = None
     zmax_seen = None
-    for z_dir in sorted(root.iterdir(), key=lambda p: int(p.name) if p.name.isdigit() else 999):
-        if not z_dir.is_dir() or not z_dir.name.isdigit():
-            continue
-        z = int(z_dir.name)
-        if z < args.zmin or z > args.zmax:
-            continue
-        for x_dir in z_dir.iterdir():
-            if not x_dir.is_dir() or not x_dir.name.isdigit():
-                continue
-            x = int(x_dir.name)
-            for f in x_dir.iterdir():
-                if not f.is_file() or f.suffix.lower() not in exts:
-                    continue
-                if not f.stem.isdigit():
-                    continue
-                y = int(f.stem)
-                if not in_bbox(z, x, y):
-                    continue
-                data = f.read_bytes()
-                tms_y = xyz_to_tms_y(z, y)
+    next_report = 2000
+    with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
+        for rows in pool.map(read_x_dir, iter_x_dirs()):
+            for z, x, y, data in rows:
                 cur.execute(
                     "INSERT OR REPLACE INTO tiles VALUES (?,?,?,?)",
-                    (z, x, tms_y, data),
+                    (z, x, xyz_to_tms_y(z, y), data),
                 )
                 n += 1
                 bytes_sum += len(data)
                 zmin_seen = z if zmin_seen is None else min(zmin_seen, z)
                 zmax_seen = z if zmax_seen is None else max(zmax_seen, z)
-                if n % 2000 == 0:
-                    con.commit()
-                    print(f"... {n} tiles", flush=True)
+            if n >= next_report:
+                con.commit()
+                print(f"... {n} tiles", flush=True)
+                next_report = n + 2000
 
     if n == 0:
         print("no tiles matched", file=sys.stderr)

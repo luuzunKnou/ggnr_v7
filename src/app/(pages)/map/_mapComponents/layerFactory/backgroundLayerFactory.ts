@@ -124,6 +124,7 @@ export function createLocalOrthoTileLayer(
     source: new XYZ({
       url,
       projection: sourceProjectionCode ? (getProjection(sourceProjectionCode) ?? undefined) : undefined,
+      minZoom: 6,
       maxZoom: VWORLD_MAX_ZOOM_INDEX,
       crossOrigin: 'anonymous',
       tileSize: 512,
