@@ -361,13 +361,6 @@ export function WtlNetworkStatusCombinedChart({
 
   const tickColor = isDark ? 'rgba(255,255,255,0.7)' : 'rgba(15,23,42,0.65)'
   const gridColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'
-  const xAxisTitle = useTotalOnly
-    ? kind === 'year'
-      ? '연도별 총계'
-      : kind === 'saa'
-        ? `${saaWord()}별 총계`
-        : '관경별 총계'
-    : (chartPayload?.xAxisTitle ?? '관경')
   const yAxisTitle = '연장'
 
   const chartOptions = useMemo<ChartOptions<'bar'>>(
@@ -405,12 +398,7 @@ export function WtlNetworkStatusCombinedChart({
             minRotation: 0,
           },
           grid: { color: gridColor },
-          title: {
-            display: true,
-            text: xAxisTitle,
-            color: tickColor,
-            font: { size: 11 },
-          },
+          title: { display: false },
         },
         y: {
           stacked: false,
@@ -431,7 +419,7 @@ export function WtlNetworkStatusCombinedChart({
         },
       },
     }),
-    [tickColor, gridColor, xAxisTitle, yAxisTitle, useTotalOnly]
+    [tickColor, gridColor, yAxisTitle, useTotalOnly]
   )
 
   const toggleMaterial = (label: string) => {

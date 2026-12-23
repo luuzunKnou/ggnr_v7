@@ -3,7 +3,16 @@
  */
 import { db } from '@/database/db';
 import { sql } from 'drizzle-orm';
-import { interpolateElevationFromCandidates } from '@/service/elevationService';
+import {
+  fetchSurfaceElevIdwAtPoints3857,
+  interpolateElevationFromCandidates,
+} from '@/service/elevationService';
+import {
+  contourPolylinesFromGeoJson,
+  contourSegmentsFromPolylines,
+  visibleContourCandidates,
+  type ContourPolyline,
+} from '@/service/elevationContourRays';
 
 const JIJUK_SCHEMA = 'public_layer';
 const JIJUK_GEOM_SRID = 5181;
@@ -14,7 +23,7 @@ const CANDIDATE_DISTINCT_ELEV = 12;
 const DEFAULT_BUFFER_M = 2000;
 const MAX_CANDIDATES = 800;
 
-type ElevCandidate = { elevation: number; distanceM: number };
+type ElevCandidate = import('@/service/elevationInterpolate').ElevCandidate;
 
 export type FloodRiskThresholds = {
   attwl?: number | null;
@@ -251,29 +260,44 @@ async function elevationAt5181(
   try {
     const res = await db.execute(
       sql.raw(
-        `WITH by_elev AS (
-           SELECT DISTINCT ON ((cont::double precision))
-             cont::double precision AS elevation,
-             ST_Distance(${elevGeom}, ${pointSql}) AS distance_m
-           FROM ${elevFrom}
-           WHERE ${elevGeomCol} IS NOT NULL AND cont IS NOT NULL
-             AND ST_DWithin(${elevGeom}, ${pointSql}, ${SEARCH_RADIUS_M})
-           ORDER BY (cont::double precision), ${elevGeom} <-> ${pointSql}
+        `WITH box AS (
+           SELECT ${pointSql} AS p,
+             ST_SetSRID(ST_Expand(${pointSql}, ${SEARCH_RADIUS_M}), ${elevMeta.srid}) AS b
          )
-         SELECT elevation, distance_m
-         FROM by_elev
-         ORDER BY distance_m ASC
-         LIMIT ${CANDIDATE_DISTINCT_ELEV}`
+         SELECT 'line' AS kind, cont::double precision AS elevation,
+           ST_AsGeoJSON((ST_Dump(ST_Intersection(${elevGeom}, box.b))).geom) AS geojson,
+           NULL::double precision AS px, NULL::double precision AS py
+         FROM ${elevFrom}, box
+         WHERE ${elevGeomCol} IS NOT NULL AND cont IS NOT NULL
+           AND ${elevGeom} && box.b
+           AND ST_Intersects(${elevGeom}, box.b)
+         UNION ALL
+         SELECT 'point', NULL, NULL, ST_X(p), ST_Y(p)
+         FROM box`
       )
     );
-    const candidates: ElevCandidate[] = [];
+    const polylines: ContourPolyline[] = [];
+    let px = NaN;
+    let py = NaN;
     for (const raw of res.rows ?? []) {
-      const row = raw as { elevation?: number | string; distance_m?: number | string };
-      const elevation = Number(row.elevation);
-      const distanceM = Number(row.distance_m);
-      if (!Number.isFinite(elevation) || !Number.isFinite(distanceM)) continue;
-      candidates.push({ elevation, distanceM });
+      const row = raw as {
+        kind?: string;
+        elevation?: number | string | null;
+        geojson?: string | null;
+        px?: number | string | null;
+        py?: number | string | null;
+      };
+      if (row.kind === 'point') {
+        px = Number(row.px);
+        py = Number(row.py);
+        continue;
+      }
+      polylines.push(...contourPolylinesFromGeoJson(Number(row.elevation), row.geojson));
     }
+    const candidates: ElevCandidate[] =
+      Number.isFinite(px) && Number.isFinite(py)
+        ? visibleContourCandidates(px, py, contourSegmentsFromPolylines(polylines), SEARCH_RADIUS_M)
+        : [];
     if (!candidates.length) return null;
     const { elevation } = interpolateElevationFromCandidates(candidates);
     return Number.isFinite(elevation) ? elevation : null;
@@ -323,8 +347,23 @@ export async function listFloodRiskParcels(params: {
   }
 
   const items: FloodRiskParcel[] = [];
-  for (const c of candidates) {
-    const elevM = await elevationAt5181(c.cx, c.cy, elevMeta);
+  // 필지마다 따로 조회하면 왕복이 반복되어 느려지므로, 후보 필지의 고도를 한 번에 조회한다.
+  let batchElevs: (number | null)[] = [];
+  try {
+    batchElevs = await fetchSurfaceElevIdwAtPoints3857(
+      candidates.map((c) => [c.cx, c.cy] as [number, number]),
+      JIJUK_GEOM_SRID,
+      false
+    );
+  } catch {
+    batchElevs = [];
+  }
+  for (let ci = 0; ci < candidates.length; ci++) {
+    const c = candidates[ci]!;
+    const elevM =
+      batchElevs.length === candidates.length
+        ? batchElevs[ci]
+        : await elevationAt5181(c.cx, c.cy, elevMeta);
     if (elevM == null) continue;
     if (elevM >= seaLevelM) {
       break;

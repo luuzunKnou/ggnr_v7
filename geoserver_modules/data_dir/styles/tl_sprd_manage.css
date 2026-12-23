@@ -35,7 +35,7 @@
 
   label-conflict-resolution: true;
   label-group: true;
-  label-max-displacement: 0;
+  label-max-displacement: 100;
   label-priority: [area(geom)];
   label-fit-goodness: 0.1;
 

@@ -20,6 +20,7 @@
   shield-mime: 'image/svg+xml';
   shield-size: 24;
   shield-resize: none;
+  label-max-displacement: 100;
 }
 
 /* @title 국도 */
@@ -36,6 +37,7 @@
   shield-mime: 'image/svg+xml';
   shield-size: 20;
   shield-resize: none;
+  label-max-displacement: 100;
 }
 
 /* @title 지방도 */
@@ -52,6 +54,7 @@
   shield-mime: 'image/svg+xml';
   shield-size: 20;
   shield-resize: none;
+  label-max-displacement: 100;
 }
 
 /* @title 군도 */
@@ -68,6 +71,7 @@
   shield-mime: 'image/svg+xml';
   shield-size: 20;
   shield-resize: none;
+  label-max-displacement: 100;
 }
 
 /* @title 농도 */
@@ -84,4 +88,5 @@
   shield-mime: 'image/svg+xml';
   shield-size: 20;
   shield-resize: none;
+  label-max-displacement: 100;
 }

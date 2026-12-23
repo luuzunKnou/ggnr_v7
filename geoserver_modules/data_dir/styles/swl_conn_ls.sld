@@ -40,9 +40,9 @@
                     <ogc:Literal>wms_scale_denominator</ogc:Literal>
                     <ogc:Literal>2</ogc:Literal>
                   </ogc:Function>
-                  <ogc:Literal>2</ogc:Literal>
+                  <ogc:Literal>3</ogc:Literal>
                   <ogc:Literal>5000</ogc:Literal>
-                  <ogc:Literal>1</ogc:Literal>
+                  <ogc:Literal>2</ogc:Literal>
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Stroke>

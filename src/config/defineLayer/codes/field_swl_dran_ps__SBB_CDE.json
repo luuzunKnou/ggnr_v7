@@ -4,5 +4,143 @@
     "define_code_field_key": "",
     "define_code_name": "000",
     "define_code_kor_name": "미분류"
+  },
+  {
+    "define_code_key": "25288",
+    "define_code_field_key": "",
+    "define_code_name": "SBB000",
+    "define_code_kor_name": "미분류"
+  },
+  {
+    "define_code_key": "25289",
+    "define_code_field_key": "",
+    "define_code_name": "SBB010",
+    "define_code_kor_name": "활성슬러지법"
+  },
+  {
+    "define_code_key": "25290",
+    "define_code_field_key": "",
+    "define_code_name": "SBB020",
+    "define_code_kor_name": "장기포기법"
+  },
+  {
+    "define_code_key": "25291",
+    "define_code_field_key": "",
+    "define_code_name": "SBB030",
+    "define_code_kor_name": "회전원판법"
+  },
+  {
+    "define_code_key": "25292",
+    "define_code_field_key": "",
+    "define_code_name": "SBB040",
+    "define_code_kor_name": "산화구법"
+  },
+  {
+    "define_code_key": "25293",
+    "define_code_field_key": "",
+    "define_code_name": "SBB050",
+    "define_code_kor_name": "SBR법"
+  },
+  {
+    "define_code_key": "25294",
+    "define_code_field_key": "",
+    "define_code_name": "SBB060",
+    "define_code_kor_name": "AO법"
+  },
+  {
+    "define_code_key": "25295",
+    "define_code_field_key": "",
+    "define_code_name": "SBB070",
+    "define_code_kor_name": "P/L법"
+  },
+  {
+    "define_code_key": "25296",
+    "define_code_field_key": "",
+    "define_code_name": "SBB080",
+    "define_code_kor_name": "VIP법"
+  },
+  {
+    "define_code_key": "25297",
+    "define_code_field_key": "",
+    "define_code_name": "SBB090",
+    "define_code_kor_name": "PID법"
+  },
+  {
+    "define_code_key": "25299",
+    "define_code_field_key": "",
+    "define_code_name": "SBB900",
+    "define_code_kor_name": "살수여상바이오필터"
+  },
+  {
+    "define_code_key": "25300",
+    "define_code_field_key": "",
+    "define_code_name": "SBB901",
+    "define_code_kor_name": "접촉산화법"
+  },
+  {
+    "define_code_key": "25301",
+    "define_code_field_key": "",
+    "define_code_name": "SBB902",
+    "define_code_kor_name": "침지형분리막공법"
+  },
+  {
+    "define_code_key": "25302",
+    "define_code_field_key": "",
+    "define_code_name": "SBB903",
+    "define_code_kor_name": "표준활성오니법"
+  },
+  {
+    "define_code_key": "25303",
+    "define_code_field_key": "",
+    "define_code_name": "SBB904",
+    "define_code_kor_name": "A2O법"
+  },
+  {
+    "define_code_key": "25304",
+    "define_code_field_key": "",
+    "define_code_name": "SBB905",
+    "define_code_kor_name": "AOSB법"
+  },
+  {
+    "define_code_key": "25305",
+    "define_code_field_key": "",
+    "define_code_name": "SBB906",
+    "define_code_kor_name": "BIOMAT법"
+  },
+  {
+    "define_code_key": "25306",
+    "define_code_field_key": "",
+    "define_code_name": "SBB907",
+    "define_code_kor_name": "BSTS공법"
+  },
+  {
+    "define_code_key": "25307",
+    "define_code_field_key": "",
+    "define_code_name": "SBB908",
+    "define_code_kor_name": "COSBR법"
+  },
+  {
+    "define_code_key": "25308",
+    "define_code_field_key": "",
+    "define_code_name": "SBB909",
+    "define_code_kor_name": "HDF법"
+  },
+  {
+    "define_code_key": "25309",
+    "define_code_field_key": "",
+    "define_code_name": "SBB910",
+    "define_code_kor_name": "KDHST"
+  },
+  {
+    "define_code_key": "25310",
+    "define_code_field_key": "",
+    "define_code_name": "SBB911",
+    "define_code_kor_name": "MH자연정화법"
+  },
+  {
+    "define_code_key": "25298",
+    "define_code_field_key": "",
+    "define_code_name": "SBB999",
+    "define_code_kor_name": "기타"
   }
 ]

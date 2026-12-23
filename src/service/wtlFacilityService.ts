@@ -491,6 +491,9 @@ export async function listFacilityRows(params: {
   sorts?: WtlFacilityListSortSpec[] | null;
   /** 관리번호 완전 일치. 펌프·흡수정에서 가압장·정수장 1건 조회 */
   ftrIdn?: string | null;
+  /** 물리 컬럼 완전 일치. 배수설비구역은 지형지물부호. 실제 컬럼만 허용 */
+  eqField?: string | null;
+  eqValue?: string | null;
   limit?: number;
   offset?: number;
 } = {}): Promise<{
@@ -509,6 +512,8 @@ export async function listFacilityRows(params: {
       .toLowerCase() || 'layer';
   const keyword = String(params.keyword ?? '').trim();
   const ftrIdn = String(params.ftrIdn ?? '').trim();
+  const eqField = String(params.eqField ?? '').trim();
+  const eqValue = String(params.eqValue ?? '').trim();
   const areaWkts = (params.areaWkts5181 ?? [])
     .map((w) => String(w ?? '').trim())
     .filter(Boolean);
@@ -559,6 +564,17 @@ export async function listFacilityRows(params: {
       const fq = ftrCol.replace(/"/g, '""');
       wheres.push(
         `lower(trim(t."${fq}"::text)) = lower(trim('${esc(ftrIdn)}'))`
+      );
+    }
+  }
+  if (eqField && eqValue) {
+    const eqCol = resolveColumnCase(physicalCols, eqField);
+    if (!eqCol || GEOM_COLS.has(eqCol.toLowerCase())) {
+      wheres.push('FALSE');
+    } else {
+      const fq = eqCol.replace(/"/g, '""');
+      wheres.push(
+        `lower(trim(t."${fq}"::text)) = lower(trim('${esc(eqValue)}'))`
       );
     }
   }

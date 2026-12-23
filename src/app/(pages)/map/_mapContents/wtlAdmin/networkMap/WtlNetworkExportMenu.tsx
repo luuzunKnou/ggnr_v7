@@ -298,6 +298,11 @@ export function WtlNetworkExportMenu({
     layerListScrollRef.current?.scrollTo({ top: 0 })
   }, [scope])
 
+  /** 「모든 자료」에서는 배경영상 선택 불가 — 체크 비우기 */
+  useEffect(() => {
+    if (scope === 'all') setAerialChecked(new Set())
+  }, [scope])
+
   const groups = useMemo(() => {
     const order: string[] = []
     const map = new Map<string, WtlNetworkExportLayerOption[]>()
@@ -321,14 +326,15 @@ export function WtlNetworkExportMenu({
       ),
     [layers, availableKeys]
   )
-  /** 수치지형도·배경영상 — 전체/검색조건 모두 선택 가능(전체+배경은 confirm 고지) */
+  /** 수치지형도 — 전체/검색조건 모두 선택 가능. 배경영상은 검색조건만 */
   const showExtrasInList = showExtraAssets
+  const aerialDisabled = showExtrasInList && scope === 'all'
   const digitalMapSelectable =
     showExtrasInList && !digitalMapLoading ? digitalMapItems : []
   const aerialSelectable =
-    showExtrasInList && !aerialLoading ? aerialItems : []
+    showExtrasInList && !aerialLoading && !aerialDisabled ? aerialItems : []
   const extrasCheckedCount = showExtrasInList
-    ? digitalMapChecked.size + aerialChecked.size
+    ? digitalMapChecked.size + (aerialDisabled ? 0 : aerialChecked.size)
     : 0
   const canConfirm = checkedCount > 0 || extrasCheckedCount > 0
 
@@ -427,7 +433,9 @@ export function WtlNetworkExportMenu({
     } else if (!on) {
       setDigitalMapChecked(new Set())
     }
-    if (aerialItemsForToggle.length > 0) {
+    if (aerialDisabled) {
+      if (!on) setAerialChecked(new Set())
+    } else if (aerialItemsForToggle.length > 0) {
       toggleExtraGroup(setAerialChecked, aerialItemsForToggle, on)
     } else if (!on) {
       setAerialChecked(new Set())
@@ -439,26 +447,22 @@ export function WtlNetworkExportMenu({
       .filter((l) => checked.has(l.key) && isLayerAvailable(l.key))
       .map((l) => l.key)
     const dmFolders = showExtraAssets ? [...digitalMapChecked] : []
-    const aerialIds = showExtraAssets ? [...aerialChecked] : []
+    /** 배경영상은 「지금 조회한 자료만」에서만 */
+    const aerialIds =
+      showExtraAssets && scope === 'filtered' ? [...aerialChecked] : []
     if (keys.length === 0 && dmFolders.length === 0 && aerialIds.length === 0) {
       window.alert('다운로드할 레이어 또는 수치지형도·배경영상을 선택하세요.')
       return
     }
-    /** 전체, 또는 검색조건이어도 도형·화면제한 없으면 부가자료 원본 전부 → 장시간 고지 */
-    const extrasUnbounded =
-      scope === 'all' || (!hasSearchAreaGeom && !onlyInViewFacilities)
-    if (
-      extrasUnbounded &&
-      (aerialIds.length > 0 || dmFolders.length > 0)
-    ) {
-      const parts: string[] = []
-      if (aerialIds.length > 0) parts.push('배경영상(배경지도)')
-      if (dmFolders.length > 0) parts.push('수치지형도')
-      const what = parts.join('·')
+    /** 수치지형도만 — 전체, 또는 검색조건이어도 도형·화면제한 없으면 원본 전부 → 장시간 고지 */
+    const dmUnbounded =
+      dmFolders.length > 0 &&
+      (scope === 'all' || (!hasSearchAreaGeom && !onlyInViewFacilities))
+    if (dmUnbounded) {
       const scopeNote =
         scope === 'all'
-          ? `${what}를(을) 전부 받으면 용량이 커서 시간이 많이 소요될 수 있습니다.`
-          : `위치·구역 도형이 없고 «화면에 보이는 시설만»도 꺼져 있어, 선택한 ${what}은(는) 원본 전부로 내려받습니다.\n용량이 커서 시간이 많이 소요될 수 있습니다.`
+          ? '수치지형도를 전부 받으면 용량이 커서 시간이 많이 소요될 수 있습니다.'
+          : '위치·구역 도형이 없고 «화면에 보이는 시설만»도 꺼져 있어, 선택한 수치지형도는 원본 전부로 내려받습니다.\n용량이 커서 시간이 많이 소요될 수 있습니다.'
       const ok = window.confirm(
         `${scopeNote}\n장시간 진행될 수 있으니 브라우저를 닫지 말고 기다려 주세요.\n\n계속할까요?`
       )
@@ -532,10 +536,10 @@ export function WtlNetworkExportMenu({
               opts.onToggleGroup(!allOn)
             }}
           />
-          <span className="text-[11px] font-semibold text-muted-foreground">
-            {opts.title}
+          <span className="inline-flex min-w-0 max-w-full items-start text-[11px] font-semibold text-muted-foreground">
+            <span className="shrink-0">{opts.title}</span>
             {hint ? (
-              <span className="ml-1 font-normal text-muted-foreground/80">
+              <span className="ml-1 min-w-0 break-keep font-normal text-muted-foreground/80">
                 ({hint})
               </span>
             ) : null}
@@ -604,7 +608,8 @@ export function WtlNetworkExportMenu({
   }
 
   const areaWords = domain === 'swl' ? '읍면동·리·구역설정' : '읍면동·리·급수블록·구역설정'
-  const extrasStatusHint =
+  /** 수치지형도 — 전체=원본 / 검색조건=도형·화면 */
+  const digitalMapStatusHint =
     scope === 'all' || (!hasSearchAreaGeom && !onlyInViewFacilities)
       ? '원본 전부를 담습니다. 시간이 많이 소요될 수 있습니다.'
       : hasSearchAreaGeom && onlyInViewFacilities
@@ -612,6 +617,14 @@ export function WtlNetworkExportMenu({
         : hasSearchAreaGeom
           ? `${areaWords} 등 검색 도형 범위로 요청됩니다.`
           : '«화면에 보이는 시설만» 기준 현재 화면 범위로 요청됩니다.'
+  /** 배경영상 — 모든 자료 비활성 / 검색조건=시설과 동일(무도형이면 화면) */
+  const aerialStatusHint = aerialDisabled
+    ? '「지금 조회한 자료만」에서 제공됩니다.'
+    : hasSearchAreaGeom && onlyInViewFacilities
+      ? '검색 도형과 현재 화면이 겹치는 범위로 요청됩니다.'
+      : hasSearchAreaGeom
+        ? `${areaWords} 등 검색 도형 범위로 요청됩니다.`
+        : '현재 화면 범위로 요청됩니다.'
 
   return (
     <>
@@ -684,34 +697,35 @@ export function WtlNetworkExportMenu({
           </DialogHeader>
 
           <div className="shrink-0 space-y-2 border-b border-border px-4 py-3">
-            {showExtraAssets ? (
-              <p className="text-[11px] text-muted-foreground">
-                «모든 자료»는 선택한 수치지형도·배경영상 원본 전부입니다.
-                «지금 조회한 자료만»은 {areaWords} 도형과
-                «화면에 보이는 시설만»이 켜져 있으면 그 교집합, 도형만 있으면
-                도형, 화면만 있으면 현재 화면, 둘 다 없으면 원본 전부(장시간
-                소요 가능)로 넣습니다.
-              </p>
-            ) : null}
             <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
               <input
                 type="radio"
                 name={`${label}-export-scope`}
-                className="h-3.5 w-3.5 cursor-pointer accent-primary"
+                className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-primary"
                 checked={scope === 'all'}
                 onChange={() => setScope('all')}
               />
-              모든 자료
+              <span>
+                모든 자료
+                <span className="ml-1.5 font-normal text-muted-foreground">
+                  검색조건에 상관없이 레이어 제공
+                </span>
+              </span>
             </label>
             <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
               <input
                 type="radio"
                 name={`${label}-export-scope`}
-                className="h-3.5 w-3.5 cursor-pointer accent-primary"
+                className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-primary"
                 checked={scope === 'filtered'}
                 onChange={() => setScope('filtered')}
               />
-              지금 조회한 자료만
+              <span>
+                지금 조회한 자료만
+                <span className="ml-1.5 font-normal text-muted-foreground">
+                  검색 조건이 적용된 레이어 제공
+                </span>
+              </span>
             </label>
             {showCrsSelect ? (
               <label className="flex items-center gap-2 pt-1 text-xs text-foreground">
@@ -772,7 +786,7 @@ export function WtlNetworkExportMenu({
                   onToggleGroup: (on) =>
                     toggleExtraGroup(setDigitalMapChecked, digitalMapItems, on),
                   formatRadios: true,
-                  statusHint: extrasStatusHint,
+                  statusHint: digitalMapStatusHint,
                 })}
                 {renderExtraCategory({
                   title: '배경영상',
@@ -783,7 +797,8 @@ export function WtlNetworkExportMenu({
                   onToggleItem: (id) => toggleExtraSet(setAerialChecked, id),
                   onToggleGroup: (on) =>
                     toggleExtraGroup(setAerialChecked, aerialItems, on),
-                  statusHint: extrasStatusHint,
+                  disabled: aerialDisabled,
+                  statusHint: aerialStatusHint,
                 })}
               </>
             ) : null}

@@ -246,6 +246,12 @@
     "define_code_kor_name": "강재"
   },
   {
+    "define_code_key": "1218",
+    "define_code_field_key": "4748",
+    "define_code_name": "MOP043",
+    "define_code_kor_name": "콘크리트"
+  },
+  {
     "define_code_key": "68363",
     "define_code_field_key": "4748",
     "define_code_name": "MOP999",

@@ -121,7 +121,7 @@
             </sld:Priority>
             <sld:VendorOption name="conflictResolution">true</sld:VendorOption>
             <sld:VendorOption name="group">true</sld:VendorOption>
-            <sld:VendorOption name="maxDisplacement">0</sld:VendorOption>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
             <sld:VendorOption name="goodnessOfFit">0.1</sld:VendorOption>
             <sld:VendorOption name="polygonAlign">true</sld:VendorOption>
             <sld:VendorOption name="labelAllGroup">true</sld:VendorOption>
@@ -166,7 +166,7 @@
             </sld:Priority>
             <sld:VendorOption name="conflictResolution">true</sld:VendorOption>
             <sld:VendorOption name="group">true</sld:VendorOption>
-            <sld:VendorOption name="maxDisplacement">0</sld:VendorOption>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
             <sld:VendorOption name="goodnessOfFit">0.1</sld:VendorOption>
             <sld:VendorOption name="polygonAlign">true</sld:VendorOption>
             <sld:VendorOption name="labelAllGroup">true</sld:VendorOption>
@@ -211,7 +211,7 @@
             </sld:Priority>
             <sld:VendorOption name="conflictResolution">true</sld:VendorOption>
             <sld:VendorOption name="group">true</sld:VendorOption>
-            <sld:VendorOption name="maxDisplacement">0</sld:VendorOption>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
             <sld:VendorOption name="goodnessOfFit">0.1</sld:VendorOption>
             <sld:VendorOption name="polygonAlign">true</sld:VendorOption>
             <sld:VendorOption name="labelAllGroup">true</sld:VendorOption>

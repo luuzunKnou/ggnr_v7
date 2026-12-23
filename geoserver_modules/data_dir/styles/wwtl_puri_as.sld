@@ -54,22 +54,7 @@
             </sld:Stroke>
           </sld:PolygonSymbolizer>
         </sld:Rule>
-        <sld:Rule>
-          <sld:Name>Name</sld:Name>
-          <sld:Title>wwtl_puri_as_label</sld:Title>
-          <sld:Abstract>Abstract</sld:Abstract>
-          <ogc:Filter>
-            <ogc:PropertyIsGreaterThan>
-              <ogc:Function name="strLength">
-                <ogc:Function name="env">
-                  <ogc:Literal>wwtl_puri_as_label_property_name</ogc:Literal>
-                  <ogc:Literal></ogc:Literal>
-                </ogc:Function>
-              </ogc:Function>
-              <ogc:Literal>0</ogc:Literal>
-            </ogc:PropertyIsGreaterThan>
-          </ogc:Filter>
-          <sld:TextSymbolizer>
+        <sld:Rule><sld:TextSymbolizer>
             <sld:Label>
               <ogc:Function name="property">
                 <ogc:Function name="env">
@@ -125,7 +110,24 @@
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
+
           </sld:TextSymbolizer>
+          <sld:Name>Name</sld:Name>
+          <sld:Title>wwtl_puri_as_label</sld:Title>
+          <sld:Abstract>Abstract</sld:Abstract>
+          <ogc:Filter>
+            <ogc:PropertyIsGreaterThan>
+              <ogc:Function name="strLength">
+                <ogc:Function name="env">
+                  <ogc:Literal>wwtl_puri_as_label_property_name</ogc:Literal>
+                  <ogc:Literal></ogc:Literal>
+                </ogc:Function>
+              </ogc:Function>
+              <ogc:Literal>0</ogc:Literal>
+            </ogc:PropertyIsGreaterThan>
+          </ogc:Filter>
+          
         </sld:Rule>
       </sld:FeatureTypeStyle>
     </sld:UserStyle>
