@@ -65,6 +65,7 @@ import {
 } from '../wtlAdmin/facility/WtlFacilityRelatedDetailFloating'
 import type { LayerClickHit } from './useLayerClickDetail'
 import { claimMapLayerClickDetailHighlight } from '@/lib/mapLayerClickDetailHighlight'
+import { armMapSplitSelectionViewMirror } from '../mapSplit/useMapSplitViewSync'
 import {
   pickLayerClickHitGeom,
   useLayerClickDetailMapHighlight,
@@ -1291,6 +1292,8 @@ export function LayerClickDetailFloating({
       (extent[1] + extent[3]) / 2,
     ]
     const zoom = map.getView().getZoom() ?? MAP_AUTO_NAV_MAX_ZOOM
+    // 지도 분할: 이동 동기화가 꺼져 있어도 서브 지도가 같이 이동
+    armMapSplitSelectionViewMirror()
     scheduleAnimateMapToCenter3857(map, center, zoom, {
       duration: 450,
       applyMapViewPadding: () =>

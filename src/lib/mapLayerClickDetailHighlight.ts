@@ -135,6 +135,8 @@ function ensureEntry(map: OLMap): MapEntry {
   })
   layer.set(LAYER_GEOM_STACK_SKIP_KEY, true)
   layer.set(LAYER_CLICK_DETAIL_HIGHLIGHT_KEY, true)
+  // 지도 분할 미러는 layerTableName·name·id 가 있는 레이어만 서브 지도에 복제
+  layer.set('id', LAYER_CLICK_DETAIL_HIGHLIGHT_KEY)
   // 예전: WMS 아래 insert → 공사대장 벡터(890~9999)에 가려짐. 맨 위 add.
   map.addLayer(layer)
 
