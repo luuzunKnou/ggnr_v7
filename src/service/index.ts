@@ -74,6 +74,7 @@ import * as cadastralControlPointService from './cadastralControlPointService';
 import * as mapAnalyseService from './mapAnalyseService';
 import * as elevationService from './elevationService';
 import * as floodRiskService from './floodRiskService';
+import * as populationChangeService from './populationChangeService';
 import * as floodSimService from './floodSimService';
 import * as terrainDemService from './terrainDemService';
 import * as landLinkageService from './landLinkageService';
@@ -201,6 +202,7 @@ export {
   mapAnalyseService,
   elevationService,
   floodRiskService,
+  populationChangeService,
   floodSimService,
   terrainDemService,
   landLinkageService,
