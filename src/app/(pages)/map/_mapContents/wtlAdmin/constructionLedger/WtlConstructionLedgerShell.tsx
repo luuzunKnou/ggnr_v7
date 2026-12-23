@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
-import { Bell, History, Pencil, RefreshCw, Search, X } from 'lucide-react'
+import { Bell, Pencil, RefreshCw, Search, X } from 'lucide-react'
 import { call } from '@/lib/api'
 import { appFetch } from '@/lib/basePath'
 import { getConsLedgerVariant, type ConsLedgerKind } from '@/lib/consLedgerVariant'
@@ -965,7 +965,7 @@ export function WtlConstructionLedgerShell({
                     </select>
                   </div>
                 </div>
-                <ul className="min-h-0 flex-1 overflow-y-auto">
+                <ul className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
                   {listLoading ? (
                     <li className="px-3 py-8 text-center text-xs text-muted-foreground">사업 목록을 불러오는 중…</li>
                   ) : listError ? (
@@ -1011,7 +1011,7 @@ export function WtlConstructionLedgerShell({
                   <div className="shrink-0 border-b border-border px-3 py-1.5 text-[11px] font-semibold text-foreground">
                     사업 상세정보
                   </div>
-                  <div className="shrink-0 max-h-[38%] overflow-y-auto border-b border-border p-2">
+                  <div className="shrink-0 max-h-[38%] overflow-y-auto scrollbar-thin border-b border-border p-2">
                     <ProjectInfo project={project} />
                   </div>
                   <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-1.5 text-[11px] font-semibold text-foreground">
@@ -1036,7 +1036,7 @@ export function WtlConstructionLedgerShell({
                       />
                     </label>
                   </div>
-                  <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+                  <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin px-2 pb-2">
                     <WorkList
                       works={listedWorks}
                       projectName={project.name}
@@ -1102,7 +1102,7 @@ export function WtlConstructionLedgerShell({
                 </button>
               </div>
               <div className="flex min-h-0 flex-1 flex-col">
-                <div className="min-h-0 flex-1 overflow-y-auto p-2">
+                <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin p-2">
                   <div className="mb-1.5 flex items-center justify-between gap-2">
                     <p className="text-[11px] font-semibold text-foreground">공사정보</p>
                     <div className="flex shrink-0 items-center gap-1">
@@ -1140,17 +1140,6 @@ export function WtlConstructionLedgerShell({
                           </>
                         )
                       ) : null}
-                      <button
-                        type="button"
-                        className="inline-flex h-7 items-center gap-1 rounded border border-border bg-background px-2 text-[11px] text-foreground hover:bg-muted/50"
-                        title="데이터 이력관리"
-                        onClick={() =>
-                          setRelatedTabLand({ tab: 'dataHistory', token: Date.now() })
-                        }
-                      >
-                        <History className="h-3.5 w-3.5 text-primary" aria-hidden />
-                        이력
-                      </button>
                       <button
                         type="button"
                         className="inline-flex h-7 items-center gap-1 rounded border border-border bg-background px-2 text-[11px] text-foreground hover:bg-muted/50"

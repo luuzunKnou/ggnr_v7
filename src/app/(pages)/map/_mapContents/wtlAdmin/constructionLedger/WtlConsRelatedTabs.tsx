@@ -1024,6 +1024,7 @@ export function WtlConsRelatedTabs({
       <div
         className={cn(
           tone.body,
+          tab !== 'parcel' && 'scrollbar-thin',
           tab === 'parcel' && 'flex flex-col overflow-hidden',
           (tab === 'attach' || tab === 'dataHistory') && 'hidden'
         )}
@@ -1060,7 +1061,7 @@ export function WtlConsRelatedTabs({
       </div>
       {/* 첨부 패널 — 탭 선택 시에만 마운트. 배지 건수는 부모 summary 조회 */}
       {attachPanel && tab === 'attach' ? (
-        <div className={cn(tone.body, 'flex flex-col overflow-hidden p-2')}>
+        <div className={cn(tone.body, 'flex flex-col overflow-hidden p-2 scrollbar-thin')}>
           {isValidElement(attachPanel)
             ? cloneElement(attachPanel as ReactElement<{ active?: boolean }>, {
                 active: true,
