@@ -23,6 +23,8 @@ import { readDefineLayerCodes } from '@/lib/defineLayerCodeFiles';
 import { isLayerExtraFieldName } from '@/lib/layerExtraField';
 import { mergeProjectSplitIntoTables } from '@/lib/projectSplitLayers';
 import { applyMapServiceWmsLayerAlias } from '@/lib/mapServiceWmsAlias';
+import { readLayerSrid } from '@/lib/layerGeomSrid';
+import { spfAwareGeomSql } from '@/lib/smallPublicTypeTables';
 
 const DEFAULT_SCHEMA = 'layer';
 const ALLOWED_SCHEMAS = new Set(['layer', 'public_layer']);
@@ -156,18 +158,19 @@ async function getLayerListQueryParts(params: {
       const gcRow = gcRes.rows?.[0] as { name?: string; srid?: number } | undefined;
       if (gcRow?.name) {
         geomCol = String(gcRow.name).trim();
-        tableSrid = gcRow.srid ?? 4326;
+        tableSrid = readLayerSrid(table, gcRow.srid);
       }
     } catch {
       // no geometry column
     }
 
     const safeGeomCol = geomCol ? geomCol.replace(/"/g, '""') : '';
+    const geomSql = geomCol ? spfAwareGeomSql(table, `"${safeGeomCol}"`) : '';
     const selectList = columns
       .filter((c) => !(params?.excludeGeom && geomCol && c === geomCol))
       .map((c) => {
         if (geomCol && c === geomCol) {
-          return `ST_AsGeoJSON(ST_Transform("${safeGeomCol}", 4326))::json AS "${safeGeomCol}"`;
+          return `ST_AsGeoJSON(ST_Transform(${geomSql}, 4326))::json AS "${safeGeomCol}"`;
         }
         return `"${c.replace(/"/g, '""')}"`;
       })
@@ -179,7 +182,7 @@ async function getLayerListQueryParts(params: {
             const geomFromText = `ST_GeomFromText('${spatialWkt.replace(/'/g, "''")}', ${spatialSrid})`;
             const searchGeom =
               tableSrid !== spatialSrid ? `ST_Transform(${geomFromText}, ${tableSrid})` : geomFromText;
-            return `ST_Intersects("${safeGeomCol}", ${searchGeom})`;
+            return `ST_Intersects(${geomSql}, ${searchGeom})`;
           })()
         : '';
     const filterPart = rowFilterSql ? `(${rowFilterSql})` : '';
@@ -317,7 +320,7 @@ export async function getMapDisplayGeomsByOgcFids(params: {
     const res = await db.execute(
       sql.raw(
         `SELECT ogc_fid,
-                ST_AsGeoJSON(ST_Transform(geom, 4326))::json AS geom
+                ST_AsGeoJSON(ST_Transform(${spfAwareGeomSql(aliasTable, 'geom')}, 4326))::json AS geom
          FROM "${safeSchema}"."${safeTable}"
          WHERE ogc_fid IN (${inList})
            AND geom IS NOT NULL`
@@ -692,7 +695,7 @@ export async function getTableRowByKey(params: {
     const selectList = columns
       .map((c) => {
         if (geomCol && c === geomCol) {
-          return `ST_AsGeoJSON(ST_Transform("${safeGeomCol}", 4326))::json AS "${safeGeomCol}"`;
+          return `ST_AsGeoJSON(ST_Transform(${spfAwareGeomSql(table, `"${safeGeomCol}"`)}, 4326))::json AS "${safeGeomCol}"`;
         }
         return `"${c.replace(/"/g, '""')}"`;
       })
@@ -1063,7 +1066,7 @@ export async function identifyFeatures(params: {
             | undefined;
           if (!gcRow?.name) return;
           geomCol = String(gcRow.name).trim();
-          tableSrid = Number(gcRow.srid);
+          tableSrid = readLayerSrid(resolvedRel, gcRow.srid);
           geomTypeRaw = gcRow.type ?? null;
 
           // geometry_columns srid=0/누락 시 실제 도형 SRID로 보정 (점사용료 등)
@@ -1079,9 +1082,9 @@ export async function identifyFeatures(params: {
                 )
               );
               const probed = Number((sridProbe.rows?.[0] as { s?: number } | undefined)?.s);
-              tableSrid = Number.isFinite(probed) && probed > 0 ? probed : 5181;
+              tableSrid = readLayerSrid(resolvedRel, Number.isFinite(probed) && probed > 0 ? probed : 5181);
             } catch {
-              tableSrid = 5181;
+              tableSrid = readLayerSrid(resolvedRel, 5181);
             }
           }
 
@@ -1110,14 +1113,16 @@ export async function identifyFeatures(params: {
               )
             );
             const probed = Number((sridProbe.rows?.[0] as { s?: number } | undefined)?.s);
-            tableSrid = Number.isFinite(probed) && probed > 0 ? probed : 5181;
+            tableSrid = readLayerSrid(resolvedRel, Number.isFinite(probed) && probed > 0 ? probed : 5181);
           } catch {
-            tableSrid = 5181;
+            tableSrid = readLayerSrid(resolvedRel, 5181);
           }
           identifyTableMetaCache.set(cacheKey, { geomCol, tableSrid, columns, geomTypeRaw });
         }
 
+        tableSrid = readLayerSrid(resolvedRel, tableSrid);
         const safeGeomCol = geomCol.replace(/"/g, '""');
+        const geomSql = spfAwareGeomSql(resolvedRel, `"${safeGeomCol}"`);
         const point = `ST_SetSRID(ST_MakePoint(${x}, ${y}), ${srid})`;
         const transformed = tableSrid !== srid
           ? `ST_Transform(${point}, ${tableSrid})`
@@ -1126,12 +1131,12 @@ export async function identifyFeatures(params: {
 
         const selectList = columns
           .map((c) => {
-            if (c === geomCol) return `ST_AsGeoJSON(ST_Transform("${safeGeomCol}", 4326))::json AS "${safeGeomCol}"`;
+            if (c === geomCol) return `ST_AsGeoJSON(ST_Transform(${geomSql}, 4326))::json AS "${safeGeomCol}"`;
             return `"${c.replace(/"/g, '""')}"`;
           })
           .join(', ');
 
-        const spatialWhere = `ST_Intersects("${safeGeomCol}", ${searchGeom})`;
+        const spatialWhere = `ST_Intersects(${geomSql}, ${searchGeom})`;
         const whereSql = rowFilter
           ? ` WHERE ${spatialWhere} AND (${rowFilter})`
           : ` WHERE ${spatialWhere}`;
@@ -1249,7 +1254,7 @@ export async function getLayerTableRowByOgcFid(params: {
         | undefined;
       if (!gcRow?.name) return { row: null };
       geomCol = String(gcRow.name).trim();
-      const tableSrid = gcRow.srid ?? 4326;
+      const tableSrid = readLayerSrid(resolvedRel, gcRow.srid);
       const geomTypeRaw = gcRow.type ?? null;
 
       const colRes = await db.execute(
@@ -1272,7 +1277,7 @@ export async function getLayerTableRowByOgcFid(params: {
     const selectList = columns
       .map((c) => {
         if (c === geomCol) {
-          return `ST_AsGeoJSON(ST_Transform("${safeGeomCol}", 4326))::json AS "${safeGeomCol}"`;
+          return `ST_AsGeoJSON(ST_Transform(${spfAwareGeomSql(resolvedRel, `"${safeGeomCol}"`)}, 4326))::json AS "${safeGeomCol}"`;
         }
         return `"${c.replace(/"/g, '""')}"`;
       })
@@ -1652,14 +1657,15 @@ export async function getLayersInGeometry(params: {
         const gcRow = gcRes.rows?.[0] as { name?: string; srid?: number } | undefined;
         if (!gcRow?.name) return;
         const geomCol = String(gcRow.name).trim();
-        const tableSrid = gcRow.srid ?? 4326;
+        const tableSrid = readLayerSrid(resolvedRel, gcRow.srid);
         const safeGeomCol = geomCol.replace(/"/g, '""');
+        const geomSql = spfAwareGeomSql(resolvedRel, `"${safeGeomCol}"`);
 
         const geomFromText = `ST_GeomFromText('${wkt.replace(/'/g, "''")}', ${srid})`;
         const searchGeom =
           tableSrid !== srid ? `ST_Transform(${geomFromText}, ${tableSrid})` : geomFromText;
 
-        const spatialPart = `ST_Intersects("${safeGeomCol}", ${searchGeom})`;
+        const spatialPart = `ST_Intersects(${geomSql}, ${searchGeom})`;
         const whereSql = rowFilterSql
           ? ` WHERE ${spatialPart} AND (${rowFilterSql})`
           : ` WHERE ${spatialPart}`;
@@ -1786,7 +1792,7 @@ export async function searchDefineLayersByGeometry(params: {
             | undefined;
           if (!gcRow?.name) return;
           geomCol = String(gcRow.name).trim();
-          tableSrid = gcRow.srid ?? 4326;
+          tableSrid = readLayerSrid(resolvedRel, gcRow.srid);
           geomTypeRaw = gcRow.type ?? null;
 
           const colRes = await db.execute(
@@ -1803,12 +1809,14 @@ export async function searchDefineLayersByGeometry(params: {
           identifyTableMetaCache.set(cacheKey, { geomCol, tableSrid, columns, geomTypeRaw });
         }
 
+        tableSrid = readLayerSrid(resolvedRel, tableSrid);
         const safeGeomCol = geomCol.replace(/"/g, '""');
+        const geomSql = spfAwareGeomSql(resolvedRel, `"${safeGeomCol}"`);
         const geomFromText = `ST_GeomFromText('${wkt.replace(/'/g, "''")}', ${srid})`;
         const searchGeom =
           tableSrid !== srid ? `ST_Transform(${geomFromText}, ${tableSrid})` : geomFromText;
 
-        const spatialWhere = `ST_Intersects("${safeGeomCol}", ${searchGeom})`;
+        const spatialWhere = `ST_Intersects(${geomSql}, ${searchGeom})`;
         const whereSql = rowFilter
           ? ` WHERE ${spatialWhere} AND (${rowFilter})`
           : ` WHERE ${spatialWhere}`;
@@ -1828,7 +1836,7 @@ export async function searchDefineLayersByGeometry(params: {
         const selectList = columns
           .map((c) => {
             if (c === geomCol) {
-              return `ST_AsGeoJSON(ST_Transform("${safeGeomCol}", 4326))::json AS "${safeGeomCol}"`;
+              return `ST_AsGeoJSON(ST_Transform(${geomSql}, 4326))::json AS "${safeGeomCol}"`;
             }
             return `"${c.replace(/"/g, '""')}"`;
           })
@@ -1948,7 +1956,7 @@ export async function searchDefineLayersByKeyword(params: {
             | undefined;
           if (!gcRow?.name) return;
           geomCol = String(gcRow.name).trim();
-          const tableSridNew = gcRow.srid ?? 4326;
+          const tableSridNew = readLayerSrid(resolvedRel, gcRow.srid);
           geomTypeRaw = gcRow.type ?? null;
 
           const colRes = await db.execute(
@@ -1971,6 +1979,7 @@ export async function searchDefineLayersByKeyword(params: {
         }
 
         const safeGeomCol = geomCol.replace(/"/g, '""');
+        const geomSql = spfAwareGeomSql(resolvedRel, `"${safeGeomCol}"`);
         const dataCols = columns.filter((c) => c !== geomCol);
         const textCols = dataCols.slice(0, KEYWORD_SEARCH_MAX_COLS);
         if (textCols.length === 0) return;
@@ -2002,7 +2011,7 @@ export async function searchDefineLayersByKeyword(params: {
         const selectList = columns
           .map((c) => {
             if (c === geomCol) {
-              return `ST_AsGeoJSON(ST_Transform("${safeGeomCol}", 4326))::json AS "${safeGeomCol}"`;
+              return `ST_AsGeoJSON(ST_Transform(${geomSql}, 4326))::json AS "${safeGeomCol}"`;
             }
             return `"${c.replace(/"/g, '""')}"`;
           })
@@ -2490,7 +2499,7 @@ async function resolveGeomMeta(
       srid = 5181;
     }
   }
-  return { geomCol, srid };
+  return { geomCol, srid: readLayerSrid(physicalTable, srid) };
 }
 
 /** 재난시설–건물군 매칭: 시설 좌표 기준 허용 거리(m). 경계·약간 이탈 포함 */

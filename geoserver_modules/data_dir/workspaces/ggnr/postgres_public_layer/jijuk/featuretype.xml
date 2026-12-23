@@ -1,5 +1,5 @@
 <featureType>
-  <id>FeatureTypeInfoImpl-767e4f41:19f1613ef30:38e3</id>
+  <id>FeatureTypeInfoImpl--7502b9f2:1a2734508ec:-775d</id>
   <name>jijuk</name>
   <nativeName>jijuk</nativeName>
   <namespace>
@@ -10,19 +10,38 @@
     <string>features</string>
     <string>jijuk</string>
   </keywords>
+  <nativeCRS class="projected">PROJCS[&quot;Korea 2000 / Central Belt&quot;, &#xd;
+  GEOGCS[&quot;Korea 2000&quot;, &#xd;
+    DATUM[&quot;Geocentric_datum_of_Korea&quot;, &#xd;
+      SPHEROID[&quot;GRS 1980&quot;, 6378137.0, 298.257222101], &#xd;
+      TOWGS84[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]], &#xd;
+    PRIMEM[&quot;Greenwich&quot;, 0.0], &#xd;
+    UNIT[&quot;degree&quot;, 0.017453292519943295], &#xd;
+    AXIS[&quot;Longitude&quot;, EAST], &#xd;
+    AXIS[&quot;Latitude&quot;, NORTH]], &#xd;
+  PROJECTION[&quot;Transverse_Mercator&quot;], &#xd;
+  PARAMETER[&quot;central_meridian&quot;, 127.0], &#xd;
+  PARAMETER[&quot;latitude_of_origin&quot;, 38.0], &#xd;
+  PARAMETER[&quot;scale_factor&quot;, 1.0], &#xd;
+  PARAMETER[&quot;false_easting&quot;, 200000.0], &#xd;
+  PARAMETER[&quot;false_northing&quot;, 500000.0], &#xd;
+  UNIT[&quot;m&quot;, 1.0], &#xd;
+  AXIS[&quot;x&quot;, EAST], &#xd;
+  AXIS[&quot;y&quot;, NORTH], &#xd;
+  AUTHORITY[&quot;EPSG&quot;,&quot;5181&quot;]]</nativeCRS>
   <srs>EPSG:5181</srs>
   <nativeBoundingBox>
-    <minx>377136.72997657</minx>
-    <maxx>406588.12914078</maxx>
-    <miny>334597.22495385</miny>
-    <maxy>444951.36467021</maxy>
+    <minx>385034.21121831663</minx>
+    <maxx>421322.98006578523</maxx>
+    <miny>352189.8392534621</miny>
+    <maxy>407874.12913307786</maxy>
     <crs class="projected">EPSG:5181</crs>
   </nativeBoundingBox>
   <latLonBoundingBox>
-    <minx>128.9768818523373</minx>
-    <maxx>129.3355342630378</maxx>
-    <miny>36.487370846758466</miny>
-    <maxy>37.48704972403547</maxy>
+    <minx>129.07748167935802</minx>
+    <maxx>129.47870435235754</maxx>
+    <miny>36.6435311529692</miny>
+    <maxy>37.146855655518664</maxy>
     <crs>EPSG:4326</crs>
   </latLonBoundingBox>
   <projectionPolicy>FORCE_DECLARED</projectionPolicy>
@@ -31,8 +50,6 @@
     <id>DataStoreInfoImpl-4bf97568:19c4d6c3053:-7ff8</id>
   </store>
   <serviceConfiguration>false</serviceConfiguration>
-  <internationalTitle/>
-  <internationalAbstract/>
   <maxFeatures>0</maxFeatures>
   <numDecimals>0</numDecimals>
   <padWithZeros>false</padWithZeros>

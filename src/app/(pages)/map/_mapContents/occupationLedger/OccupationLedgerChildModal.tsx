@@ -7,9 +7,9 @@ import { call } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useSerWriteAccess } from '@/hooks/useSerWriteAccess';
 import {
-  RoadRewardAttrTable,
-  type RoadRewardAttrEntry,
-} from '../road/roadReward/RoadRewardAttrTable';
+  OccupationLedgerAttrTable,
+  type OccupationLedgerAttrEntry,
+} from './OccupationLedgerAttrTable';
 import {
   occupationParcelModalFieldFullWidth,
   occupationParcelModalMaxWidthClass,
@@ -91,7 +91,7 @@ export function OccupationLedgerChildModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [close]);
 
-  const entries = useMemo<RoadRewardAttrEntry[]>(() => {
+  const entries = useMemo<OccupationLedgerAttrEntry[]>(() => {
     const attrs = result?.key === reqKey ? result.attributes : [];
     return attrs.map((a) => {
       const value = String(a.value ?? '').trim() || '—';
@@ -154,7 +154,7 @@ export function OccupationLedgerChildModal({
           ) : entries.length === 0 ? (
             <p className="py-4 text-center text-[11px] text-muted-foreground">표시할 속성이 없습니다.</p>
           ) : (
-            <RoadRewardAttrTable entries={entries} stringValueMaxLines={2} />
+            <OccupationLedgerAttrTable entries={entries} />
           )}
         </div>
 

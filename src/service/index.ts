@@ -75,6 +75,7 @@ import * as cadastralControlPointService from './cadastralControlPointService';
 import * as mapAnalyseService from './mapAnalyseService';
 import * as elevationService from './elevationService';
 import * as floodRiskService from './floodRiskService';
+import * as populationChangeService from './populationChangeService';
 import * as floodSimService from './floodSimService';
 import * as terrainDemService from './terrainDemService';
 import * as landLinkageService from './landLinkageService';
@@ -124,6 +125,7 @@ import * as dataRequestService from './dataRequestService';
 import * as layerDownloadAuthService from './layerDownloadAuthService';
 import * as systemFeedbackService from './systemFeedbackService';
 import * as userLayerStyleService from './userLayerStyleService';
+import * as mapSheetService from './mapSheetService';
 
 export {
   configService,
@@ -202,6 +204,7 @@ export {
   mapAnalyseService,
   elevationService,
   floodRiskService,
+  populationChangeService,
   floodSimService,
   terrainDemService,
   landLinkageService,
@@ -248,4 +251,5 @@ export {
   layerDownloadAuthService,
   systemFeedbackService,
   userLayerStyleService,
+  mapSheetService,
 };

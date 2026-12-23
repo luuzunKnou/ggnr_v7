@@ -1,159 +1,8 @@
-import type { PopulationSpatialTypeId, PopulationTopic } from './populationChangeConfig';
-
-export type DongStatRow = {
-  name: string;
-  r2023: number;
-  r2025: number;
-  rDelta: number;
-  rRate: number;
-  f2023: number;
-  f2025: number;
-  fDelta: number;
-  fRate: number;
-  fl2023: number;
-  fl2025: number;
-  flDelta: number;
-  flRate: number;
-};
-
-/** 행정동통계 + 유동 격자 동별 합산 */
-export const DONG_STAT_ROWS: DongStatRow[] = [
-  {
-    name: '방어동',
-    r2023: 37972,
-    r2025: 36790,
-    rDelta: -1182,
-    rRate: -3.11,
-    f2023: 4376,
-    f2025: 4793,
-    fDelta: 417,
-    fRate: 9.53,
-    fl2023: 101682,
-    fl2025: 101395,
-    flDelta: -287,
-    flRate: -0.28,
-  },
-  {
-    name: '남목2동',
-    r2023: 25847,
-    r2025: 26413,
-    rDelta: 566,
-    rRate: 2.19,
-    f2023: 652,
-    f2025: 1039,
-    fDelta: 387,
-    fRate: 59.36,
-    fl2023: 94087,
-    fl2025: 88094,
-    flDelta: -5993,
-    flRate: -6.37,
-  },
-  {
-    name: '전하2동',
-    r2023: 19353,
-    r2025: 18977,
-    rDelta: -376,
-    rRate: -1.94,
-    f2023: 415,
-    f2025: 934,
-    fDelta: 519,
-    fRate: 125.06,
-    fl2023: 50942,
-    fl2025: 42153,
-    flDelta: -8789,
-    flRate: -17.25,
-  },
-  {
-    name: '화정동',
-    r2023: 18361,
-    r2025: 17727,
-    rDelta: -634,
-    rRate: -3.45,
-    f2023: 357,
-    f2025: 669,
-    fDelta: 312,
-    fRate: 87.39,
-    fl2023: 37661,
-    fl2025: 35314,
-    flDelta: -2347,
-    flRate: -6.23,
-  },
-  {
-    name: '전하1동',
-    r2023: 15144,
-    r2025: 15215,
-    rDelta: 71,
-    rRate: 0.47,
-    f2023: 409,
-    f2025: 1757,
-    fDelta: 1348,
-    fRate: 329.58,
-    fl2023: 38786,
-    fl2025: 49347,
-    flDelta: 10561,
-    flRate: 27.23,
-  },
-  {
-    name: '남목3동',
-    r2023: 11276,
-    r2025: 10781,
-    rDelta: -495,
-    rRate: -4.39,
-    f2023: 762,
-    f2025: 734,
-    fDelta: -28,
-    fRate: -3.67,
-    fl2023: 25496,
-    fl2025: 29064,
-    flDelta: 3568,
-    flRate: 13.99,
-  },
-  {
-    name: '대송동',
-    r2023: 10805,
-    r2025: 10379,
-    rDelta: -426,
-    rRate: -3.94,
-    f2023: 215,
-    f2025: 439,
-    fDelta: 224,
-    fRate: 104.19,
-    fl2023: 41554,
-    fl2025: 33944,
-    flDelta: -7610,
-    flRate: -18.31,
-  },
-  {
-    name: '남목1동',
-    r2023: 8221,
-    r2025: 7889,
-    rDelta: -332,
-    rRate: -4.04,
-    f2023: 122,
-    f2025: 344,
-    fDelta: 222,
-    fRate: 181.97,
-    fl2023: 39645,
-    fl2025: 35104,
-    flDelta: -4541,
-    flRate: -11.45,
-  },
-  {
-    name: '일산동',
-    r2023: 5308,
-    r2025: 5086,
-    rDelta: -222,
-    rRate: -4.18,
-    f2023: 177,
-    f2025: 365,
-    fDelta: 188,
-    fRate: 106.21,
-    fl2023: 55444,
-    fl2025: 77852,
-    flDelta: 22408,
-    flRate: 40.42,
-  },
-];
+import {
+  populationChangeYearLabel,
+  type PopulationGridView,
+  type PopulationSpatialTypeId,
+} from './populationChangeConfig';
 
 export type SpatialTypeDef = {
   id: PopulationSpatialTypeId;
@@ -196,73 +45,160 @@ export type SpatialTypeCandidate = {
   actRes: number | null;
 };
 
-export type RepresentativeMain = {
-  gridCd: string;
-  typeCd: PopulationSpatialTypeId;
-  dong: string;
-  addr: string;
-  plain: string;
-};
-
-export const REPRESENTATIVE_MAINS: RepresentativeMain[] = [
-  { gridCd: '마마750275', typeCd: 'SETTLE', dong: '남목2동', addr: '서부동 257-4', plain: '근린 거주 +1,736' },
-  { gridCd: '마마749272', typeCd: 'SETTLE', dong: '남목2동', addr: '서부동 1055', plain: '근린 거주 +1,031' },
-  { gridCd: '마마750263', typeCd: 'SETTLE', dong: '전하1동', addr: '전하동 312-12', plain: '근린 거주 +745' },
-  { gridCd: '마마745235', typeCd: 'SETTLE', dong: '화정동', addr: '화정동 949', plain: '근린 거주 +250' },
-  { gridCd: '마마746256', typeCd: 'SETTLE', dong: '전하2동', addr: '전하동 631-1', plain: '근린 거주 +307' },
-  { gridCd: '마마751268', typeCd: 'ACTIVE', dong: '남목2동', addr: '서부동 100-12', plain: '유입 4,535' },
-  { gridCd: '마마748242', typeCd: 'ACTIVE', dong: '일산동', addr: '일산동 577-1', plain: '유입 3,824' },
-  { gridCd: '마마749266', typeCd: 'ACTIVE', dong: '남목2동', addr: '서부동 1037-3', plain: '유입 1,739' },
-  { gridCd: '마마744287', typeCd: 'ACTIVE', dong: '남목1동', addr: '서부동 590-8', plain: '유입 2,436' },
-  { gridCd: '마마746290', typeCd: 'ACTIVE', dong: '남목3동', addr: '동부동 259-1', plain: '유입 2,025' },
-  { gridCd: '마마750262', typeCd: 'FOREIGN', dong: '전하1동', addr: '전하동 300-261', plain: '외국인 101' },
-  { gridCd: '마마736226', typeCd: 'FOREIGN', dong: '방어동', addr: '방어동 1151-2', plain: '외국인 45' },
-  { gridCd: '마마748252', typeCd: 'FOREIGN', dong: '전하2동', addr: '전하동 665-2', plain: '외국인 97' },
-  { gridCd: '마마734223', typeCd: 'FOREIGN', dong: '방어동', addr: '방어동 1004-13', plain: '외국인 67' },
-  { gridCd: '마마749258', typeCd: 'FOREIGN', dong: '전하1동', addr: '전하동 544-109', plain: '외국인 44' },
-  { gridCd: '마마748256', typeCd: 'AGING', dong: '전하2동', addr: '전하동 636-1', plain: '근린 고령률 높음' },
-  { gridCd: '마마749232', typeCd: 'AGING', dong: '방어동', addr: '방어동 60-1', plain: '근린 고령률 높음' },
-  { gridCd: '마마746238', typeCd: 'AGING', dong: '화정동', addr: '화정동 642-29', plain: '근린 고령률 높음' },
-  { gridCd: '마마743289', typeCd: 'AGING', dong: '남목1동', addr: '서부동 490', plain: '근린 고령률 높음' },
-  { gridCd: '마마746259', typeCd: 'AGING', dong: '전하1동', addr: '전하동 550-6', plain: '근린 고령률 높음' },
-  { gridCd: '마마748293', typeCd: 'DECLINE', dong: '남목3동', addr: '동부동 344', plain: '근린 −796' },
-  { gridCd: '마마745255', typeCd: 'DECLINE', dong: '전하2동', addr: '전하동 630-1', plain: '근린 −704' },
-  { gridCd: '마마744295', typeCd: 'DECLINE', dong: '남목1동', addr: '동부동 424-1', plain: '근린 −772' },
-  { gridCd: '마마741241', typeCd: 'DECLINE', dong: '화정동', addr: '화정동 850-3', plain: '근린 −529' },
-  { gridCd: '마마748270', typeCd: 'DECLINE', dong: '남목2동', addr: '서부동 238-29', plain: '근린 −594' },
-];
-
-export function mainsForType(typeId: PopulationSpatialTypeId | null) {
-  if (!typeId) return [];
-  return REPRESENTATIVE_MAINS.filter((m) => m.typeCd === typeId);
+/** 정주유형 목록 열 라벨·수치 */
+export function settleMetricCols(typeCd: string): { scaleLabel: string; deltaLabel: string } {
+  if (typeCd === 'ACTIVE') return { scaleLabel: '유입', deltaLabel: '증감' };
+  if (typeCd === 'FOREIGN') return { scaleLabel: '외국인', deltaLabel: '증감' };
+  if (typeCd === 'AGING') return { scaleLabel: '고령률', deltaLabel: '증감' };
+  return { scaleLabel: '정주', deltaLabel: '증감' };
 }
 
-export function typeDef(id: PopulationSpatialTypeId | null) {
-  if (!id) return null;
-  return SPATIAL_TYPES.find((t) => t.id === id) ?? null;
+export function settleScaleValue(
+  row: SpatialTypeCandidate,
+  view: Extract<PopulationGridView, 'y2023' | 'y2025'> = 'y2025'
+): string {
+  if (row.typeCd === 'AGING') return row.ageRtn != null ? formatRate(row.ageRtn) : '—';
+  if (row.typeCd === 'ACTIVE') {
+    const n = view === 'y2023' ? row.in23 : row.in25;
+    return n != null ? formatNum(n) : '—';
+  }
+  if (row.typeCd === 'FOREIGN') {
+    const n = view === 'y2023' ? row.f23c : row.f25c;
+    return n != null ? formatNum(n) : '—';
+  }
+  const n = view === 'y2023' ? row.r23n : row.r25n;
+  return n != null ? formatNum(n) : '—';
 }
 
-export function dongMetric(
-  row: DongStatRow,
-  topic: Exclude<PopulationTopic, 'settleType'>,
-  key: '2023' | '2025' | 'delta' | 'rate'
-): number {
-  if (topic === 'resident') {
-    if (key === '2023') return row.r2023;
-    if (key === '2025') return row.r2025;
-    if (key === 'delta') return row.rDelta;
-    return row.rRate;
+export function settleDeltaValue(row: SpatialTypeCandidate): { text: string; n: number | null } {
+  if (row.typeCd === 'ACTIVE') {
+    return { text: row.inchg != null ? formatSigned(row.inchg) : '—', n: row.inchg };
   }
-  if (topic === 'foreigner') {
-    if (key === '2023') return row.f2023;
-    if (key === '2025') return row.f2025;
-    if (key === 'delta') return row.fDelta;
-    return row.fRate;
+  if (row.typeCd === 'FOREIGN') {
+    return { text: row.fchgc != null ? formatSigned(row.fchgc) : '—', n: row.fchgc };
   }
-  if (key === '2023') return row.fl2023;
-  if (key === '2025') return row.fl2025;
-  if (key === 'delta') return row.flDelta;
-  return row.flRate;
+  if (row.typeCd === 'AGING') {
+    return { text: '—', n: null };
+  }
+  return {
+    text: row.rchgn != null ? formatSigned(row.rchgn) : '—',
+    n: row.rchgn,
+  };
+}
+
+export function settleRateValue(row: SpatialTypeCandidate): { text: string; n: number | null } {
+  if (row.typeCd === 'AGING') {
+    return { text: row.ageRtn != null ? formatRate(row.ageRtn) : '—', n: row.ageRtn };
+  }
+  if (row.typeCd === 'SETTLE' || row.typeCd === 'DECLINE') {
+    return {
+      text: row.rchgrtn != null ? formatRate(row.rchgrtn) : '—',
+      n: row.rchgrtn,
+    };
+  }
+  if (row.typeCd === 'ACTIVE' && row.in23 != null && row.in23 !== 0 && row.inchg != null) {
+    const n = (row.inchg / row.in23) * 100;
+    return { text: formatRate(n), n };
+  }
+  if (row.typeCd === 'FOREIGN' && row.f23c != null && row.f23c !== 0 && row.fchgc != null) {
+    const n = (row.fchgc / row.f23c) * 100;
+    return { text: formatRate(n), n };
+  }
+  return { text: '—', n: null };
+}
+
+/** 목록 수치 열 — 조회지표에 맞춤 */
+export function settleListValueCols(
+  typeCd: string,
+  view: PopulationGridView
+): { key: string; label: string; of: (row: SpatialTypeCandidate) => { text: string; n: number | null } }[] {
+  const base = settleMetricCols(typeCd);
+  if (view === 'y2023' || view === 'y2025') {
+    return [
+      {
+        key: 'year',
+        label: `${base.scaleLabel} ${populationChangeYearLabel(view)}`,
+        of: (row) => {
+          const text = settleScaleValue(row, view);
+          const raw =
+            typeCd === 'AGING'
+              ? row.ageRtn
+              : typeCd === 'ACTIVE'
+                ? view === 'y2023'
+                  ? row.in23
+                  : row.in25
+                : typeCd === 'FOREIGN'
+                  ? view === 'y2023'
+                    ? row.f23c
+                    : row.f25c
+                  : view === 'y2023'
+                    ? row.r23n
+                    : row.r25n;
+          return { text, n: raw ?? null };
+        },
+      },
+    ];
+  }
+  if (view === 'rate') {
+    return [{ key: 'rate', label: '증감율', of: settleRateValue }];
+  }
+  return [
+    {
+      key: 'scale',
+      label: base.scaleLabel,
+      of: (row) => {
+        const text = settleScaleValue(row, 'y2025');
+        const raw =
+          typeCd === 'AGING'
+            ? row.ageRtn
+            : typeCd === 'ACTIVE'
+              ? row.in25
+              : typeCd === 'FOREIGN'
+                ? row.f25c
+                : row.r25n;
+        return { text, n: raw ?? null };
+      },
+    },
+    { key: 'delta', label: base.deltaLabel, of: settleDeltaValue },
+  ];
+}
+
+function geoNum(get: (key: string) => unknown, key: string): number | null {
+  const v = Number(get(key));
+  return Number.isFinite(v) ? v : null;
+}
+
+/** 정주유형 GeoJSON — 조회지표에 맞는 격자 라벨 수치 */
+export function settleMetricFromGeoProps(
+  typeCd: string,
+  view: PopulationGridView,
+  get: (key: string) => unknown
+): number | null {
+  if (typeCd === 'AGING') {
+    return view === 'delta' ? null : geoNum(get, 'age_rt_n');
+  }
+  if (typeCd === 'ACTIVE') {
+    if (view === 'y2023') return geoNum(get, 'in23');
+    if (view === 'y2025') return geoNum(get, 'in25');
+    if (view === 'delta') return geoNum(get, 'inchg');
+    const a = geoNum(get, 'in23');
+    const d = geoNum(get, 'inchg');
+    if (a == null || a === 0 || d == null) return null;
+    return (d / a) * 100;
+  }
+  if (typeCd === 'FOREIGN') {
+    if (view === 'y2023') return geoNum(get, 'f23_c');
+    if (view === 'y2025') return geoNum(get, 'f25_c');
+    if (view === 'delta') return geoNum(get, 'fchg_c');
+    const a = geoNum(get, 'f23_c');
+    const d = geoNum(get, 'fchg_c');
+    if (a == null || a === 0 || d == null) return null;
+    return (d / a) * 100;
+  }
+  if (view === 'y2023') return geoNum(get, 'r23_n');
+  if (view === 'y2025') return geoNum(get, 'r25_n');
+  if (view === 'delta') return geoNum(get, 'rchg_n');
+  return geoNum(get, 'rchgrt_n');
 }
 
 export function formatNum(n: number | null | undefined, digits = 0): string {

@@ -903,6 +903,29 @@ export async function softDeletePublicPropertyPermit(params: {
   }
 }
 
+/** 제외(삭제 표시) 취소 — color_yn 을 N 으로 */
+export async function restorePublicPropertyPermit(params: {
+  id?: string;
+}): Promise<{ success: boolean; error?: string }> {
+  const id = cell(params?.id);
+  if (!id) return { success: false, error: '허가 키가 필요합니다.' };
+  try {
+    await db.execute(sql`
+      UPDATE layer.hgdj_as
+      SET color_yn = 'N'
+      WHERE btrim(ftr_idn) = ${id}
+    `);
+    await db.execute(sql`
+      UPDATE layer.hgdj_solo_as
+      SET color_yn = 'N'
+      WHERE btrim(ftr_idn) = ${id}
+    `);
+    return { success: true };
+  } catch (e: unknown) {
+    return { success: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 /** 저장 진입점 — id 없으면 등록, 있으면 수정 */
 export async function savePublicPropertyPermit(params: {
   id?: string;

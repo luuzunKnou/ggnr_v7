@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Download, FileText, Image as ImageIcon, Paperclip, Plus, Trash2 } from "lucide-react";
 import { appFetch } from "@/lib/basePath";
 import { cn } from "@/lib/utils";
@@ -145,6 +145,8 @@ function AttachmentThumbGrid({
   onDownload,
   onDelete,
   emptyLabel,
+  virtualize = true,
+  columnCount,
 }: {
   items: AttachmentItem[];
   scrollRootRef: RefObject<HTMLDivElement | null>;
@@ -152,6 +154,10 @@ function AttachmentThumbGrid({
   onDownload: (att: AttachmentItem) => void;
   onDelete: (att: AttachmentItem) => void;
   emptyLabel: string;
+  /** false면 안쪽 스크롤 없이 전부 그린다 */
+  virtualize?: boolean;
+  /** 지정하면 화면 너비와 상관없이 이 칸 수를 쓴다 */
+  columnCount?: number;
 }) {
   const [win, setWin] = useState<AttachGridWindow>({
     cols: 3,
@@ -163,6 +169,7 @@ function AttachmentThumbGrid({
   });
 
   useEffect(() => {
+    if (!virtualize) return;
     const root = scrollRootRef.current;
     if (!root || items.length === 0) {
       setWin((prev) => ({ ...prev, totalH: 0, start: 0, end: 0, offsetY: 0 }));
@@ -174,7 +181,8 @@ function AttachmentThumbGrid({
       if (!el) return;
       const w = el.clientWidth;
       if (w <= 0) return;
-      const cols = window.matchMedia("(min-width: 640px)").matches ? 4 : 3;
+      const cols =
+        columnCount ?? (window.matchMedia("(min-width: 640px)").matches ? 4 : 3);
       const cellW = (w - ATTACH_GRID_GAP_PX * (cols - 1)) / cols;
       const rowH = cellW + ATTACH_GRID_LABEL_PX;
       const stride = rowH + ATTACH_GRID_GAP_PX;
@@ -209,12 +217,28 @@ function AttachmentThumbGrid({
       ro.disconnect();
       mq.removeEventListener("change", measure);
     };
-  }, [items.length, scrollRootRef]);
+  }, [columnCount, items.length, scrollRootRef, virtualize]);
 
   if (items.length === 0) {
     return (
       <div className="flex h-full min-h-[6rem] items-center justify-center">
         <p className="text-center text-[11px] text-muted-foreground">{emptyLabel}</p>
+      </div>
+    );
+  }
+
+  if (!virtualize) {
+    return (
+      <div className="grid w-full grid-cols-3 gap-2 sm:grid-cols-4">
+        {items.map((att) => (
+          <AttachmentThumb
+            key={att.id}
+            att={att}
+            onPreview={() => onPreview(att)}
+            onDownload={() => onDownload(att)}
+            onDelete={() => onDelete(att)}
+          />
+        ))}
       </div>
     );
   }
@@ -252,6 +276,8 @@ type Props = {
   serEng?: string;
   /** file_data/{layer}/{fileKey} (기본: usage_data_as) */
   layer?: string;
+  /** 카드 안에 넣을 때 위 구분선·바깥 여백을 뺀다 */
+  embedded?: boolean;
 };
 
 export function UsageDataAsAttachmentSection({
@@ -260,9 +286,11 @@ export function UsageDataAsAttachmentSection({
   ready = true,
   serEng: FILE_SER_ENG = DEFAULT_FILE_SER_ENG,
   layer: FILE_LAYER = DEFAULT_FILE_LAYER,
+  embedded = false,
 }: Props) {
   const attachInputRef = useRef<HTMLInputElement>(null);
   const attachScrollRef = useRef<HTMLDivElement>(null);
+  const [embeddedMaxH, setEmbeddedMaxH] = useState<number>();
   const { upload: uploadChunked } = useServiceFileChunkedUpload();
 
   const [attachmentFolders, setAttachmentFolders] = useState<string[]>([]);
@@ -406,6 +434,24 @@ export function UsageDataAsAttachmentSection({
     }
   };
 
+  useLayoutEffect(() => {
+    if (!embedded) return;
+    const el = attachScrollRef.current;
+    if (!el) return;
+    const measure = () => {
+      const w = el.clientWidth;
+      if (w <= 0) return;
+      const cols = 4;
+      const cellW = (w - ATTACH_GRID_GAP_PX * (cols - 1)) / cols;
+      const rowH = cellW + ATTACH_GRID_LABEL_PX;
+      setEmbeddedMaxH(rowH * 2 + ATTACH_GRID_GAP_PX + 4);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [embedded, key, attachmentsReady, filesLoading]);
+
   const openPreview = (att: AttachmentItem) => {
     const scoped = attachments.filter((a) => a.category === att.category);
     const items: ServiceFilePreviewItem[] = scoped
@@ -426,7 +472,13 @@ export function UsageDataAsAttachmentSection({
 
   return (
     <>
-      <div className="mt-4 flex min-h-[12rem] flex-col border-t border-border pt-2">
+      <div
+        className={
+          embedded
+            ? "flex min-h-[12rem] flex-col"
+            : "mt-4 flex min-h-[12rem] flex-col border-t border-border pt-2"
+        }
+      >
         <div className="mb-1 flex shrink-0 items-center justify-between gap-2">
           <div className="standard-detail-section-toggle-label flex items-center gap-1">
             <Paperclip className="h-3.5 w-3.5" />
@@ -495,7 +547,12 @@ export function UsageDataAsAttachmentSection({
 
             <div
               ref={attachScrollRef}
-              className="min-h-[8rem] max-h-[16rem] overflow-y-auto overscroll-contain scrollbar-thin"
+              className={
+                embedded
+                  ? "overflow-y-auto overscroll-contain scrollbar-thin"
+                  : "min-h-[8rem] max-h-[16rem] overflow-y-auto overscroll-contain scrollbar-thin"
+              }
+              style={embedded && embeddedMaxH ? { maxHeight: embeddedMaxH } : undefined}
             >
               {!attachmentsReady || filesLoading ? (
                 <p className="py-3 text-center text-[11px] text-muted-foreground">
@@ -506,6 +563,7 @@ export function UsageDataAsAttachmentSection({
                   key={attachmentTab}
                   items={attachments}
                   scrollRootRef={attachScrollRef}
+                  columnCount={embedded ? 4 : undefined}
                   onPreview={openPreview}
                   onDownload={downloadAttachment}
                   onDelete={(att) => void handleDeleteAttachment(att)}

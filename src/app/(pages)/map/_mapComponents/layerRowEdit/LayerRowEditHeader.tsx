@@ -14,6 +14,15 @@ export type LayerRowEditToolbarProps = {
   onSave: () => void;
   onCancel: () => void;
   onDelete?: () => void;
+  /** 삭제 버튼 문구 (기본: 삭제) */
+  deleteLabel?: string;
+  /** 삭제 진행 중 문구 (기본: 삭제 중…) */
+  deletingLabel?: string;
+  /** 삭제 표시 건 복원 */
+  onRestore?: () => void;
+  restoring?: boolean;
+  restoreLabel?: string;
+  restoringLabel?: string;
   /** false면 수정·삭제·저장 숨김 (프로토타입·조회전용) */
   editable?: boolean;
   /** 지정 시 해당 서비스 쓰기 권한. 없으면 SerWriteAccessProvider */
@@ -37,11 +46,17 @@ export function LayerRowEditToolbar({
   onSave,
   onCancel,
   onDelete,
+  deleteLabel = "삭제",
+  deletingLabel = "삭제 중…",
+  onRestore,
+  restoring = false,
+  restoreLabel = "복원",
+  restoringLabel = "복원 중…",
   editable = true,
   serEng,
 }: LayerRowEditToolbarProps) {
   const canWrite = useSerWriteAccess(serEng);
-  const busy = saving || deleting;
+  const busy = saving || deleting || restoring;
 
   if (!editable || !canWrite) return null;
 
@@ -49,10 +64,17 @@ export function LayerRowEditToolbar({
     <>
       {!isEditing && !isCreateMode && (
         <>
-          <LayerRowPanelButton onClick={onEdit}>수정</LayerRowPanelButton>
+          <LayerRowPanelButton onClick={onEdit} disabled={busy}>
+            수정
+          </LayerRowPanelButton>
           {onDelete && (
             <LayerRowPanelButton variant="danger" onClick={onDelete} loading={deleting} disabled={busy}>
-              {deleting ? "삭제 중…" : "삭제"}
+              {deleting ? deletingLabel : deleteLabel}
+            </LayerRowPanelButton>
+          )}
+          {onRestore && (
+            <LayerRowPanelButton onClick={onRestore} loading={restoring} disabled={busy}>
+              {restoring ? restoringLabel : restoreLabel}
             </LayerRowPanelButton>
           )}
         </>
@@ -92,13 +114,19 @@ export function LayerRowEditHeader({
   onSave,
   onCancel,
   onDelete,
+  deleteLabel,
+  deletingLabel,
+  onRestore,
+  restoring = false,
+  restoreLabel,
+  restoringLabel,
   onClose,
   editable = true,
   serEng,
   actionsPlacement = "header",
   className,
 }: HeaderProps) {
-  const busy = saving || deleting;
+  const busy = saving || deleting || restoring;
   const toolbarProps: LayerRowEditToolbarProps = {
     isEditing,
     isCreateMode,
@@ -108,6 +136,12 @@ export function LayerRowEditHeader({
     onSave,
     onCancel,
     onDelete,
+    deleteLabel,
+    deletingLabel,
+    onRestore,
+    restoring,
+    restoreLabel,
+    restoringLabel,
     editable,
     serEng,
   };

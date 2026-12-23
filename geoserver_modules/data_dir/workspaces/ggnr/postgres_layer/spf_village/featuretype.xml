@@ -38,10 +38,10 @@
     <crs class="projected">EPSG:5181</crs>
   </nativeBoundingBox>
   <latLonBoundingBox>
-    <minx>129.0846870095735</minx>
-    <maxx>129.47612710840215</maxx>
-    <miny>36.66524402838646</miny>
-    <maxy>37.14592338573073</maxy>
+    <minx>129.07723900960983</minx>
+    <maxx>129.4898057979512</maxx>
+    <miny>36.66434154141209</miny>
+    <maxy>37.15105336935954</maxy>
     <crs>EPSG:4326</crs>
   </latLonBoundingBox>
   <projectionPolicy>FORCE_DECLARED</projectionPolicy>

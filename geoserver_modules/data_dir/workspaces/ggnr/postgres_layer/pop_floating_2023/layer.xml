@@ -1,0 +1,19 @@
+<layer>
+  <name>pop_floating_2023</name>
+  <id>LayerInfoImpl--7502b9f2:1a2734508ec:-7890</id>
+  <type>VECTOR</type>
+  <defaultStyle>
+    <id>StyleInfoImpl--7502b9f2:1a2734508ec:-788f</id>
+  </defaultStyle>
+  <resource class="featureType">
+    <id>FeatureTypeInfoImpl--7502b9f2:1a2734508ec:-7891</id>
+  </resource>
+  <queryable>true</queryable>
+  <opaque>false</opaque>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-12-21 00:49:09.78 UTC</dateCreated>
+  <dateModified>2026-12-21 00:49:09.782 UTC</dateModified>
+</layer>

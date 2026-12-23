@@ -125,6 +125,11 @@ export function PopulationChangeProvider({
     setSelectedDongs([]);
     if (next === 'settleType') {
       setSettleType(null);
+      setGridViewState((prev) =>
+        (['y2023', 'y2025', 'delta', 'rate'] as PopulationGridView[]).includes(prev)
+          ? prev
+          : 'delta'
+      );
       return;
     }
     const nextWho = ensureWhoForTopic(next, who);
@@ -198,7 +203,6 @@ export function PopulationChangeProvider({
           topic: metricTopic,
           who,
           dongFilter: selectedDong,
-          skipEmpty: true,
         }).map((r) => r.id)
       );
     }
@@ -207,7 +211,7 @@ export function PopulationChangeProvider({
   }, [richData, metricTopic, who, selectedDong, selectedGridCd, mapUnit]);
 
   usePopulationChangeDongLayer({
-    /** 격자 모드에서도 켜 둠 — 선택 행정동 경계선 표시 (면색은 choropleth일 때만) */
+    /** 격자 모드에서도 켜 둠 — 행정동 이름 표시, 경계는 연하게 (면색은 choropleth일 때만) */
     enabled: open && topic !== 'settleType',
     choropleth: showDongChoropleth,
     topic: metricTopic,
@@ -233,6 +237,7 @@ export function PopulationChangeProvider({
     enabled: open && topic === 'settleType',
     selectedType: settleType,
     selectedGridCd,
+    gridView,
     onSelectGrid: selectGridFromMap,
   });
 

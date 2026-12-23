@@ -1989,7 +1989,7 @@ CREATE TABLE IF NOT EXISTS layer.${table} (
   hight text,
   parent_cons_code text,
   parent_fac_name text,
-  geom geometry(${geomType}, 5187)
+  geom geometry(${geomType}, 5181)
 );
 CREATE INDEX IF NOT EXISTS ${table}_geom_gix ON layer.${table} USING GIST (geom);
 CREATE INDEX IF NOT EXISTS ${table}_cons_idx ON layer.${table} (cons_code);
@@ -2315,12 +2315,70 @@ export async function ensureSpfReportExtras(result?: EnsureResult): Promise<Ensu
 }
 
 /**
+ * 예전 동부원점(5187) 소규모 도형을 다른 레이어와 같은 중부원점(5181)으로 옮긴다.
+ * 좌표 숫자만 바꾸지 않고 실제 위치를 유지한 채 변환한다.
+ */
+async function ensureSpfGeomSrid5181(out: EnsureResult): Promise<void> {
+  for (const spec of SPF_TYPE_FAC_SPECS) {
+    const table = spec.table;
+    try {
+      if ((await tableExists('layer', table)) !== 'BASE TABLE') continue;
+      const meta = await db.execute(
+        sql.raw(
+          `SELECT srid, type
+           FROM geometry_columns
+           WHERE f_table_schema = 'layer'
+             AND f_table_name = '${table.replace(/'/g, "''")}'
+             AND f_geometry_column = 'geom'
+           LIMIT 1`
+        )
+      );
+      const row = meta.rows?.[0] as { srid?: unknown; type?: unknown } | undefined;
+      const srid = Number(row?.srid);
+      if (srid === 5181) {
+        out.existed.push(`layer.${table}.geom`);
+        continue;
+      }
+      const rawType = String(row?.type ?? spec.geom).trim() || spec.geom;
+      const geomType =
+        rawType.toUpperCase() === 'POINT'
+          ? 'Point'
+          : rawType.toUpperCase() === 'LINESTRING'
+            ? 'LineString'
+            : rawType.toUpperCase() === 'MULTILINESTRING'
+              ? 'MultiLineString'
+              : rawType.toUpperCase() === 'MULTIPOINT'
+                ? 'MultiPoint'
+                : spec.geom;
+      const sourceSrid = Number.isFinite(srid) && srid > 0 ? Math.floor(srid) : 5187;
+      const viewName = `${table}_latest`;
+      await db.execute(sql.raw(`DROP VIEW IF EXISTS layer.${quoteSqlIdent(viewName)}`));
+      await db.execute(
+        sql.raw(
+          `ALTER TABLE layer.${quoteSqlIdent(table)}
+           ALTER COLUMN geom TYPE geometry(${geomType}, 5181)
+           USING CASE
+             WHEN geom IS NULL THEN NULL
+             ELSE ST_Transform(ST_SetSRID(geom, ${sourceSrid}), 5181)
+           END`
+        )
+      );
+      out.moved.push(`layer.${table}.geom ${sourceSrid}→5181`);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      out.errors.push(`layer.${table}.geom 5181: ${msg}`);
+    }
+  }
+}
+
+/**
  * 시설 6종 — 시설명별 최신 점검년도 뷰(GeoServer nativeName용).
  * 베이스 테이블 생성은 SHP 업로드에 맡긴다.
  */
 export async function ensureSpfTables(result?: EnsureResult): Promise<EnsureResult> {
   const out: EnsureResult = result ?? { created: [], moved: [], existed: [], errors: [] };
   await ensureSchemaLayer();
+  await ensureSpfGeomSrid5181(out);
   for (const spec of SPF_TYPE_FAC_SPECS) {
     const table = spec.table;
     try {
@@ -2356,6 +2414,16 @@ ORDER BY
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     out.errors.push(`spf_latest_geoserver: ${msg}`);
+  }
+  /** 저장된 좌표계와 지도 서버 선언이 다른 레이어를 맞춘다 */
+  try {
+    const { syncPublishedLayerSrsFromStored } = await import('./devTestService');
+    const srsSync = await syncPublishedLayerSrsFromStored();
+    for (const e of srsSync.errors) out.errors.push(`layer_srs_sync: ${e}`);
+    for (const u of srsSync.updated) out.moved.push(`geoserver-srs:${u}`);
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    out.errors.push(`layer_srs_sync: ${msg}`);
   }
   await ensureSpfPlanFacBridgeColumns(out);
   try {

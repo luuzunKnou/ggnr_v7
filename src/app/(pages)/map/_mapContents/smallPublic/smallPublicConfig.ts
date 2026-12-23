@@ -7,8 +7,8 @@ export const SMALL_PUBLIC_PLAN_OPENED_KEY = 'smallPublicPlan'
 export const SMALL_PUBLIC_FAC_TYPES = ['세천', '소교량', '취입보', '마을진입로', '농로', '낙차공'] as const
 export type SmallPublicFacType = (typeof SMALL_PUBLIC_FAC_TYPES)[number]
 
-/** 시설 자료 좌표계 — 울진군 전산화 자료(GRS80 동부원점) */
-export const SMALL_PUBLIC_DATA_PROJECTION = 'EPSG:5187'
+/** 시설 자료 좌표계 — 다른 레이어와 같은 중부원점 */
+export const SMALL_PUBLIC_DATA_PROJECTION = 'EPSG:5181'
 
 export const SMALL_PUBLIC_CLASSES = ['일반', '관리', '위험'] as const
 export type SmallPublicClass = (typeof SMALL_PUBLIC_CLASSES)[number]

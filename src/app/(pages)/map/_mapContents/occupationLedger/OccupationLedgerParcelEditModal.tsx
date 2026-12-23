@@ -4,9 +4,9 @@ import { useCallback, useEffect, useId, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
 import {
-  RoadRewardAttrTable,
-  type RoadRewardAttrEntry,
-} from '../road/roadReward/RoadRewardAttrTable';
+  OccupationLedgerAttrTable,
+  type OccupationLedgerAttrEntry,
+} from './OccupationLedgerAttrTable';
 import {
   occupationParcelModalFieldFullWidth,
   occupationParcelModalMaxWidthClass,
@@ -64,7 +64,7 @@ export function OccupationLedgerParcelEditModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [close]);
 
-  const entries = useMemo<RoadRewardAttrEntry[]>(() => {
+  const entries = useMemo<OccupationLedgerAttrEntry[]>(() => {
     const valueOf = (field: string): string => {
       if (values[field] != null) return String(values[field]);
       const fl = field.toLowerCase();
@@ -75,7 +75,7 @@ export function OccupationLedgerParcelEditModal({
     return fieldDefs.map((def) => {
       const raw = valueOf(def.field);
       const display = raw.trim() || '—';
-      let value: RoadRewardAttrEntry['value'];
+      let value: OccupationLedgerAttrEntry['value'];
       if (def.readOnly) {
         value = <div className={fieldViewClass}>{display}</div>;
       } else {
@@ -151,16 +151,16 @@ export function OccupationLedgerParcelEditModal({
               편집할 속성 정의가 없습니다.
             </p>
           ) : (
-            <RoadRewardAttrTable entries={entries} stringValueMaxLines={2} />
+            <OccupationLedgerAttrTable entries={entries} />
           )}
         </div>
 
         <div className={cn('flex shrink-0 items-center justify-end gap-1 border-t border-border px-3 py-1.5')}>
-          <button type="button" className={btnGhost} onClick={close}>
-            취소
-          </button>
           <button type="button" className={btnPrimary} onClick={onSave}>
             확인
+          </button>
+          <button type="button" className={btnGhost} onClick={close}>
+            취소
           </button>
         </div>
       </div>

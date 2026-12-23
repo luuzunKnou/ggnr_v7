@@ -1,0 +1,19 @@
+<layer>
+  <name>pop_admin_dong</name>
+  <id>LayerInfoImpl--7502b9f2:1a2734508ec:-7893</id>
+  <type>VECTOR</type>
+  <defaultStyle>
+    <id>StyleInfoImpl--7502b9f2:1a2734508ec:-7892</id>
+  </defaultStyle>
+  <resource class="featureType">
+    <id>FeatureTypeInfoImpl--7502b9f2:1a2734508ec:-7894</id>
+  </resource>
+  <queryable>true</queryable>
+  <opaque>false</opaque>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-12-21 00:49:03.373 UTC</dateCreated>
+  <dateModified>2026-12-21 00:49:06.946 UTC</dateModified>
+</layer>

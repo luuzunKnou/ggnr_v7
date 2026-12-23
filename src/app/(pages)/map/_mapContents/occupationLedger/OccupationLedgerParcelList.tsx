@@ -85,20 +85,26 @@ export function OccupationLedgerParcelList({
         >
           <div style={{ minWidth: useAddress ? undefined : minWidthPx }}>
             <div
-              className="grid h-8 items-center border-b border-border bg-muted"
+              className="grid items-center border-b border-border bg-muted/60 text-[10px] font-semibold text-muted-foreground"
               style={{ gridTemplateColumns }}
             >
-              <div className="px-1 text-center font-semibold text-foreground">번호</div>
+              <div className="border-r border-border px-1.5 py-1 text-center">번호</div>
               {useAddress ? (
-                <div className="min-w-0 px-2 text-left font-semibold text-foreground">주소</div>
+                <div className={cn('min-w-0 px-1.5 py-1 text-left', isEditing && 'border-r border-border')}>주소</div>
               ) : (
-                columns.map((c) => (
-                  <div key={c.field} className="whitespace-nowrap px-2 text-left font-semibold text-foreground">
+                columns.map((c, idx) => (
+                  <div
+                    key={c.field}
+                    className={cn(
+                      'whitespace-nowrap px-1.5 py-1 text-left',
+                      (idx < columns.length - 1 || isEditing) && 'border-r border-border'
+                    )}
+                  >
                     {c.label}
                   </div>
                 ))
               )}
-              {isEditing ? <div className="px-1 text-center font-semibold text-foreground">관리</div> : null}
+              {isEditing ? <div className="px-1.5 py-1 text-center">관리</div> : null}
             </div>
             {items.map((item, idx) => {
               const selected = selectedIdx === idx;
