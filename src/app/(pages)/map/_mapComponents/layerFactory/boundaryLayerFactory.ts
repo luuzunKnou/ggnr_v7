@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import type { Map } from 'ol';
+import type { Map as OLMap } from 'ol';
 import ImageLayer from 'ol/layer/Image';
 import ImageWMS from 'ol/source/ImageWMS';
 import tables from '@/config/defineLayer/tables.json';
@@ -128,7 +128,7 @@ function createCadastralMergedLayer(): ImageLayer<ImageWMS> {
   return layer;
 }
 
-function findCadastralMergedLayer(map: Map): ImageLayer<ImageWMS> | null {
+function findCadastralMergedLayer(map: OLMap): ImageLayer<ImageWMS> | null {
   for (const l of map.getLayers().getArray()) {
     if (l.get('cadastralMergedLayer')) return l as ImageLayer<ImageWMS>;
   }
@@ -240,7 +240,7 @@ function resolveCadastralActiveTables(
  * 줌이 바뀌면 테이블별 min/max에 맞게 LAYERS만 다시 짠다.
  */
 export function useCadastralLayerSync(
-  map: Map | null,
+  map: OLMap | null,
   mapReady: boolean,
   activeControls: string[],
   visibleTableNames?: Set<string> | null,
@@ -278,7 +278,7 @@ export function useCadastralLayerSync(
  * activeControls + visibleTableNames 기준으로 건물·도로 레이어 표시.
  */
 export function useBuildingRoadLayerSync(
-  map: Map | null,
+  map: OLMap | null,
   mapReady: boolean,
   activeControls: string[],
   visibleTableNames?: Set<string> | null,
