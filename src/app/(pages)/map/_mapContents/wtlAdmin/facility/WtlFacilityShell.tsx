@@ -90,7 +90,15 @@ export type WtlFacilityShellCatalog = {
   emptyNoLayer?: string
   emptyNoQuery?: string
   /** 목록 위 값 거르기 칩(하수맨홀 계통 등) — 속성 칸 이름과 값 */
-  valueFilter?: { field: string; label: string; options: readonly string[] }
+  valueFilter?: {
+    field: string
+    label: string
+    options: readonly string[]
+    /** chips(기본): 칩 버튼 / select: 선택 상자 (소속시설처럼 값이 많을 때) */
+    display?: 'chips' | 'select'
+    /** select 일 때 묶음(optgroup)으로 보여줌. 없으면 options 를 그대로 */
+    optionGroups?: readonly { label: string; options: readonly string[] }[]
+  }
   /** 목록에 보일 칸 — 상세에는 전부 나옴 */
   listFieldNames?: readonly string[]
   /** 목록에서 뺄 칸 — 상세에는 그대로 나옴 */
@@ -111,6 +119,16 @@ export type WtlFacilityShellCatalog = {
   compactTabs?: boolean
   /** 탭 버튼 앞 범례(SLD) — 있으면 버튼을 3열 격자로 키워서 보여줌 (compactTabs 보다 우선) */
   tabMark?: (tabName: string) => ReactNode
+  /**
+   * 탭 2단 묶음(하수 설비관리 공종→설비 종류) — 1단 칩을 고르면 그 묶음의 탭만 보인다.
+   * of: 탭 → 묶음 이름(없으면 '기타'), order: 묶음 표시 순서(없는 값은 뒤에)
+   */
+  tabGroup?: { label: string; of: (tabName: string) => string | null; order?: readonly string[] }
+  /**
+   * 위치(읍면동·리)·구역설정 필터를 레이어 그룹과 관계없이 켬 (하수 시설·설비관리).
+   * 없으면 상수 레이어 그룹일 때만 보임. supplyBlock: false 면 급수블록(상수 전용) 칸을 뺌
+   */
+  locationFilter?: { supplyBlock?: boolean }
   /** 상세 패널 처음 너비(px). 없으면 기본값 (하수 시설관리 585) */
   detailDefaultWidth?: number
   /** 상세 패널 최소 너비(px). 없으면 기본값 (하수 시설관리 420) */
@@ -281,7 +299,9 @@ export function WtlFacilityShell({
     return groupOptions.find((g) => g.group === group) ?? groupOptions[0] ?? null
   }, [group, groupOptions])
 
-  const showLocationFilter = isSangsuLayerGroup(selectedSource)
+  const showLocationFilter = catalog.locationFilter ? true : isSangsuLayerGroup(selectedSource)
+  /** 급수블록 칸 — 상수 기본, 카탈로그에서 끌 수 있음 */
+  const showSupplyBlock = catalog.locationFilter?.supplyBlock !== false
 
   const relatedLayers = useMemo(() => {
     if (!selectedSource) return []
@@ -889,6 +909,8 @@ export function WtlFacilityShell({
   }, [])
 
   useEffect(() => {
+    // 급수블록 칸이 없는 화면(하수)은 상수 급수블록 목록을 부르지 않음
+    if (!showSupplyBlock) return
     let cancelled = false
     void call('', 'POST', {
       service: 'wtlNetworkService',
@@ -906,7 +928,7 @@ export function WtlFacilityShell({
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [showSupplyBlock])
 
   useEffect(() => {
     if (!emdSelected) {
@@ -1351,6 +1373,27 @@ export function WtlFacilityShell({
     setTab(name)
   }
 
+  /** 탭 2단 묶음 — 활성 탭이 있는 묶음만, 지금 탭이 속한 묶음이 선택된 것 */
+  const tabGroupOf = (name: string) => catalog.tabGroup?.of(name) || '기타'
+  const tabGroupNames = (() => {
+    if (!catalog.tabGroup) return []
+    const found: string[] = []
+    for (const name of catalog.tabs) {
+      if (!isTabEnabled(name)) continue
+      const g = tabGroupOf(name)
+      if (!found.includes(g)) found.push(g)
+    }
+    const order = catalog.tabGroup.order ?? []
+    return [...order.filter((g) => found.includes(g)), ...found.filter((g) => !order.includes(g))]
+  })()
+  const currentTabGroup = catalog.tabGroup && tab ? tabGroupOf(tab) : null
+  /** 묶음을 고르면 그 묶음의 첫 활성 탭으로 */
+  const handleTabGroupClick = (g: string) => {
+    if (g === currentTabGroup) return
+    const first = catalog.tabs.find((name) => isTabEnabled(name) && tabGroupOf(name) === g)
+    if (first) setTab(first)
+  }
+
   const toggleRelatedLayer = useCallback(
     (tableName: string) => {
       const key = String(tableName ?? '')
@@ -1397,6 +1440,32 @@ export function WtlFacilityShell({
             </div>
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               <div className="standard-filter-section shrink-0 border-b pb-[13px]!">
+                {catalog.tabGroup && tabGroupNames.length > 0 ? (
+                  /* 1단 묶음 — 아래 탭 버튼과 계층이 달라 밑줄 탭으로 (하수 공간분석 상단 탭과 같은 모양) */
+                  <div className="mb-2 flex border-b border-border" role="tablist" aria-label={catalog.tabGroup.label}>
+                    {tabGroupNames.map((g) => {
+                      const on = currentTabGroup === g
+                      return (
+                        <button
+                          key={g}
+                          type="button"
+                          role="tab"
+                          title={g}
+                          aria-selected={on}
+                          className={cn(
+                            'h-7 min-w-0 flex-1 cursor-pointer truncate border-b-2 -mb-px px-0.5 text-center text-[11px]',
+                            on
+                              ? 'border-primary font-semibold text-primary'
+                              : 'border-transparent text-muted-foreground hover:text-foreground'
+                          )}
+                          onClick={() => handleTabGroupClick(g)}
+                        >
+                          {g}
+                        </button>
+                      )
+                    })}
+                  </div>
+                ) : null}
                 <div
                   className={cn(
                     catalog.tabMark ? 'grid grid-cols-3 gap-1' : 'flex flex-wrap items-center',
@@ -1405,6 +1474,7 @@ export function WtlFacilityShell({
                 >
                   {catalog.tabs
                     .filter((name) => isTabEnabled(name))
+                    .filter((name) => !currentTabGroup || tabGroupOf(name) === currentTabGroup)
                     .map((name) => {
                       const on = tab === name
                       const label = catalog.tabLabel(name) || name
@@ -1437,6 +1507,36 @@ export function WtlFacilityShell({
                     <span className="standard-detail-hit-label w-16 shrink-0 text-foreground!">
                       {catalog.valueFilter.label}
                     </span>
+                    {catalog.valueFilter.display === 'select' ? (
+                      <select
+                        value={valueFilter}
+                        onChange={(e) => {
+                          setValueFilter(e.target.value)
+                          setSelectedId(null)
+                          setSelectedRow(null)
+                        }}
+                        className="standard-detail-input h-7 min-w-0 flex-1 cursor-pointer px-1 text-[11px]"
+                        title={catalog.valueFilter.label}
+                        aria-label={catalog.valueFilter.label}
+                      >
+                        <option value="">전체</option>
+                        {catalog.valueFilter.optionGroups
+                          ? catalog.valueFilter.optionGroups.map((grp) => (
+                              <optgroup key={grp.label} label={grp.label}>
+                                {grp.options.map((opt) => (
+                                  <option key={opt} value={opt}>
+                                    {opt}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            ))
+                          : catalog.valueFilter.options.map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                      </select>
+                    ) : (
                     <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
                       {['', ...catalog.valueFilter.options].map((opt) => {
                         const on = valueFilter === opt
@@ -1463,6 +1563,7 @@ export function WtlFacilityShell({
                         )
                       })}
                     </div>
+                    )}
                   </div>
                 ) : null}
                 {tab && isTabEnabled(tab) && groupOptions.length > 0 ? (
@@ -1550,7 +1651,12 @@ export function WtlFacilityShell({
                     {showLocationFilter ? (
                       <div className="flex items-center gap-1">
                         <span className="standard-detail-hit-label w-16 text-foreground!">위치</span>
-                        <div className="grid min-w-0 flex-1 grid-cols-3 gap-1">
+                        <div
+                          className={cn(
+                            'grid min-w-0 flex-1 gap-1',
+                            showSupplyBlock ? 'grid-cols-3' : 'grid-cols-2'
+                          )}
+                        >
                           <select
                             value={emdSelected}
                             onChange={(e) => setEmdSelected(e.target.value)}
@@ -1580,20 +1686,22 @@ export function WtlFacilityShell({
                               </option>
                             ))}
                           </select>
-                          <select
-                            value={supplyBlock}
-                            onChange={(e) => setSupplyBlock(e.target.value)}
-                            className="standard-detail-input h-7 min-w-0 cursor-pointer px-1 text-[11px]"
-                            title="급수블록"
-                            aria-label="급수블록"
-                          >
-                            <option value="">급수블록</option>
-                            {supplyBlockOptions.map((opt) => (
-                              <option key={opt.value} value={opt.value}>
-                                {opt.label}
-                              </option>
-                            ))}
-                          </select>
+                          {showSupplyBlock ? (
+                            <select
+                              value={supplyBlock}
+                              onChange={(e) => setSupplyBlock(e.target.value)}
+                              className="standard-detail-input h-7 min-w-0 cursor-pointer px-1 text-[11px]"
+                              title="급수블록"
+                              aria-label="급수블록"
+                            >
+                              <option value="">급수블록</option>
+                              {supplyBlockOptions.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          ) : null}
                         </div>
                         <button
                           type="button"

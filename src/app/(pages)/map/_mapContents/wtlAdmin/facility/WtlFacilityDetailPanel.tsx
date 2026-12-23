@@ -42,6 +42,7 @@ import { swlInnerKindOfTable } from '../../swlAdmin/swlPlantInnerSample'
 import {
   SwlAssetTabBody,
   SwlEquipModeToggle,
+  buildSwlPlantEquipReportSection,
   isSwlAssetTab,
   swlAssetTabsForTable,
   type SwlEquipSubMode,
@@ -79,7 +80,57 @@ import {
   WtlMappedFacilityFloating,
   type WtlMappedFacilityTarget,
 } from './WtlFacilityRelatedDetailFloating'
-import { facilityTabLabel } from './wtlFacilityCatalog'
+import { facilityTabLabel, listFacilityGroupOptions } from './wtlFacilityCatalog'
+import { swlEquipTypeOfTable, swlPlantOfRecord, swlPlantShortName } from '@/lib/swlMock/assetMock'
+
+/** 하수 설비의 소속시설 테이블 — 지금은 하수처리장만 (펌프장 설비가 생기면 소속시설 테이블 칸으로) */
+const SWL_PLANT_TABLE = 'swl_dran_ps'
+
+type SwlOwnerFacility = { target: WtlMappedFacilityTarget; record: Record<string, unknown>; name: string }
+/** 소속시설 이름(짧은 이름) → 조회 결과. 처리장 목록은 바뀌지 않아 화면 동안 재사용 */
+const swlOwnerCache = new Map<string, Promise<SwlOwnerFacility | null>>()
+/**
+ * 하수 설비 '소속시설' 값 → 하수처리장 레코드·상세 플로팅 대상.
+ * 처리장은 십여 곳이라 모두 받아 이름(띄어쓰기·꼬리말 무시, 이름 없는 곳은 관리번호)으로 맞춤. 없으면 null
+ */
+function resolveSwlOwnerFacility(ownerRaw: string): Promise<SwlOwnerFacility | null> {
+  const owner = swlPlantShortName(String(ownerRaw ?? '').trim())
+  const plantOpt = listFacilityGroupOptions(SWL_PLANT_TABLE)[0]
+  if (!owner || !plantOpt) return Promise.resolve(null)
+  const hit = swlOwnerCache.get(owner)
+  if (hit) return hit
+  const p = (async (): Promise<SwlOwnerFacility | null> => {
+    const res = await call('', 'POST', {
+      service: 'wtlFacilityService',
+      action: 'listFacilityRows',
+      params: { table: plantOpt.tableName, schema: plantOpt.schema, limit: 200, offset: 0 },
+    })
+    const data = (res?.data ?? res) as
+      | { rows?: Array<{ record?: Record<string, unknown>; name?: string }> }
+      | undefined
+    const found = (Array.isArray(data?.rows) ? data.rows : []).find(
+      (r) => r.record && swlPlantOfRecord(r.record) === owner
+    )
+    const record = found?.record
+    const ftr = record ? String(getRowValueByField(record, 'ftr_idn') ?? '').trim() : ''
+    if (!record || !ftr) return null
+    return {
+      record,
+      name: String(found?.name ?? '').trim() || owner,
+      target: {
+        table: plantOpt.tableName,
+        schema: plantOpt.schema,
+        title: facilityTabLabel(SWL_PLANT_TABLE) || '하수처리장',
+        fieldsTable: plantOpt.tableName,
+        ftrIdn: ftr,
+      },
+    }
+  })()
+  // 실패(네트워크 등)는 다음에 다시 시도하도록 캐시에서 뺌
+  p.catch(() => swlOwnerCache.delete(owner))
+  swlOwnerCache.set(owner, p)
+  return p
+}
 import { WtlFacilityTableLoadingRow } from './WtlFacilityTableLoadingRow'
 import { DataHistoryCardSection } from '../../../_mapComponents/dataHistoryCard/DataHistoryCardSection'
 import { isTankHistoryGubun } from '../../../_mapComponents/dataHistoryCard/dataHistoryCardExtra'
@@ -276,6 +327,29 @@ export function WtlFacilityDetailPanel({
   const [columnTypesReady, setColumnTypesReady] = useState(false)
 
   const row = localRow
+  /** 하수 설비 — 소속시설(하수처리장) 매칭 결과. 맞는 시설이 있을 때만 기본정보 '소속시설' 칸에 바로보기 */
+  const swlOwnerName = swlEquipTypeOfTable(String(row.tableName ?? ''))
+    ? String(row.record?.['소속시설'] ?? row.record?.['처리장'] ?? '').trim()
+    : ''
+  const [swlOwnerState, setSwlOwnerState] = useState<{ name: string; value: SwlOwnerFacility | null }>({
+    name: '',
+    value: null,
+  })
+  useEffect(() => {
+    if (!swlOwnerName) return
+    let alive = true
+    resolveSwlOwnerFacility(swlOwnerName)
+      .then((value) => {
+        if (alive) setSwlOwnerState({ name: swlOwnerName, value })
+      })
+      .catch(() => {
+        if (alive) setSwlOwnerState({ name: swlOwnerName, value: null })
+      })
+    return () => {
+      alive = false
+    }
+  }, [swlOwnerName])
+  const swlOwner = swlOwnerState.name === swlOwnerName ? swlOwnerState.value : null
   const schema =
     String(schemaProp ?? '')
       .trim()
@@ -961,6 +1035,44 @@ export function WtlFacilityDetailPanel({
         return { label, value }
       })
 
+      /** 연관 시설 레코드 → 보고서 속성 행 (시설 테이블의 상세 칸 정의·코드값 기준) */
+      const facilityReportAttrs = async (
+        table: string,
+        fieldsTableName: string,
+        facSchema: string,
+        record: Record<string, unknown>
+      ): Promise<FacilityReportAttrRow[]> => {
+        let facBundle = peekWtlDefineDisplayBundle(fieldsTableName, null)
+        if (!facBundle) {
+          facBundle = await loadWtlDefineDisplayBundle(fieldsTableName, null)
+        }
+        const facFieldsRaw = facBundle?.fields ?? []
+        const facDetail =
+          selectDefineLayerDetailFields(facFieldsRaw).length > 0
+            ? selectDefineLayerDetailFields(facFieldsRaw)
+            : uniqueDefineLayerFields(facFieldsRaw).filter((ff) => {
+                const n = String(ff.define_field_name ?? '')
+                  .trim()
+                  .toLowerCase()
+                return n && n !== 'geom'
+              })
+        const facCodes = facBundle?.codesByField ?? {}
+        const facColTypes = await loadColumnTypes(table, facSchema)
+        return facDetail.map((ff) => {
+          const fk = String(ff.define_field_name ?? '').trim()
+          return {
+            label: getDefineFieldDisplayLabel(fk, ff.define_field_kor_name),
+            value: formatReportFieldValue(
+              getRowValueByField(record, fk),
+              ff.define_field_type,
+              facCodes[fk.toLowerCase()],
+              facColTypes,
+              fk
+            ),
+          }
+        })
+      }
+
       let relatedFacility: {
         title: string
         attrs: FacilityReportAttrRow[]
@@ -1017,45 +1129,14 @@ export function WtlFacilityDetailPanel({
             if (!record) break
             const fieldsTable =
               String(target.fieldsTable ?? target.table).trim() || target.table
-            let facBundle = peekWtlDefineDisplayBundle(fieldsTable, null)
-            if (!facBundle) {
-              facBundle = await loadWtlDefineDisplayBundle(fieldsTable, null)
-            }
-            const facFieldsRaw = facBundle?.fields ?? []
-            const facDetail =
-              selectDefineLayerDetailFields(facFieldsRaw).length > 0
-                ? selectDefineLayerDetailFields(facFieldsRaw)
-                : uniqueDefineLayerFields(facFieldsRaw).filter((ff) => {
-                    const n = String(ff.define_field_name ?? '')
-                      .trim()
-                      .toLowerCase()
-                    return n && n !== 'geom'
-                  })
-            const facCodes = facBundle?.codesByField ?? {}
-            const facColTypes = await loadColumnTypes(
-              target.table,
-              target.schema || schema
-            )
             relatedFacility = {
               title: target.title,
-              attrs: facDetail.map((ff) => {
-                const fk = String(ff.define_field_name ?? '').trim()
-                const flabel = getDefineFieldDisplayLabel(
-                  fk,
-                  ff.define_field_kor_name
-                )
-                const fraw = getRowValueByField(record, fk)
-                return {
-                  label: flabel,
-                  value: formatReportFieldValue(
-                    fraw,
-                    ff.define_field_type,
-                    facCodes[fk.toLowerCase()],
-                    facColTypes,
-                    fk
-                  ),
-                }
-              }),
+              attrs: await facilityReportAttrs(
+                target.table,
+                fieldsTable,
+                target.schema || schema,
+                record
+              ),
             }
           } catch {
             relatedFacility = null
@@ -1064,7 +1145,33 @@ export function WtlFacilityDetailPanel({
         }
       }
 
+      // 하수 설비(swl_eqp_*) — 2장 '시설정보'에 소속시설(하수처리장) 상세
+      if (!relatedFacility && swlEquipTypeOfTable(sourceTableKey || row.tableName)) {
+        const ownerRaw = String(row.record['소속시설'] ?? row.record['처리장'] ?? '').trim()
+        try {
+          const owner = ownerRaw ? await resolveSwlOwnerFacility(ownerRaw) : null
+          if (owner) {
+            relatedFacility = {
+              title: `${owner.target.title} · ${ownerRaw || owner.name}`,
+              attrs: await facilityReportAttrs(
+                owner.target.table,
+                owner.target.fieldsTable || owner.target.table,
+                owner.target.schema,
+                owner.record
+              ),
+            }
+          }
+        } catch {
+          relatedFacility = null
+        }
+      }
+
       const sections: FacilityReportTableSection[] = []
+
+      // 하수처리장 — 기본정보 다음에 처리장 설비목록 (상세 '설비' 탭과 같은 자산 자료)
+      if (swlAssetTabs.some((t) => t.id === 'swlA:eq')) {
+        sections.push(await buildSwlPlantEquipReportSection(row.record))
+      }
 
       for (const tab of relatedTabs) {
         const defineTable = tab.defineTable || tab.table
@@ -1306,6 +1413,7 @@ export function WtlFacilityDetailPanel({
     schema,
     showFacilityInfoLink,
     sourceTableKey,
+    swlAssetTabs,
   ])
 
   useEffect(() => {
@@ -1465,6 +1573,7 @@ export function WtlFacilityDetailPanel({
                         fields: allFields,
                       })
                     : null
+                  const ownerLink = swlOwner && key === '소속시설' ? swlOwner : null
                   const boolChecked = editable
                     ? parseDefineBooleanValue(draft[key])
                     : parseDefineBooleanValue(raw)
@@ -1476,7 +1585,7 @@ export function WtlFacilityDetailPanel({
                       <div
                         className={cn(
                           'standard-detail-attr-value standard-detail-attr-cell-border text-foreground',
-                          facilitySearch && 'flex items-center gap-1',
+                          (facilitySearch || ownerLink) && 'flex items-center gap-1',
                           !editable &&
                             titleFieldName != null &&
                             key.toLowerCase() === titleFieldName.toLowerCase() &&
@@ -1556,6 +1665,20 @@ export function WtlFacilityDetailPanel({
                         ) : (
                           <span className="min-w-0 flex-1 break-all">{value}</span>
                         )}
+                        {ownerLink ? (
+                          <button
+                            type="button"
+                            title="소속시설 정보 보기"
+                            aria-label="소속시설 정보 보기"
+                            className="ml-auto inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded text-primary hover:bg-primary/10"
+                            onClick={() => {
+                              setFacilityLookupError(null)
+                              setFacilityInfo(ownerLink.target)
+                            }}
+                          >
+                            <Search className="h-3.5 w-3.5" aria-hidden />
+                          </button>
+                        ) : null}
                         {facilitySearch ? (
                           <button
                             type="button"
