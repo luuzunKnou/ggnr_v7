@@ -20,22 +20,22 @@ export type WimsHistoryColumn = {
 
 /** 필지 탭 목록 (showList). 고지종류·업종은 th 문구 폭만 쓰도록 최소 비율 */
 export const WIMS_HISTORY_LIST_COLUMNS: WimsHistoryColumn[] = [
-  { key: 'gojikind', label: '고지종류', kind: 'code', widthPct: 1 },
-  { key: 'nabgiDate', label: '납기마감일', kind: 'date', widthPct: 18 },
-  { key: 'meterDay', label: '검침일', kind: 'date', widthPct: 18 },
-  { key: 'meterNo', label: '계량기번호', kind: 'text', widthPct: 18 },
-  { key: 'induty', label: '업종', kind: 'text', widthPct: 1 },
-  { key: 'useQty', label: '사용량', kind: 'number', widthPct: 14 },
+  { key: 'gojikind', label: '고지종류', kind: 'code', widthPct: 12 },
+  { key: 'nabgiDate', label: '납기마감일', kind: 'date', widthPct: 17 },
+  { key: 'meterDay', label: '검침일', kind: 'date', widthPct: 16 },
+  { key: 'meterNo', label: '계량기번호', kind: 'text', widthPct: 17 },
+  { key: 'induty', label: '업종', kind: 'text', widthPct: 9 },
+  { key: 'useQty', label: '사용량', kind: 'number', widthPct: 13 },
   { key: 'totalQty', label: '총사용료', kind: 'number', widthPct: 16, computed: true },
 ]
 
 /** 관망 조인 목록 (showWimsList) */
 export const WIMS_HISTORY_WIMS_LIST_COLUMNS: WimsHistoryColumn[] = [
-  { key: 'gojikind', label: '고지종류', kind: 'code', widthPct: 14 },
-  { key: 'nabgiDate', label: '납기마감일', kind: 'date', widthPct: 20 },
-  { key: 'meterDay', label: '검침일', kind: 'date', widthPct: 20 },
-  { key: 'useQty', label: '사용량', kind: 'number', widthPct: 14 },
-  { key: 'totalQty', label: '총사용료', kind: 'number', widthPct: 16, computed: true },
+  { key: 'gojikind', label: '고지종류', kind: 'code', widthPct: 16.67 },
+  { key: 'nabgiDate', label: '납기마감일', kind: 'date', widthPct: 23.81 },
+  { key: 'meterDay', label: '검침일', kind: 'date', widthPct: 23.81 },
+  { key: 'useQty', label: '사용량', kind: 'number', widthPct: 16.67 },
+  { key: 'totalQty', label: '총사용료', kind: 'number', widthPct: 19.04, computed: true },
 ]
 
 /** 상세 — showDetail !== false (코드성 숨김 필드 제외) */

@@ -60,7 +60,19 @@ const HIGHLIGHT_STYLE = new Style({
   }),
 });
 
-const LIST_COLUMNS = WIMS_HISTORY_LIST_COLUMNS;
+/** 우클릭 패널 목록 열 너비(%) — 머리글과 데이터 글자 폭 기준 */
+const LIST_COLUMN_WIDTHS: Partial<Record<keyof WimsHistoryRow, number>> = {
+  gojikind: 14,
+  nabgiDate: 20,
+  meterDay: 20,
+  induty: 16,
+  useQty: 11,
+  totalQty: 19,
+};
+const LIST_COLUMNS = WIMS_HISTORY_LIST_COLUMNS.filter((col) => col.key !== 'meterNo').map((col) => ({
+  ...col,
+  widthPct: LIST_COLUMN_WIDTHS[col.key] ?? col.widthPct,
+}));
 const DETAIL_PAIRS = WIMS_HISTORY_DETAIL_PAIRS;
 
 const WIMS_DETAIL_FLOAT_WIDTH = '560px';
@@ -216,10 +228,16 @@ function ValueCopyButton({ text }: { text: string }) {
 export function WimsInfoPanel({
   pnu,
   connected = true,
+  configured = true,
+  statusLoaded = true,
 }: {
   pnu: string;
   /** status 조회 결과. false 이면 Oracle 접속 불가 */
   connected?: boolean | null;
+  /** WIMS_INFO 설정 여부 */
+  configured?: boolean;
+  /** 설정 여부 조회가 끝났는지 */
+  statusLoaded?: boolean;
 }) {
   const { data: session } = useSession();
   const mapContext = useMapContext();
@@ -247,6 +265,7 @@ export function WimsInfoPanel({
   const [jocode, setJocode] = useState('');
   const [selectedStat, setSelectedStat] = useState<number | null>(null);
   const [selectedRow, setSelectedRow] = useState<WimsHistoryRow | null>(null);
+  const [selectedRowIndex, setSelectedRowIndex] = useState<number | null>(null);
   const [detailCollapsed, setDetailCollapsed] = useState(false);
   const [detailAnchor, setDetailAnchor] = useState<RelatedChildModalPlacement | null>(null);
   const [highlightGeom, setHighlightGeom] = useState<string | null>(null);
@@ -337,6 +356,18 @@ export function WimsInfoPanel({
     setStatStart('');
     setStatEnd('');
 
+    if (!statusLoaded || !configured) {
+      setUnreachable(false);
+      setMeters([]);
+      setStatList([]);
+      setRows([]);
+      setTotal(0);
+      setLoading(!statusLoaded);
+      return () => {
+        alive = false;
+      };
+    }
+
     if (connected === false) {
       setUnreachable(true);
       setMeters([]);
@@ -379,7 +410,7 @@ export function WimsInfoPanel({
     return () => {
       alive = false;
     };
-  }, [pnu, connected]);
+  }, [pnu, connected, configured, statusLoaded]);
 
   const applyList = async (nextPage: number, query: WimsListQuery) => {
     const id = ++listReq.current;
@@ -466,10 +497,6 @@ export function WimsInfoPanel({
     setJocode('');
     showMeter(custId, metId);
     void applyList(1, listQuery({ customerNo: custId, meterNo: metId, gojikind: '', jocode: '' }));
-  };
-
-  const onMeterIdentityRow = (meter: WimsMeter) => {
-    selectMeterPair(meter.homNum, meter.metNum);
   };
 
   const onStatRow = (row: WimsStatRow) => {
@@ -571,6 +598,16 @@ export function WimsInfoPanel({
     );
   }
 
+  if (statusLoaded && !configured) {
+    return (
+      <div
+        className={`flex min-h-0 flex-1 flex-col items-center justify-center gap-2 bg-background p-4 text-center ${LAND_INFO_TABLE_TEXT}`}
+      >
+        <p className="text-[12px] font-medium text-muted-foreground">WIMS 연계가 필요합니다</p>
+      </div>
+    );
+  }
+
   if (unreachable) {
     return (
       <div
@@ -591,68 +628,6 @@ export function WimsInfoPanel({
 
         <section className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <p className="mb-1 shrink-0 font-medium text-foreground">필지 내 기간별 통계</p>
-          <div className={cn(LAND_INFO_TABLE_WRAP, 'mb-1 shrink-0 overflow-auto')}>
-            <table className="min-w-[480px] w-full table-fixed border-collapse">
-              <colgroup>
-                <col className="w-[22.5%]" />
-                <col className="w-[25.83%]" />
-                <col className="w-[25.83%]" />
-                <col className="w-[25.84%]" />
-              </colgroup>
-              <thead className={LAND_INFO_LIST_THEAD}>
-                <tr>
-                  {['수용가 번호', '계량기 번호', '성명', '주소'].map((label) => (
-                    <th key={label} className={LAND_INFO_LIST_TH} title={label}>
-                      {label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {meters.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className={`${LAND_INFO_LIST_TD} text-center text-muted-foreground`}>
-                      필지 내 계량기가 없습니다.
-                    </td>
-                  </tr>
-                ) : (
-                  meters.map((meter, index) => {
-                    const customer = dash(meter.homNum);
-                    const meterNoText = dash(meter.metNum);
-                    const name = dash(meter.homNam);
-                    const address = dash(meter.homAdr);
-                    const selected =
-                      trimId(customerNo) !== '' &&
-                      trimId(customerNo) === trimId(meter.homNum) &&
-                      (!trimId(meterNo) || trimId(meterNo) === trimId(meter.metNum));
-                    return (
-                      <tr
-                        key={`${meter.homNum}_${meter.metNum}_${index}`}
-                        className={cn(
-                          'cursor-pointer',
-                          selected && 'standard-list-row-selected'
-                        )}
-                        onClick={() => onMeterIdentityRow(meter)}
-                      >
-                        {[customer, meterNoText, name, address].map((cell, cellIndex) => (
-                          <td
-                            key={cellIndex}
-                            className={cn(
-                              LAND_INFO_LIST_TD,
-                              selected && '!bg-transparent'
-                            )}
-                            title={cell}
-                          >
-                            {cell}
-                          </td>
-                        ))}
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
           <div className="mb-1 flex shrink-0 flex-wrap items-center gap-1">
             <label className="flex items-center gap-1 text-muted-foreground">
               기간
@@ -677,19 +652,29 @@ export function WimsInfoPanel({
             </button>
           </div>
           <div className={cn(LAND_INFO_TABLE_WRAP, 'min-h-0 flex-1 overflow-auto')}>
-            <table className="min-w-[640px] w-full table-fixed border-collapse">
+            <table className="min-w-[721px] w-full table-fixed border-collapse">
               <colgroup>
-                <col className="w-[15%]" />
-                <col className="w-[17%]" />
-                <col className="w-[17%]" />
-                <col className="w-[17%]" />
-                <col className="w-[17%]" />
-                <col className="w-[17%]" />
+                <col className="w-[108px]" />
+                <col className="w-[112px]" />
+                <col className="w-[76px]" />
+                <col className="w-[245px]" />
+                <col className="w-[84px]" />
+                <col className="w-[96px]" />
               </colgroup>
               <thead className={LAND_INFO_LIST_THEAD}>
                 <tr>
-                  {['수용가 번호', '계량기 번호', '성명', '주소', '평균 사용량', '평균 총사용료'].map((label) => (
-                    <th key={label} className={LAND_INFO_LIST_TH} title={label}>
+                  {['수용가 번호', '계량기 번호', '성명', '주소', '평균 사용량', '평균 총사용료'].map((label, index) => (
+                    <th
+                      key={label}
+                      className={cn(
+                        LAND_INFO_LIST_TH,
+                        'whitespace-nowrap',
+                        index === 0 && 'sticky left-0 z-20 bg-muted',
+                        index === 1 &&
+                          'sticky left-[108px] z-20 bg-muted shadow-[inset_-1px_0_0_0_var(--border)]'
+                      )}
+                      title={label}
+                    >
                       {label}
                     </th>
                   ))}
@@ -735,7 +720,18 @@ export function WimsInfoPanel({
                             key={cellIndex}
                             className={cn(
                               LAND_INFO_LIST_TD,
-                              selected && '!bg-transparent'
+                              'whitespace-nowrap',
+                              (cellIndex === 2 || cellIndex === 3) && 'overflow-hidden text-ellipsis',
+                              cellIndex === 0 && 'sticky left-0 z-[2] bg-background',
+                              cellIndex === 1 &&
+                                'sticky left-[108px] z-[2] bg-background shadow-[inset_-1px_0_0_0_var(--border)]',
+                              selected && cellIndex > 1 && '!bg-transparent',
+                              selected &&
+                                cellIndex === 0 &&
+                                'shadow-[inset_0_0_0_999px_color-mix(in_srgb,var(--primary)_11%,transparent)] dark:shadow-[inset_0_0_0_999px_color-mix(in_srgb,var(--primary)_20%,transparent)]',
+                              selected &&
+                                cellIndex === 1 &&
+                                'shadow-[inset_-1px_0_0_0_var(--border),inset_0_0_0_999px_color-mix(in_srgb,var(--primary)_11%,transparent)] dark:shadow-[inset_-1px_0_0_0_var(--border),inset_0_0_0_999px_color-mix(in_srgb,var(--primary)_20%,transparent)]'
                             )}
                             title={cell}
                           >
@@ -887,7 +883,7 @@ export function WimsInfoPanel({
           </div>
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-border">
             <div className="min-h-0 flex-1 overflow-auto">
-              <table className="standard-list-table min-w-[560px] table-fixed">
+              <table className="standard-list-table min-w-0 table-fixed">
                 <colgroup>
                   {LIST_COLUMNS.map((col) => (
                     <col
@@ -936,24 +932,18 @@ export function WimsInfoPanel({
                     </tr>
                   ) : (
                     rows.map((row, index) => {
-                      const selected =
-                        selectedRow != null &&
-                        selectedRow.meterNo === row.meterNo &&
-                        selectedRow.meterDay === row.meterDay &&
-                        selectedRow.customerNo === row.customerNo &&
-                        selectedRow.gojikind === row.gojikind &&
-                        selectedRow.useQty === row.useQty &&
-                        selectedRow.totalQty === row.totalQty;
+                      const selected = selectedRow != null && selectedRowIndex === index;
                       return (
                         <tr
                           key={`${row.meterNo}_${row.meterDay}_${index}`}
                           className={cn(
                             'standard-list-row',
-                            selected && 'standard-list-row-selected'
+                            selected && 'standard-list-row-selected !border-l-0'
                           )}
                           title="상세보기"
                           onClick={() => {
                             setSelectedRow(row);
+                            setSelectedRowIndex(index);
                             setDetailCollapsed(false);
                             const rect = resolveAddressInfoHostRect();
                             setDetailAnchor(
@@ -969,7 +959,10 @@ export function WimsInfoPanel({
                                 className={cn(
                                   'standard-table-td-compact',
                                   (col.key === 'gojikind' || col.key === 'induty') &&
-                                    'whitespace-nowrap'
+                                    'whitespace-nowrap',
+                                  selected &&
+                                    col.key === LIST_COLUMNS[0]?.key &&
+                                    'shadow-[inset_3px_0_0_0_var(--primary)]'
                                 )}
                                 title={text}
                               >
@@ -1107,7 +1100,7 @@ export function WimsInfoPanel({
                         <td
                           className={cn(
                             'standard-detail-attr-value standard-detail-attr-cell-border',
-                            left.title
+                            left.title && left.key !== 'ymCustNo'
                               ? 'standard-detail-attr-value-title'
                               : 'text-foreground',
                             !right && 'w-[75%]'

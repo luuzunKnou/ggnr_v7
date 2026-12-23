@@ -137,11 +137,14 @@ type Props = {
   item: WtlNetworkRow
   /** 지도 기본 모달 루트 — 있으면 상세를 그 우측(공간 없으면 위·최대한 우측)에 배치 */
   relatedModalAnchorHostRef?: RefObject<HTMLElement | null>
+  /** 지도 기본 모달에서는 수용가 정보 테이블을 숨김 */
+  hideCustomerTable?: boolean
 }
 
 export function WtlNetworkWimsHistoryTab({
   item,
   relatedModalAnchorHostRef,
+  hideCustomerTable = false,
 }: Props) {
   const pair = useMemo(() => resolveMeterPair(item), [item])
   const pairKey = `${pair.customerNo}\0${pair.meterNo}`
@@ -310,27 +313,84 @@ export function WtlNetworkWimsHistoryTab({
     }
   }
 
+  const record = item.record ?? {}
+  const customerCells = [
+    pair.customerNo,
+    pair.meterNo,
+    trimId(getRowValueByField(record, 'HOM_NAM')),
+    trimId(getRowValueByField(record, 'HOM_ADR')),
+  ].map((value) => cellText(value))
+
+  const customerTable = (
+    <div
+      className={cn(
+        'shrink-0 overflow-auto border-b border-border',
+        hideCustomerTable && 'hidden'
+      )}
+    >
+      <table className="standard-detail-tab-table w-full" style={{ tableLayout: 'fixed' }}>
+        <colgroup>
+          <col style={{ width: '22.5%' }} />
+          <col style={{ width: '25.83%' }} />
+          <col style={{ width: '25.83%' }} />
+          <col style={{ width: '25.84%' }} />
+        </colgroup>
+        <thead className="standard-detail-table-thead">
+          <tr>
+            {['수용가 번호', '계량기 번호', '성명', '주소'].map((label) => (
+              <th
+                key={label}
+                className="standard-detail-table-th standard-table-th-left max-w-none whitespace-nowrap"
+                title={label}
+              >
+                {label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          <tr className="standard-list-row">
+            {customerCells.map((text, index) => (
+              <td key={index} className="standard-detail-tab-td" title={text}>
+                {text}
+              </td>
+            ))}
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  )
+
   if (!statusLoading && !enabled) {
     return (
-      <p className="standard-table-empty px-3 py-3">
-        WIMS 연결 정보가 설정되어 있지 않습니다.
-      </p>
+      <div className="flex h-full min-h-0 flex-col overflow-hidden">
+        {customerTable}
+        <p className="standard-table-empty px-3 py-3">
+          WIMS 연계가 필요합니다
+        </p>
+      </div>
     )
   }
 
   if (!statusLoading && connected === false) {
     return (
-      <p className="standard-table-empty px-3 py-3 text-destructive">
-        WIMS DB에 접속할 수 없습니다.
-      </p>
+      <div className="flex h-full min-h-0 flex-col overflow-hidden">
+        {customerTable}
+        <p className="standard-table-empty px-3 py-3 text-destructive">
+          WIMS DB에 접속할 수 없습니다.
+        </p>
+      </div>
     )
   }
 
   if (!statusLoading && (!pair.customerNo || !pair.meterNo)) {
     return (
-      <p className="standard-table-empty px-3 py-3">
-        수용가번호·계량기기물번호가 없어 이력을 표시하지 않습니다.
-      </p>
+      <div className="flex h-full min-h-0 flex-col overflow-hidden">
+        {customerTable}
+        <p className="standard-table-empty px-3 py-3">
+          수용가번호·계량기기물번호가 없어 이력을 표시하지 않습니다.
+        </p>
+      </div>
     )
   }
 
@@ -340,6 +400,7 @@ export function WtlNetworkWimsHistoryTab({
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
+      {customerTable}
       <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1">
         <label className="flex min-w-0 flex-1 items-center gap-1 text-[11px] text-muted-foreground">
           <span className="shrink-0">통합검색</span>
@@ -423,7 +484,7 @@ export function WtlNetworkWimsHistoryTab({
                     key={`${row.ymCustNo}-${row.meterDay}-${row.meterNo}-${i}`}
                     className={cn(
                       'standard-list-row',
-                      selected && 'standard-list-row-selected'
+                      selected && 'standard-list-row-selected !border-l-0'
                     )}
                     title="상세보기"
                     onClick={() => openDetail(row)}
@@ -436,7 +497,10 @@ export function WtlNetworkWimsHistoryTab({
                           className={cn(
                             'standard-detail-tab-td',
                             (col.kind === 'date' || col.key === 'gojikind') &&
-                              'whitespace-nowrap'
+                              'whitespace-nowrap',
+                            selected &&
+                              col.key === LIST_COLUMNS[0]?.key &&
+                              'shadow-[inset_3px_0_0_0_var(--primary)]'
                           )}
                           title={text}
                         >
@@ -583,7 +647,7 @@ export function WtlNetworkWimsHistoryTab({
                         <td
                           className={cn(
                             'standard-detail-attr-value standard-detail-attr-cell-border',
-                            left.title
+                            left.title && left.key !== 'ymCustNo'
                               ? 'standard-detail-attr-value-title'
                               : 'text-foreground'
                           )}
