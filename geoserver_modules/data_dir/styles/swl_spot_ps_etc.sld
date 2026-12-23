@@ -44,7 +44,7 @@
                       <ogc:Literal>#</ogc:Literal>
                       <ogc:Function name="env">
                         <ogc:Literal>swl_spot_ps_etc_fill</ogc:Literal>
-                        <ogc:Literal>16fcca</ogc:Literal>
+                        <ogc:Literal>87CEEB</ogc:Literal>
                       </ogc:Function>
                     </ogc:Function>
                   </sld:CssParameter>
@@ -61,7 +61,7 @@
                       <ogc:Literal>#</ogc:Literal>
                       <ogc:Function name="env">
                         <ogc:Literal>swl_spot_ps_etc_stroke</ogc:Literal>
-                        <ogc:Literal>001E99</ogc:Literal>
+                        <ogc:Literal>0288D1</ogc:Literal>
                       </ogc:Function>
                     </ogc:Function>
                   </sld:CssParameter>
@@ -183,7 +183,7 @@
               <sld:Radius>
                 <ogc:Function name="env">
                   <ogc:Literal>swl_spot_ps_etc_label_halo_radius</ogc:Literal>
-                  <ogc:Literal>1</ogc:Literal>
+                  <ogc:Literal>2</ogc:Literal>
                 </ogc:Function>
               </sld:Radius>
               <sld:Fill>
@@ -192,7 +192,7 @@
                     <ogc:Literal>#</ogc:Literal>
                     <ogc:Function name="env">
                       <ogc:Literal>swl_spot_ps_etc_label_halo_color</ogc:Literal>
-                      <ogc:Literal>16fcca</ogc:Literal>
+                      <ogc:Literal>87CEEB</ogc:Literal>
                     </ogc:Function>
                   </ogc:Function>
                 </sld:CssParameter>

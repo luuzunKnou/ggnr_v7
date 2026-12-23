@@ -1,7 +1,8 @@
 /**
- * 하수행정(swlAdmin) 프론트 시안 — 서버·DB를 부르지 않고 목업 응답을 돌려준다.
- * 주소가 /map?system=swlAdmin 일 때만 동작한다.
- * 핸들러 키는 'service.action'. shouldMockSwlCall 에 해당하는 호출만 목업이 답하고 나머지는 실제 서버로 간다.
+ * 하수행정(swlAdmin) 프론트 시안 목업.
+ * SWL_ADMIN_MOCK_ENABLED=false(기본)이면 동작하지 않고 실제 API·GeoServer를 쓴다.
+ * true일 때만 system=swlAdmin 에서, shouldMockSwlCall 에 해당하는 호출만 목업이 답하고 나머지는 실제 서버로 간다.
+ * 핸들러 키는 'service.action'.
  */
 import { swlNetworkMockHandlers } from './networkMock';
 import { swlFacilityMockHandlers } from './facilityMock';
@@ -11,6 +12,9 @@ import { swlCommonMockHandlers } from './commonMock';
 import { swlComplaintMockHandlers } from './complaintMock';
 import type { SwlMockHandler } from './types';
 import { SWL_EQUIP_TABLE_PREFIX, SWL_EQUIP_TYPES, loadSwlAssets } from './assetMock';
+import { SWL_ADMIN_MOCK_ENABLED } from './swlMockEnabled';
+
+export { SWL_ADMIN_MOCK_ENABLED } from './swlMockEnabled';
 
 const HANDLERS: Record<string, SwlMockHandler> = {
   ...swlCommonMockHandlers,
@@ -44,12 +48,19 @@ function shouldMockSwlCall(service: string, action: string, params: Record<strin
   }
 }
 
+/**
+ * DB·GeoServer 없이 tables.json만 읽는 호출 — 지하시설물 카탈로그(하수·배수설비 그룹) 구성에 필요.
+ * 가로채면 빈 응답이라 «하수» 그룹이 통째로 빠진다.
+ */
+const PASS_ACTIONS = new Set(['devTestService.getDefineLayerTables']);
+
 /** 빈 응답 — 목록·건수 계열 화면이 깨지지 않을 기본 모양 */
 export function swlEmpty(): Record<string, unknown> {
   return { success: true, rows: [], items: [], list: [], data: [], total: 0, totalCount: 0 };
 }
 
 export function isSwlMockActive(): boolean {
+  if (!SWL_ADMIN_MOCK_ENABLED) return false;
   if (typeof window === 'undefined') return false;
   try {
     return new URLSearchParams(window.location.search).get('system') === 'swlAdmin';
@@ -67,6 +78,7 @@ export function swlMockCall(request: unknown): Promise<unknown> | undefined {
   const action = String(r.action ?? '');
   const key = `${service}.${action}`;
   if (!service) return undefined;
+  if (PASS_ACTIONS.has(key)) return undefined;
   const params = (r.params && typeof r.params === 'object' ? r.params : {}) as Record<string, unknown>;
   const handler = HANDLERS[key];
   if (!handler || !shouldMockSwlCall(service, action, params)) return undefined;

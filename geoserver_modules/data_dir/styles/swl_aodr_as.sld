@@ -54,22 +54,7 @@
             </sld:Stroke>
           </sld:PolygonSymbolizer>
         </sld:Rule>
-        <sld:Rule>
-          <sld:Name>Name</sld:Name>
-          <sld:Title>swl_aodr_as_label</sld:Title>
-          <sld:Abstract>Abstract</sld:Abstract>
-          <ogc:Filter>
-            <ogc:PropertyIsGreaterThan>
-              <ogc:Function name="strLength">
-                <ogc:Function name="env">
-                  <ogc:Literal>swl_aodr_as_label_property_name</ogc:Literal>
-                  <ogc:Literal>adr_nam</ogc:Literal>
-                </ogc:Function>
-              </ogc:Function>
-              <ogc:Literal>0</ogc:Literal>
-            </ogc:PropertyIsGreaterThan>
-          </ogc:Filter>
-          <sld:TextSymbolizer>
+        <sld:Rule><sld:TextSymbolizer>
             <sld:Label>
               <ogc:Function name="property">
                 <ogc:Function name="env">
@@ -132,11 +117,26 @@
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Fill>
-            <sld:VendorOption name="maxDisplacement">0</sld:VendorOption>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
             <sld:VendorOption name="autoWrap">500</sld:VendorOption>
             <sld:VendorOption name="spaceAround">2</sld:VendorOption>
             <sld:VendorOption name="group">yes</sld:VendorOption>
           </sld:TextSymbolizer>
+          <sld:Name>Name</sld:Name>
+          <sld:Title>swl_aodr_as_label</sld:Title>
+          <sld:Abstract>Abstract</sld:Abstract>
+          <ogc:Filter>
+            <ogc:PropertyIsGreaterThan>
+              <ogc:Function name="strLength">
+                <ogc:Function name="env">
+                  <ogc:Literal>swl_aodr_as_label_property_name</ogc:Literal>
+                  <ogc:Literal>adr_nam</ogc:Literal>
+                </ogc:Function>
+              </ogc:Function>
+              <ogc:Literal>0</ogc:Literal>
+            </ogc:PropertyIsGreaterThan>
+          </ogc:Filter>
+          
         </sld:Rule>
       </sld:FeatureTypeStyle>
     </sld:UserStyle>

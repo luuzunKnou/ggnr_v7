@@ -15,4 +15,5 @@
   halo-color: #FFFFFF;
   label-anchor: 0.5 1.0;
   label-offset: 0 -16;
+  label-max-displacement: 100;
 }

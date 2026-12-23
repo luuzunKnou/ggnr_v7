@@ -7,10 +7,21 @@ import {
   buildUndergroundFacilityLayerGroups,
   UNDERGROUND_FACILITY_EXPLICIT_ONLY_GROUPS,
 } from '../layerFactory/undergroundFacilityLayerFactory';
-import type {
-  ThematicMapLayerGroup,
-  ThematicMapLayerOption,
+import {
+  flattenThematicLeafLayers,
+  type ThematicMapLayerGroup,
+  type ThematicMapLayerOption,
 } from '../layerFactory/thematicMapLayerFactory';
+
+function sortUfTree(layers: ThematicMapLayerOption[]): ThematicMapLayerOption[] {
+  return sortLayersByDefineIdx(
+    layers.map((opt) =>
+      opt.isParentFolder && opt.children
+        ? { ...opt, children: sortLayersByDefineIdx(opt.children) }
+        : opt
+    )
+  );
+}
 
 type DefineTableRow = {
   define_table_name?: string;
@@ -161,11 +172,14 @@ export function useUndergroundFacilityCatalog(systemKey = ''): UndergroundFacili
       .filter((group) => isGroupVisible(String(group.title ?? '').trim()))
       .map((group) => ({
         ...group,
-        layers: sortLayersByDefineIdx(group.layers),
+        layers: sortUfTree(group.layers),
       }));
   }, [layersWithData, defineTables, allSystems, enabledSystems, groupAllow, systemKey]);
 
-  const layers = useMemo(() => groups.flatMap((g) => g.layers), [groups]);
+  const layers = useMemo(
+    () => groups.flatMap((g) => flattenThematicLeafLayers(g.layers)),
+    [groups]
+  );
 
   const availableLayerTableNames = useMemo(
     () => new Set(layers.map((l) => l.tableName)),

@@ -4,8 +4,8 @@
     "define_field_kor_name": "업체명",
     "define_field_is_required": "false",
     "define_field_show_search": "true",
-    "define_field_show_list": "true",
-    "define_field_show_detail": true,
+    "define_field_show_list": "false",
+    "define_field_show_detail": false,
     "define_field_type": "TEXT",
     "define_field_sel_list": "",
     "define_field_read_only": "false",
@@ -47,7 +47,7 @@
     "define_field_sel_key_field": "",
     "define_field_sel_label_field": "",
     "define_field_default_value": "",
-    "define_field_show_title": "false"
+    "define_field_show_title": "true"
   },
   {
     "define_field_name": "geom",

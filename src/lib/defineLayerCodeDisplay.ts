@@ -7,7 +7,16 @@ export type DefineCodeRow = {
 };
 
 export function isDefineFieldCodeType(type: unknown): boolean {
-  return String(type ?? '').trim().toUpperCase() === 'CODE';
+  const t = String(type ?? '').trim().toUpperCase();
+  return t === 'CODE' || t === 'CODE:EMD' || t === 'CODE:RI';
+}
+
+/** CODE:EMD·CODE:RI — 코드표가 비면 행정구역 이름표로 한글화 */
+export function defineFieldAdminCodeKind(type: unknown): 'emd' | 'ri' | null {
+  const t = String(type ?? '').trim().toUpperCase();
+  if (t === 'CODE:EMD') return 'emd';
+  if (t === 'CODE:RI') return 'ri';
+  return null;
 }
 
 export function isDefineFieldBooleanType(type: unknown): boolean {
@@ -47,6 +56,22 @@ function normalizeCodeKey(raw: string): string {
   return s;
 }
 
+const labelMapCache = new WeakMap<DefineCodeRow[], Map<string, string>>();
+
+/** 같은 코드 목록은 한 번만 색인한다. 같은 코드가 여러 번이면 앞 항목을 쓴다 */
+function labelMapOf(codes: DefineCodeRow[]): Map<string, string> {
+  const hit = labelMapCache.get(codes);
+  if (hit) return hit;
+  const map = new Map<string, string>();
+  for (const c of codes) {
+    const name = normalizeCodeKey(String(c.define_code_name ?? ''));
+    if (map.has(name)) continue;
+    map.set(name, String(c.define_code_kor_name ?? '').trim());
+  }
+  labelMapCache.set(codes, map);
+  return map;
+}
+
 /** CODE 칸: 코드표 한글명. 없으면 원문(천단위 없음) */
 export function resolveDefineCodeLabel(
   codes: DefineCodeRow[] | undefined,
@@ -56,14 +81,8 @@ export function resolveDefineCodeLabel(
   const formatted = formatDetailScalarValue(raw, { empty, asLiteral: true });
   if (formatted === empty || formatted === '') return formatted;
   if (!codes?.length) return formatted;
-  const key = normalizeCodeKey(formatted);
-  for (const c of codes) {
-    const name = normalizeCodeKey(String(c.define_code_name ?? ''));
-    if (name !== key) continue;
-    const kor = String(c.define_code_kor_name ?? '').trim();
-    return kor || formatted;
-  }
-  return formatted;
+  const kor = labelMapOf(codes).get(normalizeCodeKey(formatted));
+  return kor || formatted;
 }
 
 export function formatDefineFieldDisplayValue(

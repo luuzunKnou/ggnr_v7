@@ -63,7 +63,11 @@ export type WtlMappedFacilityTarget = {
   schema: string
   title: string
   fieldsTable?: string | null
+  /** 관리번호 조회. 칸 일치 조회(eqField)일 때는 빈 문자열 */
   ftrIdn: string
+  /** 지정하면 관리번호 대신 이 칸 값 완전 일치로 1건 조회 */
+  eqField?: string | null
+  eqValue?: string | null
 }
 
 /** 상세 하위 항목 플로팅 껍데기 — 접기·닫기 헤더 + 닫기 하단 (하수 처리장 설비 상세도 같이 씀) */
@@ -210,8 +214,12 @@ export function WtlMappedFacilityFloating({
   const mapContext = useMapContext()
   const floatingLeftPx = (mapContext?.mapPaddingLeft ?? 0) + 56
 
+  const eqField = String(target.eqField ?? '').trim()
+  const eqValue = String(target.eqValue ?? '').trim()
+  const useEq = Boolean(eqField && eqValue)
+
   useEffect(() => {
-    if (!target.ftrIdn) {
+    if (!useEq && !target.ftrIdn) {
       setRow(null)
       setBundle(null)
       setError('관리번호를 찾을 수 없습니다.')
@@ -233,13 +241,22 @@ export function WtlMappedFacilityFloating({
     void call('', 'POST', {
       service: 'wtlFacilityService',
       action: 'listFacilityRows',
-      params: {
-        table: target.table,
-        schema: target.schema || 'layer',
-        ftrIdn: target.ftrIdn,
-        limit: 1,
-        offset: 0,
-      },
+      params: useEq
+        ? {
+            table: target.table,
+            schema: target.schema || 'layer',
+            eqField,
+            eqValue,
+            limit: 1,
+            offset: 0,
+          }
+        : {
+            table: target.table,
+            schema: target.schema || 'layer',
+            ftrIdn: target.ftrIdn,
+            limit: 1,
+            offset: 0,
+          },
     })
       .then((res) => {
         if (cancelled) return
@@ -265,7 +282,7 @@ export function WtlMappedFacilityFloating({
     return () => {
       cancelled = true
     }
-  }, [target.ftrIdn, target.schema, target.table, target.title])
+  }, [eqField, eqValue, target.ftrIdn, target.schema, target.table, target.title, useEq])
 
   if (!loading && row) {
     return (

@@ -48,6 +48,29 @@ export function splitCodeDivQuery(column: string, code: string): string {
   return `${column} = '${code}'`
 }
 
+/** 한 자식에 여러 코드(예: 오수관=SBA004+904+905) */
+export function splitCodesDivQuery(column: string, codes: string[]): string {
+  const list = [...new Set(codes.map((c) => String(c ?? "").trim()).filter(Boolean))]
+  if (list.length === 0) return `${column} = ''`
+  if (list.length === 1) return splitCodeDivQuery(column, list[0]!)
+  return `${column} IN (${list.map((c) => `'${c}'`).join(", ")})`
+}
+
+/** div_query 리터럴에서 코드 추출 — 기타 NOT IN 합산용 */
+export function codesFromDivQuery(divQuery: string): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const m of String(divQuery ?? "").matchAll(/'([^']+)'/g)) {
+    const code = String(m[1] ?? "").trim()
+    if (!code || !CODE_RE.test(code)) continue
+    const id = code.toLowerCase()
+    if (seen.has(id)) continue
+    seen.add(id)
+    out.push(code)
+  }
+  return out
+}
+
 /** 선택 코드 외 + 빈 값(NULL). 빈 문자열은 NOT IN에 포함된다. */
 export function splitEtcDivQuery(column: string, codes: string[]): string {
   const list = codes.map((code) => `'${code}'`).join(", ")

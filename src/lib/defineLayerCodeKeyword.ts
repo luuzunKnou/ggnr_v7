@@ -104,6 +104,33 @@ export function buildCodeLabelSortJoin(opts: {
   }
 }
 
+function collectCodeKeywordMatches(opts: {
+  fieldsTable: string
+  defineFields: Array<Record<string, unknown>>
+  keyword: string
+  resolveCol?: (fieldName: string) => string | null
+  skipField?: (fieldNameLower: string) => boolean
+}): Array<{ col: string; codes: string[] }> {
+  const keyword = String(opts.keyword ?? '').trim()
+  if (!keyword || !opts.fieldsTable) return []
+  const out: Array<{ col: string; codes: string[] }> = []
+  for (const f of opts.defineFields) {
+    const fn = String(f.define_field_name ?? '').trim()
+    if (!fn || !isDefineCodeFieldType(f.define_field_type)) continue
+    const fnLc = fn.toLowerCase()
+    if (opts.skipField?.(fnLc)) continue
+    const col = opts.resolveCol ? opts.resolveCol(fn) : fn
+    if (!col) continue
+    const matched = matchCodesByKeyword(
+      loadDefineFieldCodesForKeyword(opts.fieldsTable, fn),
+      keyword
+    )
+    if (matched.length === 0) continue
+    out.push({ col, codes: matched })
+  }
+  return out
+}
+
 /**
  * define CODE 필드 → `COALESCE(t."col"::text,'') IN (...)` SQL 조각들.
  * skipField: 컬럼 미존재 등 제외 (소문자 필드명).
@@ -117,25 +144,28 @@ export function buildCodeKeywordInClauses(opts: {
   resolveCol?: (fieldName: string) => string | null
   skipField?: (fieldNameLower: string) => boolean
 }): string[] {
-  const keyword = String(opts.keyword ?? '').trim()
-  if (!keyword || !opts.fieldsTable) return []
-  const parts: string[] = []
-  for (const f of opts.defineFields) {
-    const fn = String(f.define_field_name ?? '').trim()
-    if (!fn || !isDefineCodeFieldType(f.define_field_type)) continue
-    const fnLc = fn.toLowerCase()
-    if (opts.skipField?.(fnLc)) continue
-    const col = opts.resolveCol ? opts.resolveCol(fn) : fn
-    if (!col) continue
-    const matched = matchCodesByKeyword(
-      loadDefineFieldCodesForKeyword(opts.fieldsTable, fn),
-      keyword
-    )
-    if (matched.length === 0) continue
-    const inList = matched.map((c) => `'${opts.esc(c)}'`).join(', ')
-    parts.push(
-      `COALESCE(t."${col.replace(/"/g, '""')}"::text,'') IN (${inList})`
-    )
-  }
-  return parts
+  return collectCodeKeywordMatches(opts).map(({ col, codes }) => {
+    const inList = codes.map((c) => `'${opts.esc(c)}'`).join(', ')
+    return `COALESCE(t."${col.replace(/"/g, '""')}"::text,'') IN (${inList})`
+  })
+}
+
+/**
+ * define CODE 필드 → GeoServer ECQL `col IN (...)` 조각들.
+ * 목록 통합검색(한글명→코드)과 동일 매칭. WMS CQL_FILTER용(테이블 별칭 없음).
+ */
+export function buildCodeKeywordCqlInClauses(opts: {
+  fieldsTable: string
+  defineFields: Array<Record<string, unknown>>
+  keyword: string
+  esc: (s: string) => string
+  resolveCol?: (fieldName: string) => string | null
+  skipField?: (fieldNameLower: string) => boolean
+}): string[] {
+  return collectCodeKeywordMatches(opts).map(({ col, codes }) => {
+    const safeCol = String(col).replace(/[^a-zA-Z0-9_]/g, '')
+    if (!safeCol) return ''
+    const inList = codes.map((c) => `'${opts.esc(c)}'`).join(', ')
+    return `${safeCol} IN (${inList})`
+  }).filter(Boolean)
 }
