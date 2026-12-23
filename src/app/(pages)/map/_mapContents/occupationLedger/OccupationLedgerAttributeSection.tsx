@@ -9,15 +9,29 @@ import {
 } from '@/lib/usageDataAsFieldUtils';
 import { OCCUPATION_PERIOD_STATE_OPTIONS } from '@/lib/occupationLedgerPeriodState';
 import type { OccupationLedgerFieldMap } from '@/lib/occupationLedgerBinding';
-import { RoadRewardAttrTable, type RoadRewardAttrEntry } from '../road/roadReward/RoadRewardAttrTable';
 import { OccupationLedgerPlaceInput } from './OccupationLedgerPlaceInput';
 import { isOccupationLedgerAttrFullWidth } from './occupationLedgerAttrLayout';
+import {
+  OccupationLedgerAttrTable,
+  type OccupationLedgerAttrEntry,
+} from './OccupationLedgerAttrTable';
 
-/** 보상편입용지 속성정보와 같은 입력칸(행 h-7 안에 맞춤) */
+/** 단일 텍스트 — 조회에 가깝게 테두리 없음 */
 const fieldClass =
-  'box-border h-[22px] w-full min-w-0 rounded border border-border bg-background px-1.5 text-[11px] leading-none outline-none focus:border-primary focus:ring-1 focus:ring-primary/25';
-const readonlyFieldClass =
-  'box-border h-[22px] w-full min-w-0 cursor-default rounded border border-border bg-muted px-1.5 text-[11px] leading-none text-foreground/90 outline-none';
+  'h-[20px] w-full min-w-0 border-0 bg-transparent px-0.5 text-[11px] leading-none text-foreground outline-none focus:bg-muted/40';
+
+const selectClass =
+  'h-[20px] w-full min-w-0 border-0 bg-transparent px-0.5 text-[11px] leading-none text-foreground outline-none focus:bg-muted/40';
+
+/** 기간(날짜)·면적 — 테두리 박스 */
+const boxedFieldClass =
+  'h-[22px] w-full min-w-0 rounded border border-border bg-background px-1 text-[11px] leading-none text-foreground outline-none focus:ring-1 focus:ring-ring';
+
+const dateFieldClass = `${boxedFieldClass} input-date-compact`;
+
+const textareaClass =
+  'min-h-[40px] w-full min-w-0 resize-none border-0 bg-transparent px-0.5 py-0.5 text-[11px] leading-snug text-foreground outline-none focus:bg-muted/40';
+
 const btnAutoCalc =
   'inline-flex h-[22px] shrink-0 items-center rounded border border-primary bg-primary px-1.5 text-[10px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50';
 
@@ -34,13 +48,15 @@ type Props = {
   resetKey?: string;
   /** 점용면적 — 본표 도형 면적 자동계산. 실패 시 안내 문구 반환 */
   onAutoCalcArea?: (field: string) => string | null | void;
+  /** 하천점용 — 옆 목록과 같은 줄 높이 */
+  matchListRows?: boolean;
 };
 
 function lower(v: string | undefined): string {
   return String(v ?? '').trim().toLowerCase();
 }
 
-/** 점용대장 속성정보 — 보상편입용지와 같은 2칸 표 (장문·점용장소·면적 편집은 한 줄) */
+/** 점용대장 속성정보 — 사용허가와 같은 2칸 표 (장문·점용장소·면적 편집은 한 줄) */
 export function OccupationLedgerAttributeSection({
   attributes,
   fields,
@@ -52,6 +68,7 @@ export function OccupationLedgerAttributeSection({
   vworldApiKey = '',
   resetKey,
   onAutoCalcArea,
+  matchListRows = false,
 }: Props) {
   const [areaHint, setAreaHint] = useState<string | null>(null);
 
@@ -70,6 +87,10 @@ export function OccupationLedgerAttributeSection({
       area: lower(fields.areaField),
       start: lower(fields.startField),
       end: lower(fields.endField),
+      purpose: lower(fields.purposeField),
+      remark: lower(fields.remarkField),
+      ownerAddr: lower(fields.ownerAddrField),
+      name: lower(fields.nameField),
     }),
     [fields]
   );
@@ -79,6 +100,15 @@ export function OccupationLedgerAttributeSection({
     const key = Object.keys(draft).find((k) => k.toLowerCase() === field.toLowerCase());
     return key ? (draft[key] ?? '') : '';
   };
+
+  const isLongText = (fieldLower: string) =>
+    Boolean(
+      (roles.place && fieldLower === roles.place) ||
+        (roles.purpose && fieldLower === roles.purpose) ||
+        (roles.remark && fieldLower === roles.remark) ||
+        (roles.ownerAddr && fieldLower === roles.ownerAddr) ||
+        (roles.name && fieldLower === roles.name)
+    );
 
   const renderInput = (row: LayerRowDetailAttr, fieldLower: string) => {
     const inputValue = draft[row.field] ?? '';
@@ -101,7 +131,7 @@ export function OccupationLedgerAttributeSection({
               : OCCUPATION_PERIOD_STATE_OPTIONS[0].value
           }
           onChange={(e) => onDraftChange(row.field, e.target.value)}
-          className={fieldClass}
+          className={selectClass}
         >
           {OCCUPATION_PERIOD_STATE_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>
@@ -122,11 +152,11 @@ export function OccupationLedgerAttributeSection({
               setAreaHint(null);
               onDraftChange(row.field, sanitizeNumericInput(e.target.value));
             }}
-            className={`${fieldClass} flex-1`}
+            className={`${boxedFieldClass} flex-1`}
             placeholder="0"
             title={areaHint ?? undefined}
           />
-          <span className="shrink-0 text-[11px] text-muted-foreground">m²</span>
+          <span className="shrink-0 text-[11px] text-muted-foreground">㎡</span>
           {onAutoCalcArea ? (
             <button
               type="button"
@@ -153,7 +183,16 @@ export function OccupationLedgerAttributeSection({
           type="date"
           value={toDateInputValue(inputValue)}
           onChange={(e) => onDraftChange(row.field, e.target.value)}
-          className={fieldClass}
+          className={dateFieldClass}
+        />
+      );
+    }
+    if (isLongText(fieldLower) && !(roles.place && fieldLower === roles.place)) {
+      return (
+        <textarea
+          value={inputValue}
+          onChange={(e) => onDraftChange(row.field, e.target.value)}
+          className={textareaClass}
         />
       );
     }
@@ -167,22 +206,14 @@ export function OccupationLedgerAttributeSection({
     );
   };
 
-  const entries: RoadRewardAttrEntry[] = visibleAttributes.map((row) => {
+  const entries: OccupationLedgerAttrEntry[] = visibleAttributes.map((row) => {
     const fieldLower = row.field.toLowerCase();
     const locked = readOnlyFields.has(fieldLower);
-    let value: RoadRewardAttrEntry['value'];
+    let value: OccupationLedgerAttrEntry['value'];
     if (isEditing && !locked) {
       value = renderInput(row, fieldLower);
     } else if (isEditing) {
-      value = (
-        <input
-          type="text"
-          readOnly
-          value={resolveDraftValue(row.field) || (row.value && row.value !== '—' ? row.value : '')}
-          className={readonlyFieldClass}
-          aria-readonly="true"
-        />
-      );
+      value = resolveDraftValue(row.field) || (row.value && row.value !== '—' ? row.value : '') || '—';
     } else if (roles.area && fieldLower === roles.area) {
       value = formatAreaDisplay(row.value === '—' ? '' : row.value) || '—';
     } else {
@@ -206,5 +237,5 @@ export function OccupationLedgerAttributeSection({
     };
   });
 
-  return <RoadRewardAttrTable entries={entries} stringValueMaxLines={2} />;
+  return <OccupationLedgerAttrTable entries={entries} matchListRows={matchListRows} />;
 }

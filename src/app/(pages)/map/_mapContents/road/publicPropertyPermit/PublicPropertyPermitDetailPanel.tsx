@@ -165,6 +165,7 @@ export function PublicPropertyPermitDetailPanel({
   const [selectedSoloId, setSelectedSoloId] = useState('');
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   const [editError, setEditError] = useState('');
   /** 허가정보 주소검색 → 지적 필지(면) */
   const [pendingParcel, setPendingParcel] = useState<LayerRowParcelItem | null>(null);
@@ -484,7 +485,7 @@ export function PublicPropertyPermitDetailPanel({
 
   const handleSoftDelete = useCallback(async () => {
     if (isCreate) return;
-    if (!window.confirm('이 허가를 삭제 표시할까요? (목록에 취소선으로 남습니다)')) return;
+    if (!window.confirm('이 허가를 제외할까요? (목록에 취소선으로 남습니다)')) return;
     setDeleting(true);
     setEditError('');
     try {
@@ -495,16 +496,39 @@ export function PublicPropertyPermitDetailPanel({
       });
       const data = res?.data ?? res;
       if (!data?.success) {
-        throw new Error(String(data?.error ?? '삭제 표시에 실패했습니다.'));
+        throw new Error(String(data?.error ?? '제외에 실패했습니다.'));
       }
       await reloadPublicPropertyPermits();
       onClose();
     } catch (e: unknown) {
-      setEditError(e instanceof Error ? e.message : '삭제 표시에 실패했습니다.');
+      setEditError(e instanceof Error ? e.message : '제외에 실패했습니다.');
     } finally {
       setDeleting(false);
     }
   }, [isCreate, onClose, permitId]);
+
+  const handleRestore = useCallback(async () => {
+    if (isCreate || !display.struck) return;
+    if (!window.confirm('제외를 취소하고 복원할까요?')) return;
+    setRestoring(true);
+    setEditError('');
+    try {
+      const res = await call('', 'POST', {
+        service: 'publicPropertyPermitService',
+        action: 'restorePublicPropertyPermit',
+        params: { id: permitId },
+      });
+      const data = res?.data ?? res;
+      if (!data?.success) {
+        throw new Error(String(data?.error ?? '복원에 실패했습니다.'));
+      }
+      await reloadPublicPropertyPermits();
+    } catch (e: unknown) {
+      setEditError(e instanceof Error ? e.message : '복원에 실패했습니다.');
+    } finally {
+      setRestoring(false);
+    }
+  }, [display.struck, isCreate, permitId]);
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-muted">
@@ -514,6 +538,7 @@ export function PublicPropertyPermitDetailPanel({
         isCreateMode={isCreate}
         saving={saving}
         deleting={deleting}
+        restoring={restoring}
         onEdit={() => {
           setIsEditing(true);
           setEditError('');
@@ -521,6 +546,11 @@ export function PublicPropertyPermitDetailPanel({
         onSave={() => void handleSave()}
         onCancel={handleCancel}
         onDelete={isCreate || display.struck ? undefined : () => void handleSoftDelete()}
+        deleteLabel="제외"
+        deletingLabel="제외 중…"
+        onRestore={
+          !isCreate && display.struck ? () => void handleRestore() : undefined
+        }
         onClose={onClose}
         serEng={PUBLIC_PROPERTY_PERMIT_OPENED_KEY}
         actionsPlacement="footer"
@@ -1068,6 +1098,7 @@ export function PublicPropertyPermitDetailPanel({
         isCreateMode={isCreate}
         saving={saving}
         deleting={deleting}
+        restoring={restoring}
         onEdit={() => {
           setIsEditing(true);
           setEditError('');
@@ -1075,6 +1106,11 @@ export function PublicPropertyPermitDetailPanel({
         onSave={() => void handleSave()}
         onCancel={handleCancel}
         onDelete={isCreate || display.struck ? undefined : () => void handleSoftDelete()}
+        deleteLabel="제외"
+        deletingLabel="제외 중…"
+        onRestore={
+          !isCreate && display.struck ? () => void handleRestore() : undefined
+        }
         serEng={PUBLIC_PROPERTY_PERMIT_OPENED_KEY}
       />
     </div>

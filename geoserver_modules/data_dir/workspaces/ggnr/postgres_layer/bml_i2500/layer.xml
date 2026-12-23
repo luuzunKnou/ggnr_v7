@@ -1,0 +1,19 @@
+<layer>
+  <name>bml_i2500</name>
+  <id>LayerInfoImpl--7502b9f2:1a2734508ec:-76d1</id>
+  <type>VECTOR</type>
+  <defaultStyle>
+    <id>StyleInfoImpl--7502b9f2:1a2734508ec:-76d0</id>
+  </defaultStyle>
+  <resource class="featureType">
+    <id>FeatureTypeInfoImpl--7502b9f2:1a2734508ec:-76d2</id>
+  </resource>
+  <queryable>true</queryable>
+  <opaque>false</opaque>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-12-22 01:04:13.942 UTC</dateCreated>
+  <dateModified>2026-12-22 01:04:14.519 UTC</dateModified>
+</layer>

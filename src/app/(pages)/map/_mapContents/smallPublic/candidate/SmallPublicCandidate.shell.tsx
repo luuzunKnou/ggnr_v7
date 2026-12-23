@@ -155,7 +155,7 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
     }
   }, [filter.type, filter.candidate, filter.emd, filter.keyword, listPage, listReloadSeq])
 
-  /** 지도: 유형·읍면만 — 전체면 전 시설, 세천 등이면 유형(+읍면)만 */
+  /** 지도: 유형·읍면. 구분 «전체»면 제외 포함, «제외»면 제외만 */
   useEffect(() => {
     let cancelled = false
     void call('', 'POST', {
@@ -164,6 +164,7 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
       params: {
         type: filter.type,
         emd: filter.emd,
+        candidate: filter.candidate,
       },
     }).then((res) => {
       if (cancelled) return
@@ -185,7 +186,7 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
     return () => {
       cancelled = true
     }
-  }, [filter.type, filter.emd, listReloadSeq])
+  }, [filter.type, filter.emd, filter.candidate, listReloadSeq])
 
   /** 지도 선택으로 필터를 풀 때 페이지를 1로 되돌리지 않음 */
   const skipListPageResetRef = useRef(false)
@@ -245,7 +246,7 @@ export function SmallPublicCandidateShell({ leftOffsetPx, onTotalWidthChange, on
 
   useEffect(() => () => onTotalWidthChange(0), [onTotalWidthChange])
 
-  /** 지도 = 유형·읍면 전체(+선택·부속강조·초안). 구분·검색·목록 페이지는 반영하지 않음 */
+  /** 지도 = 유형·읍면 전체(+선택·부속강조·초안). 구분 «전체»면 제외 시설도 그림 */
   const layerFacilities = useMemo(() => {
     const base = mapFacilities
     let next =

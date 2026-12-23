@@ -10,14 +10,6 @@ export const POPULATION_CHANGE_DETAIL_DEFAULT_WIDTH = 360;
 export const POPULATION_CHANGE_DETAIL_MIN_WIDTH = 320;
 export const POPULATION_CHANGE_DETAIL_MAX_WIDTH = 480;
 
-export const POPULATION_CHANGE_DONG_GEOJSON_URL = '/populationChange/dongguAdminDong.geojson';
-export const POPULATION_CHANGE_RESIDENT_GRID_URL = '/populationChange/dongguResidentGrid.geojson';
-export const POPULATION_CHANGE_FOREIGNER_GRID_URL = '/populationChange/dongguForeignerGrid.geojson';
-export const POPULATION_CHANGE_FLOATING_GRID_URL = '/populationChange/dongguFloatingGrid.geojson';
-export const POPULATION_CHANGE_TYPE_GEOJSON_URL =
-  '/populationChange/dongguSpatialTypeCandidates.geojson';
-export const POPULATION_CHANGE_TYPE_CANDIDATES_URL =
-  '/populationChange/dongguSpatialTypeCandidates.json';
 export const POPULATION_CHANGE_DATA_PROJECTION = 'EPSG:5187';
 
 /** 배포 자료 주제 */
@@ -85,15 +77,96 @@ export const POPULATION_CHANGE_TOPICS: {
   { id: 'settleType', label: '정주유형', hint: '유형별 후보 격자' },
 ];
 
-export const POPULATION_CHANGE_GRID_VIEWS: {
-  id: PopulationGridView;
+/** 자료 연도 — 늘어나면 여기만 추가 (표시 select·비교 기간) */
+export const POPULATION_CHANGE_YEARS: {
+  id: Extract<PopulationGridView, 'y2023' | 'y2025'>;
   label: string;
 }[] = [
   { id: 'y2023', label: '2023' },
   { id: 'y2025', label: '2025' },
+];
+
+export const POPULATION_CHANGE_COMPARE_MODES: {
+  id: Extract<PopulationGridView, 'delta' | 'rate'>;
+  label: string;
+}[] = [
   { id: 'delta', label: '증감' },
   { id: 'rate', label: '증감율' },
 ];
+
+export const POPULATION_CHANGE_GRID_VIEWS: {
+  id: PopulationGridView;
+  label: string;
+}[] = [
+  ...POPULATION_CHANGE_YEARS.map((y) => ({ id: y.id, label: y.label })),
+  ...POPULATION_CHANGE_COMPARE_MODES,
+];
+
+export function populationChangeYearLabel(yearId: string): string {
+  return POPULATION_CHANGE_YEARS.find((y) => y.id === yearId)?.label ?? yearId;
+}
+
+export function populationChangeCompareRangeLabel(
+  fromId?: string | null,
+  toId?: string | null
+): string {
+  const from =
+    populationChangeYearLabel(fromId ?? POPULATION_CHANGE_YEARS[0]?.id ?? 'y2023');
+  const to = populationChangeYearLabel(
+    toId ?? POPULATION_CHANGE_YEARS[POPULATION_CHANGE_YEARS.length - 1]?.id ?? 'y2025'
+  );
+  return `${from} → ${to}`;
+}
+
+/** 조회지표 select 옵션 — 연도·증감·증감율 (비교 구간 문구 없음) */
+export function populationChangeViewSelectOptions(
+  allowed: PopulationGridView[]
+): { id: PopulationGridView; label: string }[] {
+  return POPULATION_CHANGE_GRID_VIEWS.filter((v) => allowed.includes(v.id));
+}
+
+/** 결과·상세 표에서 조회지표에 맞춘 열 */
+export type PopulationMetricColumn =
+  | { key: 'year'; label: string; view: Extract<PopulationGridView, 'y2023' | 'y2025'> }
+  | { key: 'from'; label: string; view: Extract<PopulationGridView, 'y2023' | 'y2025'> }
+  | { key: 'to'; label: string; view: Extract<PopulationGridView, 'y2023' | 'y2025'> }
+  | { key: 'delta'; label: string }
+  | { key: 'rate'; label: string }
+  | { key: 'month'; label: string };
+
+export function populationChangeMetricColumns(
+  gridView: PopulationGridView,
+  opts?: {
+    monthMode?: boolean;
+    compareFrom?: string | null;
+    compareTo?: string | null;
+  }
+): PopulationMetricColumn[] {
+  if (opts?.monthMode) return [{ key: 'month', label: '인구' }];
+  if (gridView === 'y2023' || gridView === 'y2025') {
+    return [
+      {
+        key: 'year',
+        label: populationChangeYearLabel(gridView),
+        view: gridView,
+      },
+    ];
+  }
+  const fromId = opts?.compareFrom ?? POPULATION_CHANGE_YEARS[0]?.id ?? 'y2023';
+  const toId =
+    opts?.compareTo ??
+    POPULATION_CHANGE_YEARS[POPULATION_CHANGE_YEARS.length - 1]?.id ??
+    'y2025';
+  const fromView = (fromId === 'y2025' ? 'y2025' : 'y2023') as 'y2023' | 'y2025';
+  const toView = (toId === 'y2023' ? 'y2023' : 'y2025') as 'y2023' | 'y2025';
+  return [
+    { key: 'from', label: populationChangeYearLabel(fromView), view: fromView },
+    { key: 'to', label: populationChangeYearLabel(toView), view: toView },
+    gridView === 'rate'
+      ? { key: 'rate', label: '증감율' }
+      : { key: 'delta', label: '증감' },
+  ];
+}
 
 export const POPULATION_CHANGE_WHOS: {
   id: PopulationWhoId;
@@ -179,13 +252,6 @@ export function allowedWhosForTopic(topic: PopulationMetricTopic): PopulationWho
 
 export function whoMeta(id: PopulationWhoId) {
   return POPULATION_CHANGE_WHOS.find((w) => w.id === id) ?? null;
-}
-
-export function gridUrlForTopic(topic: PopulationTopic): string | null {
-  if (topic === 'resident') return POPULATION_CHANGE_RESIDENT_GRID_URL;
-  if (topic === 'foreigner') return POPULATION_CHANGE_FOREIGNER_GRID_URL;
-  if (topic === 'floating') return POPULATION_CHANGE_FLOATING_GRID_URL;
-  return null;
 }
 
 export function viewsForWho(who: PopulationWhoId): PopulationGridView[] {

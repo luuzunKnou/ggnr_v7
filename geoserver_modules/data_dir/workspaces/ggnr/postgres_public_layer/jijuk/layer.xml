@@ -1,12 +1,12 @@
 <layer>
   <name>jijuk</name>
-  <id>LayerInfoImpl-767e4f41:19f1613ef30:38e4</id>
+  <id>LayerInfoImpl--7502b9f2:1a2734508ec:-775c</id>
   <type>VECTOR</type>
   <defaultStyle>
     <id>StyleInfoImpl-7a7eac6a:19c4d75de8f:-7e5b</id>
   </defaultStyle>
   <resource class="featureType">
-    <id>FeatureTypeInfoImpl-767e4f41:19f1613ef30:38e3</id>
+    <id>FeatureTypeInfoImpl--7502b9f2:1a2734508ec:-775d</id>
   </resource>
   <queryable>true</queryable>
   <opaque>false</opaque>
@@ -14,6 +14,6 @@
     <logoWidth>0</logoWidth>
     <logoHeight>0</logoHeight>
   </attribution>
-  <dateCreated>2026-07-05 23:27:16.26 UTC</dateCreated>
-  <dateModified>2026-09-09 02:22:22.8 UTC</dateModified>
+  <dateCreated>2026-12-21 03:17:04.731 UTC</dateCreated>
+  <dateModified>2026-12-21 03:17:07.382 UTC</dateModified>
 </layer>

@@ -84,12 +84,9 @@ function applyLatestClassBulk(
     if (ev?.result === '선정제외') {
       return next.candidate === '제외' ? next : { ...next, candidate: '제외' as SmallPublicCandidate }
     }
+    if (next.candidate === '제외') return next
     const latest = latestInsp.get(next.id)
-    const cls: SmallPublicClass | null = latest
-      ? latest.classResult
-      : next.candidate === '제외'
-        ? '일반'
-        : null
+    const cls: SmallPublicClass | null = latest ? latest.classResult : null
     if (!cls || next.candidate === cls) return next
     if (cls !== '위험') return { ...next, candidate: cls }
     return {
@@ -150,7 +147,7 @@ function expandListRows(rows: ListRowDto[]): {
   const candidateEvals: SmallPublicCandidateEval[] = []
   for (const r of rows) {
     let candidate = r.candidate
-    if (r.evalExcluded) candidate = '제외'
+    if (r.candidate === '제외' || r.evalExcluded) candidate = '제외'
     else if (r.classResult === '일반' || r.classResult === '관리' || r.classResult === '위험') {
       candidate = r.classResult
     }
@@ -475,7 +472,8 @@ function syncFacilityClass(s: State, facilityId: string): SmallPublicFacility[] 
   return s.facilities.map((f) => {
     if (f.id !== facilityId) return f
     if (latestEval?.result === '선정제외') return f.candidate === '제외' ? f : { ...f, candidate: '제외' }
-    const cls: SmallPublicClass | null = latest ? latest.classResult : f.candidate === '제외' ? '일반' : null
+    if (f.candidate === '제외') return f
+    const cls: SmallPublicClass | null = latest ? latest.classResult : null
     if (!cls || f.candidate === cls) return f
     if (cls !== '위험') return { ...f, candidate: cls }
     return { ...f, candidate: cls, riskDate: f.riskDate || (latest?.date ?? ''), inspectionTarget: true }

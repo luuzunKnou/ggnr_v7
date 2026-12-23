@@ -14,11 +14,15 @@ export function listHeaderMinPx(label: string, extraPx = 32): number {
 export function occupationLedgerListColumnWidthPx(
   field: string,
   label: string,
-  edge?: 'start' | 'end'
+  edge?: 'start' | 'end',
+  serEng?: string
 ): number {
   const headerMin = listHeaderMinPx(label);
-  // 시작·종료 분리 열 — 날짜가 잘리지 않게
-  if (edge) return Math.max(118, headerMin);
+  // 하천은 «2014.01.20, 2014.01.20»·«허가일로부터»가 잘리지 않게, 도로·국공유지는 날짜 한 칸
+  if (edge) {
+    const riverCompound = String(serEng ?? '') === 'waterOccupationLedger';
+    return Math.max(riverCompound ? 156 : 118, headerMin);
+  }
   const f = String(field ?? '').toLowerCase();
   const l = String(label ?? '').trim();
   if (
@@ -39,10 +43,10 @@ export function occupationLedgerListColumnWidthPx(
     /^(usage_loc|occ_loc|occup_place)$/.test(f) ||
     /점용장소|점용위치|주소|소재/.test(l)
   ) {
-    return Math.max(200, headerMin);
+    return Math.max(120, headerMin);
   }
   if (/^(usage_name|occ_nam|work_name)$/.test(f) || /점용명/.test(l)) {
-    return Math.max(140, headerMin);
+    return Math.max(104, headerMin);
   }
   return Math.max(120, headerMin);
 }

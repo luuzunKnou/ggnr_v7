@@ -22,6 +22,13 @@ const WORKSPACE = 'ggnr';
 /** 뷰포트 bbox 대비 GetMap 요청 여유 (1 = 화면과 동일, 1.5 = 가장자리 라벨·선 잘림 완화) */
 const WMS_VIEWPORT_IMAGE_RATIO = 1.5;
 
+/** 검색 도형은 5181. 레이어마다 저장 좌표계가 달라도 지도 서버가 맞춰 읽게 표시한다. */
+function spatialWktForLayer(wkt: string): string {
+  const trimmed = wkt.trim();
+  if (/^SRID=\d+;/i.test(trimmed)) return trimmed;
+  return `SRID=5181;${trimmed}`;
+}
+
 /**
  * 범례 이미지 — 테이블이 없어도 500이 나지 않도록 앱 프록시를 탄다.
  * primary=1 이면 라벨·화살표가 있어도 대표 선·면·점만 받는다.
@@ -472,7 +479,7 @@ export function useServiceLayerSync(
     const extraByLayer = extraCqlRef.current;
     const cqlArr = names.map((n) => {
       const base = filterRowsToCql(filters?.get(n) ?? []);
-      const spatialCql = wkt ? `INTERSECTS(geom, ${wkt})` : null;
+      const spatialCql = wkt ? `INTERSECTS(geom, ${spatialWktForLayer(wkt)})` : null;
       const excludeCql = buildExcludeFeatureKeysCql(hidden?.get(n) ?? [], n);
       const extraRaw =
         extraByLayer?.[n] ??

@@ -7,7 +7,11 @@ export type LegendBreak = {
   match: (value: number) => boolean;
 };
 
+/** 값이 0인 칸 — 주제·연도·증감·증감율 공통으로 연하게 */
+export const ZERO_FILL_COLOR = 'rgba(226, 232, 240, 0.18)';
+
 export const POP_COUNT_BREAKS: LegendBreak[] = [
+  { label: '0', color: ZERO_FILL_COLOR, match: (v) => v === 0 },
   { label: '1 – 69', color: 'rgba(198, 239, 206, 0.82)', match: (v) => v > 0 && v <= 69 },
   { label: '70 – 166', color: 'rgba(160, 221, 170, 0.84)', match: (v) => v > 69 && v <= 166 },
   { label: '167 – 289', color: 'rgba(115, 195, 130, 0.86)', match: (v) => v > 166 && v <= 289 },
@@ -19,6 +23,7 @@ export const POP_COUNT_BREAKS: LegendBreak[] = [
 
 /** 유동은 값이 커서 별도 구간 */
 export const FLOAT_COUNT_BREAKS: LegendBreak[] = [
+  { label: '0', color: ZERO_FILL_COLOR, match: (v) => v === 0 },
   { label: '1 – 200', color: 'rgba(191, 219, 254, 0.75)', match: (v) => v > 0 && v <= 200 },
   { label: '201 – 500', color: 'rgba(147, 197, 253, 0.8)', match: (v) => v > 200 && v <= 500 },
   { label: '501 – 1,000', color: 'rgba(96, 165, 250, 0.82)', match: (v) => v > 500 && v <= 1000 },
@@ -31,7 +36,8 @@ export const POP_CHANGE_BREAKS: LegendBreak[] = [
   { label: '−300 미만', color: 'rgba(37, 99, 235, 0.85)', match: (v) => v < -300 },
   { label: '−300 – −100', color: 'rgba(96, 165, 250, 0.8)', match: (v) => v >= -300 && v < -100 },
   { label: '−100 – −10', color: 'rgba(191, 219, 254, 0.75)', match: (v) => v >= -100 && v < -10 },
-  { label: '−10 – 10', color: 'rgba(255, 255, 255, 0.45)', match: (v) => v >= -10 && v <= 10 },
+  { label: '0', color: ZERO_FILL_COLOR, match: (v) => v === 0 },
+  { label: '−10 – 10', color: 'rgba(255, 255, 255, 0.45)', match: (v) => v !== 0 && v >= -10 && v <= 10 },
   { label: '10 – 100', color: 'rgba(254, 202, 202, 0.75)', match: (v) => v > 10 && v <= 100 },
   { label: '100 – 300', color: 'rgba(248, 113, 113, 0.8)', match: (v) => v > 100 && v <= 300 },
   { label: '300 이상', color: 'rgba(220, 38, 38, 0.85)', match: (v) => v > 300 },
@@ -41,7 +47,8 @@ export const FLOAT_CHANGE_BREAKS: LegendBreak[] = [
   { label: '−2,000 미만', color: 'rgba(37, 99, 235, 0.85)', match: (v) => v < -2000 },
   { label: '−2,000 – −500', color: 'rgba(96, 165, 250, 0.8)', match: (v) => v >= -2000 && v < -500 },
   { label: '−500 – −50', color: 'rgba(191, 219, 254, 0.75)', match: (v) => v >= -500 && v < -50 },
-  { label: '−50 – 50', color: 'rgba(255, 255, 255, 0.45)', match: (v) => v >= -50 && v <= 50 },
+  { label: '0', color: ZERO_FILL_COLOR, match: (v) => v === 0 },
+  { label: '−50 – 50', color: 'rgba(255, 255, 255, 0.45)', match: (v) => v !== 0 && v >= -50 && v <= 50 },
   { label: '50 – 500', color: 'rgba(254, 202, 202, 0.75)', match: (v) => v > 50 && v <= 500 },
   { label: '500 – 2,000', color: 'rgba(248, 113, 113, 0.8)', match: (v) => v > 500 && v <= 2000 },
   { label: '2,000 이상', color: 'rgba(220, 38, 38, 0.85)', match: (v) => v > 2000 },
@@ -51,7 +58,8 @@ export const POP_RATE_BREAKS: LegendBreak[] = [
   { label: '−20% 미만', color: 'rgba(30, 64, 175, 0.88)', match: (v) => v < -20 },
   { label: '−20% – −10%', color: 'rgba(59, 130, 246, 0.82)', match: (v) => v >= -20 && v < -10 },
   { label: '−10% – −3%', color: 'rgba(147, 197, 253, 0.78)', match: (v) => v >= -10 && v < -3 },
-  { label: '−3% – 3%', color: 'rgba(255, 255, 255, 0.45)', match: (v) => v >= -3 && v <= 3 },
+  { label: '0', color: ZERO_FILL_COLOR, match: (v) => v === 0 },
+  { label: '−3% – 3%', color: 'rgba(255, 255, 255, 0.45)', match: (v) => v !== 0 && v >= -3 && v <= 3 },
   { label: '3% – 10%', color: 'rgba(252, 165, 165, 0.78)', match: (v) => v > 3 && v <= 10 },
   { label: '10% – 20%', color: 'rgba(248, 113, 113, 0.82)', match: (v) => v > 10 && v <= 20 },
   { label: '20% 이상', color: 'rgba(185, 28, 28, 0.88)', match: (v) => v > 20 },
@@ -59,6 +67,7 @@ export const POP_RATE_BREAKS: LegendBreak[] = [
 
 /** 행정동 합계 — 거주민 */
 export const DONG_RESIDENT_COUNT_BREAKS: LegendBreak[] = [
+  { label: '0', color: ZERO_FILL_COLOR, match: (v) => v === 0 },
   { label: '1 – 8,000', color: 'rgba(198, 239, 206, 0.82)', match: (v) => v > 0 && v <= 8000 },
   { label: '8,001 – 12,000', color: 'rgba(160, 221, 170, 0.84)', match: (v) => v > 8000 && v <= 12000 },
   { label: '12,001 – 16,000', color: 'rgba(115, 195, 130, 0.86)', match: (v) => v > 12000 && v <= 16000 },
@@ -69,6 +78,7 @@ export const DONG_RESIDENT_COUNT_BREAKS: LegendBreak[] = [
 
 /** 행정동 합계 — 외국인 */
 export const DONG_FOREIGN_COUNT_BREAKS: LegendBreak[] = [
+  { label: '0', color: ZERO_FILL_COLOR, match: (v) => v === 0 },
   { label: '1 – 300', color: 'rgba(198, 239, 206, 0.82)', match: (v) => v > 0 && v <= 300 },
   { label: '301 – 600', color: 'rgba(160, 221, 170, 0.84)', match: (v) => v > 300 && v <= 600 },
   { label: '601 – 1,000', color: 'rgba(115, 195, 130, 0.86)', match: (v) => v > 600 && v <= 1000 },
@@ -79,6 +89,7 @@ export const DONG_FOREIGN_COUNT_BREAKS: LegendBreak[] = [
 
 /** 행정동 합계 — 유동 */
 export const DONG_FLOAT_COUNT_BREAKS: LegendBreak[] = [
+  { label: '0', color: ZERO_FILL_COLOR, match: (v) => v === 0 },
   { label: '1 – 3만', color: 'rgba(191, 219, 254, 0.75)', match: (v) => v > 0 && v <= 30000 },
   { label: '3만 – 4.5만', color: 'rgba(147, 197, 253, 0.8)', match: (v) => v > 30000 && v <= 45000 },
   { label: '4.5만 – 6만', color: 'rgba(96, 165, 250, 0.82)', match: (v) => v > 45000 && v <= 60000 },
@@ -89,8 +100,8 @@ export const DONG_FLOAT_COUNT_BREAKS: LegendBreak[] = [
 
 function colorFrom(breaks: LegendBreak[], value: number, allowZero = false): string | null {
   if (!Number.isFinite(value)) return null;
-  if (!allowZero && value <= 0 && breaks === POP_COUNT_BREAKS) return null;
-  if (!allowZero && value <= 0 && breaks === FLOAT_COUNT_BREAKS) return null;
+  if (!allowZero && value < 0 && breaks === POP_COUNT_BREAKS) return null;
+  if (!allowZero && value < 0 && breaks === FLOAT_COUNT_BREAKS) return null;
   for (const b of breaks) {
     if (b.match(value)) return b.color;
   }
@@ -103,18 +114,21 @@ export function colorForCount(topic: PopulationTopic, value: number): string | n
 }
 
 export function colorForDongCount(topic: PopulationTopic, value: number): string | null {
+  if (value === 0) return ZERO_FILL_COLOR;
   if (topic === 'floating') return colorFrom(DONG_FLOAT_COUNT_BREAKS, value);
   if (topic === 'foreigner') return colorFrom(DONG_FOREIGN_COUNT_BREAKS, value);
   return colorFrom(DONG_RESIDENT_COUNT_BREAKS, value);
 }
 
 export function colorForChange(topic: PopulationTopic, value: number): string {
+  if (value === 0) return ZERO_FILL_COLOR;
   const breaks = topic === 'floating' ? FLOAT_CHANGE_BREAKS : POP_CHANGE_BREAKS;
-  return colorFrom(breaks, value, true) ?? breaks[3].color;
+  return colorFrom(breaks, value, true) ?? 'rgba(255, 255, 255, 0.45)';
 }
 
 export function colorForRate(value: number): string {
-  return colorFrom(POP_RATE_BREAKS, value, true) ?? POP_RATE_BREAKS[3].color;
+  if (value === 0) return ZERO_FILL_COLOR;
+  return colorFrom(POP_RATE_BREAKS, value, true) ?? 'rgba(255, 255, 255, 0.45)';
 }
 
 export function colorForTypeId(id: string | undefined): string {

@@ -205,7 +205,7 @@ export function SmallPublicCandidateListPanel({
               sortedRows.map((f) => {
                 const active = selectedId === f.id
                 const latest = latestOf(f.id)
-                const cls = latest?.classResult ?? f.candidate
+                const cls = f.candidate === '제외' ? '제외' : (latest?.classResult ?? f.candidate)
                 const grade = latest?.grade
                 return (
                   <tr

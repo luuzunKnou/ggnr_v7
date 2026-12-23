@@ -1,6 +1,5 @@
 'use client';
 
-import { withBasePath } from '@/lib/basePath';
 import type {
   PopulationGridView,
   PopulationMapUnit,
@@ -12,12 +11,15 @@ import {
   allowedWhosForTopic,
   whoMeta,
 } from './populationChangeConfig';
+import { popChangeCall } from './populationChangeApi';
 
 export type MetricPair = { v2023: number; v2025: number };
 
 export type PlaceMetric = MetricPair & {
   id: string;
   name: string;
+  addr1?: string;
+  addr2?: string;
   delta: number;
   rate: number | null;
 };
@@ -27,6 +29,8 @@ export type MonthSeriesPoint = { month: string; value: number };
 type ResidentRow = {
   gid: string;
   addr: string;
+  addr1?: string;
+  addr2?: string;
   dong: string;
   v23: number;
   v25: number;
@@ -57,6 +61,8 @@ type ResidentRow = {
 type ForeignerRow = {
   gid: string;
   addr: string;
+  addr1?: string;
+  addr2?: string;
   dong: string;
   v23: number;
   v25: number;
@@ -81,6 +87,8 @@ type ForeignerRow = {
 type FloatingRow = {
   gid: string;
   addr: string;
+  addr1?: string;
+  addr2?: string;
   dong: string;
   v23: number;
   v25: number;
@@ -125,21 +133,15 @@ let cache:
     }
   | null = null;
 
-async function loadJson<T>(url: string): Promise<T> {
-  const res = await fetch(withBasePath(url));
-  if (!res.ok) throw new Error(`${url} ${res.status}`);
-  return (await res.json()) as T;
-}
-
 export async function loadPopulationRichData() {
   if (cache) return cache;
-  const [resident, foreigner, floating, admin] = await Promise.all([
-    loadJson<ResidentRow[]>('/populationChange/residentGridRich.json'),
-    loadJson<ForeignerRow[]>('/populationChange/foreignerGridRich.json'),
-    loadJson<FloatingRow[]>('/populationChange/floatingGridRich.json'),
-    loadJson<AdminRow[]>('/populationChange/adminDongRich.json'),
-  ]);
-  cache = { resident, foreigner, floating, admin };
+  const data = await popChangeCall<{
+    resident: ResidentRow[];
+    foreigner: ForeignerRow[];
+    floating: FloatingRow[];
+    admin: AdminRow[];
+  }>('loadRichData');
+  cache = data;
   return cache;
 }
 
@@ -280,8 +282,6 @@ export function queryGridMetrics(args: {
   topic: PopulationMetricTopic;
   who: PopulationWhoId;
   dongFilter?: string | null;
-  /** true면 2023·2025 모두 0인 격자 제외 */
-  skipEmpty?: boolean;
 }): PlaceMetric[] {
   const rows = gridRows(args.topic, args.data);
   const out: PlaceMetric[] = [];
@@ -289,11 +289,12 @@ export function queryGridMetrics(args: {
     if (args.dongFilter && row.dong !== args.dongFilter) continue;
     const p = gridPair(args.topic, row, args.who);
     if (!p) continue;
-    if (args.skipEmpty && p.v2023 === 0 && p.v2025 === 0) continue;
     const full = pair(p.v2023, p.v2025);
     out.push({
       id: row.gid,
       name: row.addr || row.gid,
+      addr1: row.addr1 || '',
+      addr2: row.addr2 || '',
       ...full,
     });
   }
