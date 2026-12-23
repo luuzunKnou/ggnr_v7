@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils'
 import { useResolvedThemeSafe } from '@/app/(pages)/(index)/theme-provider'
 import type { SwlPipeStatsTab } from './wtlNetworkTypes'
 import {
-  summarizeAreaBars,
+  summarizeAreaPipeBars,
   summarizeDipBars,
   summarizeManhBars,
   summarizeMopBars,
@@ -46,6 +46,13 @@ const MANH_SERIES = [
   { key: 'hap' as const, label: '합류식', color: '#7c3aed' },
   { key: 'osu' as const, label: '오수', color: '#c2410c' },
   { key: 'usu' as const, label: '우수', color: '#2563eb' },
+]
+
+/** 지역별 — 하수관로를 합류식·오수관로·우수관로 연장으로 나눔 */
+const AREA_SERIES = [
+  { key: 'hap' as const, label: '합류식', color: '#7c3aed' },
+  { key: 'osu' as const, label: '오수관로', color: '#c2410c' },
+  { key: 'usu' as const, label: '우수관로', color: '#2563eb' },
 ]
 
 function formatLengthMeters(meters: number) {
@@ -101,13 +108,18 @@ export function SwlNetworkStatusChart({
   const theme = useResolvedThemeSafe()
   const isDark = theme === 'dark'
   const isManh = tab === 'manh'
+  const isArea = tab === 'area'
+
+  const areaBars = useMemo(
+    () => (tab === 'area' ? summarizeAreaPipeBars(areaRows) : []),
+    [tab, areaRows]
+  )
 
   const lengthBars = useMemo(() => {
-    if (tab === 'area') return summarizeAreaBars(areaRows).filter((r) => r.meters > 0)
     if (tab === 'mop') return summarizeMopBars(mopRows).filter((r) => r.meters > 0)
     if (tab === 'dip') return summarizeDipBars(dipRows).filter((r) => r.meters > 0)
     return []
-  }, [tab, areaRows, mopRows, dipRows])
+  }, [tab, mopRows, dipRows])
 
   const manhBars = useMemo(
     () => (tab === 'manh' ? summarizeManhBars(manhRows) : []),
@@ -115,6 +127,20 @@ export function SwlNetworkStatusChart({
   )
 
   const chartData = useMemo<ChartData<'bar'> | null>(() => {
+    if (isArea) {
+      if (areaBars.length === 0) return null
+      return {
+        labels: areaBars.map((b) => b.label),
+        datasets: AREA_SERIES.map((s) => ({
+          label: s.label,
+          data: areaBars.map((b) => b[s.key]),
+          backgroundColor: s.color,
+          borderWidth: 0,
+          barPercentage: 0.8,
+          categoryPercentage: 0.8,
+        })),
+      }
+    }
     if (isManh) {
       if (manhBars.length === 0) return null
       return {
@@ -143,19 +169,11 @@ export function SwlNetworkStatusChart({
         },
       ],
     }
-  }, [isManh, manhBars, lengthBars])
+  }, [isArea, areaBars, isManh, manhBars, lengthBars])
 
   const tickColor = isDark ? 'rgba(255,255,255,0.7)' : 'rgba(15,23,42,0.65)'
   const gridColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'
-  const xTitle =
-    tab === 'area'
-      ? '지역별 총계'
-      : tab === 'mop'
-        ? '관종별 총계'
-        : tab === 'dip'
-          ? '관경별 총계'
-          : '지역별 맨홀(합류·오수·우수)'
-  const yTitle = isManh ? '개수' : '연장'
+  const yTitle = isArea ? '관로연장(단위: km)' : isManh ? '개수' : '연장'
 
   const chartOptions = useMemo<ChartOptions<'bar'>>(
     () => ({
@@ -164,7 +182,7 @@ export function SwlNetworkStatusChart({
       animation: { duration: 650, easing: 'easeOutQuart' },
       plugins: {
         datalabels: { display: false },
-        legend: isManh
+        legend: isManh || isArea
           ? {
               display: true,
               position: 'top',
@@ -183,6 +201,9 @@ export function SwlNetworkStatusChart({
             label: (ctx) => {
               const v = typeof ctx.parsed.y === 'number' ? ctx.parsed.y : 0
               const name = ctx.dataset.label ? `${ctx.dataset.label}: ` : ''
+              if (isArea) {
+                return `${name}${formatLengthMeters(v)}`
+              }
               return isManh
                 ? `${name}${formatCount(v)}개`
                 : formatLengthMeters(v)
@@ -194,7 +215,7 @@ export function SwlNetworkStatusChart({
         x: {
           ticks: { color: tickColor, font: { size: 10 }, maxRotation: 45 },
           grid: { color: gridColor },
-          title: { display: true, text: xTitle, color: tickColor, font: { size: 11 } },
+          title: { display: false },
         },
         y: {
           beginAtZero: true,
@@ -203,6 +224,12 @@ export function SwlNetworkStatusChart({
             font: { size: 10 },
             callback: (value) => {
               const n = typeof value === 'number' ? value : Number(value)
+              if (isArea) {
+                const km = n / 1000
+                return Number.isInteger(km)
+                  ? km.toLocaleString('ko-KR')
+                  : km.toLocaleString('ko-KR', { maximumFractionDigits: 1 })
+              }
               return isManh ? formatCount(n) : formatLengthMeters(n)
             },
           },
@@ -211,7 +238,7 @@ export function SwlNetworkStatusChart({
         },
       },
     }),
-    [tickColor, gridColor, xTitle, yTitle, isManh]
+    [tickColor, gridColor, yTitle, isManh, isArea]
   )
 
   return (

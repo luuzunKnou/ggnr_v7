@@ -829,6 +829,18 @@ export function summarizeAreaBars(rows: SwlAreaStatRow[]) {
   }))
 }
 
+/** 지역별 그래프 — 지역별 합류식·오수관로·우수관로 연장. 세 연장이 모두 0인 지역은 제외 */
+export function summarizeAreaPipeBars(rows: SwlAreaStatRow[]) {
+  return rows
+    .map((r) => ({
+      label: r.emdNm || r.emdCd,
+      hap: Number(r.hapLen) || 0,
+      osu: Number(r.osuLen) || 0,
+      usu: Number(r.usuLen) || 0,
+    }))
+    .filter((r) => r.hap + r.osu + r.usu > 0)
+}
+
 /** 그래프·간략 도표 — 관재질별 연장 합 */
 export function summarizeMopBars(rows: SwlMopCdeRawRow[]) {
   const map = new Map<string, { label: string; meters: number }>()
