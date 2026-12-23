@@ -13,7 +13,6 @@ import type { Map as OLMap } from "ol";
 import type { MapBrowserEvent } from "ol";
 import type { EventsKey } from "ol/events";
 import { unByKey } from "ol/Observable";
-import type { EventsKey } from "ol/events";
 import { useMapContext } from "../../../_mapComponents/MapContext";
 import { lonLatTo3857 } from "./steepSlopeSafetyMock";
 import {
