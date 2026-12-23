@@ -96,7 +96,13 @@ export function resolveLayerStackKind(
   if (layer.get(LAYER_GEOM_STACK_SKIP_KEY) === true) return undefined;
   const marked = layer.get(LAYER_GEOM_STACK_KIND_KEY);
   if (isLayerStackKind(marked)) return marked;
-  if (layer.get('serviceLayer')) return 'POLYGON';
+  if (layer.get('serviceLayer')) {
+    const geom = layer.get('serviceLayerGeom');
+    if (geom === 'POINT' || (typeof geom === 'string' && geom.startsWith('POINT_'))) return 'POINT';
+    if (geom === 'POLYGON' || (typeof geom === 'string' && geom.startsWith('POLYGON_'))) return 'POLYGON';
+    if (geom === 'LINE' || (typeof geom === 'string' && geom.startsWith('LINE_'))) return 'LINE';
+    return 'POLYGON';
+  }
   const table = layer.get('layerTableName');
   if (table) return wmsLayerStackKind(String(table), types) ?? 'LINE';
   return undefined;

@@ -1,5 +1,6 @@
 import { notifyAuthRequired } from '@/lib/authRequiredEvent';
 import { withBasePath } from '@/lib/basePath';
+import { bootSharedReadKey, shareBootRead } from '@/lib/mapBootShare';
 /**
  * 하수행정 시안(system=swlAdmin) 여부. swlMock 은 tables.json 을 import 하므로
  * 정적 import 하면 모든 페이지 번들에 tables.json 이 들어가, dev 에서 그 파일이 저장될 때마다
@@ -108,8 +109,17 @@ export function call(
   api: string,
   method: 'GET' | 'POST',
   request?: any,
-  requestOptions?: { signal?: AbortSignal }
+  requestOptions?: { signal?: AbortSignal; fresh?: boolean }
 ): Promise<any> {
+  const shareKey =
+    method === 'POST' && !requestOptions?.signal && requestOptions?.fresh !== true
+      ? bootSharedReadKey(request)
+      : null;
+  if (shareKey) {
+    return shareBootRead(shareKey, () =>
+      call(api, method, request, { ...requestOptions, fresh: true })
+    );
+  }
   // 하수행정 시안(system=swlAdmin)은 서버를 부르지 않고 목업으로 답한다
   if (isSwlMockPage()) {
     return import('@/lib/swlMock').then(

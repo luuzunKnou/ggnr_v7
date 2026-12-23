@@ -2,6 +2,7 @@
 
 import React, { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo } from 'react';
 import { call } from '@/lib/api';
+import { fetchDefineLayerConfig } from '@/lib/mapBootShare';
 import {
   FileText,
   History,

@@ -26,6 +26,7 @@ import {
 import {
   buildWtlNetMapSourcesFromRows,
   isWtlNetMapGroup,
+  toWtlNetMapSourceDef,
   listWtlNetSameKorTables,
   listWtlNetSameKorTablesInGroup,
   wtlNetKorNameForTable,
@@ -174,15 +175,44 @@ function loadWtlNetMapSourcesFromTablesJson(): WtlNetMapSourceDef[] {
   return mapSourcesCache;
 }
 
+/** 공사대장 관련시설용 하수 출처. 상수 관망 출처 목록(listWtlNetMapSources)에는 넣지 않는다 */
+let sewerMapSourceCache: WtlNetMapSourceDef | null | undefined;
+function loadSwlNetMapSource(): WtlNetMapSourceDef | null {
+  if (sewerMapSourceCache !== undefined) return sewerMapSourceCache;
+  try {
+    const raw = fs.readFileSync(TABLES_JSON_PATH, 'utf8');
+    const rows = JSON.parse(raw) as Array<{
+      define_table_group?: string;
+      define_table_name?: string;
+    }>;
+    const names: string[] = [];
+    for (const row of rows) {
+      if (String(row.define_table_group ?? '').trim() !== '하수') continue;
+      const name = String(row.define_table_name ?? '').trim();
+      if (name && !names.includes(name)) names.push(name);
+    }
+    sewerMapSourceCache =
+      names.length > 0 ? toWtlNetMapSourceDef({ id: '하수', label: '하수', tables: names }) : null;
+  } catch {
+    sewerMapSourceCache = null;
+  }
+  return sewerMapSourceCache;
+}
+
 function resolveWtlNetMapSource(id: string): WtlNetMapSourceDef | undefined {
   const key = String(id ?? '').trim();
   if (!key) return undefined;
-  return loadWtlNetMapSourcesFromTablesJson().find((s) => s.id === key);
+  const water = loadWtlNetMapSourcesFromTablesJson().find((s) => s.id === key);
+  if (water) return water;
+  const sewer = loadSwlNetMapSource();
+  return sewer && sewer.id === key ? sewer : undefined;
 }
 
 function parseMapSourceIds(raw: unknown): WtlNetMapSourceId[] {
   const all = loadWtlNetMapSourcesFromTablesJson();
+  const sewer = loadSwlNetMapSource();
   const byId = new Map(all.map((s) => [s.id, s]));
+  if (sewer) byId.set(sewer.id, sewer);
   const fallback = byId.has('상수')
     ? (['상수'] as WtlNetMapSourceId[])
     : all[0]

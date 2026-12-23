@@ -10,16 +10,15 @@
  * 2. 공사위치 선택 → (전체가 작으면) 줌인 / 이미 가까우면 유지
  * 3. 관련시설·필지 등 클릭 → 맵무브·줌 없음(강조만)
  *
- * ■ 탭 조회 범위 (필지·관련시설·건물·수용가·공사이력·공사위치 목록 · 첨부파일은 별도)
- * - «선택한 공사위치 1개»가 아님.
- * - «화면에 보이는 시설만» ON → 지금 지도에 겹치는 공사위치들의 합집합
- * - OFF → 해당 공사 공사위치 전체
+ * ■ 탭 조회 범위 (필지·관련시설·건물·수용가·공사위치 목록 · 첨부파일은 별도)
+ * - «선택한 공사위치 1개»가 아님. 해당 공사 공사위치 전체.
  * - 공사위치 행 선택 = 줌·강조만. zoneId 를 지워 조회 범위를 바꾸지 말 것.
- * - 예: 화면에 공사위치 4개가 보이면 탭도 그 4개 기준 (고른 1개만 조회 금지)
+ * - «화면에 보이는 시설만»은 이 탭들의 건수·목록을 바꾸지 않는다.
  *
  * ■ «화면에 보이는 시설만» 체크
- * - UI는 공사이력 탭에서만 표시(다른 탭은 숨김, 로직 유지).
- * - 공사이력 진입 시 기본 ON, 이탈 시 OFF. ON/OFF 즉시 배지·목록 반영. 휠 중엔 moveend 후 갱신.
+ * - UI·필터 모두 공사이력만. 다른 탭으로 옮겨도 체크 상태는 유지하고 그 탭 건수는 그대로.
+ * - ON → 지금 지도에 겹치는 공사위치와 교차하는 공사이력만. OFF → 공사 전체.
+ * - 휠 중엔 moveend 후 공사이력만 갱신.
  *
  * ■ 관련시설 API areaWkts5181
  * - 구역 여러 개를 배열로 넣으면 서버가 AND(동시 교차) → 시설 전부 탈락.
@@ -47,8 +46,14 @@ import type { Extent } from 'ol/extent'
 import OlGeoJSON from 'ol/format/GeoJSON'
 import WKT from 'ol/format/WKT'
 import { call } from '@/lib/api'
-import type { ConsLedgerKind } from '@/lib/consLedgerVariant'
+import { getConsLedgerVariant, type ConsLedgerKind } from '@/lib/consLedgerVariant'
 import { ownGbnLabel } from '@/lib/privateLandAnalysisLayers'
+import type { DefineFieldLike } from '../../../_mapComponents/standard/defineLayerRowUtils'
+import {
+  WtlFacilityDataHistoryTab,
+  type WtlDataHistorySourceRow,
+} from '../facility/WtlFacilityDataHistoryTab'
+import { workToHistoryRecord } from './WtlConsWorkAttrTable'
 import { cn } from '@/lib/utils'
 import { useMapContext } from '../../../_mapComponents/MapContext'
 import { getRowValueByField } from '../../../_mapComponents/standard/defineLayerRowUtils'
@@ -64,7 +69,12 @@ import { wtlNetKorNameForTable } from '../networkMap/wtlNetworkMapSources'
 import type { WtlNetworkRow } from '../networkMap/wtlNetworkTypes'
 import { wkt5181ToRing4326 } from '../spatialAnalysis/outage/wtlOutageGeom'
 import { geom4326ToWkt5181, loadWtlConsIntersecting, type WtlConsGeom4326 } from './wtlConsLedgerApi'
-import { shortYearDate, workAmountLabel, WTL_CONS_FIELD_LABEL, type WtlConsWork } from './wtlConsSample'
+import {
+  shortYearDate,
+  workAmountLabel,
+  WTL_CONS_FIELD_LABEL,
+  type WtlConsWork,
+} from './wtlConsUtils'
 import { WtlConsHistoryFocusFloating } from './WtlConsHistoryFocusFloating'
 import {
   extentOfVisibleMap,
@@ -73,7 +83,7 @@ import {
   type WtlConsRelatedFacility,
 } from './useWtlConsMapLayer'
 
-export type ZoneMock = {
+export type WtlConsZone = {
   id: string
   location: string
   note: string
@@ -88,6 +98,7 @@ export type RelatedTab =
   | 'customer'
   | 'cons'
   | 'attach'
+  | 'dataHistory'
 
 type ParcelRow = {
   address: string
@@ -138,11 +149,21 @@ const FACILITY_LAYER_KEYS = WTL_NET_LAYER_DEFS.filter(
   (d) => d.table && !FACILITY_LAYER_SKIP.has(d.key) && !d.key.startsWith('swl_')
 ).map((d) => d.key)
 
-/** 하수 공사대장 관련시설: 하수 관망 레이어(처리분구·배수구역·업데이트 영역 제외) */
-const SWL_FACILITY_SKIP = new Set<string>(['swl_aodp_as', 'swl_dodp_as', 'swl_aodr_as', 'swl_dodr_as', 'swl_bssb_as', 'swl_task_as'])
+/** 하수 관련시설 — 방류·차집 등 대장과 무관한 레이어 제외 */
+const SWL_FACILITY_SKIP = new Set<string>([
+  'swl_aodp_as',
+  'swl_dodp_as',
+  'swl_aodr_as',
+  'swl_dodr_as',
+  'swl_bssb_as',
+  'swl_task_as',
+])
 const SWL_FACILITY_LAYER_KEYS = WTL_NET_LAYER_DEFS.filter(
   (d) => d.key.startsWith('swl_') && !SWL_FACILITY_SKIP.has(d.key)
 ).map((d) => d.key)
+
+/** 관련탭 배지 미리조회 — 첫 페인트 후 살짝 미룸 */
+const RELATED_PREFETCH_MS = 80
 
 function facilityStyleCode(row: WtlNetworkRow): string | null {
   const record = row.record
@@ -237,6 +258,7 @@ const TABS: { id: RelatedTab; label: string }[] = [
   { id: 'customer', label: '수용가' },
   { id: 'cons', label: '공사이력' },
   { id: 'attach', label: '첨부파일' },
+  { id: 'dataHistory', label: '데이터 이력관리' },
 ]
 
 const geoJsonFormat = new OlGeoJSON()
@@ -317,7 +339,7 @@ const TONE_V0: Tone = {
 }
 
 type Props = {
-  zones: ZoneMock[]
+  zones: WtlConsZone[]
   zoneId: string | null
   onSelectZone: (id: string) => void
   onFocus?: (focus: WtlConsMapFocus | null) => void
@@ -330,7 +352,7 @@ type Props = {
   workGeom4326?: WtlConsGeom4326 | null
   kind?: Extract<ConsLedgerKind, 'wtl' | 'swl'>
   consCode?: string | null
-  activeZone: ZoneMock | null
+  activeZone: WtlConsZone | null
   zoneLoading?: boolean
   /** 공사이력 정보박스 «조회» → 해당 공사 패널 */
   onOpenHistoryWork?: (consCode: string) => void
@@ -339,6 +361,10 @@ type Props = {
   /** 첨부파일 탭 건수·본문 (2번째 패널 하단 탭) */
   attachCount?: number
   attachPanel?: ReactNode
+  /** 데이터 이력관리 — 선택 공사 행·define 필드 */
+  historyWork?: WtlConsWork | null
+  historyFields?: DefineFieldLike[]
+  onHistoryReverted?: () => void
 }
 
 export function WtlConsRelatedTabs({
@@ -358,6 +384,9 @@ export function WtlConsRelatedTabs({
   tabLand = null,
   attachCount = 0,
   attachPanel = null,
+  historyWork = null,
+  historyFields = [],
+  onHistoryReverted,
 }: Props) {
   void _activeZone // 선택=줌·강조만. 탭 조회 범위에는 쓰지 않음
   const tone = TONE_V0
@@ -427,26 +456,28 @@ export function WtlConsRelatedTabs({
   }, [onlyInView, mapContext?.mapInstanceRef, mapContext?.mapReady])
 
   /**
-   * 탭 조회·목록 기준 공사위치 (파일 상단 UX 의도).
-   * ON → 화면 겹침 구역 / OFF → 공사 전체 구역. 행 선택(zoneId)과 무관.
+   * 공사위치·관련시설·필지·건물·수용가 = 이 공사 구역 전체.
+   * 화면 체크는 공사이력 WKT만 좁힌다.
    */
-  const visibleZones = useMemo(() => {
-    if (!onlyInView) return zones
-    if (!viewExtent) return zones
-    return zones.filter((z) => wkt5181IntersectsView(z.geomWkt5181, viewExtent))
-  }, [onlyInView, viewExtent, zones])
-
   const scopeWktList = useMemo(
     () =>
-      visibleZones
+      zones
         .map((z) => z.geomWkt5181?.trim())
         .filter((w): w is string => Boolean(w)),
-    [visibleZones]
+    [zones]
   )
 
+  const consScopeWktList = useMemo(() => {
+    if (!onlyInView || !viewExtent) return scopeWktList
+    return zones
+      .filter((z) => wkt5181IntersectsView(z.geomWkt5181, viewExtent))
+      .map((z) => z.geomWkt5181?.trim())
+      .filter((w): w is string => Boolean(w))
+  }, [onlyInView, viewExtent, zones, scopeWktList])
+
   /**
-   * 조회 WKT: 화면(또는 전체) 공사위치 합집합.
-   * 구역 데이터가 아예 없을 때만 공사 본표로 대체. 화면 안 0건이면 null(빈 목록).
+   * 관련 탭 조회 WKT: 이 공사 공사위치 전체 합집합.
+   * 구역 데이터가 아예 없을 때만 공사 본표로 대체.
    */
   const scopeWktLive = useMemo(() => {
     const fromZones = collectWkt5181(scopeWktList)
@@ -465,63 +496,38 @@ export function WtlConsRelatedTabs({
     return [] as string[]
   }, [scopeWktList, zones.length, workWkt])
 
+  const consWktLive = useMemo(() => {
+    const fromZones = collectWkt5181(consScopeWktList)
+    if (fromZones) return fromZones
+    if (!onlyInView && zones.length === 0) return workWkt
+    return null
+  }, [consScopeWktList, onlyInView, workWkt, zones.length])
+
   const [parcelWkt, setParcelWkt] = useState<string | null>(scopeWktLive)
   const [customerAreaWkts, setCustomerAreaWkts] = useState<string[]>(customerWktsLive)
-  const [consHistoryWkt, setConsHistoryWkt] = useState<string | null>(() =>
-    collectWkt5181(scopeWktList)
-  )
+  const [consHistoryWkt, setConsHistoryWkt] = useState<string | null>(consWktLive)
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      const nextParcel = scopeWktLive
-      const nextCust = customerWktsLive
-      const nextCons = collectWkt5181(scopeWktList)
-      setParcelWkt((prev) => (prev === nextParcel ? prev : nextParcel))
+      setParcelWkt((prev) => (prev === scopeWktLive ? prev : scopeWktLive))
       setCustomerAreaWkts((prev) =>
-        prev.length === nextCust.length && prev.every((w, i) => w === nextCust[i])
+        prev.length === customerWktsLive.length && prev.every((w, i) => w === customerWktsLive[i])
           ? prev
-          : nextCust
+          : customerWktsLive
       )
-      setConsHistoryWkt((prev) => (prev === nextCons ? prev : nextCons))
     }, 350)
     return () => window.clearTimeout(timer)
-  }, [scopeWktLive, customerWktsLive, scopeWktList])
+  }, [scopeWktLive, customerWktsLive])
 
-  const visibleFacilities = useMemo(() => {
-    if (!onlyInView) return facilities
-    // 지도 extent 준비 전에는 전체 유지(탭 배지·목록이 0으로 고정되지 않게)
-    if (!viewExtent) return facilities
-    return facilities.filter((row) => geomIntersectsView(row.geom, 'EPSG:4326', viewExtent))
-  }, [facilities, onlyInView, viewExtent])
-
-  const visibleParcels = useMemo(() => {
-    if (!onlyInView) return parcels
-    if (!viewExtent) return parcels
-    return parcels.filter((row) => geomIntersectsView(row.geometry3857, 'EPSG:3857', viewExtent))
-  }, [onlyInView, parcels, viewExtent])
-
-  const visibleBuildings = useMemo(() => {
-    if (!onlyInView) return buildings
-    if (!viewExtent) return buildings
-    return buildings.filter((row) => geomIntersectsView(row.geometry3857, 'EPSG:3857', viewExtent))
-  }, [buildings, onlyInView, viewExtent])
-
-  const visibleCustomers = useMemo(() => {
-    if (!onlyInView) return customers
-    if (!viewExtent) return customers
-    return customers.filter((row) => {
-      if (!row.point) return false
-      return geomIntersectsView(
-        { type: 'Point', coordinates: row.point },
-        'EPSG:4326',
-        viewExtent
-      )
-    })
-  }, [customers, onlyInView, viewExtent])
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setConsHistoryWkt((prev) => (prev === consWktLive ? prev : consWktLive))
+    }, 350)
+    return () => window.clearTimeout(timer)
+  }, [consWktLive])
 
   const visibleConsRows = useMemo(() => {
-    if (!onlyInView) return consRows
-    if (!viewExtent) return consRows
+    if (!onlyInView || !viewExtent) return consRows
     return consRows.filter((row) => geomIntersectsView(row.geom, 'EPSG:4326', viewExtent))
   }, [consRows, onlyInView, viewExtent])
 
@@ -529,17 +535,17 @@ export function WtlConsRelatedTabs({
     if (parcelIdx == null) return null
     const target = parcels[parcelIdx]
     if (!target) return null
-    const i = visibleParcels.findIndex(
+    const i = parcels.findIndex(
       (row) => row.pnu === target.pnu && row.address === target.address
     )
     return i >= 0 ? i : null
-  }, [parcelIdx, parcels, visibleParcels])
+  }, [parcelIdx, parcels])
 
   /** 필지 탭은 소유구분 색 레이어 사용. 건물 등만 기존 파란 하이라이트 */
   useLayerRowParcelHighlight(tab === 'parcel' ? null : highlightParcel, 'blue')
   useWtlConsParcelOwnGbnLayer({
     active: tab === 'parcel',
-    parcels: visibleParcels,
+    parcels,
     selectedIdx: visibleParcelSelectedIdx,
   })
 
@@ -549,141 +555,188 @@ export function WtlConsRelatedTabs({
       onRelatedFacilities?.([])
       return
     }
-    onRelatedFacilities?.(facilitiesToMapItems(visibleFacilities))
-  }, [visibleFacilities, onRelatedFacilities, tab])
+    onRelatedFacilities?.(facilitiesToMapItems(facilities))
+  }, [facilities, onRelatedFacilities, tab])
 
   useEffect(() => {
     return () => onRelatedFacilities?.([])
   }, [onRelatedFacilities])
 
+  /** 공사 바뀌면 목록 비움 — 이전 공사 건수·목록이 잠깐 남지 않게 */
+  useEffect(() => {
+    setParcels([])
+    setFacilities([])
+    setBuildings([])
+    setCustomers([])
+    setConsRows([])
+    setParcelIdx(null)
+  }, [consCode])
+
+  /**
+   * 관련 탭 배지용 미리 조회 — 화면·공사위치는 먼저 그리고,
+   * 한 박자 뒤에 필지·시설·건물·수용가·공사이력을 백그라운드로 불러 건수를 채운다.
+   * (탭 열 때만 조회하면 배지가 전부 0으로 보임)
+   */
   useEffect(() => {
     if (!parcelWkt) {
       setParcels([])
       return
     }
     let cancelled = false
-    void (async () => {
-      try {
-        const res = await call('', 'POST', {
-          service: 'layerRowService',
-          action: 'listJijukParcelsByGeomWkt5181',
-          params: { wkt5181: parcelWkt, limit: 500, clipToSearchGeom: true },
-        })
-        const body = (res?.data ?? res) as { parcels?: ParcelRow[]; error?: string }
-        const baseParcels = (Array.isArray(body?.parcels) ? body.parcels : []).map((row) => ({
-          address: row.address,
-          pnu: row.pnu,
-          jimok: row.jimok,
-          areaSqm: row.areaSqm,
-          geometry3857: row.geometry3857 ?? null,
-        }))
-        // 사유지분석과 동일 — PNU로 소유구분(own_gbn) 보강
-        let byPnu: Record<string, string> = {}
-        const pnus = baseParcels.map((row) => row.pnu).filter(Boolean)
-        if (pnus.length > 0) {
-          try {
-            const ownRes = await call('', 'POST', {
-              service: 'riverBasicPlanService',
-              action: 'getJijukOwnGbnByPnus',
-              params: { pnus },
-            })
-            const ownBody = (ownRes?.data ?? ownRes) as { byPnu?: Record<string, string> }
-            byPnu = ownBody?.byPnu && typeof ownBody.byPnu === 'object' ? ownBody.byPnu : {}
-          } catch {
-            byPnu = {}
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const res = await call('', 'POST', {
+            service: 'layerRowService',
+            action: 'listJijukParcelsByGeomWkt5181',
+            params: { wkt5181: parcelWkt, limit: 500, clipToSearchGeom: true },
+          })
+          const body = (res?.data ?? res) as { parcels?: ParcelRow[]; error?: string }
+          const baseParcels = (Array.isArray(body?.parcels) ? body.parcels : []).map((row) => ({
+            address: row.address,
+            pnu: row.pnu,
+            jimok: row.jimok,
+            areaSqm: row.areaSqm,
+            geometry3857: row.geometry3857 ?? null,
+          }))
+          // 사유지분석과 동일 — PNU로 소유구분(own_gbn) 보강
+          let byPnu: Record<string, string> = {}
+          const pnus = baseParcels.map((row) => row.pnu).filter(Boolean)
+          if (pnus.length > 0) {
+            try {
+              const ownRes = await call('', 'POST', {
+                service: 'riverBasicPlanService',
+                action: 'getJijukOwnGbnByPnus',
+                params: { pnus },
+              })
+              const ownBody = (ownRes?.data ?? ownRes) as { byPnu?: Record<string, string> }
+              byPnu = ownBody?.byPnu && typeof ownBody.byPnu === 'object' ? ownBody.byPnu : {}
+            } catch {
+              byPnu = {}
+            }
           }
+          const nextParcels = baseParcels.map((row) => ({
+            ...row,
+            ownGbn: ownGbnLabel(byPnu[row.pnu] || '미상'),
+          }))
+          if (!cancelled) setParcels(nextParcels)
+        } catch {
+          if (!cancelled) setParcels([])
         }
-        const nextParcels = baseParcels.map((row) => ({
-          ...row,
-          ownGbn: ownGbnLabel(byPnu[row.pnu] || '미상'),
-        }))
-        if (!cancelled) setParcels(nextParcels)
-      } catch {
-        if (!cancelled) setParcels([])
-      }
-    })()
+      })()
+    }, RELATED_PREFETCH_MS)
     return () => {
       cancelled = true
+      window.clearTimeout(timer)
     }
   }, [parcelWkt])
 
   /**
-   * 관련시설·필지·건물·공사이력과 동일 범위(parcelWkt = 화면 공사위치 합집합 1건).
+   * 관련시설 — 배지·목록용 미리 조회.
    * areaWkts 배열 복수 전달 금지(서버 AND → 변류 등 시설 전부 탈락).
-   * 공사·범위가 있으면 탭 열기 전에도 조회(카운트용). 지도 표시는 탭 ON일 때만.
+   * 지도 표시는 위 tab===facility effect에서만.
    */
   useEffect(() => {
-    setFacilities([])
-    onRelatedFacilities?.([])
-    if (!parcelWkt) return
+    if (!parcelWkt) {
+      setFacilities([])
+      return
+    }
     let cancelled = false
-    void (async () => {
-      try {
-        const res = await call('', 'POST', {
-          service: 'wtlNetworkService',
-          action: 'getWtlNetworkList',
-          params: {
-            areaWkts5181: [parcelWkt],
-            layerKeys: kind === 'swl' ? SWL_FACILITY_LAYER_KEYS : FACILITY_LAYER_KEYS,
-            withGeom: true,
-            limit: 600,
-          },
-        })
-        if (cancelled) return
-        const body = (res?.data ?? res) as { rows?: WtlNetworkRow[] }
-        setFacilities(Array.isArray(body?.rows) ? body.rows : [])
-      } catch {
-        if (!cancelled) setFacilities([])
-      }
-    })()
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const res = await call('', 'POST', {
+            service: 'wtlNetworkService',
+            action: 'getWtlNetworkList',
+            params: {
+              areaWkts5181: [parcelWkt],
+              layerKeys: kind === 'swl' ? SWL_FACILITY_LAYER_KEYS : FACILITY_LAYER_KEYS,
+              ...(kind === 'swl' ? { mapSources: ['하수'] } : {}),
+              withGeom: true,
+              limit: 600,
+            },
+          })
+          if (cancelled) return
+          const body = (res?.data ?? res) as { rows?: WtlNetworkRow[] }
+          setFacilities(Array.isArray(body?.rows) ? body.rows : [])
+        } catch {
+          if (!cancelled) setFacilities([])
+        }
+      })()
+    }, RELATED_PREFETCH_MS)
     return () => {
       cancelled = true
+      window.clearTimeout(timer)
     }
     // onRelatedFacilities는 setState라 안정. deps에 넣으면 콜백 교체 시 목록이 비워질 수 있음
     // eslint-disable-next-line react-hooks/exhaustive-deps -- parcelWkt·kind만
   }, [parcelWkt, kind])
 
-  /** 수용가: 구역 WKT마다 조회 후 id 합침(컬렉션 ring 변환 불가) */
+  /** 수용가/배수설비 — 배지용 미리 조회. 구역 WKT마다 조회 후 id 합침 */
   useEffect(() => {
     if (customerAreaWkts.length === 0) {
       setCustomers([])
       return
     }
     let cancelled = false
-    void (async () => {
-      try {
-        const merged = new Map<string, CustomerRow>()
-        for (const wkt of customerAreaWkts) {
-          const ring = wkt5181ToRing4326(wkt)
-          if (ring.length < 3) continue
-          const res = await call('', 'POST', {
-            service: 'wtlOutageService',
-            action: 'refreshWtlOutageZone',
-            params: { ring },
-          })
-          if (cancelled) return
-          const body = (res?.data ?? res) as { customers?: CustomerRow[] }
-          for (const row of Array.isArray(body?.customers) ? body.customers : []) {
-            const id = String(row.id ?? '').trim()
-            if (!id || merged.has(id)) continue
-            merged.set(id, {
-              id: row.id,
-              name: row.name,
-              address: row.address,
-              meterNo: row.meterNo,
-              point: row.point ?? null,
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const merged = new Map<string, CustomerRow>()
+          if (kind === 'swl') {
+            const res = await call('', 'POST', {
+              service: 'consDataAsService',
+              action: 'listDrainageByWkt5181',
+              params: { wkts5181: customerAreaWkts, limit: 500 },
             })
+            if (cancelled) return
+            const body = (res?.data ?? res) as { customers?: CustomerRow[] }
+            for (const row of Array.isArray(body?.customers) ? body.customers : []) {
+              const id = String(row.id ?? '').trim()
+              if (!id || merged.has(id)) continue
+              merged.set(id, {
+                id: row.id,
+                name: row.name,
+                address: row.address,
+                meterNo: row.meterNo,
+                point: row.point ?? null,
+              })
+            }
+          } else {
+            for (const wkt of customerAreaWkts) {
+              const ring = wkt5181ToRing4326(wkt)
+              if (ring.length < 3) continue
+              const res = await call('', 'POST', {
+                service: 'wtlOutageService',
+                action: 'refreshWtlOutageZone',
+                params: { ring },
+              })
+              if (cancelled) return
+              const body = (res?.data ?? res) as { customers?: CustomerRow[] }
+              for (const row of Array.isArray(body?.customers) ? body.customers : []) {
+                const id = String(row.id ?? '').trim()
+                if (!id || merged.has(id)) continue
+                merged.set(id, {
+                  id: row.id,
+                  name: row.name,
+                  address: row.address,
+                  meterNo: row.meterNo,
+                  point: row.point ?? null,
+                })
+              }
+            }
           }
+          if (!cancelled) setCustomers([...merged.values()])
+        } catch {
+          if (!cancelled) setCustomers([])
         }
-        if (!cancelled) setCustomers([...merged.values()])
-      } catch {
-        if (!cancelled) setCustomers([])
-      }
-    })()
+      })()
+    }, RELATED_PREFETCH_MS)
     return () => {
       cancelled = true
+      window.clearTimeout(timer)
     }
-  }, [customerAreaWkts])
+  }, [customerAreaWkts, kind])
 
   useEffect(() => {
     const code = consCode?.trim() || ''
@@ -692,24 +745,27 @@ export function WtlConsRelatedTabs({
       return
     }
     let cancelled = false
-    void loadWtlConsIntersecting(kind, code, consHistoryWkt).then((result) => {
-      if (cancelled) return
-      // 화면 안 공사구역과 겹치는 다른 공사대장만
-      setConsRows(
-        result.rows
-          .filter((row) => row.geom4326 && typeof row.geom4326 === 'object' && 'type' in row.geom4326)
-          .map((row) => ({
-            id: row.consCode,
-            name: row.consName || row.consCode,
-            location: row.consLocat || '—',
-            doneDate: shortYearDate(row.doneDate || row.sdoneDate),
-            amount: workAmountLabel({ amountAft: row.amountAft, amountPre: row.amountPre } as WtlConsWork),
-            geom: row.geom4326,
-          }))
-      )
-    })
+    const timer = window.setTimeout(() => {
+      void loadWtlConsIntersecting(kind, code, consHistoryWkt).then((result) => {
+        if (cancelled) return
+        // 화면 안 공사구역과 겹치는 다른 공사대장만
+        setConsRows(
+          result.rows
+            .filter((row) => row.geom4326 && typeof row.geom4326 === 'object' && 'type' in row.geom4326)
+            .map((row) => ({
+              id: row.consCode,
+              name: row.consName || row.consCode,
+              location: row.consLocat || '—',
+              doneDate: shortYearDate(row.doneDate || row.sdoneDate),
+              amount: workAmountLabel({ amountAft: row.amountAft, amountPre: row.amountPre } as WtlConsWork),
+              geom: row.geom4326,
+            }))
+        )
+      })
+    }, RELATED_PREFETCH_MS)
     return () => {
       cancelled = true
+      window.clearTimeout(timer)
     }
   }, [consHistoryWkt, kind, consCode])
 
@@ -719,68 +775,84 @@ export function WtlConsRelatedTabs({
       return
     }
     let cancelled = false
-    void (async () => {
-      try {
-        const res = await call('', 'POST', {
-          service: 'privateLandAnalysisService',
-          action: 'listBuildingsIntersectingWkt5181',
-          params: { wkt5181: parcelWkt },
-        })
-        const body = (res?.data ?? res) as {
-          buildings?: Array<{
-            key?: string
-            kind?: 'building' | 'buildingGroup'
-            name?: string
-            address?: string
-            pnu?: string
-            jimok?: string
-            geometry3857?: Record<string, unknown> | null
-          }>
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const res = await call('', 'POST', {
+            service: 'privateLandAnalysisService',
+            action: 'listBuildingsIntersectingWkt5181',
+            params: { wkt5181: parcelWkt },
+          })
+          const body = (res?.data ?? res) as {
+            buildings?: Array<{
+              key?: string
+              kind?: 'building' | 'buildingGroup'
+              name?: string
+              address?: string
+              pnu?: string
+              jimok?: string
+              geometry3857?: Record<string, unknown> | null
+            }>
+          }
+          if (cancelled) return
+          setBuildings(
+            (Array.isArray(body?.buildings) ? body.buildings : []).map((row, index) => ({
+              id: String(row.key ?? '').trim() || `building-${index}`,
+              kind: row.kind,
+              pnu: row.pnu,
+              bldNm: String(row.name ?? '').trim() || (row.kind === 'buildingGroup' ? '건물군' : '건물'),
+              jimok: String(row.jimok ?? '').trim(),
+              addr: String(row.address ?? '').trim(),
+              jibun: '',
+              platLoc: '',
+              geometry3857: row.geometry3857 ?? null,
+            }))
+          )
+        } catch {
+          if (!cancelled) setBuildings([])
         }
-        if (cancelled) return
-        setBuildings(
-          (Array.isArray(body?.buildings) ? body.buildings : []).map((row, index) => ({
-            id: String(row.key ?? '').trim() || `building-${index}`,
-            kind: row.kind,
-            pnu: row.pnu,
-            bldNm: String(row.name ?? '').trim() || (row.kind === 'buildingGroup' ? '건물군' : '건물'),
-            jimok: String(row.jimok ?? '').trim(),
-            addr: String(row.address ?? '').trim(),
-            jibun: '',
-            platLoc: '',
-            geometry3857: row.geometry3857 ?? null,
-          }))
-        )
-      } catch {
-        if (!cancelled) setBuildings([])
-      }
-    })()
+      })()
+    }, RELATED_PREFETCH_MS)
     return () => {
       cancelled = true
+      window.clearTimeout(timer)
     }
   }, [parcelWkt])
 
-  /** 탭 배지 = 목록과 동일. onlyInView·viewExtent 변경 시 매 렌더 재계산 */
-  const counts = {
-    zone: visibleZones.length,
-    facility: visibleFacilities.length,
-    parcel: visibleParcels.length,
-    building: visibleBuildings.length,
-    customer: visibleCustomers.length,
+  const ledgerVariant = getConsLedgerVariant(kind)
+  const historySourceRow = useMemo((): WtlDataHistorySourceRow | null => {
+    if (!historyWork?.consCode) return null
+    return {
+      id: historyWork.id || historyWork.consCode,
+      record: workToHistoryRecord(historyWork),
+      tableName: ledgerVariant.mainTable,
+      fieldsTable: ledgerVariant.mainTable,
+      ogcFid: null,
+    }
+  }, [historyWork, ledgerVariant.mainTable])
+
+  /** 탭 배지 = 목록과 동일. 화면 체크는 공사이력 건수만 바꾼다 */
+  const counts: Record<RelatedTab, number | null> = {
+    zone: zones.length,
+    facility: facilities.length,
+    parcel: parcels.length,
+    building: buildings.length,
+    customer: customers.length,
     cons: visibleConsRows.length,
     attach: attachCount,
+    dataHistory: null,
   }
 
   const parcelItems = useMemo<LayerRowParcelItem[]>(
     () =>
-      visibleParcels.map((row) => ({
+      parcels.map((row) => ({
         address: row.address || row.pnu || '—',
         pnu: row.pnu || undefined,
         geometry3857: row.geometry3857 ?? null,
         extent3857: null,
         showMapGeom: true,
       })),
-    [visibleParcels]
+    [parcels]
   )
 
   const changeTab = (next: RelatedTab) => {
@@ -790,15 +862,11 @@ export function WtlConsRelatedTabs({
     setHighlightParcel(null)
     setHistoryFocus(null)
     onFocus?.(null)
-    // 공사이력: 체크 보이며 기본 ON. 다른 탭: 숨김 + OFF(조용히 ON 잔류 방지)
-    if (next === 'cons') onOnlyInViewChange(true)
-    else if (onlyInView) onOnlyInViewChange(false)
     setTab(next)
   }
 
   const panToParcel = (item: LayerRowParcelItem) => {
-    // 화면만 ON → 맵 고정(목록·카운트가 viewExtent에 묶여 있어 움직이면 결과가 흔들림)
-    if (onlyInView) return
+    if (tab === 'cons' && onlyInView) return
     const map = mapContext?.mapInstanceRef?.current
     const extent = getParcelExtent3857(item)
     if (!map || !extent) return
@@ -820,12 +888,12 @@ export function WtlConsRelatedTabs({
       id,
       geom: geom as Record<string, unknown>,
       projection: 'EPSG:3857',
-      skipFit: onlyInView,
+      skipFit: tab === 'cons' && onlyInView,
     })
   }
 
   const handleParcelClick = (item: LayerRowParcelItem, visibleIdx: number) => {
-    const visible = visibleParcels[visibleIdx]
+    const visible = parcels[visibleIdx]
     const resolvedIdx = visible
       ? parcels.findIndex((row) => row.pnu === visible.pnu && row.address === visible.address)
       : -1
@@ -896,7 +964,7 @@ export function WtlConsRelatedTabs({
       styleName: style?.styleName,
       styleCode: style?.styleCode,
       // 화면만 ON → 맵 고정·강조만(목록 흔들림 방지). OFF → 맞춤 허용
-      skipFit: onlyInView,
+      skipFit: tab === 'cons' && onlyInView,
       tooltip: tooltip ?? null,
     }
     setHistoryFocus(tooltip?.consCode ? nextFocus : null)
@@ -923,7 +991,6 @@ export function WtlConsRelatedTabs({
     setHighlightParcel(null)
     setHistoryFocus(null)
     onFocus?.(null)
-    if (next !== 'cons' && onlyInView) onOnlyInViewChange(false)
     setTab(next)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- tabLand.token
   }, [tabLand?.token])
@@ -939,7 +1006,9 @@ export function WtlConsRelatedTabs({
             onClick={() => changeTab(item.id)}
           >
             {kind === 'swl' && item.id === 'customer' ? '배수설비' : item.label}
-            <span className={tone.count}>({counts[item.id]})</span>
+            {counts[item.id] != null ? (
+              <span className={tone.count}>({counts[item.id]})</span>
+            ) : null}
           </button>
         ))}
       </div>
@@ -957,23 +1026,24 @@ export function WtlConsRelatedTabs({
       <div
         className={cn(
           tone.body,
+          tab !== 'parcel' && 'scrollbar-thin',
           tab === 'parcel' && 'flex flex-col overflow-hidden',
-          tab === 'attach' && 'hidden'
+          (tab === 'attach' || tab === 'dataHistory') && 'hidden'
         )}
       >
         {tab === 'zone' ? (
           <ZoneTable
             tone={tone}
-            zones={visibleZones}
+            zones={zones}
             zoneId={zoneId}
             onSelectZone={onSelectZone}
             loading={zoneLoading}
           />
         ) : tab === 'facility' ? (
-          <FacilityTable tone={tone} rows={visibleFacilities} pickedId={pickedId} onToggle={toggleRow} />
+          <FacilityTable tone={tone} rows={facilities} pickedId={pickedId} onToggle={toggleRow} />
         ) : tab === 'parcel' ? (
           <WtlConsParcelListVariants
-            parcels={visibleParcels}
+            parcels={parcels}
             parcelItems={parcelItems}
             selectedIdx={visibleParcelSelectedIdx}
             onClick={handleParcelClick}
@@ -981,24 +1051,36 @@ export function WtlConsRelatedTabs({
         ) : tab === 'building' ? (
           <BuildingTable
             tone={tone}
-            rows={visibleBuildings}
+            rows={buildings}
             pickedId={pickedId}
             onClick={handleBuildingClick}
           />
         ) : tab === 'customer' ? (
-          <CustomerTable tone={tone} rows={visibleCustomers} pickedId={pickedId} onToggle={toggleRow} swl={kind === 'swl'} />
-        ) : tab === 'attach' ? null : (
+          <CustomerTable tone={tone} rows={customers} pickedId={pickedId} onToggle={toggleRow} swl={kind === 'swl'} />
+        ) : tab === 'cons' ? (
           <ConsTable tone={tone} rows={visibleConsRows} pickedId={pickedId} onToggle={toggleRow} />
-        )}
+        ) : null}
       </div>
       {/* 첨부 패널 — 탭 선택 시에만 마운트. 배지 건수는 부모 summary 조회 */}
       {attachPanel && tab === 'attach' ? (
-        <div className={cn(tone.body, 'flex flex-col overflow-hidden p-2')}>
+        <div className={cn(tone.body, 'flex flex-col overflow-hidden p-2 scrollbar-thin')}>
           {isValidElement(attachPanel)
             ? cloneElement(attachPanel as ReactElement<{ active?: boolean }>, {
                 active: true,
               })
             : attachPanel}
+        </div>
+      ) : null}
+      {tab === 'dataHistory' && historySourceRow ? (
+        <div className={cn(tone.body, 'flex flex-col overflow-hidden')}>
+          <WtlFacilityDataHistoryTab
+            row={historySourceRow}
+            fields={historyFields}
+            serEng={ledgerVariant.serEng}
+            onReverted={onHistoryReverted}
+            historyKeyField="cons_code"
+            extraKeyValues={[historyWork?.consCode ?? ''].filter(Boolean)}
+          />
         </div>
       ) : null}
       {kind === 'wtl' || kind === 'swl' ? (
@@ -1068,7 +1150,7 @@ function ZoneTable({
   loading = false,
 }: {
   tone: Tone
-  zones: ZoneMock[]
+  zones: WtlConsZone[]
   zoneId: string | null
   onSelectZone: (id: string) => void
   loading?: boolean

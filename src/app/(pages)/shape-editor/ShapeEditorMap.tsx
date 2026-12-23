@@ -117,11 +117,11 @@ export function ShapeEditorMap({
 
   useEffect(() => {
     if (!mapReady || !mapInstanceRef.current || wmsRefreshToken === 0) return;
-    const serviceLayer = mapInstanceRef.current
-      .getLayers()
-      .getArray()
-      .find((l) => l.get('serviceLayer')) as { getSource?: () => { changed?: () => void } | null } | undefined;
-    serviceLayer?.getSource?.()?.changed?.();
+    for (const serviceLayer of mapInstanceRef.current.getLayers().getArray()) {
+      if (!serviceLayer.get('serviceLayer')) continue;
+      const source = (serviceLayer as { getSource?: () => { changed?: () => void } | null }).getSource?.();
+      source?.changed?.();
+    }
   }, [mapReady, wmsRefreshToken, mapInstanceRef]);
 
   return (

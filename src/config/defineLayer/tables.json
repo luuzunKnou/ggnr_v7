@@ -494,6 +494,30 @@
     "define_table_auth_type": "auto"
   },
   {
+    "define_table_name": "spf_insp_year",
+    "define_table_kor_name": "안전점검 연도메타",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "",
+    "define_table_idx": "0",
+    "define_table_etc": "연도별 보고서명·작성정보",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "spf_plan_fac",
+    "define_table_kor_name": "정비계획",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "",
+    "define_table_idx": "0",
+    "define_table_etc": "시설명 매핑 · 시설명+시작연도+종료연도 구간별 1건",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
     "define_table_name": "street_lamp_stage",
     "define_table_kor_name": "street_lamp_stage",
     "define_table_shp_type": "POINT",
@@ -5771,6 +5795,54 @@
     "define_table_auth_type": "auto"
   },
   {
+    "define_table_name": "bml_i1000",
+    "define_table_kor_name": "bml_i1000",
+    "define_table_shp_type": "POLYGON",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "도엽",
+    "define_table_idx": "0",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp"
+  },
+  {
+    "define_table_name": "bml_i2500",
+    "define_table_kor_name": "bml_i2500",
+    "define_table_shp_type": "POLYGON",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "도엽",
+    "define_table_idx": "0",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp"
+  },
+  {
+    "define_table_name": "bml_i500",
+    "define_table_kor_name": "bml_i500",
+    "define_table_shp_type": "POLYGON",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "도엽",
+    "define_table_idx": "0",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp"
+  },
+  {
+    "define_table_name": "bml_i5000",
+    "define_table_kor_name": "bml_i5000",
+    "define_table_shp_type": "POLYGON",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "도엽",
+    "define_table_idx": "0",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp"
+  },
+  {
     "define_table_name": "elevation",
     "define_table_kor_name": "등고선",
     "define_table_shp_type": "LINE",
@@ -7358,18 +7430,6 @@
     "define_table_source": "shp"
   },
   {
-    "define_table_name": "spf_insp_year",
-    "define_table_kor_name": "안전점검 연도메타",
-    "define_table_shp_type": "NONE",
-    "define_table_read_share": "P",
-    "define_table_write_share": "P",
-    "define_table_group": "소규모공공시설",
-    "define_table_idx": "0",
-    "define_table_etc": "연도별 보고서명·작성정보",
-    "define_table_schema": "layer",
-    "define_table_source": "excel"
-  },
-  {
     "define_table_name": "spf_intake",
     "define_table_kor_name": "취입보",
     "define_table_shp_type": "POINT",
@@ -7380,18 +7440,6 @@
     "define_table_etc": "",
     "define_table_schema": "layer",
     "define_table_source": "shp"
-  },
-  {
-    "define_table_name": "spf_plan_fac",
-    "define_table_kor_name": "정비계획",
-    "define_table_shp_type": "NONE",
-    "define_table_read_share": "P",
-    "define_table_write_share": "P",
-    "define_table_group": "소규모공공시설",
-    "define_table_idx": "0",
-    "define_table_etc": "시설명 매핑 · 시설명+시작연도+종료연도 구간별 1건",
-    "define_table_schema": "layer",
-    "define_table_source": "excel"
   },
   {
     "define_table_name": "spf_village",
@@ -8696,6 +8744,102 @@
     "define_table_div_query": "shelter_sub_key is not null",
     "define_table_parents_layer": "relief",
     "define_table_auth_type": "auto"
+  },
+  {
+    "define_table_name": "pop_admin_dong",
+    "define_table_kor_name": "행정동 통계",
+    "define_table_shp_type": "POLYGON",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "인구변화",
+    "define_table_idx": "0",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp"
+  },
+  {
+    "define_table_name": "pop_floating_2023",
+    "define_table_kor_name": "2023년 유동인구 통계",
+    "define_table_shp_type": "POLYGON",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "인구변화",
+    "define_table_idx": "0",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp"
+  },
+  {
+    "define_table_name": "pop_floating_2025",
+    "define_table_kor_name": "2025년 유동인구 통계",
+    "define_table_shp_type": "POLYGON",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "인구변화",
+    "define_table_idx": "0",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp"
+  },
+  {
+    "define_table_name": "pop_foreigner_2023",
+    "define_table_kor_name": "2023년 외국인 통계",
+    "define_table_shp_type": "POLYGON",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "인구변화",
+    "define_table_idx": "0",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp"
+  },
+  {
+    "define_table_name": "pop_foreigner_2025",
+    "define_table_kor_name": "2025년 외국인 통계",
+    "define_table_shp_type": "POLYGON",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "인구변화",
+    "define_table_idx": "0",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp"
+  },
+  {
+    "define_table_name": "pop_resident_2023",
+    "define_table_kor_name": "2023년 거주민 통계",
+    "define_table_shp_type": "POLYGON",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "인구변화",
+    "define_table_idx": "0",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp"
+  },
+  {
+    "define_table_name": "pop_resident_2025",
+    "define_table_kor_name": "2025년 거주민 통계",
+    "define_table_shp_type": "POLYGON",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "인구변화",
+    "define_table_idx": "0",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp"
+  },
+  {
+    "define_table_name": "pop_settle_type",
+    "define_table_kor_name": "정주유형 통계",
+    "define_table_shp_type": "POLYGON",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "인구변화",
+    "define_table_idx": "0",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp"
   },
   {
     "define_table_name": "permit",
@@ -12414,27 +12558,13 @@
     "define_table_parents_layer": "swl_manh_ps"
   },
   {
-    "define_table_name": "swl_manh_ps_smu004",
-    "define_table_kor_name": "합류맨홀",
-    "define_table_shp_type": "POINT",
-    "define_table_read_share": "P",
-    "define_table_write_share": "P",
-    "define_table_group": "하수",
-    "define_table_idx": "450",
-    "define_table_etc": "",
-    "define_table_schema": "layer",
-    "define_table_source": "shp",
-    "define_table_div_query": "smu_cde = 'SMU004'",
-    "define_table_parents_layer": "swl_manh_ps"
-  },
-  {
     "define_table_name": "swl_manh_ps_smu005",
     "define_table_kor_name": "차집맨홀",
     "define_table_shp_type": "POINT",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
     "define_table_group": "하수",
-    "define_table_idx": "460",
+    "define_table_idx": "450",
     "define_table_etc": "",
     "define_table_schema": "layer",
     "define_table_source": "shp",

@@ -275,11 +275,20 @@ function buildPayload(
   }
 }
 
+/** 클릭 직후 빈 창. 조회 뒤에 주소를 넣으면 팝업 차단을 피한다. */
+export function reserveLayerClickDetailBlankWindow(name: string): Window | null {
+  if (typeof window === 'undefined') return null
+  const win = window.open('about:blank', name, popupFeatures())
+  return win && !win.closed ? win : null
+}
+
 /** define 필드가 있으면 키를 채우고, 없으면 hit 추정 키로 연다. */
 export function openLayerClickDetailBlank(
   hit: LayerClickHit,
   fields?: ReadonlyArray<DefineFieldLike> | null,
-  backgroundMapId?: string | null
+  backgroundMapId?: string | null,
+  /** 미리 연 창이 있으면 그 창으로 이동 */
+  target?: Window | null
 ): Window | null {
   if (typeof window === 'undefined') return null
   const { keyField, keyValue } = resolveBlankKeys(hit, fields)
@@ -295,5 +304,9 @@ export function openLayerClickDetailBlank(
   const url = withBasePathNav(
     `/map/layer-click-detail?sid=${encodeURIComponent(sid)}`
   )
+  if (target && !target.closed) {
+    target.location.href = url
+    return target
+  }
   return window.open(url, `ggnrLayerClickDetail_${sid}`, popupFeatures())
 }

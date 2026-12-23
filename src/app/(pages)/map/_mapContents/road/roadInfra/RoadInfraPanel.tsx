@@ -40,6 +40,9 @@ import {
   setRoadLedgerDocLayerVisibleOnMap,
   type RoadLedgerDocButtonKey,
 } from "../roadLedger/roadLedgerDocLayerMap";
+import { MapSheetSearchTab } from "../../mapSheet/MapSheetSearchTab";
+import { useMapSheetSearch } from "../../mapSheet/useMapSheetSearch";
+import { MAP_SHEET_SEARCH_HEADER } from "../../mapSheet/mapSheetConfig";
 
 /** 도로대장 RoadLedgerDetailPanel DOC_ACTION_BUTTONS 시설 구분과 동일 아이콘 */
 const ROAD_LEDGER_FACILITY_GROUP_ICONS: Partial<Record<RoadLedgerDocButtonKey, LucideIcon>> = {
@@ -75,7 +78,7 @@ type Props = {
   onClearDataSelection?: () => void;
 };
 
-type RoadInfraSearchTab = "keyword" | "shape" | "boundary";
+type RoadInfraSearchTab = "keyword" | "shape" | "boundary" | "sheet";
 
 /** 데이터조회 AttributeQueryUI 와 동일 키 — 읍면동·데이터선택 폼 공유 */
 const SPATIAL_SEARCH_FORM_STORAGE_KEY = "ggnr_spatial_search_form";
@@ -372,7 +375,7 @@ export function RoadInfraPanel({
   /** 도로대장 레이어 id 목록이 늦게 오면 WKT만 먼저 잡히는 경우가 있어 도형검색을 보류 */
   type PendingGeometrySearch = {
     wkt: string;
-    syncSearchTab?: "shape" | "boundary";
+    syncSearchTab?: "shape" | "boundary" | "sheet";
     listHeader?: string;
   };
   const pendingGeometrySearchRef = useRef<PendingGeometrySearch | null>(null);
@@ -438,7 +441,7 @@ export function RoadInfraPanel({
   }, [mapContext?.applyMapViewPaddingRef, mapContext?.mapInstanceRef]);
 
   const runGeometrySearch = useCallback(
-    (wkt5181: string, opts?: { syncSearchTab?: "shape" | "boundary"; listHeader?: string }) => {
+    (wkt5181: string, opts?: { syncSearchTab?: "shape" | "boundary" | "sheet"; listHeader?: string }) => {
       const listHeader = opts?.listHeader ?? "도형검색 결과";
       const tables = visibleDefineTableNamesRef.current;
       if (tables.length === 0) {
@@ -489,6 +492,23 @@ export function RoadInfraPanel({
     pendingGeometrySearchRef.current = null;
     runGeometrySearch(p.wkt, { syncSearchTab: p.syncSearchTab, listHeader: p.listHeader });
   }, [visibleDefineTableNames, runGeometrySearch]);
+
+  const clearSheetResults = useCallback(() => {
+    setIdentifyResultList?.(null);
+    setSearchHadNoResults(false);
+  }, [setIdentifyResultList]);
+  const runSheetGeometrySearch = useCallback(
+    (wkt: string) =>
+      runGeometrySearch(wkt, { syncSearchTab: "sheet", listHeader: MAP_SHEET_SEARCH_HEADER }),
+    [runGeometrySearch]
+  );
+  const sheetSearch = useMapSheetSearch({
+    active: searchTab === "sheet",
+    visibleTables: visibleDefineTableNames,
+    runGeometrySearch: runSheetGeometrySearch,
+    clearResults: clearSheetResults,
+    setLoading: setSearchLoading,
+  });
 
   const runBoundaryBadgeSearch = useCallback(async () => {
     if (boundaryBadges.length === 0) {
@@ -936,7 +956,7 @@ export function RoadInfraPanel({
               setActiveSpatialTool("emdRi");
             }}
             className={cn(
-              "flex-1 rounded px-0.5 py-1.5 text-[10px] font-medium leading-tight transition-colors",
+              "flex-[1.4] whitespace-nowrap rounded py-1.5 text-[11px] font-medium transition-colors",
               searchTab === "boundary"
                 ? "bg-background text-primary shadow-sm"
                 : "text-muted-foreground hover:text-foreground"
@@ -944,7 +964,25 @@ export function RoadInfraPanel({
           >
             행정경계 검색
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (searchTab === "sheet") return;
+              setSpatialDrawRequest?.(null);
+              clearEmdRiSpatialOnMap();
+              setSearchTab("sheet");
+            }}
+            className={cn(
+              "flex-1 rounded py-1.5 text-[11px] font-medium transition-colors",
+              searchTab === "sheet"
+                ? "bg-background text-primary shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            도엽 선택
+          </button>
         </div>
+        {searchTab === "sheet" && <MapSheetSearchTab {...sheetSearch} disabled={searchLoading} />}
         {searchTab === "keyword" && (
           <div className="flex items-stretch gap-1.5">
             <input

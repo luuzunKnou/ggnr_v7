@@ -45,6 +45,7 @@ import {
 } from '../../../_mapComponents/mapFloatingDetailEvent'
 import { notifyLayerClickDetailMatchClose } from '../../layerClickDetail/notifyLayerClickDetailMatchClose'
 import { LayerClickDetailFloating } from '../../layerClickDetail/LayerClickDetailFloating'
+import { layerClickHitToNetworkRow } from '../../layerClickDetail/layerClickHitToNetworkRow'
 import type {
   LayerClickHit,
   LayerClickKeptEntry,
@@ -4299,6 +4300,25 @@ export function WtlNetworkMapShell({
                     }
                     return changed ? out : prev
                   })
+                }}
+                onNavigateToHit={(hit) => {
+                  const row = layerClickHitToNetworkRow(hit)
+                  setCommonDetail((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          item: row,
+                          hitRows: [row],
+                        }
+                      : {
+                          item: row,
+                          hitRows: [row],
+                          placement: 'listCenter',
+                          anchor: null,
+                        }
+                  )
+                  setSelected(row)
+                  setCommonDetailMinimized(false)
                 }}
               />
             ) : null}

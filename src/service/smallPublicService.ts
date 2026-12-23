@@ -6,6 +6,7 @@ import fs from 'node:fs/promises'
 import fsSync from 'node:fs'
 import path from 'node:path'
 import iconv from 'iconv-lite'
+import proj4 from 'proj4'
 import { pool } from '@/database/db'
 import { GGNR_DATA_PATHS } from '@/lib/ggnrDataPaths'
 import { withBasePath } from '@/lib/basePath'
@@ -112,7 +113,27 @@ function round2(n: number): number {
 
 type ShpCoords = [number, number] | [number, number][] | null
 
-/** SHP point / polyline 좌표열 / polygon 중심 (EPSG:5187). 인덱스 = DBF 원본 레코드 순. */
+proj4.defs(
+  'EPSG:5187',
+  '+proj=tmerc +lat_0=38 +lon_0=129 +k=1 +x_0=200000 +y_0=600000 +ellps=GRS80 +units=m +no_defs'
+)
+proj4.defs(
+  'EPSG:5181',
+  '+proj=tmerc +lat_0=38 +lon_0=127 +k=1 +x_0=200000 +y_0=500000 +ellps=GRS80 +units=m +no_defs'
+)
+
+/** 원본 SHP(동부원점) 좌표를 저장 기준(중부원점)으로 옮긴다. */
+function shpCoordsTo5181(coords: ShpCoords): ShpCoords {
+  if (!coords) return null
+  const one = (c: [number, number]): [number, number] => {
+    const [x, y] = proj4('EPSG:5187', 'EPSG:5181', c) as [number, number]
+    return [round2(x), round2(y)]
+  }
+  if (Array.isArray(coords[0])) return (coords as [number, number][]).map(one)
+  return one(coords as [number, number])
+}
+
+/** SHP point / polyline 좌표열 / polygon 중심 (원본 EPSG:5187). 인덱스 = DBF 원본 레코드 순. */
 function readShpGeoms(shpPath: string, shxPath: string, count: number): ShpCoords[] {
   if (!fsSync.existsSync(shpPath) || !fsSync.existsSync(shxPath)) {
     return Array.from({ length: count }, () => null)
@@ -404,9 +425,14 @@ export function stripInspectionPayloadForms(payload: SmallPublicSeedPayload): Sm
 /**
  * 유형 6테이블 UNION — SHP 업로드 레이어(ogc_fid·len·점검·평가 컬럼 포함).
  * 옛 spf_check/spf_eval 조인 없이 시설 행만으로 목록·상세를 채운다.
+ * hideExcluded 이면 구분 «제외» 행을 빼 안전점검·정비계획에 쓰지 않는다.
  */
-const FAC_UNION_SQL = SPF_TYPE_TABLES.map(
-  (t) => `
+function facUnionSql(hideExcluded: boolean): string {
+  const hideSql = hideExcluded
+    ? `WHERE COALESCE(NULLIF(btrim(candidate), ''), '') <> '제외'`
+    : ''
+  return SPF_TYPE_TABLES.map(
+    (t) => `
   SELECT
     '${t.type}'::text AS type,
     '${t.table}'::text AS src_table,
@@ -422,12 +448,23 @@ const FAC_UNION_SQL = SPF_TYPE_TABLES.map(
     CASE WHEN geom IS NULL THEN NULL ELSE ST_Y(ST_PointOnSurface(geom)) END AS y,
     CASE WHEN geom IS NULL THEN NULL ELSE ST_AsGeoJSON(geom)::json END AS gj
   FROM layer.${t.table}
-  WHERE COALESCE(NULLIF(btrim(candidate), ''), '') <> '제외'`
-).join('\n  UNION ALL\n')
+  ${hideSql}`
+  ).join('\n  UNION ALL\n')
+}
+
+const FAC_UNION_SQL = facUnionSql(true)
+/** 후보지 목록·상세 — 제외 시설도 포함 */
+const FAC_UNION_ALL_SQL = facUnionSql(false)
 
 const FAC_SELECT_SQL = `
   SELECT * FROM (
     ${FAC_UNION_SQL}
+  ) spf_fac_u
+`
+
+const FAC_SELECT_ALL_SQL = `
+  SELECT * FROM (
+    ${FAC_UNION_ALL_SQL}
   ) spf_fac_u
 `
 
@@ -437,19 +474,24 @@ const FAC_GROUP_KEY_EXPR = `COALESCE(NULLIF(btrim(cons_code), ''), NULLIF(btrim(
 /** 점검일 연도 내림차순 (빈 값 맨 뒤) */
 const FAC_SURV_ORDER = `NULLIF(btrim(COALESCE(surv_date::text, '')), '') DESC NULLS LAST, id DESC`
 
-/**
- * 현황용 — 시설(관리번호·시설명)당 안전점검일이 가장 늦은 행 1건.
- * 점검·평가 이력은 FAC_UNION_SQL 전체에서 같은 키로 조회한다.
- */
-const FAC_LATEST_SQL = `
+function facLatestSql(unionSql: string): string {
+  return `
   SELECT * FROM (
     SELECT DISTINCT ON (${FAC_GROUP_KEY_EXPR}) *
     FROM (
-      ${FAC_UNION_SQL}
+      ${unionSql}
     ) spf_fac_all
     ORDER BY ${FAC_GROUP_KEY_EXPR}, ${FAC_SURV_ORDER}
   ) spf_fac_latest
 `
+}
+
+/**
+ * 현황용 — 시설(관리번호·시설명)당 안전점검일이 가장 늦은 행 1건.
+ * 점검·평가 이력은 FAC_UNION_SQL 전체에서 같은 키로 조회한다.
+ */
+const FAC_LATEST_SQL = facLatestSql(FAC_UNION_SQL)
+const FAC_LATEST_ALL_SQL = facLatestSql(FAC_UNION_ALL_SQL)
 
 function survYearOf(date: string | null | undefined): string {
   const s = String(date ?? '').trim()
@@ -462,7 +504,7 @@ async function fetchFacilityByUiId(facilityId: string): Promise<SmallPublicFacil
   if (!parsed) return null
   if (parsed.kind === 'cons') {
     const res = await pool.query<FacDbRow>(
-      `${FAC_LATEST_SQL} WHERE cons_code = $1 LIMIT 1`,
+      `${FAC_LATEST_ALL_SQL} WHERE cons_code = $1 LIMIT 1`,
       [parsed.consCode]
     )
     return res.rows[0] ? mapFacDbRow(res.rows[0]) : null
@@ -498,7 +540,7 @@ async function fetchFacilityHistoryRows(facility: SmallPublicFacility): Promise<
   if (cons) {
     const res = await pool.query<FacDbRow>(
       `
-      ${FAC_SELECT_SQL}
+      ${FAC_SELECT_ALL_SQL}
       WHERE cons_code = $1
          OR (NULLIF(btrim(sisul_name), '') = $2 AND type = $3)
       ORDER BY ${FAC_SURV_ORDER}
@@ -510,7 +552,7 @@ async function fetchFacilityHistoryRows(facility: SmallPublicFacility): Promise<
   if (name && type) {
     const res = await pool.query<FacDbRow>(
       `
-      ${FAC_SELECT_SQL}
+      ${FAC_SELECT_ALL_SQL}
       WHERE NULLIF(btrim(sisul_name), '') = $1 AND type = $2
       ORDER BY ${FAC_SURV_ORDER}
       `,
@@ -1493,14 +1535,12 @@ function buildFacListFilter(params?: {
   if (candidate) {
     args.push(candidate)
     where.push(`(${FAC_LIST_DISPLAY_CLASS_EXPR}) = $${args.length}`)
-  } else {
-    /** 기본 목록 — SHP 구분 «제외» 숨김(필터로만 조회). 삭제 행은 UNION에서 제외 */
-    where.push(`(${FAC_LIST_DISPLAY_CLASS_EXPR}) <> '제외'`)
   }
+  /** 구분 «전체» — 제외 포함. 일반·관리·위험·제외는 위에서 해당 구분만 */
   /** 현황 목록 = 시설당 최신 점검일 행 (연도별 누적 행은 상세 이력에서) */
   const joinSql = `
       FROM (
-        ${FAC_LATEST_SQL}
+        ${FAC_LATEST_ALL_SQL}
       ) f
       WHERE ${where.join(' AND ')}
     `
@@ -1630,12 +1670,13 @@ export async function locateFacilityListPage(params?: {
 }
 
 /**
- * 지도 오버레이 — 유형·읍면만 적용한 전체 좌표(페이지·구분·검색 없음).
- * 목록 필터와 분리해 «전체»면 전 시설, «세천»이면 해당 유형만.
+ * 지도 오버레이 — 유형·읍면 좌표(페이지·검색 없음).
+ * 구분 «전체»는 제외까지 그리고, «제외»면 제외만, 그 외 구분은 제외를 숨긴다.
  */
 export async function listMapFacilities(params?: {
   type?: string
   emd?: string
+  candidate?: string
 }): Promise<
   | { success: true; rows: SmallPublicListRow[]; emdOptions: string[] }
   | { success: false; error: string }
@@ -1643,6 +1684,10 @@ export async function listMapFacilities(params?: {
   try {
     const type = String(params?.type ?? '').trim()
     const emd = String(params?.emd ?? '').trim()
+    const candidate = String(params?.candidate ?? '').trim()
+    const showAll = !candidate
+    const showExcluded = candidate === '제외'
+    const includeExcluded = showAll || showExcluded
     const where: string[] = ['1=1']
     const args: unknown[] = []
     const add = (sqlFrag: string, value: unknown) => {
@@ -1651,6 +1696,9 @@ export async function listMapFacilities(params?: {
     }
     if (type) add('f.type = ?', type)
     addEmdWhere(add, emd)
+    if (showExcluded) {
+      where.push(`(${FAC_LIST_DISPLAY_CLASS_EXPR}) = '제외'`)
+    }
 
     /** 지도는 좌표·시설구분만 — 점검/평가 조인 없이 가볍게 */
     const res = await pool.query(
@@ -1674,11 +1722,11 @@ export async function listMapFacilities(params?: {
         NULL::text AS class_result,
         false AS eval_excluded
       FROM (
-        ${FAC_LATEST_SQL}
+        ${includeExcluded ? FAC_LATEST_ALL_SQL : FAC_LATEST_SQL}
       ) f
       WHERE ${where.join(' AND ')}
         AND f.gj IS NOT NULL
-        AND COALESCE(NULLIF(btrim(f.candidate), ''), '') <> '제외'
+        ${includeExcluded ? '' : `AND COALESCE(NULLIF(btrim(f.candidate), ''), '') <> '제외'`}
       ORDER BY f.id
     `,
       args
@@ -1844,7 +1892,7 @@ export async function saveFacility(
         const cur = await client.query<{ id: number; src_table: string }>(
           `
           SELECT id, src_table FROM (
-            ${FAC_LATEST_SQL}
+            ${FAC_LATEST_ALL_SQL}
           ) u WHERE cons_code = $1 LIMIT 1
         `,
           [consCode]
@@ -3242,7 +3290,7 @@ export async function buildSeedFromDisk(
       const att = mapAttachments(mngNo, fileEntries)
       const type = asFacType(row.TYPE || '', dbfPath)
       const candidate = asCandidate(row.CANDIDATE || '')
-      const coords = geoms[i] ?? null
+      const coords = shpCoordsTo5181(geoms[i] ?? null)
 
       seedFacilities.push({
         id: mngNo,

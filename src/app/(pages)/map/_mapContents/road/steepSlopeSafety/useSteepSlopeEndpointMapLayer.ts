@@ -10,9 +10,9 @@ import VectorSource from "ol/source/Vector";
 import { Fill, Stroke, Style, Circle as CircleStyle, Text } from "ol/style";
 import type { FeatureLike } from "ol/Feature";
 import type { Map as OLMap } from "ol";
+import type { EventsKey } from "ol/events";
 import type { MapBrowserEvent } from "ol";
 import { unByKey } from "ol/Observable";
-import type { EventsKey } from "ol/events";
 import { useMapContext } from "../../../_mapComponents/MapContext";
 import { lonLatTo3857 } from "./steepSlopeSafetyMock";
 import {

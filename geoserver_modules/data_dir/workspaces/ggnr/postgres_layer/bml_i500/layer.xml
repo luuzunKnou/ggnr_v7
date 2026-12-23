@@ -1,0 +1,19 @@
+<layer>
+  <name>bml_i500</name>
+  <id>LayerInfoImpl--7502b9f2:1a2734508ec:-76cb</id>
+  <type>VECTOR</type>
+  <defaultStyle>
+    <id>StyleInfoImpl--7502b9f2:1a2734508ec:-76ca</id>
+  </defaultStyle>
+  <resource class="featureType">
+    <id>FeatureTypeInfoImpl--7502b9f2:1a2734508ec:-76cc</id>
+  </resource>
+  <queryable>true</queryable>
+  <opaque>false</opaque>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-12-22 01:04:24.680 UTC</dateCreated>
+  <dateModified>2026-12-22 01:04:25.826 UTC</dateModified>
+</layer>

@@ -80,7 +80,7 @@
               <ogc:Literal>0</ogc:Literal>
             </ogc:PropertyIsGreaterThan>
           </ogc:Filter>
-          <sld:MaxScaleDenominator>10000</sld:MaxScaleDenominator>
+          <sld:MaxScaleDenominator>10000.0</sld:MaxScaleDenominator>
           <sld:TextSymbolizer>
             <sld:Label>
               <ogc:Function name="property">
@@ -97,7 +97,7 @@
                   <ogc:Function name="greaterThan">
                     <ogc:Function name="env">
                       <ogc:Literal>wtl_sply_ls_label_size</ogc:Literal>
-                      <ogc:Literal>15</ogc:Literal>
+                      <ogc:Literal>0</ogc:Literal>
                     </ogc:Function>
                     <ogc:Literal>0</ogc:Literal>
                   </ogc:Function>
@@ -170,7 +170,7 @@
         </sld:Rule>
         <sld:Rule>
           <sld:Name>flow_arrow</sld:Name>
-          <sld:MaxScaleDenominator>10000</sld:MaxScaleDenominator>
+          <sld:MaxScaleDenominator>10000.0</sld:MaxScaleDenominator>
           <sld:PointSymbolizer>
             <sld:Geometry>
               <ogc:Function name="endPoint">

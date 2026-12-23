@@ -53,7 +53,12 @@ function Th({
   title?: string;
 }) {
   return (
-    <th rowSpan={rowSpan} colSpan={colSpan} className={cn(thClass, className)} title={title}>
+    <th
+      rowSpan={rowSpan}
+      colSpan={colSpan}
+      title={title}
+      className={cn(thClass, className)}
+    >
       {children}
     </th>
   );

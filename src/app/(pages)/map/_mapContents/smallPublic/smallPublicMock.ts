@@ -60,7 +60,7 @@ export type SmallPublicFacility = {
   height: string
   parentFacId: string | null
   parentFacName: string
-  /** EPSG:5187 — 선은 좌표 목록, 점은 한 좌표 */
+  /** EPSG:5181 — 선은 좌표 목록, 점은 한 좌표 */
   coords: [number, number] | [number, number][] | null
   /** 첨부파일 탭 */
   planFiles: SmallPublicFile[]

@@ -31,17 +31,17 @@
   AUTHORITY[&quot;EPSG&quot;,&quot;5181&quot;]]</nativeCRS>
   <srs>EPSG:5181</srs>
   <nativeBoundingBox>
-    <minx>391889.00082426716</minx>
-    <maxx>417666.94219090685</maxx>
-    <miny>354931.7938301522</miny>
-    <maxy>406336.8289640798</maxy>
+    <minx>391890.1327992985</minx>
+    <maxx>417665.73926683894</maxx>
+    <miny>354933.4761251672</miny>
+    <maxy>406335.2928876743</maxy>
     <crs class="projected">EPSG:5181</crs>
   </nativeBoundingBox>
   <latLonBoundingBox>
-    <minx>129.15365104824735</minx>
-    <maxx>129.43961671340827</maxx>
-    <miny>36.6679995269358</miny>
-    <maxy>37.132647835914945</maxy>
+    <minx>129.14649906209226</minx>
+    <maxx>129.449358915931</maxx>
+    <miny>36.66801312447083</miny>
+    <maxy>37.13640952261127</maxy>
     <crs>EPSG:4326</crs>
   </latLonBoundingBox>
   <projectionPolicy>FORCE_DECLARED</projectionPolicy>
