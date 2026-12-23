@@ -123,4 +123,5 @@
   halo-color: #114E7E;
   halo-radius: 1;
   halo-opacity: 1;
+  label-max-displacement: 100;
 }

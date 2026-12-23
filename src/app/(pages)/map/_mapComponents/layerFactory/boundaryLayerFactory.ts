@@ -6,6 +6,7 @@ import tables from '@/config/defineLayer/tables.json';
 import { WORKSPACE } from './serviceLayerFactory';
 import { BUILDING_ROAD_LAYER_DEFS } from './buildingRoadLayerConfig';
 import { getGeoServerBase } from '@/lib/geoserverUrl';
+import { geoserverWmsImageLoadFunction } from '@/lib/geoserverWmsImageLoad';
 
 export { BUILDING_ROAD_LAYER_DEFS } from './buildingRoadLayerConfig';
 
@@ -52,6 +53,27 @@ export const CADASTRAL_LAYERS: {
 ];
 
 /**
+ * 동일 그룹내 라벨 겹침 회피를 위해 그룹 당 getMap에 여러 Layer 등록함.
+ * 그리기 순서(아래→위): 행정경계 위에 지적. maxDisplacement는 GetMap 단위로만 동작.
+ */
+export const CADASTRAL_MERGED_PAINT_ORDER = ['sgg', 'emd', 'ri', 'jijuk'] as const;
+
+export const CADASTRAL_MERGED_GROUP_ID = 'cadastral';
+
+const CADASTRAL_BY_TABLE = new Map(
+  CADASTRAL_LAYERS.map((l) => [l.tableName.toLowerCase(), l] as const)
+);
+
+/**
+ * 이전 테이블별 ImageLayer minZoom(exclusive)·maxZoom(inclusive)과 동일.
+ */
+export function isCadastralTableInZoomRange(tableName: string, zoom: number): boolean {
+  const def = CADASTRAL_BY_TABLE.get(String(tableName ?? '').trim().toLowerCase());
+  if (!def || !Number.isFinite(zoom)) return false;
+  return zoom > def.minZoom && zoom <= def.maxZoom;
+}
+
+/**
  * 지도에 지적이 실제로 보이는지.
  * OL Layer minZoom은 exclusive(zoom > minZoom)이고, SLD MaxScaleDenominator도 함께 본다.
  */
@@ -71,35 +93,91 @@ export const BUILDING_ROAD_DEFINED_TABLE_NAMES = new Set(
   BUILDING_ROAD_LAYERS.map((l) => l.tableName)
 );
 
-/**
- * 지적도 관련 GeoServer WMS 레이어 (jijuk, ri, emd)
- */
-export function createCadastralLayers(): ImageLayer<ImageWMS>[] {
+function createCadastralMergedLayer(): ImageLayer<ImageWMS> {
   const geoServerBase = getGeoServerBase();
   const wmsUrl = `${geoServerBase}/${WORKSPACE}/wms`;
-
-  return CADASTRAL_LAYERS.map(
-    ({ tableName, layerName, minZoom, maxZoom }) => {
-      const layer = new ImageLayer({
-        minZoom,
-        maxZoom,
-        visible: false,
-        source: new ImageWMS({
-          url: wmsUrl,
-          params: {
-            LAYERS: `${WORKSPACE}:${tableName}`,
-            STYLES: tableName,
-          },
-          serverType: 'geoserver',
-          ratio: 1.5,
-        }),
-      });
-      layer.set('name', layerName);
-      layer.set('cadastralLayer', true);
-      layer.set('layerTableName', tableName);
-      return layer;
-    }
+  const zoomExtents = CADASTRAL_LAYERS.reduce(
+    (acc, l) => ({
+      minZoom: Math.min(acc.minZoom, l.minZoom),
+      maxZoom: Math.max(acc.maxZoom, l.maxZoom),
+    }),
+    { minZoom: Number.POSITIVE_INFINITY, maxZoom: Number.NEGATIVE_INFINITY }
   );
+  const layer = new ImageLayer({
+    // 개별 테이블 줌은 GetMap LAYERS 구성에서 걸러 맞춤
+    minZoom: zoomExtents.minZoom,
+    maxZoom: zoomExtents.maxZoom,
+    visible: false,
+    source: new ImageWMS({
+      url: wmsUrl,
+      params: {
+        LAYERS: '',
+        STYLES: '',
+        TRANSPARENT: 'true',
+      },
+      serverType: 'geoserver',
+      ratio: 1.5,
+      imageLoadFunction: geoserverWmsImageLoadFunction,
+    }),
+  });
+  layer.set('name', '지적도');
+  layer.set('cadastralLayer', true);
+  layer.set('cadastralMergedLayer', true);
+  layer.set('cadastralMergedGroupId', CADASTRAL_MERGED_GROUP_ID);
+  layer.set('layerTableNames', [] as string[]);
+  return layer;
+}
+
+function findCadastralMergedLayer(map: Map): ImageLayer<ImageWMS> | null {
+  for (const l of map.getLayers().getArray()) {
+    if (l.get('cadastralMergedLayer')) return l as ImageLayer<ImageWMS>;
+  }
+  return null;
+}
+
+/** 켠 테이블·줌·카탈로그에 맞춰 한 GetMap LAYERS/STYLES 갱신 */
+export function syncCadastralMergedLayerParams(
+  layer: ImageLayer<ImageWMS>,
+  activeTables: readonly string[],
+  zoom: number
+): void {
+  const source = layer.getSource();
+  if (!source || typeof source.updateParams !== 'function') return;
+  source.setImageLoadFunction(geoserverWmsImageLoadFunction);
+
+  const activeSet = new Set(
+    activeTables.map((t) => String(t ?? '').trim().toLowerCase()).filter(Boolean)
+  );
+  const ordered = CADASTRAL_MERGED_PAINT_ORDER.filter((t) => {
+    if (!activeSet.has(t)) return false;
+    return isCadastralTableInZoomRange(t, zoom);
+  });
+  layer.set('layerTableNames', [...ordered]);
+
+  if (ordered.length === 0) {
+    source.updateParams({
+      LAYERS: '',
+      STYLES: '',
+    });
+    return;
+  }
+
+  const layersParam = ordered.map((n) => `${WORKSPACE}:${n}`).join(',');
+  const stylesParam = ordered.join(',');
+  const prev = source.getParams() as Record<string, string | undefined>;
+  if (prev.LAYERS === layersParam && prev.STYLES === stylesParam) return;
+  source.updateParams({
+    LAYERS: layersParam,
+    STYLES: stylesParam,
+    TRANSPARENT: 'true',
+  });
+}
+
+/**
+ * 지적도 — 시군구·읍면동·리·지적을 한 ImageWMS(GetMap)로 묶어 라벨 충돌을 같이 처리.
+ */
+export function createCadastralLayers(): ImageLayer<ImageWMS>[] {
+  return [createCadastralMergedLayer()];
 }
 
 /**
@@ -133,11 +211,33 @@ export function createBuildingRoadLayers(): ImageLayer<ImageWMS>[] {
   );
 }
 
+function resolveCadastralActiveTables(
+  visibleTableNames: Set<string> | null | undefined,
+  availableTableNames: Set<string> | null | undefined
+): string[] {
+  const showAll = visibleTableNames == null;
+  const catalogOpen = availableTableNames === undefined;
+  const out: string[] = [];
+  for (const { tableName } of CADASTRAL_LAYERS) {
+    const selected = showAll || (visibleTableNames?.has(tableName) ?? false);
+    if (!selected) continue;
+    if (catalogOpen) {
+      out.push(tableName);
+      continue;
+    }
+    if (availableTableNames != null && availableTableNames.has(tableName)) {
+      out.push(tableName);
+    }
+  }
+  return out;
+}
+
 /**
- * activeControls + visibleTableNames 기준으로 지적도 레이어 표시.
+ * activeControls + visibleTableNames 기준으로 지적도 묶음 GetMap 표시.
  * availableTableNames 미전달(undefined) = 카탈로그 필터 없음(인쇄 등).
  * null = 카탈로그 로딩 중(전부 끔). Set이면 그 안의 레이어만 가능.
  * visibleTableNames null = 가용분(또는 전체) 표시 후보, 빈 Set = 전체 숨김.
+ * 줌이 바뀌면 테이블별 min/max에 맞게 LAYERS만 다시 짠다.
  */
 export function useCadastralLayerSync(
   map: Map | null,
@@ -148,23 +248,29 @@ export function useCadastralLayerSync(
 ) {
   useEffect(() => {
     if (!mapReady || !map) return;
-    const groupOn = activeControls.includes('cadastral');
-    const showAll = visibleTableNames == null;
-    map.getLayers().getArray().forEach((l) => {
-      if (!l.get('cadastralLayer')) return;
-      const tableName = l.get('layerTableName') as string | undefined;
-      const selected =
-        showAll || (tableName != null && (visibleTableNames?.has(tableName) ?? false));
-      if (availableTableNames === undefined) {
-        l.setVisible(groupOn && selected);
+
+    const apply = () => {
+      const layer = findCadastralMergedLayer(map);
+      if (!layer) return;
+      const groupOn = activeControls.includes('cadastral');
+      const active = resolveCadastralActiveTables(visibleTableNames, availableTableNames);
+      if (!groupOn || active.length === 0) {
+        layer.setVisible(false);
+        syncCadastralMergedLayerParams(layer, [], map.getView().getZoom() ?? 0);
         return;
       }
-      const inCatalog =
-        availableTableNames != null &&
-        tableName != null &&
-        availableTableNames.has(tableName);
-      l.setVisible(groupOn && inCatalog && selected);
-    });
+      const zoom = map.getView().getZoom() ?? 0;
+      syncCadastralMergedLayerParams(layer, active, zoom);
+      const names = layer.get('layerTableNames');
+      const drawing = Array.isArray(names) && names.length > 0;
+      layer.setVisible(drawing);
+    };
+
+    apply();
+    map.getView().on('change:resolution', apply);
+    return () => {
+      map.getView().un('change:resolution', apply);
+    };
   }, [map, mapReady, activeControls, visibleTableNames, availableTableNames]);
 }
 

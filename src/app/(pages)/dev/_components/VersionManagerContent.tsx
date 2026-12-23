@@ -912,7 +912,7 @@ export function VersionManagerContent() {
   return (
     <div className="flex h-full min-h-0 flex-col p-2">
       {/* 좌: 조건3·단계2 / 우: 로그3·적용결과2 */}
-      <div className="grid min-h-0 flex-1 grid-cols-[2fr_3fr] gap-2 overflow-hidden rounded border p-3">
+      <div className="grid min-h-0 flex-1 grid-cols-[2fr_3fr] gap-2 overflow-hidden">
         <div className="flex min-h-0 min-w-0 flex-col gap-2">
         <section className="flex min-h-0 min-w-0 flex-[3] basis-0 flex-col overflow-hidden rounded border">
           <div className="shrink-0 border-b px-3 py-1.5 text-xs font-medium text-muted-foreground">

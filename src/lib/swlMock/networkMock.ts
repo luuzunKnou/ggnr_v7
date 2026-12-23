@@ -232,15 +232,16 @@ const SPECS: readonly Spec[] = [
   { key: 'swl_pipe_as', label: '면형하수관거', count: 156, kind: 'pipeA', mix: [['SB901', 133], ['SB902', 23]] },
   // #4117 집수맨홀은 오수·우수가 정해지지 않아 따로 뗌
   { key: 'swl_manh_ps_smu003', label: '집수맨홀', count: 21, kind: 'manh', code: 'SMU003' },
-  // #4129 하수연결관 오수·우수 분리 (기타 SBA000·SBA900 180건은 넣지 않음)
+  // #4129 하수연결관 오수·우수 분리. 미분류·가상관은 기타
   { key: 'swl_conn_ls_sba003', label: '하수연결관(우수)', count: 1231, kind: 'conn', code: 'SBA003' },
+  { key: 'swl_conn_ls_etc', label: '하수연결관(기타)', count: 180, kind: 'conn', mix: [['SBA000', 116], ['SBA900', 64]] },
 ];
 
 const SPEC_INDEX = new Map(SPECS.map((s, i) => [s.key, i]));
 const SWL_KEYS = SPECS.map((s) => s.key);
 const PIPE_KEYS = [
   'swl_pipe_lm_sba004', 'swl_pipe_lm_sba903', 'swl_pipe_lm_sba002', 'swl_pipe_lm_sba001', 'swl_pipe_lm_sba003',
-  'swl_pipe_lm_etc', 'swl_conn_ls_sba004', 'swl_conn_ls_sba003', 'swl_side_ls',
+  'swl_pipe_lm_etc', 'swl_conn_ls_sba004', 'swl_conn_ls_sba003', 'swl_conn_ls_etc', 'swl_side_ls',
 ];
 /** 오수계(처리장행)·우수계 관종 — 관경·재질 분포 고를 때 */
 const SBA_SEWAGE = new Set(['SBA004', 'SBA904', 'SBA903', 'SBA905']);
@@ -420,7 +421,7 @@ function genLayer(si: number): Feat[] {
         dia = pickW(rnd, DIA_MANH);
         break;
       case 'spot':
-        if (!code) code = pickW(rnd, [['SBD903', 50], ['SBD003', 30], ['SBD000', 20]] as const);
+        if (!code) code = pickW(rnd, [['SBD903', 50], ['SBD902', 30], ['SBD000', 20]] as const);
         dia = pickW(rnd, DIA_SPOT);
         mop = pickW(rnd, MOP_SPOT);
         break;
@@ -1723,6 +1724,15 @@ function elevationGrid(params: Record<string, unknown>): ElevationGridResult {
 /* ───────────────────────── 핸들러 ───────────────────────── */
 
 export const swlNetworkMockHandlers: Record<string, SwlMockHandler> = {
+  /**
+   * 지하시설물 패널 — DB 데이터 유무 대신 목업 하수·배수설비 레이어를 «있음»으로 돌려
+   * «하수»·«배수설비» 그룹이 뜨게 한다. (미등록 action은 swlEmpty → tableNames 없음 → 그룹 소실)
+   */
+  'thematicMapService.listAvailableUndergroundFacilityLayerNames': () => ({
+    success: true,
+    tableNames: [...SWL_KEYS],
+  }),
+
   'wtlNetworkService.getWtlNetworkFilterMeta': (params): WtlNetworkFilterMeta => {
     const keys = swlKeysOf(params.layerKeys);
     const use = keys.length > 0 ? keys : PIPE_KEYS.slice(0, 4);

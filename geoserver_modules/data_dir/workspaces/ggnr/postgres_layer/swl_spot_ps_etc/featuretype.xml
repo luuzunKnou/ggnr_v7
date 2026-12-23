@@ -1,5 +1,5 @@
 <featureType>
-  <id>FeatureTypeInfoImpl--4d2f0c14:1a1671e8ffa:-7ea6</id>
+  <id>FeatureTypeInfoImpl--5cc29d82:1a286b84d7e:-7ddf</id>
   <name>swl_spot_ps_etc</name>
   <nativeName>swl_spot_ps</nativeName>
   <namespace>
@@ -10,19 +10,38 @@
     <string>features</string>
     <string>swl_spot_ps</string>
   </keywords>
+  <nativeCRS class="projected">PROJCS[&quot;Korea 2000 / Central Belt&quot;, &#xd;
+  GEOGCS[&quot;Korea 2000&quot;, &#xd;
+    DATUM[&quot;Geocentric_datum_of_Korea&quot;, &#xd;
+      SPHEROID[&quot;GRS 1980&quot;, 6378137.0, 298.257222101], &#xd;
+      TOWGS84[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]], &#xd;
+    PRIMEM[&quot;Greenwich&quot;, 0.0], &#xd;
+    UNIT[&quot;degree&quot;, 0.017453292519943295], &#xd;
+    AXIS[&quot;Longitude&quot;, EAST], &#xd;
+    AXIS[&quot;Latitude&quot;, NORTH]], &#xd;
+  PROJECTION[&quot;Transverse_Mercator&quot;], &#xd;
+  PARAMETER[&quot;central_meridian&quot;, 127.0], &#xd;
+  PARAMETER[&quot;latitude_of_origin&quot;, 38.0], &#xd;
+  PARAMETER[&quot;scale_factor&quot;, 1.0], &#xd;
+  PARAMETER[&quot;false_easting&quot;, 200000.0], &#xd;
+  PARAMETER[&quot;false_northing&quot;, 500000.0], &#xd;
+  UNIT[&quot;m&quot;, 1.0], &#xd;
+  AXIS[&quot;x&quot;, EAST], &#xd;
+  AXIS[&quot;y&quot;, NORTH], &#xd;
+  AUTHORITY[&quot;EPSG&quot;,&quot;5181&quot;]]</nativeCRS>
   <srs>EPSG:5181</srs>
   <nativeBoundingBox>
-    <minx>320746.1945826268</minx>
-    <maxx>322833.9253875656</maxx>
-    <miny>327109.6010906019</miny>
-    <maxy>328874.2579122519</maxy>
+    <minx>320511.21088278835</minx>
+    <maxx>360029.2012445273</maxx>
+    <miny>305714.77482793364</miny>
+    <maxy>331372.48843311664</maxy>
     <crs class="projected">EPSG:5181</crs>
   </nativeBoundingBox>
   <latLonBoundingBox>
-    <minx>128.34657884253335</minx>
-    <maxx>128.37013508013885</maxx>
-    <miny>36.4343138450742</miny>
-    <maxy>36.450476796035026</maxy>
+    <minx>128.34390398830413</minx>
+    <maxx>128.78016894917351</maxx>
+    <miny>36.23616933691932</miny>
+    <maxy>36.47286091260913</maxy>
     <crs>EPSG:4326</crs>
   </latLonBoundingBox>
   <projectionPolicy>FORCE_DECLARED</projectionPolicy>
@@ -33,7 +52,7 @@
   </store>
   <serviceConfiguration>false</serviceConfiguration>
   <simpleConversionEnabled>false</simpleConversionEnabled>
-  <cqlFilter>sbd_cde IS NULL OR sbd_cde NOT IN (&apos;SBD001&apos;, &apos;SBD002&apos;)</cqlFilter>
+  <cqlFilter>sbd_cde IS NULL OR sbd_cde NOT IN (&apos;SBD001&apos;, &apos;SBD003&apos;, &apos;SBD900&apos;, &apos;SBD901&apos;, &apos;SBD002&apos;)</cqlFilter>
   <maxFeatures>0</maxFeatures>
   <numDecimals>0</numDecimals>
   <padWithZeros>false</padWithZeros>

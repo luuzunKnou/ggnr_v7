@@ -5,6 +5,7 @@ import {
   isDefineFieldCodeType,
   type DefineCodeRow,
 } from '@/lib/defineLayerCodeDisplay';
+import { loadDefineFieldDisplayCodes } from '@/lib/defineLayerCodeLoad';
 import { appFetch } from '@/lib/basePath';
 
 type FieldLike = {
@@ -22,7 +23,9 @@ function codeFieldNamesKey(fields: FieldLike[]): string {
   for (const f of fields) {
     if (!isDefineFieldCodeType(f.define_field_type)) continue;
     const name = String(f.define_field_name ?? '').trim();
-    if (name) names.push(name);
+    if (!name) continue;
+    const type = String(f.define_field_type ?? '').trim().toUpperCase();
+    names.push(`${name}\t${type}`);
   }
   return names.join('\0');
 }
@@ -54,16 +57,10 @@ async function fetchCodes(tableFieldKey: string): Promise<DefineCodeRow[]> {
 
 async function loadCodesForField(
   tables: string[],
-  fieldName: string
+  fieldToken: string
 ): Promise<DefineCodeRow[]> {
-  const exact = String(fieldName ?? '').trim();
-  if (!exact) return [];
-
-  for (const table of tables) {
-    const codes = await fetchCodes(`${table}__${exact}`);
-    if (codes.length > 0) return codes;
-  }
-  return [];
+  const [fieldName, fieldType] = String(fieldToken ?? '').split('\t');
+  return loadDefineFieldDisplayCodes(tables, fieldName ?? '', fieldType);
 }
 
 /** 필드명 목록으로 `{테이블}__{필드}` CODE만 각각 조회 (select 옵션용) */
@@ -125,9 +122,10 @@ export function useDefineLayerCodes(
     const tables = tablesKey.split('\0').filter(Boolean);
     let cancelled = false;
     void Promise.all(
-      codeFieldNames.map(async (name) => {
-        const codes = await loadCodesForField(tables, name);
-        return [name.toLowerCase(), codes] as const;
+      codeFieldNames.map(async (token) => {
+        const fieldName = token.split('\t')[0] ?? '';
+        const codes = await loadCodesForField(tables, token);
+        return [fieldName.toLowerCase(), codes] as const;
       })
     ).then((entries) => {
       if (cancelled) return;
