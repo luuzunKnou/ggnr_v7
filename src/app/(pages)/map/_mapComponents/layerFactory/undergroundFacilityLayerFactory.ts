@@ -3,7 +3,7 @@
  * schema: layer
  *
  * 지도 본 표시는 켠 테이블을 면·선·점·심볼 GetMap 으로 묶는다.
- * 그림은 저장 좌표(5181)로 받고, 웹 좌표 화면에 브라우저가 붙인다.
+ * 그림은 화면 좌표로 받는다. 좌표 변환은 지도 서버가 맡는다.
  * 한 장 안에서는 지도 서버가 글자 겹침을 같이 처리한다. 테이블별 그림은 위상분석 전용 복제만 쓴다.
  * - 끄면 해당 모양 묶음에서 빼거나 묶음을 숨긴다 (소스 유지·재요청 최소화)
  * - 관망 검색 CQL은 묶음 레이어 updateParams
@@ -130,16 +130,12 @@ const UNDERGROUND_FACILITY_SCHEMA = 'layer';
 /** 같은 그룹에 분할 자식이 없을 때만 부모를 리프로 남김 (하수도과 «하수관로») */
 const UNDERGROUND_FACILITY_KEEP_PARENT_TABLES = new Set(['swl_pipe_lm']);
 
-/** 지하시설물 저장 좌표. 화면이 3857이어도 GetMap은 이 좌표로 요청한다. */
-const UF_WMS_DATA_PROJECTION = 'EPSG:5181';
-
 function createUfWmsSource(url: string, params: Record<string, string>): ImageWMS {
   return new ImageWMS({
     url,
     // 1.3.0은 5181의 가로·세로 순서를 서버가 반대로 읽어 위치가 어긋난다.
     params: { VERSION: '1.1.1', ...params },
     serverType: 'geoserver',
-    projection: UF_WMS_DATA_PROJECTION,
     ratio: 1,
     imageLoadFunction: geoserverWmsImageLoadFunction,
   });
