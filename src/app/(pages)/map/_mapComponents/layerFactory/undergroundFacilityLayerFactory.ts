@@ -149,6 +149,12 @@ const UNDERGROUND_FACILITY_EXCLUDE_TABLES = new Set([
   'wtl_puri_dt_ps',
 ]);
 
+/**
+ * runtime.env 의 UNDERGROUND_FACILITY_GROUPS 에 정확히 명시된 경우에만 보이는 그룹.
+ * (접두 일치 '하수' 로 자동 포함되지 않도록 별도 관리)
+ */
+export const UNDERGROUND_FACILITY_EXPLICIT_ONLY_GROUPS: ReadonlySet<string> = new Set(['하수도과']);
+
 /** 그룹명 접두 일치 (LIKE '허용그룹%') */
 export function isUndergroundFacilityGroup(group: string): boolean {
   const g = String(group ?? '').trim();
