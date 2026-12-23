@@ -800,10 +800,10 @@ export default function OpenLayersMap({
   const [mapControlPortalReady, setMapControlPortalReady] = useState(false);
   const [backgroundPanelHeight, setBackgroundPanelHeight] = useState<number | null>(null);
   const [restored, setRestored] = useState(false);
-  /** PostGIS geometry_columns 기반 — WMS 다중 레이어 시 면→선→점→심볼 순으로 쌓기 */
+  /** 첫 요청부터 면·선·점을 나누기 위해 레이어 정의의 도형 종류로 시작한다. DB 조회 후 보강한다. */
   const [layerGeometryTypes, setLayerGeometryTypes] = useState<
     Record<string, LayerDbGeometryKind>
-  >({});
+  >(() => mergeDefineLayerShpTypesIntoGeometryMap({}, defineLayerTables as unknown[]));
   const [dbLayerTableNames, setDbLayerTableNames] = useState<ReadonlySet<string> | null>(null);
 
   /** 통합현황 등 — 측정·레이어 패널 종료 */
@@ -1586,7 +1586,9 @@ export default function OpenLayersMap({
       })
       .catch(() => {
         if (!cancelled) {
-          setLayerGeometryTypes({});
+          setLayerGeometryTypes(
+            mergeDefineLayerShpTypesIntoGeometryMap({}, defineLayerTables as unknown[])
+          );
           setDbLayerTableNames(null);
         }
       });
