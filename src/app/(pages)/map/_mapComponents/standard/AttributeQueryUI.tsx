@@ -30,6 +30,9 @@ import {
 } from '../../_mapContents/aerialView/orthoDataQueryLayerId';
 import { MapHitOverlapSelect } from '../MapHitOverlapSelect';
 import { LayerStylePanel } from '../../_mapContents/layerStyle/LayerStylePanel';
+import { MapSheetSearchTab } from '../../_mapContents/mapSheet/MapSheetSearchTab';
+import { useMapSheetSearch } from '../../_mapContents/mapSheet/useMapSheetSearch';
+import { MAP_SHEET_SEARCH_HEADER } from '../../_mapContents/mapSheet/mapSheetConfig';
 import { useSearchParams } from 'next/navigation';
 
 /** layer 스키마 테이블 목록 (DB 기준) */
@@ -55,7 +58,7 @@ interface LayerGroupMeta {
 
 type SpatialSearchTool = 'rectangle' | 'circle' | 'polygon' | 'emdRi' | 'dataSelect';
 
-type AttributeQuerySearchTab = 'keyword' | 'shape' | 'boundary';
+type AttributeQuerySearchTab = 'keyword' | 'shape' | 'boundary' | 'sheet';
 
 /** 도형검색 탭 — 읍면동·리는 행정경계 검색 탭 */
 const SPATIAL_SHAPE_TOOLS: { id: SpatialSearchTool; icon: typeof Square; label: string }[] = [
@@ -772,6 +775,19 @@ export function AttributeQueryUI({ activeTableName, onOpenDataPanel, onClearData
     }
   }, [riSelected, emdSelected, riOptions, emdOptions]);
 
+  const clearSheetResults = useCallback(() => setIdentifyResultList?.(null), [setIdentifyResultList]);
+  const runSheetGeometrySearch = useCallback(
+    (wkt: string) => runGeometrySearchToPanel(wkt, MAP_SHEET_SEARCH_HEADER),
+    [runGeometrySearchToPanel]
+  );
+  const sheetSearch = useMapSheetSearch({
+    active: searchTab === 'sheet',
+    visibleTables: visibleSearchTableNames,
+    runGeometrySearch: runSheetGeometrySearch,
+    clearResults: clearSheetResults,
+    setLoading: setGeometrySearchLoading,
+  });
+
   const clearBoundaryTab = useCallback(() => {
     setBoundaryBadges([]);
     setEmdSelected('');
@@ -1231,13 +1247,31 @@ export function AttributeQueryUI({ activeTableName, onOpenDataPanel, onClearData
               setActiveTool('emdRi');
             }}
             className={cn(
-              'flex-1 rounded px-0.5 py-1.5 text-[10px] font-medium leading-tight transition-colors',
+              'flex-[1.4] whitespace-nowrap rounded py-1.5 text-[11px] font-medium transition-colors',
               searchTab === 'boundary' ? 'bg-background text-primary shadow-sm' : 'text-muted-foreground hover:text-foreground'
             )}
           >
             행정경계 검색
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (searchTab === 'sheet') return;
+              setSpatialDrawRequest?.(null);
+              clearEmdRiMapSearch();
+              setSearchTab('sheet');
+            }}
+            className={cn(
+              'flex-1 rounded py-1.5 text-[11px] font-medium transition-colors',
+              searchTab === 'sheet' ? 'bg-background text-primary shadow-sm' : 'text-muted-foreground hover:text-foreground'
+            )}
+          >
+            도엽 선택
+          </button>
         </div>
+        {searchTab === 'sheet' && (
+          <MapSheetSearchTab {...sheetSearch} disabled={geometrySearchLoading} />
+        )}
         {searchTab === 'keyword' && (
           <div className="flex items-stretch gap-2">
             <input

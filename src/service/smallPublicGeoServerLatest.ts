@@ -62,14 +62,25 @@ export async function republishSpfLatestNativeNames(): Promise<{
         skipped.push(`${layerName}: featureType 파싱 실패`)
         continue
       }
-      if (String(ft.nativeName ?? '') === nativeName) {
+      const srsOk = String(ft.srs ?? '') === 'EPSG:5181'
+      const nativeBoxCrs = String(
+        (ft.nativeBoundingBox as { crs?: unknown } | undefined)?.crs ?? ''
+      )
+      const nativeBoxOk = nativeBoxCrs === 'EPSG:5181' || nativeBoxCrs.includes('5181')
+      if (String(ft.nativeName ?? '') === nativeName && srsOk && nativeBoxOk) {
         skipped.push(`${layerName}: 이미 ${nativeName}`)
         continue
       }
       ft.nativeName = nativeName
+      /** 저장 좌표(중부원점)대로 읽는다. */
+      ft.srs = 'EPSG:5181'
+      ft.projectionPolicy = 'FORCE_DECLARED'
+      delete ft.nativeCRS
+      const nativeBox = ft.nativeBoundingBox as { crs?: unknown } | undefined
+      if (nativeBox) nativeBox.crs = 'EPSG:5181'
       const putRes = await geoserverFetch(
         baseUrl,
-        `/rest/workspaces/${WORKSPACE}/datastores/${DATASTORE}/featuretypes/${layerName}.json`,
+        `/rest/workspaces/${WORKSPACE}/datastores/${DATASTORE}/featuretypes/${layerName}.json?recalculate=nativebbox,latlonbbox`,
         {
           method: 'PUT',
           body: JSON.stringify({ featureType: ft }),

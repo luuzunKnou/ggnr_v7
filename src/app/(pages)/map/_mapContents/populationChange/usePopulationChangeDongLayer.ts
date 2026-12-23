@@ -8,16 +8,15 @@ import VectorSource from 'ol/source/Vector';
 import { unByKey } from 'ol/Observable';
 import type { Geometry } from 'ol/geom';
 import { Fill, Stroke, Style, Text } from 'ol/style';
-import { withBasePath } from '@/lib/basePath';
 import { GEOM_STACK_UI_ZINDEX_MIN } from '@/lib/mapLayerGeometryOrder';
 import { useMapContext } from '../../_mapComponents/MapContext';
 import '../../_mapComponents/config/projections';
 import {
   POPULATION_CHANGE_DATA_PROJECTION,
-  POPULATION_CHANGE_DONG_GEOJSON_URL,
   type PopulationGridView,
   type PopulationTopic,
 } from './populationChangeConfig';
+import { popChangeCall } from './populationChangeApi';
 import {
   colorForChange,
   colorForDongCount,
@@ -48,6 +47,12 @@ function metricKey(view: PopulationGridView): '2023' | '2025' | 'delta' | 'rate'
   if (view === 'y2025') return '2025';
   if (view === 'delta') return 'delta';
   return 'rate';
+}
+
+function formatDongMetric(n: number, view: PopulationGridView): string {
+  if (view === 'rate') return `${n > 0 ? '+' : ''}${n.toFixed(1)}%`;
+  if (view === 'delta') return `${n > 0 ? '+' : ''}${Math.round(n).toLocaleString('ko-KR')}`;
+  return Math.round(n).toLocaleString('ko-KR');
 }
 
 /**
@@ -84,13 +89,15 @@ export function usePopulationChangeDongLayer({
     if (!layerRef.current) {
       layerRef.current = new VectorLayer({
         source: sourceRef.current,
-        zIndex: GEOM_STACK_UI_ZINDEX_MIN + 9,
+        zIndex: GEOM_STACK_UI_ZINDEX_MIN + (choropleth ? 9 : 11),
         properties: { id: POPULATION_CHANGE_DONG_LAYER_ID, geomStackSkip: true },
         updateWhileAnimating: false,
         updateWhileInteracting: false,
       });
     }
     const layer = layerRef.current;
+    /** 격자 모드에서는 격자 위에 행정동 이름·연한 경계를 올림 */
+    layer.setZIndex(GEOM_STACK_UI_ZINDEX_MIN + (choropleth ? 9 : 11));
 
     if (!enabled) {
       map.removeLayer(layer);
@@ -105,9 +112,7 @@ export function usePopulationChangeDongLayer({
         return;
       }
       try {
-        const res = await fetch(withBasePath(POPULATION_CHANGE_DONG_GEOJSON_URL));
-        if (!res.ok) throw new Error(`geojson ${res.status}`);
-        const json = await res.json();
+        const json = await popChangeCall<{ type: string; features: unknown[] }>('loadDongGeojson');
         if (cancelled) return;
         const features = new GeoJSON().readFeatures(json, {
           dataProjection: POPULATION_CHANGE_DATA_PROJECTION,
@@ -123,16 +128,19 @@ export function usePopulationChangeDongLayer({
     void load();
 
     const clickKey = map.on('singleclick', (evt) => {
+      /** 격자 모드 — 행정동 클릭 선택 안 함. 격자가 먼저 처리 */
+      if (!choroplethRef.current) return;
+
       const hitCell = map.forEachFeatureAtPixel(
         evt.pixel,
         (_f, lyr) => {
           const id = lyr?.get?.('id');
           return id === GRID_LAYER_ID || id === TYPE_LAYER_ID ? true : undefined;
         },
-        { hitTolerance: 1 }
+        { hitTolerance: 2 }
       );
       // 격자·유형 셀을 누른 경우 — 해당 레이어가 처리
-      if (hitCell && !choroplethRef.current) return;
+      if (hitCell) return;
 
       const hit = map.forEachFeatureAtPixel(evt.pixel, (f, lyr) =>
         lyr === layer ? f : undefined
@@ -150,7 +158,7 @@ export function usePopulationChangeDongLayer({
       unByKey(clickKey);
       map.removeLayer(layer);
     };
-  }, [enabled, mapRef]);
+  }, [enabled, mapRef, choropleth]);
 
   useEffect(() => {
     if (!enabled || !loaded || !choropleth) {
@@ -210,21 +218,21 @@ export function usePopulationChangeDongLayer({
       const selected = selectedSet.has(name);
       const row = byName.get(name);
 
-      /** 격자 지도표현 — 면색 없이 행정동 경계·이름 유지, 선택 동은 강조 */
+      /** 격자 지도표현 — 이름은 유지하고 경계선은 연하게 */
       if (!choropleth) {
         return new Style({
           fill: new Fill({
-            color: selected ? 'rgba(15, 23, 42, 0.06)' : 'rgba(0,0,0,0)',
+            color: 'rgba(0,0,0,0)',
           }),
           stroke: new Stroke({
-            color: selected ? 'rgba(15, 23, 42, 0.95)' : 'rgba(71, 85, 105, 0.55)',
-            width: selected ? 2.8 : 1.2,
+            color: selected ? 'rgba(15, 23, 42, 0.28)' : 'rgba(71, 85, 105, 0.22)',
+            width: selected ? 1.3 : 0.9,
           }),
           text: new Text({
             text: name,
             font: selected ? '700 12px sans-serif' : '500 11px sans-serif',
             fill: new Fill({
-              color: selected ? '#0f172a' : 'rgba(15, 23, 42, 0.7)',
+              color: selected ? '#0f172a' : 'rgba(15, 23, 42, 0.75)',
             }),
             stroke: new Stroke({
               color: 'rgba(255,255,255,0.95)',
@@ -236,8 +244,8 @@ export function usePopulationChangeDongLayer({
       }
 
       let fill = 'rgba(0,0,0,0)';
+      let value: number | null = null;
       if (topic) {
-        let value: number | null = null;
         if (valueByDongName?.has(name)) value = valueByDongName.get(name)!;
         else if (row) value = dongTopicValue(row, topic, metricKey(gridView));
         if (value != null && Number.isFinite(value)) {
@@ -251,6 +259,12 @@ export function usePopulationChangeDongLayer({
         }
       }
 
+      const metricText =
+        value != null && Number.isFinite(value) && value !== 0
+          ? formatDongMetric(value, gridView)
+          : '';
+      const label = metricText ? `${name}\n${metricText}` : name;
+
       return new Style({
         fill: new Fill({ color: fill }),
         stroke: new Stroke({
@@ -258,15 +272,17 @@ export function usePopulationChangeDongLayer({
           width: selected ? 2.6 : 1,
         }),
         text: new Text({
-          text: name,
-          font: selected ? '700 12px sans-serif' : '500 11px sans-serif',
+          text: label,
+          font: selected ? '700 12px sans-serif' : '600 11px sans-serif',
           fill: new Fill({
-            color: selected ? '#0f172a' : 'rgba(15, 23, 42, 0.55)',
+            color: selected ? '#0f172a' : 'rgba(15, 23, 42, 0.85)',
           }),
           stroke: new Stroke({
-            color: 'rgba(255,255,255,0.9)',
-            width: selected ? 3.5 : 2.5,
+            color: 'rgba(255,255,255,0.95)',
+            width: selected ? 3.5 : 3,
           }),
+          textAlign: 'center',
+          textBaseline: 'middle',
           overflow: true,
         }),
       });

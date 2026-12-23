@@ -3,14 +3,15 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { withBasePath } from '@/lib/basePath';
 import {
   POPULATION_CHANGE_GRID_VIEWS,
   POPULATION_CHANGE_MAP_UNITS,
   POPULATION_CHANGE_TOPICS,
-  POPULATION_CHANGE_TYPE_CANDIDATES_URL,
+  POPULATION_CHANGE_YEARS,
+  populationChangeViewSelectOptions,
   viewsForWho,
   whoMeta,
+  type PopulationGridView,
   type PopulationWhoId,
 } from './populationChangeConfig';
 import { usePopulationChange } from './populationChangeContext';
@@ -19,9 +20,12 @@ import {
   formatNum,
   formatRate,
   formatSigned,
+  settleListValueCols,
   type SpatialTypeCandidate,
 } from './populationChangeMockData';
 import { defaultWhoList, metricOf, queryDongMetrics } from './populationChangeQuery';
+import { popChangeCall } from './populationChangeApi';
+import { PopulationChangeResultCharts } from './PopulationChangeResultCharts';
 
 type Props = { onClose: () => void };
 
@@ -32,36 +36,6 @@ function tone(n: number) {
 }
 
 /** 대표 목록용 — 유형별 규모(유입·거주 등)·증감 */
-function mainMetricCols(typeCd: string): { scaleLabel: string; deltaLabel: string } {
-  if (typeCd === 'ACTIVE') return { scaleLabel: '유입', deltaLabel: '증감' };
-  if (typeCd === 'FOREIGN') return { scaleLabel: '외국인', deltaLabel: '증감' };
-  if (typeCd === 'AGING') return { scaleLabel: '고령률', deltaLabel: '증감' };
-  return { scaleLabel: '정주', deltaLabel: '증감' };
-}
-
-function mainScaleValue(row: SpatialTypeCandidate): string {
-  if (row.typeCd === 'ACTIVE') return row.in25 != null ? formatNum(row.in25) : '—';
-  if (row.typeCd === 'FOREIGN') return row.f25c != null ? formatNum(row.f25c) : '—';
-  if (row.typeCd === 'AGING') return row.ageRtn != null ? formatRate(row.ageRtn) : '—';
-  return row.r25n != null ? formatNum(row.r25n) : '—';
-}
-
-function mainDeltaValue(row: SpatialTypeCandidate): { text: string; n: number | null } {
-  if (row.typeCd === 'ACTIVE') {
-    return { text: row.inchg != null ? formatSigned(row.inchg) : '—', n: row.inchg };
-  }
-  if (row.typeCd === 'FOREIGN') {
-    return { text: row.fchgc != null ? formatSigned(row.fchgc) : '—', n: row.fchgc };
-  }
-  if (row.typeCd === 'AGING') {
-    return { text: '—', n: null };
-  }
-  return {
-    text: row.rchgn != null ? formatSigned(row.rchgn) : '—',
-    n: row.rchgn,
-  };
-}
-
 /** 표형: 왼쪽 항목명 | 오른쪽 컨트롤(가로 꽉 채움) */
 function FieldRow({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -147,10 +121,19 @@ export function PopulationChangePanel({ onClose }: Props) {
 
   const [typeCandidates, setTypeCandidates] = useState<SpatialTypeCandidate[]>([]);
   const [typeLoadError, setTypeLoadError] = useState(false);
+  /** 증감·증감율 비교 시작·끝 연 (자료 연도 목록 기준) */
+  const [compareFrom, setCompareFrom] = useState(
+    () => POPULATION_CHANGE_YEARS[0]?.id ?? 'y2023'
+  );
+  const [compareTo, setCompareTo] = useState(
+    () => POPULATION_CHANGE_YEARS[POPULATION_CHANGE_YEARS.length - 1]?.id ?? 'y2025'
+  );
 
   const metricTopic = topic === 'settleType' ? null : topic;
   const whoOptions = metricTopic ? defaultWhoList(metricTopic) : [];
-  const viewOptions = viewsForWho(who);
+  /** 정주유형도 연도·증감·증감율 선택 (이후 비교기간 연동용) */
+  const viewOptions =
+    topic === 'settleType' ? (['y2023', 'y2025', 'delta', 'rate'] as PopulationGridView[]) : viewsForWho(who);
   const disabledViews = useMemo(
     () => new Set(POPULATION_CHANGE_GRID_VIEWS.map((v) => v.id).filter((id) => !viewOptions.includes(id))),
     [viewOptions]
@@ -165,9 +148,7 @@ export function PopulationChangePanel({ onClose }: Props) {
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetch(withBasePath(POPULATION_CHANGE_TYPE_CANDIDATES_URL));
-        if (!res.ok) throw new Error(String(res.status));
-        const json = (await res.json()) as SpatialTypeCandidate[];
+        const json = await popChangeCall<SpatialTypeCandidate[]>('loadTypeCandidates');
         if (!cancelled) {
           setTypeCandidates(json);
           setTypeLoadError(false);
@@ -288,27 +269,78 @@ export function PopulationChangePanel({ onClose }: Props) {
                   ) : null}
                 </>
               )}
-
-              <FieldRow label="조회지표">
-                <ChipGroup
-                  options={POPULATION_CHANGE_GRID_VIEWS.map((v) => ({ id: v.id, label: v.label }))}
-                  value={gridView}
-                  onChange={(id) => setGridView(id as typeof gridView)}
-                  disabledIds={disabledViews}
-                />
-              </FieldRow>
-
-              <FieldRow label="지도표현">
-                <ChipGroup
-                  options={POPULATION_CHANGE_MAP_UNITS.map((u) => ({
-                    id: u.id,
-                    label: u.label,
-                  }))}
-                  value={mapUnit}
-                  onChange={(id) => setMapUnit(id as typeof mapUnit)}
-                />
-              </FieldRow>
             </>
+          ) : null}
+
+          <FieldRow label="조회지표">
+            <select
+              className="h-7 w-full rounded border border-border bg-background px-2 text-[11px]"
+              value={gridView}
+              onChange={(e) => setGridView(e.target.value as PopulationGridView)}
+            >
+              {populationChangeViewSelectOptions(viewOptions).map((v) => (
+                <option key={v.id} value={v.id} disabled={disabledViews.has(v.id)}>
+                  {v.label}
+                </option>
+              ))}
+            </select>
+          </FieldRow>
+
+          {gridView === 'delta' || gridView === 'rate' ? (
+            <FieldRow label="비교기간">
+              <div className="flex items-center gap-1.5">
+                <select
+                  className="h-7 min-w-0 flex-1 rounded border border-border bg-background px-1.5 text-[11px]"
+                  value={compareFrom}
+                  onChange={(e) => {
+                    const next = e.target.value as typeof compareFrom;
+                    setCompareFrom(next);
+                    if (next === compareTo) {
+                      const other = POPULATION_CHANGE_YEARS.find((y) => y.id !== next);
+                      if (other) setCompareTo(other.id);
+                    }
+                  }}
+                >
+                  {POPULATION_CHANGE_YEARS.map((y) => (
+                    <option key={y.id} value={y.id}>
+                      {y.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="shrink-0 text-[10px] text-muted-foreground">→</span>
+                <select
+                  className="h-7 min-w-0 flex-1 rounded border border-border bg-background px-1.5 text-[11px]"
+                  value={compareTo}
+                  onChange={(e) => {
+                    const next = e.target.value as typeof compareTo;
+                    setCompareTo(next);
+                    if (next === compareFrom) {
+                      const other = POPULATION_CHANGE_YEARS.find((y) => y.id !== next);
+                      if (other) setCompareFrom(other.id);
+                    }
+                  }}
+                >
+                  {POPULATION_CHANGE_YEARS.map((y) => (
+                    <option key={y.id} value={y.id}>
+                      {y.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </FieldRow>
+          ) : null}
+
+          {metricTopic ? (
+            <FieldRow label="지도표현">
+              <ChipGroup
+                options={POPULATION_CHANGE_MAP_UNITS.map((u) => ({
+                  id: u.id,
+                  label: u.label,
+                }))}
+                value={mapUnit}
+                onChange={(id) => setMapUnit(id as typeof mapUnit)}
+              />
+            </FieldRow>
           ) : null}
         </div>
         {richError ? (
@@ -317,213 +349,90 @@ export function PopulationChangePanel({ onClose }: Props) {
       </div>
 
       {metricTopic ? (
-        <>
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
-              <span className="text-sm font-semibold">행정동 결과</span>
-              <span className="text-[11px] text-muted-foreground">
-                {dongRows.length}개 · {viewLabel}
-              </span>
-            </div>
-
-            {rankedRows.length === 0 ? (
-              <p className="px-3 py-4 text-center text-[11px] text-muted-foreground">
-                조회 결과가 없습니다.
-              </p>
-            ) : (
-              <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-3 pb-2.5 pt-1.5">
-                {/* 남은 높이를 그래프·표가 절반씩 채움 */}
-                <section className="flex min-h-0 flex-1 flex-col overflow-hidden border-b border-border pb-1.5">
-                  <div className="shrink-0 pb-1 text-sm font-semibold text-foreground">
-                    결과 그래프
-                  </div>
-                  <div className="flex min-h-0 flex-1 flex-col">
-                    {rankedRows.map((row) => {
-                      const value = metricOf(row, gridView);
-                      const active = selectedDong === row.name;
-                      const widthPct = Math.max(2, (Math.abs(value) / chartMax) * 100);
-                      const bar =
-                        gridView === 'delta' || gridView === 'rate'
-                          ? value < 0
-                            ? 'bg-sky-500'
-                            : value > 0
-                              ? 'bg-rose-500'
-                              : 'bg-slate-400'
-                          : 'bg-teal-700';
-                      return (
-                        <button
-                          key={`c-${row.id}`}
-                          type="button"
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {rankedRows.length === 0 ? (
+            <p className="px-3 py-4 text-center text-[11px] text-muted-foreground">
+              조회 결과가 없습니다.
+            </p>
+          ) : (
+            <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden px-3 py-2">
+              <section className="flex h-1/2 min-h-0 flex-col overflow-hidden rounded border border-border bg-background">
+                <div className="sticky top-0 z-[1] flex shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-background px-2 py-1.5">
+                  <span className="text-[11px] font-semibold text-foreground">행정동 그래프</span>
+                  <span className="text-[10px] text-muted-foreground">
+                    {dongRows.length}개 · {viewLabel}
+                  </span>
+                </div>
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-1 pb-1 pt-0.5">
+                  {rankedRows.map((row) => {
+                    const value = metricOf(row, gridView);
+                    const active = selectedDong === row.name;
+                    const widthPct = Math.max(2, (Math.abs(value) / chartMax) * 100);
+                    const bar =
+                      gridView === 'delta' || gridView === 'rate'
+                        ? value < 0
+                          ? 'bg-sky-500'
+                          : value > 0
+                            ? 'bg-rose-500'
+                            : 'bg-slate-400'
+                        : 'bg-teal-700';
+                    return (
+                      <button
+                        key={`c-${row.id}`}
+                        type="button"
+                        className={cn(
+                          'flex min-h-0 w-full flex-1 items-center gap-2 rounded px-1.5 text-left text-[11px] hover:bg-muted/50',
+                          active && 'bg-primary/10'
+                        )}
+                        onClick={() => pickDong(row.name)}
+                      >
+                        <span
                           className={cn(
-                            'flex min-h-0 w-full flex-1 items-center gap-2 rounded px-1 text-left text-[11px] hover:bg-muted/60',
-                            active && 'bg-primary/10'
+                            'w-[4.5rem] shrink-0 truncate',
+                            active ? 'font-semibold text-primary' : 'font-medium'
                           )}
-                          onClick={() => pickDong(row.name)}
                         >
+                          {row.name}
+                        </span>
+                        <span className="relative h-[55%] min-h-[0.4rem] max-h-2.5 min-w-0 flex-1 rounded-sm bg-slate-100 dark:bg-slate-800">
                           <span
-                            className={cn(
-                              'w-[4.5rem] shrink-0 truncate',
-                              active ? 'font-semibold text-primary' : 'font-medium'
-                            )}
-                          >
-                            {row.name}
-                          </span>
-                          <span className="relative h-[55%] min-h-[0.5rem] max-h-3.5 min-w-0 flex-1 rounded-sm bg-slate-100 dark:bg-slate-800">
-                            <span
-                              className={cn('absolute inset-y-0 left-0 rounded-sm', bar)}
-                              style={{ width: `${widthPct}%` }}
-                            />
-                          </span>
-                          <span
-                            className={cn(
-                              'w-[3.5rem] shrink-0 text-right tabular-nums',
-                              gridView === 'delta' || gridView === 'rate' ? tone(value) : undefined
-                            )}
-                          >
-                            {formatMetric(row)}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
+                            className={cn('absolute inset-y-0 left-0 rounded-sm', bar)}
+                            style={{ width: `${widthPct}%` }}
+                          />
+                        </span>
+                        <span
+                          className={cn(
+                            'w-[3.5rem] shrink-0 text-right tabular-nums',
+                            value === 0
+                              ? 'text-muted-foreground/45'
+                              : gridView === 'delta' || gridView === 'rate'
+                                ? tone(value)
+                                : undefined
+                          )}
+                        >
+                          {formatMetric(row)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
 
-                <section className="flex min-h-0 flex-1 flex-col overflow-hidden pt-1.5">
-                  <div className="shrink-0 pb-1 text-sm font-semibold text-foreground">결과 표</div>
-                  <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-border text-[11px]">
-                    <div
-                      className={cn(
-                        'grid shrink-0 bg-slate-100 text-muted-foreground dark:bg-slate-900',
-                        who.startsWith('month_')
-                          ? 'grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]'
-                          : 'grid-cols-[minmax(0,1.2fr)_repeat(4,minmax(0,1fr))]'
-                      )}
-                    >
-                      <div className="px-1.5 py-1.5 font-semibold">행정동</div>
-                      {!who.startsWith('month_') ? (
-                        <>
-                          <div
-                            className={cn(
-                              'px-1.5 py-1.5 text-right font-semibold',
-                              gridView === 'y2023' &&
-                                'bg-amber-100 text-foreground dark:bg-amber-950/50'
-                            )}
-                          >
-                            2023
-                          </div>
-                          <div
-                            className={cn(
-                              'px-1.5 py-1.5 text-right font-semibold',
-                              gridView === 'y2025' &&
-                                'bg-amber-100 text-foreground dark:bg-amber-950/50'
-                            )}
-                          >
-                            2025
-                          </div>
-                          <div
-                            className={cn(
-                              'px-1.5 py-1.5 text-right font-semibold',
-                              gridView === 'delta' &&
-                                'bg-amber-100 text-foreground dark:bg-amber-950/50'
-                            )}
-                          >
-                            증감
-                          </div>
-                          <div
-                            className={cn(
-                              'px-1.5 py-1.5 text-right font-semibold',
-                              gridView === 'rate' &&
-                                'bg-amber-100 text-foreground dark:bg-amber-950/50'
-                            )}
-                          >
-                            증감율
-                          </div>
-                        </>
-                      ) : (
-                        <div className="bg-amber-100 px-1.5 py-1.5 text-right font-semibold text-foreground dark:bg-amber-950/50">
-                          인구
-                        </div>
-                      )}
-                    </div>
-                    <div className="flex min-h-0 flex-1 flex-col">
-                      {rankedRows.map((row) => {
-                        const active = selectedDong === row.name;
-                        return (
-                          <button
-                            key={row.id}
-                            type="button"
-                            className={cn(
-                              'grid min-h-0 w-full flex-1 items-center border-t border-border/70 text-left hover:bg-muted/50',
-                              who.startsWith('month_')
-                                ? 'grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]'
-                                : 'grid-cols-[minmax(0,1.2fr)_repeat(4,minmax(0,1fr))]',
-                              active && 'bg-primary/10'
-                            )}
-                            onClick={() => pickDong(row.name)}
-                          >
-                            <span
-                              className={cn(
-                                'truncate px-1.5 font-medium',
-                                active && 'text-primary'
-                              )}
-                            >
-                              {row.name}
-                            </span>
-                            {!who.startsWith('month_') ? (
-                              <>
-                                <span
-                                  className={cn(
-                                    'h-full px-1.5 text-right tabular-nums leading-[inherit]',
-                                    'flex items-center justify-end',
-                                    gridView === 'y2023' && 'bg-amber-50 dark:bg-amber-950/30'
-                                  )}
-                                >
-                                  {formatNum(row.v2023)}
-                                </span>
-                                <span
-                                  className={cn(
-                                    'flex h-full items-center justify-end px-1.5 text-right tabular-nums',
-                                    gridView === 'y2025' && 'bg-amber-50 dark:bg-amber-950/30'
-                                  )}
-                                >
-                                  {formatNum(row.v2025)}
-                                </span>
-                                <span
-                                  className={cn(
-                                    'flex h-full items-center justify-end px-1.5 text-right tabular-nums',
-                                    tone(row.delta),
-                                    gridView === 'delta' && 'bg-amber-50 dark:bg-amber-950/30'
-                                  )}
-                                >
-                                  {formatSigned(row.delta)}
-                                </span>
-                                <span
-                                  className={cn(
-                                    'flex h-full items-center justify-end px-1.5 text-right tabular-nums',
-                                    row.rate == null
-                                      ? 'text-muted-foreground'
-                                      : tone(row.rate),
-                                    gridView === 'rate' && 'bg-amber-50 dark:bg-amber-950/30'
-                                  )}
-                                >
-                                  {row.rate == null ? '—' : formatRate(row.rate)}
-                                </span>
-                              </>
-                            ) : (
-                              <span className="flex h-full items-center justify-end bg-amber-50 px-1.5 text-right tabular-nums dark:bg-amber-950/30">
-                                {formatNum(row.v2025)}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </section>
-              </div>
-            )}
-          </div>
-        </>
+              <section className="flex h-1/2 min-h-0 flex-col overflow-hidden">
+                {metricTopic ? (
+                  <PopulationChangeResultCharts
+                    topic={metricTopic}
+                    who={who}
+                    gridView={gridView}
+                    dongRows={dongRows}
+                    selectedDong={selectedDong}
+                    count={dongRows.length}
+                  />
+                ) : null}
+              </section>
+            </div>
+          )}
+        </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div className="shrink-0 border-b border-border px-3 py-1.5 text-[11px] font-semibold">
@@ -656,26 +565,27 @@ export function PopulationChangePanel({ onClose }: Props) {
                         <section className="space-y-1.5">
                           <div className="text-[11px] font-semibold">대표 목록</div>
                           {(() => {
-                            const cols = mainMetricCols(settleType);
+                            const cols = settleListValueCols(settleType, gridView);
                             return (
                               <div className="overflow-hidden rounded border border-border">
                                 <table className="w-full text-[11px]">
                                   <thead className="bg-slate-100 text-muted-foreground dark:bg-slate-900">
                                     <tr>
-                                      <th className="px-2 py-1.5 text-left font-semibold">순위</th>
-                                      <th className="px-2 py-1.5 text-left font-semibold">행정동</th>
-                                      <th className="px-2 py-1.5 text-right font-semibold">
-                                        {cols.scaleLabel}
-                                      </th>
-                                      <th className="px-2 py-1.5 text-right font-semibold">
-                                        {cols.deltaLabel}
-                                      </th>
+                                      <th className="px-2 py-1.5 text-left font-semibold">격자번호</th>
+                                      <th className="px-2 py-1.5 text-left font-semibold">주소</th>
+                                      {cols.map((col) => (
+                                        <th
+                                          key={col.key}
+                                          className="px-2 py-1.5 text-right font-semibold"
+                                        >
+                                          {col.label}
+                                        </th>
+                                      ))}
                                     </tr>
                                   </thead>
                                   <tbody>
-                                    {mains.map((row, i) => {
+                                    {mains.map((row) => {
                                       const active = selectedGridCd === row.gridCd;
-                                      const delta = mainDeltaValue(row);
                                       return (
                                         <tr
                                           key={row.gridCd}
@@ -684,28 +594,42 @@ export function PopulationChangePanel({ onClose }: Props) {
                                             active && 'bg-primary/10'
                                           )}
                                           onClick={() => selectGrid(row.gridCd, row.dong)}
-                                          title={row.addr}
+                                          title={`${row.dong || ''} · ${row.rank}위`}
                                         >
-                                          <td className="whitespace-nowrap px-2 py-1.5 tabular-nums text-muted-foreground">
-                                            대표{i + 1}
-                                            <span className="ml-1 text-[10px]">({row.rank}위)</span>
-                                          </td>
-                                          <td className="whitespace-nowrap px-2 py-1.5">
-                                            {row.dong || '—'}
-                                          </td>
-                                          <td className="px-2 py-1.5 text-right tabular-nums">
-                                            {mainScaleValue(row)}
-                                          </td>
                                           <td
                                             className={cn(
-                                              'px-2 py-1.5 text-right tabular-nums',
-                                              delta.n != null
-                                                ? tone(delta.n)
-                                                : 'text-muted-foreground'
+                                              'max-w-[6rem] truncate px-2 py-1.5 tabular-nums',
+                                              active
+                                                ? 'font-semibold text-primary'
+                                                : 'font-medium'
                                             )}
                                           >
-                                            {delta.text}
+                                            {row.gridCd}
                                           </td>
+                                          <td
+                                            className="max-w-[6.5rem] truncate px-2 py-1.5 text-muted-foreground"
+                                            title={row.addr}
+                                          >
+                                            {row.addr || '—'}
+                                          </td>
+                                          {cols.map((col) => {
+                                            const cell = col.of(row);
+                                            const signed =
+                                              col.key === 'delta' || col.key === 'rate';
+                                            return (
+                                              <td
+                                                key={col.key}
+                                                className={cn(
+                                                  'px-2 py-1.5 text-right tabular-nums',
+                                                  signed && cell.n != null
+                                                    ? tone(cell.n)
+                                                    : undefined
+                                                )}
+                                              >
+                                                {cell.text}
+                                              </td>
+                                            );
+                                          })}
                                         </tr>
                                       );
                                     })}

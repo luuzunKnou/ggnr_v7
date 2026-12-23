@@ -76,7 +76,7 @@ export function OccupationLedgerRepeatSection<T extends { id: string }>({
           )}
         >
           <div
-            className="grid h-8 items-center border-b border-border bg-muted"
+            className="grid h-8 items-center border-b border-border bg-muted/60"
             style={{ gridTemplateColumns }}
           >
             <div className="px-1 text-center font-semibold text-foreground">번호</div>
