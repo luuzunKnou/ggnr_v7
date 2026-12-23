@@ -23,6 +23,7 @@ import {
   type LongPipeLegendItem,
 } from './wtlNetworkSectionLegend'
 import { networkIdOf } from './useWtlNetworkSection'
+import { fetchWtlSectionStrokeColor } from './useWtlSectionLayerStyles'
 
 /**
  * ThreeJs 뷰·씬 배경색 (조절 지점)
@@ -799,8 +800,12 @@ export function WtlNetworkSectionThreeJsTab({
             for (const pipe of pipesRaw) {
               const meta = resolvePipeLayerMeta(kind, pipe.saaCde, enabledSet)
               if (!meta) continue
+              // 횡·종단과 같이 SLD 선 색 우선, 못 읽으면 조회 결과 색
+              const color =
+                (await fetchWtlSectionStrokeColor(meta.defineTable)) || pipe.color || layerColor
               pipes.push({
                 ...pipe,
+                color,
                 layerKorName: meta.kor,
                 fieldsTable: pipe.fieldsTable || meta.defineTable,
               })
@@ -812,7 +817,7 @@ export function WtlNetworkSectionThreeJsTab({
                 label: (pipe.label && pipe.label.trim()) || pipe.id,
                 layerKorName: meta.kor,
                 layerKey: meta.defineTable,
-                color: pipe.color || layerColor,
+                color,
                 kind: 'pipe',
                 styleCode: pipe.saaCde,
                 networkId: networkIdOf(meta.defineTable, pipe.ogcFid),

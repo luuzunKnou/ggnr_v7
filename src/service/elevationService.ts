@@ -1030,18 +1030,20 @@ const SWL_DEPT_PS_TABLE = 'swl_dept_ps';
 
 /** 하수관거 관종(sba_cde) 기본 색 — 관망조회 범례와 맞춤 */
 const SWL_PIPE_SBA_COLORS: Record<string, string> = {
-  SBA004: '#c2410c',
-  SBA904: '#c2410c',
+  SBA004: '#d33115',
+  SBA904: '#d33115',
+  SBA905: '#d33115',
   SBA903: '#E06500',
-  SBA002: '#9333ea',
-  SBA907: '#9333ea',
+  SBA002: '#990000',
+  SBA907: '#990000',
+  SBA908: '#990000',
   SBA001: '#7c3aed',
   SBA913: '#7c3aed',
-  SBA003: '#2563eb',
-  SBA906: '#2563eb',
-  SBA000: '#6b7280',
-  SBA900: '#6b7280',
-  SBA999: '#6b7280',
+  SBA003: '#0033FF',
+  SBA906: '#0033FF',
+  SBA000: '#45BEFF',
+  SBA900: '#45BEFF',
+  SBA999: '#45BEFF',
 };
 
 function readSwlPipeSbaColor(sbaCde: string | null | undefined, fallback = '#0d9488'): string {
@@ -2087,6 +2089,41 @@ function nearestTopAtGradeDist2(
  * 하수연결관 심도 — 근처 swl_pipe_lm의 심도점·beg/end.
  * 오수관 접합 높이 맞춤용.
  */
+/**
+ * 지점에 맞닿은 하수관거가 화면에 그려지는 깊이. 맞닿은 관이 없으면 null.
+ * pipes 는 getSwlPipesInExtent 결과라 관거 도형과 같은 깊이를 쓴다.
+ */
+function touchingPipeDepthM(
+  x: number,
+  y: number,
+  pipes: WtlPipeInExtent[],
+  maxDist: number
+): number | null {
+  let best = maxDist * maxDist;
+  let depth: number | null = null;
+  for (const pipe of pipes) {
+    const coords = pipe.coords3857;
+    for (let i = 1; i < coords.length; i++) {
+      const [ax, ay] = coords[i - 1]!;
+      const [bx, by] = coords[i]!;
+      const dx = bx - ax;
+      const dy = by - ay;
+      const len2 = dx * dx + dy * dy;
+      const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len2)) : 0;
+      const d2 = (x - ax - dx * t) ** 2 + (y - ay - dy * t) ** 2;
+      if (d2 > best) continue;
+      const a = pipe.depthsM?.[i - 1] ?? pipe.depthM;
+      const b = pipe.depthsM?.[i] ?? pipe.depthM;
+      best = d2;
+      depth = a * (1 - t) + b * t;
+    }
+  }
+  return depth;
+}
+
+/** 맞닿음으로 보는 거리(m) */
+const PIPE_TOUCH_TOL_M = 0.1;
+
 async function fetchNearestSwlPipeLmDepthM(
   x3857: number,
   y3857: number,
@@ -2104,9 +2141,10 @@ async function fetchNearestSwlPipeLmDepthM(
   const endCol = await resolveLayerColumnName(SWL_PIPE_LM_TABLE, ['end_dep', 'END_DEP']);
   const highCol = await resolveLayerColumnName(SWL_PIPE_LM_TABLE, ['hgh_dep', 'HGH_DEP']);
   const lowCol = await resolveLayerColumnName(SWL_PIPE_LM_TABLE, ['low_dep', 'LOW_DEP']);
-  const geomCol = `"${meta.geomCol.replace(/"/g, '""')}"`;
+  // 심도점 서브쿼리에도 같은 이름의 도형 열이 있어 별칭으로 구분한다.
+  const geomCol = `p."${meta.geomCol.replace(/"/g, '""')}"`;
   const geom = geomStamped(geomCol, meta.srid);
-  const from = `"${PIPE_LM_SCHEMA}"."${SWL_PIPE_LM_TABLE.replace(/"/g, '""')}"`;
+  const from = `"${PIPE_LM_SCHEMA}"."${SWL_PIPE_LM_TABLE.replace(/"/g, '""')}" p`;
   const in3857 = `ST_Transform(${geom}, 3857)`;
   const pt = `ST_SetSRID(ST_MakePoint(${x3857}, ${y3857}), 3857)`;
 
@@ -2122,7 +2160,7 @@ async function fetchNearestSwlPipeLmDepthM(
   const psMeta = psExists ? await getGeomMeta(PIPE_PS_SCHEMA, SWL_DEPT_PS_TABLE) : null;
   let nearestPipDepSql = 'NULL::double precision AS nearest_pip_dep';
   if (psMeta) {
-    const psGeomCol = `"${psMeta.geomCol.replace(/"/g, '""')}"`;
+    const psGeomCol = `d."${psMeta.geomCol.replace(/"/g, '""')}"`;
     const psGeom = geomStamped(psGeomCol, psMeta.srid);
     const psFrom = `"${PIPE_PS_SCHEMA}"."${SWL_DEPT_PS_TABLE.replace(/"/g, '""')}"`;
     const psIn3857 = `ST_Transform(${psGeom}, 3857)`;
@@ -3720,6 +3758,8 @@ export async function getWtlLineLayerInExtent(
       : [];
     /** 물받이·배수설비 겹침 판정(투영) — 약 3m */
     const spotHitProj2 = (3 * meterToProj) ** 2;
+    const mainPipes = isConn ? (await getSwlPipesInExtent(params)).pipes : [];
+    const touchTolProj = PIPE_TOUCH_TOL_M * meterToProj;
 
     const pipes: WtlPipeInExtent[] = [];
     const midPoints: [number, number][] = [];
@@ -3779,9 +3819,34 @@ export async function getWtlLineLayerInExtent(
         let outDepthM = gradeCentered ? 0 : depthM;
         let connDepthPointApplied = false;
         let connUsedPipeDepth = false;
+        let connDebugSource: string | null = null;
+        const startTouch = isConn
+          ? touchingPipeDepthM(coords[0]![0], coords[0]![1], mainPipes, touchTolProj)
+          : null;
+        const endTouch = isConn
+          ? touchingPipeDepthM(
+              coords[coords.length - 1]![0],
+              coords[coords.length - 1]![1],
+              mainPipes,
+              touchTolProj
+            )
+          : null;
+        const touchDepth = startTouch ?? endTouch;
 
         if (gradeCentered) {
           depthsM = coords.map(() => 0);
+        } else if (touchDepth != null) {
+          // 맞닿은 관거가 그려지는 깊이를 따른다. 양끝이 닿으면 두 깊이를 잇는다.
+          const from = startTouch ?? touchDepth;
+          const to = endTouch ?? touchDepth;
+          const n = coords.length;
+          depthsM = coords.map((_, i) => {
+            const t = n <= 1 ? 0 : i / (n - 1);
+            return from * (1 - t) + to * t;
+          });
+          outDepthM = Math.max(from, to);
+          connUsedPipeDepth = true;
+          connDebugSource = 'connectedPipe';
         } else if (isConn) {
           // 끝점마다 근처 관거 심도 스냅 — 중점·기본값만 쓰면 오수관과 어긋남
           const start = coords[0]!;
@@ -3843,6 +3908,9 @@ export async function getWtlLineLayerInExtent(
             : endNearSpot
               ? startUsedDepthPoint
               : startUsedDepthPoint || endUsedDepthPoint;
+          connDebugSource = depthsM.some((d) => d === startPipeDeep || d === endPipeDeep)
+            ? 'nearbyPipe'
+            : 'connDefault';
         } else {
           depthsM = depthsAlongCoords(
             coords,
@@ -3897,7 +3965,7 @@ export async function getWtlLineLayerInExtent(
               : [
                   ...(isConn
                     ? [
-                        ...(connUsedPipeDepth ? ['connectedPipe'] : []),
+                        ...(connDebugSource ? [connDebugSource] : []),
                         ...(connDepthPointApplied ? ['depthPoint'] : []),
                       ]
                     : [
@@ -4029,6 +4097,12 @@ export async function getWtlPointLayerInExtent(
     const manholes: WtlManholeInExtent[] = [];
     const pts: [number, number][] = [];
     const layerColor = resolveLayerColor(def);
+    // 수직관 끝을 연결관·관거 도형과 같은 깊이에 맞춘다.
+    const hasRiser = def.table === 'swl_spot_ps' || def.table === 'swl_bssb_ps';
+    const connPipes = hasRiser
+      ? (await getWtlLineLayerInExtent({ ...params, table: 'swl_conn_ls' })).pipes
+      : [];
+    const mainPipes = hasRiser ? (await getSwlPipesInExtent(params)).pipes : [];
     for (const raw of res.rows ?? []) {
       const row = raw as {
         ogc_fid?: unknown;
@@ -4158,7 +4232,16 @@ export async function getWtlPointLayerInExtent(
           const latRad = 2 * Math.atan(Math.exp(xy[1] / 6378137)) - Math.PI / 2;
           const cosLat = Math.cos(latRad);
           if (Number.isFinite(cosLat) && cosLat >= 0.2) meterToProj = 1 / cosLat;
-          const hit = await fetchConnStartAtSpot(xy[0], xy[1], wantSba, 1 * meterToProj);
+          const drawnConnDepth = touchingPipeDepthM(
+            xy[0],
+            xy[1],
+            connPipes.filter((p) => p.saaCde === wantSba),
+            1 * meterToProj
+          );
+          const hit =
+            drawnConnDepth != null
+              ? { depthM: drawnConnDepth }
+              : await fetchConnStartAtSpot(xy[0], xy[1], wantSba, 1 * meterToProj);
           if (hit) {
             const target = hit.depthM;
             if (target > depthM + 0.05) {
@@ -4170,12 +4253,14 @@ export async function getWtlPointLayerInExtent(
             // 2순위: 하수연결관이 없으면 용도가 맞는 하수관거. 우수관은 우수받이, 오수관은 오수받이
             const pipeCodes =
               wantSba === 'SBA004' ? ['SBA004', 'SBA904', 'SBA905'] : ['SBA003', 'SBA906'];
-            const pipeDepth = await fetchNearestSwlPipeLmDepthM(
-              xy[0],
-              xy[1],
-              1 * meterToProj,
-              pipeCodes
-            );
+            const pipeDepth =
+              touchingPipeDepthM(
+                xy[0],
+                xy[1],
+                mainPipes.filter((p) => pipeCodes.includes(p.saaCde ?? '')),
+                1 * meterToProj
+              ) ??
+              (await fetchNearestSwlPipeLmDepthM(xy[0], xy[1], 1 * meterToProj, pipeCodes));
             if (pipeDepth != null && pipeDepth > depthM + 0.05) {
               riserToDepthM = pipeDepth;
               riserColor = wantSba === 'SBA004' ? '#F08B5A' : '#5B93F5';
