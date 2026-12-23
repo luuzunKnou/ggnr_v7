@@ -29,6 +29,7 @@ import type {
 } from './thematicMapLayerFactory';
 import { getGeoServerBase } from '@/lib/geoserverUrl';
 import { geoserverWmsImageLoadFunction } from '@/lib/geoserverWmsImageLoad';
+import { applyIconScaleWmsEnvToLayer, getMapIconScaleIgnore } from './iconScaleWmsEnv';
 import '../config/projections';
 import { compareDefineTableOrder, parseDefineTableIdx } from '@/lib/defineTableOrder';
 
@@ -641,6 +642,7 @@ function ensureUfGeomBundleLayer(
   const existing = findUndergroundFacilityMergedLayer(map, groupId);
   if (existing) return existing;
   const layer = createUfGeomBundleLayer(kind);
+  applyIconScaleWmsEnvToLayer(layer, getMapIconScaleIgnore(map));
   map.addLayer(layer);
   applyGeomStackZIndexToLayer(layer, UF_GEOM_TYPES);
   return layer;
@@ -657,6 +659,7 @@ export function ensureUndergroundFacilityMergedLayer(
   const existing = findUndergroundFacilityMergedLayer(map, groupId);
   if (existing) return existing;
   const layer = createUfMergedGetMapLayer(group);
+  applyIconScaleWmsEnvToLayer(layer, getMapIconScaleIgnore(map));
   map.addLayer(layer);
   applyGeomStackZIndexToLayer(layer, UF_GEOM_TYPES);
   return layer;
@@ -688,6 +691,7 @@ export function ensureUndergroundFacilityTableLayer(
     const source = layer.getSource();
     source?.updateParams({ CQL_FILTER: merged });
   }
+  applyIconScaleWmsEnvToLayer(layer, getMapIconScaleIgnore(map));
   map.addLayer(layer);
   applyGeomStackZIndexToLayer(layer, UF_GEOM_TYPES);
   return layer;

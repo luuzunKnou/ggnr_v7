@@ -33,6 +33,41 @@ export const WTL_NET_LAYER_KEYS = [
   'wtl_pipe_ps',
   'wtl_leak_ps',
   'wtl_task_as',
+  // 하수행정 관망조회 (출처 그룹과 무관, layer 스키마 실존만)
+  'swl_pipe_lm_sba004',
+  'swl_pipe_lm_sba003',
+  'swl_pipe_lm_etc',
+  'swl_pipe_lm_sba002',
+  'swl_pipe_lm_sba001',
+  'swl_pipe_lm_sba903',
+  'swl_pipe_as',
+  'swl_conn_ls_sba004',
+  'swl_conn_ls_sba003',
+  'swl_conn_ls_etc',
+  'swl_side_ls',
+  'swl_manh_ps_smu002',
+  'swl_manh_ps_smu001',
+  'swl_manh_ps_etc',
+  'swl_manh_ps_smu005',
+  'swl_manh_ps_smu004',
+  'swl_manh_ps_smu003',
+  'swl_spot_ps_sbd002',
+  'swl_spot_ps_sbd001',
+  'swl_spot_ps_etc',
+  'swl_spew_ps',
+  'swl_rsph_ps',
+  'swl_vent_ps',
+  'swl_clay_ps',
+  'swl_dran_ps',
+  'swl_pump_ps',
+  'swl_aodp_as',
+  'swl_dodp_as',
+  'swl_aodr_as',
+  'swl_dodr_as',
+  'swl_bssb_ps',
+  'swl_bssb_as',
+  'swl_dept_ps',
+  'swl_task_as',
 ] as const
 
 export type WtlNetLayerKey = (typeof WTL_NET_LAYER_KEYS)[number]
@@ -48,6 +83,8 @@ export type WtlNetLayerDef = {
   geomKind: WtlNetGeomKind
   /** wtl_pipe_lm ì©ë ì½ë. null=ì ì²´, 'other'=ë°°ìÂ·ì¡ìÂ·ê¸ì ì ì¸ */
   saa?: 'SAA003' | 'SAA004' | 'SAA005' | 'other' | null
+  /** 분할 조건(테이블 접두 없는 SQL·CQL 공통). 하수 sba·smu·sbd 분할 */
+  cond?: string
   /** ëª©ë¡ íì ì¹¼ë¼ (ìì¼ë©´ ê³µíµ ê¸°ë³¸) */
   nameExpr?: string
   diameterCol?: string | null
@@ -321,6 +358,407 @@ export const WTL_NET_LAYER_DEFS: readonly WtlNetLayerDef[] = [
     yearCol: 'jb_date',
     hasHjd: false,
   },
+  {
+    key: 'swl_pipe_lm_sba004',
+    table: 'swl_pipe_lm',
+    defineTable: 'swl_pipe_lm_sba004',
+    geomKind: 'line',
+    cond: `sba_cde IN ('SBA004','SBA904','SBA905')`,
+    nameExpr: `COALESCE(NULLIF(trim(pip_lbl),''), NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: 'std_dip',
+    materialCol: 'mop_cde',
+    lengthCol: 'byc_len',
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_pipe_lm_sba903',
+    table: 'swl_pipe_lm',
+    defineTable: 'swl_pipe_lm_sba903',
+    geomKind: 'line',
+    cond: `sba_cde = 'SBA903'`,
+    nameExpr: `COALESCE(NULLIF(trim(pip_lbl),''), NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: 'std_dip',
+    materialCol: 'mop_cde',
+    lengthCol: 'byc_len',
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_pipe_as',
+    table: 'swl_pipe_as',
+    defineTable: 'swl_pipe_as',
+    geomKind: 'area',
+    nameExpr: `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: null,
+    materialCol: null,
+    lengthCol: null,
+    yearCol: null,
+    hasHjd: false,
+  },
+  {
+    key: 'swl_pipe_lm_sba003',
+    table: 'swl_pipe_lm',
+    defineTable: 'swl_pipe_lm_sba003',
+    geomKind: 'line',
+    cond: `sba_cde IN ('SBA003','SBA906')`,
+    nameExpr: `COALESCE(NULLIF(trim(pip_lbl),''), NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: 'std_dip',
+    materialCol: 'mop_cde',
+    lengthCol: 'byc_len',
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_pipe_lm_sba002',
+    table: 'swl_pipe_lm',
+    defineTable: 'swl_pipe_lm_sba002',
+    geomKind: 'line',
+    cond: `sba_cde IN ('SBA002','SBA907','SBA908')`,
+    nameExpr: `COALESCE(NULLIF(trim(pip_lbl),''), NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: 'std_dip',
+    materialCol: 'mop_cde',
+    lengthCol: 'byc_len',
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_pipe_lm_sba001',
+    table: 'swl_pipe_lm',
+    defineTable: 'swl_pipe_lm_sba001',
+    geomKind: 'line',
+    cond: `sba_cde IN ('SBA001','SBA913')`,
+    nameExpr: `COALESCE(NULLIF(trim(pip_lbl),''), NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: 'std_dip',
+    materialCol: 'mop_cde',
+    lengthCol: 'byc_len',
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_pipe_lm_etc',
+    table: 'swl_pipe_lm',
+    defineTable: 'swl_pipe_lm_etc',
+    geomKind: 'line',
+    cond: `sba_cde = 'SBA000'`,
+    nameExpr: `COALESCE(NULLIF(trim(pip_lbl),''), NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: 'std_dip',
+    materialCol: 'mop_cde',
+    lengthCol: 'byc_len',
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_conn_ls_sba004',
+    table: 'swl_conn_ls',
+    defineTable: 'swl_conn_ls_sba004',
+    geomKind: 'line',
+    cond: `sba_cde = 'SBA004'`,
+    nameExpr: `COALESCE(NULLIF(trim(pip_lbl),''), NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: 'std_dip',
+    materialCol: 'mop_cde',
+    lengthCol: 'byc_len',
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_conn_ls_sba003',
+    table: 'swl_conn_ls',
+    defineTable: 'swl_conn_ls_sba003',
+    geomKind: 'line',
+    cond: `sba_cde = 'SBA003'`,
+    nameExpr: `COALESCE(NULLIF(trim(pip_lbl),''), NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: 'std_dip',
+    materialCol: 'mop_cde',
+    lengthCol: 'byc_len',
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_conn_ls_etc',
+    table: 'swl_conn_ls',
+    defineTable: 'swl_conn_ls_etc',
+    geomKind: 'line',
+    cond: `sba_cde IN ('SBA000','SBA900')`,
+    nameExpr: `COALESCE(NULLIF(trim(pip_lbl),''), NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: 'std_dip',
+    materialCol: 'mop_cde',
+    lengthCol: 'byc_len',
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_side_ls',
+    table: 'swl_side_ls',
+    defineTable: 'swl_side_ls',
+    geomKind: 'line',
+    nameExpr: `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: 'std_dip',
+    materialCol: 'mop_cde',
+    lengthCol: 'byc_len',
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_manh_ps_smu002',
+    table: 'swl_manh_ps',
+    defineTable: 'swl_manh_ps_smu002',
+    geomKind: 'point',
+    cond: `smu_cde = 'SMU002'`,
+    nameExpr: `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: 'man_dip',
+    materialCol: null,
+    lengthCol: null,
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_manh_ps_smu001',
+    table: 'swl_manh_ps',
+    defineTable: 'swl_manh_ps_smu001',
+    geomKind: 'point',
+    cond: `smu_cde = 'SMU001'`,
+    nameExpr: `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: 'man_dip',
+    materialCol: null,
+    lengthCol: null,
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_manh_ps_smu005',
+    table: 'swl_manh_ps',
+    defineTable: 'swl_manh_ps_smu005',
+    geomKind: 'point',
+    cond: `smu_cde = 'SMU005'`,
+    nameExpr: `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: 'man_dip',
+    materialCol: null,
+    lengthCol: null,
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_manh_ps_smu003',
+    table: 'swl_manh_ps',
+    defineTable: 'swl_manh_ps_smu003',
+    geomKind: 'point',
+    cond: `smu_cde = 'SMU003'`,
+    nameExpr: `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: 'man_dip',
+    materialCol: null,
+    lengthCol: null,
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_manh_ps_smu004',
+    table: 'swl_manh_ps',
+    defineTable: 'swl_manh_ps_smu004',
+    geomKind: 'point',
+    cond: `smu_cde = 'SMU004'`,
+    nameExpr: `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: 'man_dip',
+    materialCol: null,
+    lengthCol: null,
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_manh_ps_etc',
+    table: 'swl_manh_ps',
+    defineTable: 'swl_manh_ps_etc',
+    geomKind: 'point',
+    cond: `COALESCE(smu_cde,'') NOT IN ('SMU001','SMU002','SMU003','SMU004','SMU005')`,
+    nameExpr: `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: 'man_dip',
+    materialCol: null,
+    lengthCol: null,
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_spot_ps_sbd002',
+    table: 'swl_spot_ps',
+    defineTable: 'swl_spot_ps_sbd002',
+    geomKind: 'point',
+    cond: `sbd_cde = 'SBD002'`,
+    nameExpr: `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: 'spt_dip',
+    materialCol: 'mop_cde',
+    lengthCol: null,
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_spot_ps_sbd001',
+    table: 'swl_spot_ps',
+    defineTable: 'swl_spot_ps_sbd001',
+    geomKind: 'point',
+    cond: `sbd_cde IN ('SBD001','SBD003','SBD900','SBD901')`,
+    nameExpr: `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: 'spt_dip',
+    materialCol: 'mop_cde',
+    lengthCol: null,
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_spot_ps_etc',
+    table: 'swl_spot_ps',
+    defineTable: 'swl_spot_ps_etc',
+    geomKind: 'point',
+    cond: `COALESCE(sbd_cde,'') NOT IN ('SBD001','SBD002','SBD003','SBD900','SBD901')`,
+    nameExpr: `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: 'spt_dip',
+    materialCol: 'mop_cde',
+    lengthCol: null,
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_spew_ps',
+    table: 'swl_spew_ps',
+    defineTable: 'swl_spew_ps',
+    geomKind: 'point',
+    nameExpr: `COALESCE(NULLIF(trim(riv_nam),''), NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: 'spw_dip',
+    materialCol: null,
+    lengthCol: null,
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_rsph_ps',
+    table: 'swl_rsph_ps',
+    defineTable: 'swl_rsph_ps',
+    geomKind: 'point',
+    nameExpr: `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: 'sph_dip',
+    materialCol: 'mop_cde',
+    lengthCol: null,
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_vent_ps',
+    table: 'swl_vent_ps',
+    defineTable: 'swl_vent_ps',
+    geomKind: 'point',
+    nameExpr: `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: 'vnt_dip',
+    materialCol: 'mop_cde',
+    lengthCol: null,
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_clay_ps',
+    table: 'swl_clay_ps',
+    defineTable: 'swl_clay_ps',
+    geomKind: 'point',
+    nameExpr: `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: null,
+    materialCol: null,
+    lengthCol: null,
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_dran_ps',
+    table: 'swl_dran_ps',
+    defineTable: 'swl_dran_ps',
+    geomKind: 'point',
+    nameExpr: `COALESCE(NULLIF(trim(drn_nam),''), NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: null,
+    materialCol: null,
+    lengthCol: null,
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_pump_ps',
+    table: 'swl_pump_ps',
+    defineTable: 'swl_pump_ps',
+    geomKind: 'point',
+    nameExpr: `COALESCE(NULLIF(trim(pmp_nam),''), NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: null,
+    materialCol: null,
+    lengthCol: null,
+    yearCol: 'ist_ymd',
+  },
+  {
+    key: 'swl_aodp_as',
+    table: 'swl_aodp_as',
+    defineTable: 'swl_aodp_as',
+    geomKind: 'area',
+    nameExpr: `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: null,
+    materialCol: null,
+    lengthCol: null,
+    yearCol: null,
+    hasHjd: false,
+  },
+  {
+    key: 'swl_dodp_as',
+    table: 'swl_dodp_as',
+    defineTable: 'swl_dodp_as',
+    geomKind: 'area',
+    nameExpr: `COALESCE(NULLIF(trim(ddp_nam),''), NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: null,
+    materialCol: null,
+    lengthCol: null,
+    yearCol: 'str_ymd',
+    hasHjd: false,
+  },
+  {
+    key: 'swl_aodr_as',
+    table: 'swl_aodr_as',
+    defineTable: 'swl_aodr_as',
+    geomKind: 'area',
+    nameExpr: `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: null,
+    materialCol: null,
+    lengthCol: null,
+    yearCol: null,
+    hasHjd: false,
+  },
+  {
+    key: 'swl_dodr_as',
+    table: 'swl_dodr_as',
+    defineTable: 'swl_dodr_as',
+    geomKind: 'area',
+    nameExpr: `COALESCE(NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: null,
+    materialCol: null,
+    lengthCol: null,
+    yearCol: null,
+    hasHjd: false,
+  },
+  {
+    key: 'swl_bssb_ps',
+    table: 'swl_bssb_ps',
+    defineTable: 'swl_bssb_ps',
+    geomKind: 'point',
+    nameExpr: `COALESCE(NULLIF(trim(jibun_adr),''), NULLIF(trim(do_adr),''), NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: null,
+    materialCol: null,
+    lengthCol: null,
+    yearCol: null,
+    hasHjd: false,
+  },
+  {
+    key: 'swl_bssb_as',
+    table: 'swl_bssb_as',
+    defineTable: 'swl_bssb_as',
+    geomKind: 'area',
+    nameExpr: `COALESCE(NULLIF(trim(cons_name),''), ogc_fid::text)`,
+    diameterCol: null,
+    materialCol: null,
+    lengthCol: null,
+    yearCol: null,
+    hasHjd: false,
+  },
+  {
+    key: 'swl_dept_ps',
+    table: 'swl_dept_ps',
+    defineTable: 'swl_dept_ps',
+    geomKind: 'point',
+    nameExpr: `ogc_fid::text`,
+    diameterCol: null,
+    materialCol: null,
+    lengthCol: null,
+    yearCol: null,
+    hasHjd: false,
+  },
+  {
+    key: 'swl_task_as',
+    table: 'swl_task_as',
+    defineTable: 'swl_task_as',
+    geomKind: 'area',
+    nameExpr: `COALESCE(NULLIF(trim(cons_name),''), NULLIF(trim(cons_code),''), ogc_fid::text)`,
+    diameterCol: null,
+    materialCol: null,
+    lengthCol: null,
+    yearCol: 'jb_date',
+    hasHjd: false,
+  },
 ]
 
 const DEF_BY_KEY = new Map(WTL_NET_LAYER_DEFS.map((d) => [d.key, d]))
@@ -349,6 +787,16 @@ export type WtlNetWmsSearchFilter = {
   supplyBlock?: string | null
   /** EPSG:5181 WKT — 읍면동·리·급수블록 등. 여러 개면 AND */
   areaWkts5181?: readonly string[] | null
+  /**
+   * 통합검색 키워드 → 레이어키별 WMS ECQL (목록과 동일: show_detail + CODE 한글→코드).
+   * resolveWtlNetKeywordSearchCql 결과.
+   */
+  keywordCqlByLayerKey?: Readonly<Record<string, string>>
+  /**
+   * false면 서버 키워드 CQL 대기 중 — WMS에 키워드 조건을 넣지 않음.
+   * (좁은 client fallback이 목록 CODE IN보다 먼저 걸려 레이어만 비는 것 방지)
+   */
+  keywordCqlReady?: boolean
 }
 
 function isWtlSupplyBlockLayerDef(def: WtlNetLayerDef): boolean {
@@ -388,7 +836,7 @@ const NAME_EXPR_SKIP_TOKENS = new Set([
   'false',
 ])
 
-function keywordColsFromNameExpr(nameExpr: string | undefined | null): string[] {
+export function keywordColsFromNameExpr(nameExpr: string | undefined | null): string[] {
   if (nameExpr == null) return ['ftr_idn']
   const cols: string[] = []
   const seen = new Set<string>()
@@ -408,8 +856,14 @@ export const WTL_NET_ZONE_LAYER_KEYS = [
   'wtl_wtsba_as',
 ] as const
 
+/** 하수행정 관망 키 — 상수 출처 그룹 밖, 급수구역처럼 layer 스키마 실존만 본다 */
+export function isSwlNetLayerKey(key: string): boolean {
+  return String(key ?? '').trim().toLowerCase().startsWith('swl_')
+}
+
 export function isWtlNetZoneLayerKey(key: string): boolean {
   const k = String(key ?? '').trim().toLowerCase()
+  if (isSwlNetLayerKey(k)) return true
   return (WTL_NET_ZONE_LAYER_KEYS as readonly string[]).some((z) => z === k)
 }
 
@@ -504,7 +958,11 @@ export function buildWtlNetSearchCql(
       from <= Number(filter.diameterMin) &&
       to >= Number(filter.diameterMax)
     if (!fullRange) {
-      parts.push(`(${dipCol} IS NULL OR (${dipCol} >= ${from} AND ${dipCol} <= ${to}))`)
+      // 목록 SQL과 동일: std_dip varchar도 숫자 파싱 후 비교, 빈값·비숫자는 통과
+      // (std_dip >= N 문자열 비교면 하수 불탐 등이 목록엔 있고 WMS에서만 탈락)
+      parts.push(
+        `(${dipCol} IS NULL OR parseDouble(${dipCol}) IS NULL OR (parseDouble(${dipCol}) >= ${from} AND parseDouble(${dipCol}) <= ${to}))`
+      )
     }
   }
 
@@ -538,14 +996,19 @@ export function buildWtlNetSearchCql(
       .filter(Boolean)
     const codes = new Set<string>()
     let wantOther = false
+    let wantBlank = false
     for (const raw of mats) {
-      if (raw === '기타') {
+      const mapped = labelMap[raw]
+      if (raw === '기타' && !(mapped && mapped.length > 0)) {
         wantOther = true
         continue
       }
-      const mapped = labelMap[raw]
       if (mapped && mapped.length > 0) {
         for (const c of mapped) {
+          if (c === '\u0000blank') {
+            wantBlank = true
+            continue
+          }
           const code = String(c).trim()
           if (code) codes.add(code)
         }
@@ -558,9 +1021,25 @@ export function buildWtlNetSearchCql(
       const list = [...codes].map((c) => `'${escCql(c)}'`).join(',')
       orParts.push(`${mopCol} IN (${list})`)
     }
-    if (wantOther && topCodes.length > 0) {
-      const topList = topCodes.map((c) => `'${escCql(c)}'`).join(',')
-      orParts.push(`(${mopCol} IS NULL OR ${mopCol} NOT IN (${topList}))`)
+    if (wantBlank) {
+      orParts.push(`(${mopCol} IS NULL OR ${mopCol} = '')`)
+    }
+    if (wantOther) {
+      const blankIsTop = topCodes.includes('\u0000blank')
+      const topList = topCodes
+        .filter((c) => c !== '\u0000blank')
+        .map((c) => `'${escCql(c)}'`)
+        .join(',')
+      const otherParts: string[] = []
+      if (topList) {
+        otherParts.push(
+          `(${mopCol} IS NULL OR ${mopCol} = '' OR ${mopCol} NOT IN (${topList}))`
+        )
+      }
+      if (blankIsTop) otherParts.push(`(${mopCol} IS NOT NULL AND ${mopCol} <> '')`)
+      if (otherParts.length === 2) orParts.push(`(${otherParts[0]} AND ${otherParts[1]})`)
+      else if (otherParts.length === 1) orParts.push(otherParts[0]!)
+      else orParts.push('INCLUDE')
     }
     if (orParts.length === 1) parts.push(orParts[0]!)
     else if (orParts.length > 1) parts.push(`(${orParts.join(' OR ')})`)
@@ -568,17 +1047,40 @@ export function buildWtlNetSearchCql(
 
   const kw = String(filter.keyword ?? '').trim()
   if (kw) {
-    // ECQL LIKE 우측은 문자열 리터럴만 허용 — strToLowerCase('%…%') 는 파싱 오류
-    const like = `'%${escCql(kw.toLowerCase())}%'`
-    const ors: string[] = []
-    // nameExpr 식별 컬럼 전부 — met_num 등 (ftr_idn만이면 계량기번호 검색 시 WMS 공백)
-    // ogc_fid만인 레이어(wtl_pipe_ps)는 추출 없음 → 키워드 CQL 생략
-    for (const col of keywordColsFromNameExpr(def.nameExpr)) {
-      ors.push(`strToLowerCase(${col}) LIKE ${like}`)
+    // 서버 resolve 전·키워드 변경 직후: 키워드 WMS 조건 생략 (목록 CODE IN과 어긋난 조기 필터 방지)
+    if (filter.keywordCqlReady === false) {
+      // no-op
+    } else {
+      const tableHint = String(def.table ?? '')
+        .trim()
+        .toLowerCase()
+      const prebuilt =
+        filter.keywordCqlByLayerKey?.[def.key] ??
+        (def.defineTable
+          ? filter.keywordCqlByLayerKey?.[String(def.defineTable)]
+          : undefined) ??
+        (tableHint ? filter.keywordCqlByLayerKey?.[tableHint] : undefined) ??
+        (tableHint
+          ? filter.keywordCqlByLayerKey?.[String(def.table)]
+          : undefined) ??
+        ''
+      if (prebuilt.trim()) {
+        // 목록 통합검색과 동일 조건(서버 resolveWtlNetKeywordSearchCql)
+        parts.push(`(${prebuilt.trim()})`)
+      } else {
+        // resolve 실패·해당 키 없음 — 최소 식별·재질만 (한글 코드 IN은 서버 prebuilt 필수)
+        const like = `'%${escCql(kw.toLowerCase())}%'`
+        const ors: string[] = []
+        for (const col of keywordColsFromNameExpr(def.nameExpr)) {
+          ors.push(`strToLowerCase(${col}) LIKE ${like}`)
+        }
+        if (dipCol && /^\d/.test(kw)) {
+          ors.push(`strToLowerCase(${dipCol}) LIKE ${like}`)
+        }
+        if (mopCol) ors.push(`strToLowerCase(${mopCol}) LIKE ${like}`)
+        if (ors.length > 0) parts.push(`(${ors.join(' OR ')})`)
+      }
     }
-    if (dipCol) ors.push(`strToLowerCase(${dipCol}) LIKE ${like}`)
-    if (mopCol) ors.push(`strToLowerCase(${mopCol}) LIKE ${like}`)
-    if (ors.length > 0) parts.push(`(${ors.join(' OR ')})`)
   }
 
   if (parts.length === 0) return 'INCLUDE'
@@ -611,6 +1113,7 @@ export function resolveWtlNetWmsLayers(
       const baseParts: string[] = []
       if (def.saa === 'other') baseParts.push(PIPE_OTHER_SAA)
       else if (def.saa) baseParts.push(`saa_cde='${def.saa}'`)
+      else if (def.cond) baseParts.push(def.cond)
       const search = buildWtlNetSearchCql(def, searchFilter)
       if (search !== 'INCLUDE') baseParts.push(`(${search})`)
       const filter = baseParts.length === 0 ? 'INCLUDE' : baseParts.join(' AND ')
@@ -627,5 +1130,6 @@ export function resolveWtlNetWmsLayers(
 export function wtlNetSaaSql(def: WtlNetLayerDef): string | null {
   if (def.saa === 'other') return PIPE_OTHER_SAA
   if (def.saa) return `saa_cde = '${def.saa}'`
+  if (def.cond) return def.cond
   return null
 }

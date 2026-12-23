@@ -9,7 +9,10 @@ import {
   createSectionRectGroundParts,
   extractHighVariationEdgePositions,
 } from './groundInterpolatedMesh';
-import { getWtlLayerShapeDef } from '@/lib/wtlLayerShapeDefs';
+import {
+  getWtlLayerShapeDef,
+  isTopAtGradePointTable,
+} from '@/lib/wtlLayerShapeDefs';
 import { shapeHalfExtentY } from './shapeCatalog';
 import type { ShapeProps } from './shapeTypes';
 import {
@@ -486,6 +489,7 @@ function buildManhole(props: ShapeProps): THREE.Group {
         field: hasField ? field : null,
         symbolStyleName: def?.styleName ?? props.kind,
         layerKorName: def?.label ?? props.kind,
+        topAtGrade: isTopAtGradePointTable(def?.table ?? props.kind),
       })
     );
   }

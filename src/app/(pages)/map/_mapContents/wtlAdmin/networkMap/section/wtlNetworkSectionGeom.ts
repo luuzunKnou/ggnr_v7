@@ -163,12 +163,19 @@ export function sectionDepthAxes3857(
   dy /= lenProj
   const halfLenM = lenProj / m2p / 2
   const hw = Math.max(1, halfWidthM)
+  // 깊이축이 지도 화면의 왼쪽을 향하면 방향을 뒤집어, 종단면도 오른쪽이 지도 오른쪽과 맞게 한다.
+  let perpX = -dy
+  let perpY = dx
+  if (perpX < -1e-9) {
+    perpX = -perpX
+    perpY = -perpY
+  }
   return {
     mid: [(ax + bx) / 2, (ay + by) / 2],
     alongX: dx,
     alongY: dy,
-    perpX: -dy,
-    perpY: dx,
+    perpX,
+    perpY,
     halfLenM,
     halfWidthM: hw,
     m2p,

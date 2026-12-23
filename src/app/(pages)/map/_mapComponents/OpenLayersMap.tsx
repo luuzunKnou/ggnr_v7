@@ -1,5 +1,10 @@
 'use client';
 
+import {
+  findMyMapIdentifyHit,
+  MY_MAP_IDENTIFY_PICK_EVENT,
+  type MyMapIdentifyPickDetail,
+} from '../_mapContents/myMap/myMapTableRegistry';
 import { useRef, useState, useEffect, useCallback, useMemo, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -7,6 +12,7 @@ import 'ol/ol.css';
 import { fromLonLat } from 'ol/proj';
 import { call } from '@/lib/api';
 import { fetchDefineLayerConfig, waitForFirstServiceWms } from '@/lib/mapBootShare';
+import { notifyMapRightClick } from './mapFloatingDetailEvent';
 import { isConsLedgerSoloTableName } from '@/lib/consLedgerVariant';
 import {
   MapControlPanel,
@@ -32,6 +38,8 @@ import {
 } from './layerFactory/ownershipLayerFactory';
 import {
   THEMATIC_MAP_LAYERS,
+  filterThematicTreeByAvailable,
+  flattenThematicLeafLayers,
   useThematicMapLayerSync,
 } from './layerFactory/thematicMapLayerFactory';
 import {
@@ -64,8 +72,12 @@ import {
   writeLastMapSystemKey,
 } from './hooks/useMapStatePersist';
 import { useServiceLayerSync } from './layerFactory/serviceLayerFactory';
-import { applyIconScaleWmsEnv, applyIconScaleWmsLayer } from './layerFactory/iconScaleWmsEnv';
-import type BaseLayer from 'ol/layer/Base';
+import {
+  applyIconScaleWmsEnv,
+  applyIconScaleWmsEnvToLayer,
+  getMapIconScaleIgnore,
+  mergeIgnoreScaleEnv,
+} from './layerFactory/iconScaleWmsEnv';
 import {
   useCadastralLayerSync,
   useBuildingRoadLayerSync,
@@ -617,12 +629,12 @@ export default function OpenLayersMap({
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!mapReady || !map) return;
-    const apply = () => applyIconScaleWmsEnv(map, iconScaleSizeOn);
-    apply();
+    // 토글 값이 바뀔 때만 전체 레이어를 갱신한다. 값이 같은 레이어는 다시 요청하지 않는다.
+    applyIconScaleWmsEnv(map, iconScaleSizeOn);
+    // 레이어가 추가될 때는 추가된 레이어만 처리한다(기존 레이어 전체 재요청 방지).
     const layers = map.getLayers();
-    const onAdd = (evt: { element?: BaseLayer }) => {
-      if (evt.element) applyIconScaleWmsLayer(evt.element, iconScaleSizeOn);
-    };
+    const onAdd = (e: { element: Parameters<typeof applyIconScaleWmsEnvToLayer>[0] }) =>
+      applyIconScaleWmsEnvToLayer(e.element, iconScaleSizeOn);
     layers.on('add', onAdd);
     return () => {
       layers.un('add', onAdd);
@@ -743,19 +755,19 @@ export default function OpenLayersMap({
     loading: jimokCatalogLoading,
   } = useJimokCatalog();
 
-  /** 우클릭 패널용 — 가용 레이어만 (주제도·지하시설물은 그룹 유지) */
+  /** 우클릭 패널용 — 가용 레이어만 (주제도·지하시설물은 그룹·부모 폴더 유지) */
   const thematicPanelGroups = useMemo(
     () =>
       thematicGroups
         .map((g) => ({
           ...g,
-          layers: g.layers.filter((l) => thematicAvailableTableNames.has(l.tableName)),
+          layers: filterThematicTreeByAvailable(g.layers, thematicAvailableTableNames),
         }))
         .filter((g) => g.layers.length > 0),
     [thematicGroups, thematicAvailableTableNames]
   );
   const thematicPanelLayers = useMemo(
-    () => thematicPanelGroups.flatMap((g) => g.layers),
+    () => thematicPanelGroups.flatMap((g) => flattenThematicLeafLayers(g.layers)),
     [thematicPanelGroups]
   );
   const undergroundFacilityPanelGroups = useMemo(
@@ -763,8 +775,9 @@ export default function OpenLayersMap({
       undergroundFacilityGroups
         .map((g) => ({
           ...g,
-          layers: g.layers.filter((l) =>
-            undergroundFacilityAvailableTableNames.has(l.tableName)
+          layers: filterThematicTreeByAvailable(
+            g.layers,
+            undergroundFacilityAvailableTableNames
           ),
         }))
         .filter((g) => g.layers.length > 0),
@@ -1759,7 +1772,9 @@ export default function OpenLayersMap({
         if (!source?.updateParams) continue;
         const params = source.getParams?.() ?? {};
         if (env) {
-          source.updateParams({ ...params, ENV: env, _meterBldg: Date.now() });
+          // 교체되는 ENV에도 현재 축척 무시 토글 값을 유지한다
+          const envWithScale = mergeIgnoreScaleEnv(env, getMapIconScaleIgnore(map));
+          source.updateParams({ ...params, ENV: envWithScale, _meterBldg: Date.now() });
         } else {
           const next = { ...params };
           delete next.ENV;
@@ -2064,8 +2079,13 @@ export default function OpenLayersMap({
     openedTokensForIdentify.includes('wtlEquipment');
   /** 기존 플로팅은 유지. 신규 오픈만 intake에서 gate로 막음 */
   const layerClickDetail = useLayerClickDetail();
+  /** 우클릭이 마지막 지도 클릭이면, 그 전에 시작한 좌클릭 식별 결과로 기본 모달을 다시 열지 않음 */
+  const rightClickSupersedesLeftClickRef = useRef(false);
   const openLayerClickDetailRef = useRef(layerClickDetail.openFromIdentify);
-  openLayerClickDetailRef.current = layerClickDetail.openFromIdentify;
+  openLayerClickDetailRef.current = (popup, screenAnchor) => {
+    if (rightClickSupersedesLeftClickRef.current) return;
+    layerClickDetail.openFromIdentify(popup, screenAnchor);
+  };
   /** 그리기 시작 시 기본 모달만 닫기(고정창 kept 유지) */
   const closeLayerClickPrimaryRef = useRef(layerClickDetail.close);
   closeLayerClickPrimaryRef.current = layerClickDetail.close;
@@ -2153,6 +2173,11 @@ export default function OpenLayersMap({
       const { coordinate, viewProjection, screenX, screenY } = payload;
       const wgs84 = transformCoordinate(coordinate, viewProjection, 'EPSG:4326');
       if (!wgs84) return;
+
+      // 좌클릭 지도 기본 모달과 우클릭 메뉴가 동시에 남지 않게 기본 모달을 닫음
+      rightClickSupersedesLeftClickRef.current = true;
+      closeLayerClickPrimaryRef.current?.();
+      notifyMapRightClick();
       if (mapContext?.addressParcelSeedGeom4326Ref) {
         mapContext.addressParcelSeedGeom4326Ref.current = null;
       }
@@ -2279,6 +2304,27 @@ export default function OpenLayersMap({
     [mapContext?.setMapRightClickMenu, mapContext?.vworldApiKey, mapContext?.addressParcelSeedGeom4326Ref]
   );
   useMapContextMenu(mapInstanceRef.current, mapReady, handleContextMenu);
+
+  // 지도 좌클릭 → 우클릭 메뉴·우클릭 필지정보 패널 닫기
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!mapReady || !map) return;
+
+    const onLeftClick = (evt: { originalEvent?: Event }) => {
+      const oe = evt.originalEvent as MouseEvent | PointerEvent | undefined;
+      if (oe && 'button' in oe && oe.button !== 0) return;
+
+      rightClickSupersedesLeftClickRef.current = false;
+      rightClickFetchSeqRef.current += 1;
+      mapContextRef.current?.setMapRightClickMenu?.(null);
+      mapContextRef.current?.setAddressInfoDetail?.(null);
+    };
+
+    map.on('singleclick', onLeftClick as never);
+    return () => {
+      map.un('singleclick', onLeftClick as never);
+    };
+  }, [mapReady]);
 
   const systemKey = systemKeyFromUrl;
   const detailWondoAvailable = useDetailWondoAvailable();
@@ -3460,6 +3506,21 @@ export default function OpenLayersMap({
         }
       }
 
+      /** 나의지도 레이어 → 공통 상세 모달 대신 나의지도 상세 패널 */
+      const myMapHit = await findMyMapIdentifyHit(withFeat);
+      if (cancelled) return;
+      if (myMapHit) {
+        const row = myMapHit.features[0]?.data;
+        if (row && typeof row === 'object') {
+          const detail: MyMapIdentifyPickDetail = {
+            tableName: myMapHit.tableName,
+            row: row as Record<string, unknown>,
+          };
+          window.dispatchEvent(new CustomEvent(MY_MAP_IDENTIFY_PICK_EVENT, { detail }));
+        }
+        clearIdentifyIntake();
+        return;
+      }
       if (hitOpenScan) {
         if (cancelled) return;
         window.alert('하천 기본계획 패널이 열린 상태입니다. 스캔 보기는 추후 구현 예정입니다.');
@@ -4504,6 +4565,7 @@ export default function OpenLayersMap({
                 <div data-map-control-expand-panel className={`${overlayListPointerClass} animate-in fade-in-0 slide-in-from-right-4 duration-[400ms] h-fit max-h-[calc(100vh-30px)] overflow-y-auto`}>
                   <ThematicMapLayerSelector
                     title="지하시설물"
+                    showIgnoreScaleSwitch
                     groups={undergroundFacilityPanelGroups}
                     selectedTableNames={visibleUndergroundFacilityLayerNames ?? new Set()}
                     onSelectionChange={(next) => {

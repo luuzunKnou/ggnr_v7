@@ -5,7 +5,7 @@ import type BaseLayer from 'ol/layer/Base'
 export const IGNORE_SCALE_ENV_KEY = 'ignore_scale'
 
 /**
- * 공간분석 등 — 검색바 축척 버튼과 무관하게 항상 ignore_scale=1.
+ * 공간분석 등 — 지하시설물 «레이어 축적 제한 해제»와 무관하게 항상 ignore_scale=1.
  * 레이어에 `layer.set(FORCE_IGNORE_SCALE_LAYER_KEY, true)` 로 표시.
  */
 export const FORCE_IGNORE_SCALE_LAYER_KEY = 'forceIgnoreScaleEnv'
@@ -50,34 +50,50 @@ type WmsSource = {
   updateParams?: (params: Record<string, unknown>) => void
 }
 
-function visitLayer(layer: BaseLayer, ignoreScale: boolean): void {
-  const group = layer as BaseLayer & {
-    getLayers?: () => { forEach: (cb: (child: BaseLayer) => void) => void }
-  }
-  if (typeof group.getLayers === 'function') {
-    group.getLayers().forEach((child) => visitLayer(child, ignoreScale))
-  }
+/** 맵에 현재 축척 무시 토글 값을 보관하는 키. 레이어를 새로 만들 때 ENV를 처음부터 넣는 데 쓴다. */
+export const ICON_SCALE_IGNORE_MAP_KEY = 'iconScaleIgnoreScale'
+
+/**
+ * WMS 소스 하나에 축척 무시 ENV를 맞춘다. ENV가 이미 같으면 아무것도 하지 않는다(재요청 방지).
+ * bustCache: 토글을 바꾼 경우에만 true. 새 레이어 추가 때는 false로 두어 불필요한 재요청을 만들지 않는다.
+ */
+function applyToLayer(layer: BaseLayer, ignoreScale: boolean, bustCache: boolean): void {
   const source = (layer as BaseLayer & { getSource?: () => WmsSource | null }).getSource?.()
   if (!source?.getParams || !source.updateParams) return
   const params = source.getParams()
   if (!params || !('LAYERS' in params)) return
   const current = typeof params.ENV === 'string' ? params.ENV : undefined
   const forceAlways = layer.get(FORCE_IGNORE_SCALE_LAYER_KEY) === true
-  // 공간분석: 크기 ENV 유지 + 항상 ignore_scale=1. 일반: 검색바 토글(크기 키 제거)
+  // 공간분석: 크기 ENV 유지 + 항상 ignore_scale=1. 일반: 레이어 축적 제한 해제 스위치(크기 키 제거)
   const next = forceAlways
     ? setIgnoreScaleFlag(current, true)
     : mergeIgnoreScaleEnv(current, ignoreScale)
-  // ENV가 같으면 _dc를 바꾸지 않는다. 레이어가 추가될 때마다 같은 그림을 다시 받지 않게 한다.
-  if (current === next) return
-  source.updateParams({ ENV: next, _dc: String(Date.now()) })
+  if (next === (current ?? '')) return
+  source.updateParams(bustCache ? { ENV: next, _dc: String(Date.now()) } : { ENV: next })
 }
 
-/** 새로 올라온 WMS 한 장에만 축척 무시 여부를 넣는다. */
-export function applyIconScaleWmsLayer(layer: BaseLayer, ignoreScale: boolean): void {
-  visitLayer(layer, ignoreScale)
+function visitLayer(layer: BaseLayer, ignoreScale: boolean, bustCache: boolean): void {
+  const group = layer as BaseLayer & {
+    getLayers?: () => { forEach: (cb: (child: BaseLayer) => void) => void }
+  }
+  if (typeof group.getLayers === 'function') {
+    group.getLayers().forEach((child) => visitLayer(child, ignoreScale, bustCache))
+  }
+  applyToLayer(layer, ignoreScale, bustCache)
 }
 
-/** 지도 WMS 요청에 축척 무시 여부(1/0)를 넣고 그림을 다시 받는다. */
+/** 토글 값이 바뀔 때 — 지도의 모든 WMS 레이어에 ENV를 맞추고, 값이 달라진 레이어만 다시 받는다. */
 export function applyIconScaleWmsEnv(map: Map, ignoreScale: boolean): void {
-  map.getLayers().forEach((layer) => visitLayer(layer, ignoreScale))
+  map.set(ICON_SCALE_IGNORE_MAP_KEY, ignoreScale)
+  map.getLayers().forEach((layer) => visitLayer(layer, ignoreScale, true))
+}
+
+/** 레이어가 추가될 때 — 추가된 레이어(그룹이면 자식 포함)만 처리한다. 기존 레이어는 건드리지 않는다. */
+export function applyIconScaleWmsEnvToLayer(layer: BaseLayer, ignoreScale: boolean): void {
+  visitLayer(layer, ignoreScale, false)
+}
+
+/** 맵에 보관된 현재 토글 값(없으면 false) */
+export function getMapIconScaleIgnore(map: Map | null | undefined): boolean {
+  return map?.get(ICON_SCALE_IGNORE_MAP_KEY) === true
 }

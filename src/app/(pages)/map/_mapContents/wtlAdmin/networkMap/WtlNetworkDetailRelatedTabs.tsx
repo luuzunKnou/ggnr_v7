@@ -18,7 +18,6 @@ import { call } from '@/lib/api'
 import { formatDefineFieldDisplayValue } from '@/lib/defineLayerCodeDisplay'
 import { cn } from '@/lib/utils'
 import { WtlFacilityRelatedDetailFloating } from '../facility/WtlFacilityRelatedDetailFloating'
-import { loadWimsStatus } from '@/app/(pages)/map/_mapComponents/landInfo/wimsClient'
 import { useMapContext } from '../../../_mapComponents/MapContext'
 import {
   findDefineKeyFieldName,
@@ -54,6 +53,7 @@ import {
   isWtlMetaPsLayer,
   WtlNetworkWimsHistoryTab,
 } from './WtlNetworkWimsHistoryTab'
+import { loadWimsStatus } from '@/app/(pages)/map/_mapComponents/landInfo/wimsClient'
 import { WtlNetworkConsLedgerTab } from './WtlNetworkConsLedgerTab'
 import type { LayerClickHit } from '../../layerClickDetail/useLayerClickDetail'
 import { isRelatedChildParentKey } from '../../layerClickDetail/layerClickDetailRelatedConfig'
@@ -814,6 +814,7 @@ export function WtlNetworkDetailRelatedTabs({
             <WtlNetworkWimsHistoryTab
               item={item}
               relatedModalAnchorHostRef={relatedModalAnchorHostRef}
+              hideCustomerTable={bodyHeightPx <= 200}
             />
           </div>
         ) : active === 'historyCard' ? (

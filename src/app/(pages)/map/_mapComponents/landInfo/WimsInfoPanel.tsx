@@ -4,12 +4,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSession } from 'next-auth/react';
 import { Check, ChevronUp, Copy, Download, Loader2, X } from 'lucide-react';
 import Feature from 'ol/Feature';
+import { getCenter } from 'ol/extent';
 import GeoJSON from 'ol/format/GeoJSON';
 import VectorLayer from 'ol/layer/Vector';
 import VectorSource from 'ol/source/Vector';
 import { Circle as CircleStyle, Fill, Stroke, Style } from 'ol/style';
 import { isSuperUser } from '@/lib/auth/superUser';
 import { cn, copyTextToClipboard } from '@/lib/utils';
+import '../config/projections';
 import { useMapContext } from '../MapContext';
 import { MapFloatingPanel } from '../MapFloatingPanel';
 import { COMPLAINT_DETAIL_PANEL_DEFAULT_TOP } from '../complaint/complaintPanelLayout';
@@ -33,7 +35,7 @@ import {
   WimsClientError,
 } from './wimsClient';
 import {
-  WIMS_HISTORY_DETAIL_COLUMNS,
+  WIMS_HISTORY_DETAIL_PAIRS,
   WIMS_HISTORY_LIST_COLUMNS,
 } from '@/lib/wimsHistoryColumns';
 import {
@@ -58,10 +60,22 @@ const HIGHLIGHT_STYLE = new Style({
   }),
 });
 
-const LIST_COLUMNS = WIMS_HISTORY_LIST_COLUMNS;
-const DETAIL_COLUMNS = WIMS_HISTORY_DETAIL_COLUMNS;
+/** 우클릭 패널 목록 열 너비(%) — 머리글과 데이터 글자 폭 기준 */
+const LIST_COLUMN_WIDTHS: Partial<Record<keyof WimsHistoryRow, number>> = {
+  gojikind: 14,
+  nabgiDate: 20,
+  meterDay: 20,
+  induty: 16,
+  useQty: 11,
+  totalQty: 19,
+};
+const LIST_COLUMNS = WIMS_HISTORY_LIST_COLUMNS.filter((col) => col.key !== 'meterNo').map((col) => ({
+  ...col,
+  widthPct: LIST_COLUMN_WIDTHS[col.key] ?? col.widthPct,
+}));
+const DETAIL_PAIRS = WIMS_HISTORY_DETAIL_PAIRS;
 
-const WIMS_DETAIL_FLOAT_WIDTH = '420px';
+const WIMS_DETAIL_FLOAT_WIDTH = '560px';
 const WIMS_DETAIL_FLOAT_MAX_HEIGHT = '70vh';
 
 function resolveAddressInfoHostRect(): DOMRect | null {
@@ -214,10 +228,16 @@ function ValueCopyButton({ text }: { text: string }) {
 export function WimsInfoPanel({
   pnu,
   connected = true,
+  configured = true,
+  statusLoaded = true,
 }: {
   pnu: string;
   /** status 조회 결과. false 이면 Oracle 접속 불가 */
   connected?: boolean | null;
+  /** WIMS_INFO 설정 여부 */
+  configured?: boolean;
+  /** 설정 여부 조회가 끝났는지 */
+  statusLoaded?: boolean;
 }) {
   const { data: session } = useSession();
   const mapContext = useMapContext();
@@ -245,6 +265,7 @@ export function WimsInfoPanel({
   const [jocode, setJocode] = useState('');
   const [selectedStat, setSelectedStat] = useState<number | null>(null);
   const [selectedRow, setSelectedRow] = useState<WimsHistoryRow | null>(null);
+  const [selectedRowIndex, setSelectedRowIndex] = useState<number | null>(null);
   const [detailCollapsed, setDetailCollapsed] = useState(false);
   const [detailAnchor, setDetailAnchor] = useState<RelatedChildModalPlacement | null>(null);
   const [highlightGeom, setHighlightGeom] = useState<string | null>(null);
@@ -291,15 +312,23 @@ export function WimsInfoPanel({
     source.clear();
     if (!highlightGeom) return;
     try {
+      const view = map.getView();
+      const viewProjection = view.getProjection()?.getCode() || 'EPSG:3857';
       const geometry = new GeoJSON().readGeometry(highlightGeom, {
         dataProjection: 'EPSG:3857',
-        featureProjection: 'EPSG:3857',
+        featureProjection: viewProjection,
       });
       source.addFeature(new Feature({ geometry }));
-      const extent = source.getExtent();
-      if (extent.every((n) => Number.isFinite(n))) {
-        map.getView().fit(extent, { maxZoom: 19, duration: 250, padding: [48, 48, 48, 48] });
-      }
+      const extent = geometry.getExtent();
+      if (!extent.every((n) => Number.isFinite(n))) return;
+      // 계량기 좌표를 센터마크(view.padding이 반영된 지도 중심)에 맞춘다.
+      const center = getCenter(extent);
+      const currentZoom = view.getZoom() ?? 0;
+      view.animate({
+        center,
+        zoom: Math.max(currentZoom, 19),
+        duration: 250,
+      });
     } catch {
       source.clear();
     }
@@ -326,6 +355,18 @@ export function WimsInfoPanel({
     setJocode('');
     setStatStart('');
     setStatEnd('');
+
+    if (!statusLoaded || !configured) {
+      setUnreachable(false);
+      setMeters([]);
+      setStatList([]);
+      setRows([]);
+      setTotal(0);
+      setLoading(!statusLoaded);
+      return () => {
+        alive = false;
+      };
+    }
 
     if (connected === false) {
       setUnreachable(true);
@@ -369,7 +410,7 @@ export function WimsInfoPanel({
     return () => {
       alive = false;
     };
-  }, [pnu, connected]);
+  }, [pnu, connected, configured, statusLoaded]);
 
   const applyList = async (nextPage: number, query: WimsListQuery) => {
     const id = ++listReq.current;
@@ -431,8 +472,12 @@ export function WimsInfoPanel({
     setHighlightGeom(found?.geom ?? null);
   };
 
-  const onStatRow = (row: WimsStatRow, index: number) => {
-    if (selectedStat === index) {
+  const selectMeterPair = (cust: string, met: string) => {
+    const custId = trimId(cust);
+    const metId = trimId(met);
+    const already =
+      trimId(customerNo) === custId && trimId(meterNo) === metId && custId !== '' && metId !== '';
+    if (already) {
       setSelectedStat(null);
       setCustomerNo('');
       setMeterNo('');
@@ -442,15 +487,20 @@ export function WimsInfoPanel({
       void applyList(1, listQuery({ customerNo: '', meterNo: '', gojikind: '', jocode: '', meters }));
       return;
     }
-    const cust = trimId(row.customerNo);
-    const met = trimId(row.meterNo);
-    setSelectedStat(index);
-    setCustomerNo(cust);
-    setMeterNo(met);
+    const statIndex = statList.findIndex(
+      (row) => trimId(row.customerNo) === custId && trimId(row.meterNo) === metId
+    );
+    setSelectedStat(statIndex >= 0 ? statIndex : null);
+    setCustomerNo(custId);
+    setMeterNo(metId);
     setGojikind('');
     setJocode('');
-    showMeter(cust, met);
-    void applyList(1, listQuery({ customerNo: cust, meterNo: met, gojikind: '', jocode: '' }));
+    showMeter(custId, metId);
+    void applyList(1, listQuery({ customerNo: custId, meterNo: metId, gojikind: '', jocode: '' }));
+  };
+
+  const onStatRow = (row: WimsStatRow) => {
+    selectMeterPair(row.customerNo, row.meterNo);
   };
 
   const onCustomer = (value: string) => {
@@ -548,6 +598,16 @@ export function WimsInfoPanel({
     );
   }
 
+  if (statusLoaded && !configured) {
+    return (
+      <div
+        className={`flex min-h-0 flex-1 flex-col items-center justify-center gap-2 bg-background p-4 text-center ${LAND_INFO_TABLE_TEXT}`}
+      >
+        <p className="text-[12px] font-medium text-muted-foreground">WIMS 연계가 필요합니다</p>
+      </div>
+    );
+  }
+
   if (unreachable) {
     return (
       <div
@@ -567,38 +627,54 @@ export function WimsInfoPanel({
         {error ? <p className="shrink-0 text-[11px] text-destructive">{error}</p> : null}
 
         <section className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <div className="mb-1 flex shrink-0 flex-wrap items-center justify-between gap-1">
-            <p className="font-medium text-foreground">필지 내 기간별 통계</p>
-            <div className="flex flex-wrap items-center gap-1">
-              <label className="flex items-center gap-1 text-muted-foreground">
-                기간
-                <input
-                  type="date"
-                  value={statStart}
-                  onChange={(e) => setStatStart(e.target.value)}
-                  title="시작일"
-                  className={fieldClass}
-                />
-                <span>~</span>
-                <input
-                  type="date"
-                  value={statEnd}
-                  onChange={(e) => setStatEnd(e.target.value)}
-                  title="종료일"
-                  className={fieldClass}
-                />
-              </label>
-              <button type="button" title="조회" className={`${LAND_INFO_TABLE_BTN} cursor-pointer`} onClick={() => void onSearchStat()}>
-                조회
-              </button>
-            </div>
+          <p className="mb-1 shrink-0 font-medium text-foreground">필지 내 기간별 통계</p>
+          <div className="mb-1 flex shrink-0 flex-wrap items-center gap-1">
+            <label className="flex items-center gap-1 text-muted-foreground">
+              기간
+              <input
+                type="date"
+                value={statStart}
+                onChange={(e) => setStatStart(e.target.value)}
+                title="시작일"
+                className={fieldClass}
+              />
+              <span>~</span>
+              <input
+                type="date"
+                value={statEnd}
+                onChange={(e) => setStatEnd(e.target.value)}
+                title="종료일"
+                className={fieldClass}
+              />
+            </label>
+            <button type="button" title="조회" className={`${LAND_INFO_TABLE_BTN} cursor-pointer`} onClick={() => void onSearchStat()}>
+              조회
+            </button>
           </div>
           <div className={cn(LAND_INFO_TABLE_WRAP, 'min-h-0 flex-1 overflow-auto')}>
-            <table className="min-w-[640px] w-full border-collapse">
+            <table className="min-w-[721px] w-full table-fixed border-collapse">
+              <colgroup>
+                <col className="w-[108px]" />
+                <col className="w-[112px]" />
+                <col className="w-[76px]" />
+                <col className="w-[245px]" />
+                <col className="w-[84px]" />
+                <col className="w-[96px]" />
+              </colgroup>
               <thead className={LAND_INFO_LIST_THEAD}>
                 <tr>
-                  {['수용가 번호', '계량기 번호', '성명', '주소', '평균 사용량', '평균 총사용료'].map((label) => (
-                    <th key={label} className={LAND_INFO_LIST_TH} title={label}>
+                  {['수용가 번호', '계량기 번호', '성명', '주소', '평균 사용량', '평균 총사용료'].map((label, index) => (
+                    <th
+                      key={label}
+                      className={cn(
+                        LAND_INFO_LIST_TH,
+                        'whitespace-nowrap',
+                        index === 0 && 'sticky left-0 z-20 bg-muted',
+                        index === 1 &&
+                          'sticky left-[108px] z-20 bg-muted shadow-[inset_-1px_0_0_0_var(--border)]'
+                      )}
+                      title={label}
+                    >
                       {label}
                     </th>
                   ))}
@@ -625,14 +701,40 @@ export function WimsInfoPanel({
                     const meter = dash(row.meterNo);
                     const use = formatAvg(row.avgUseQty);
                     const fee = formatAvg(row.avgTotalQty);
+                    const selected =
+                      selectedStat === index ||
+                      (trimId(customerNo) !== '' &&
+                        trimId(customerNo) === trimId(row.customerNo) &&
+                        (!trimId(meterNo) || trimId(meterNo) === trimId(row.meterNo)));
                     return (
                       <tr
                         key={`${row.customerNo}_${row.meterNo}_${index}`}
-                        className={`cursor-pointer ${selectedStat === index ? 'bg-primary/10' : ''}`}
-                        onClick={() => onStatRow(row, index)}
+                        className={cn(
+                          'cursor-pointer',
+                          selected && 'standard-list-row-selected'
+                        )}
+                        onClick={() => onStatRow(row)}
                       >
                         {[customer, meter, name, address, use, fee].map((cell, cellIndex) => (
-                          <td key={cellIndex} className={LAND_INFO_LIST_TD} title={cell}>
+                          <td
+                            key={cellIndex}
+                            className={cn(
+                              LAND_INFO_LIST_TD,
+                              'whitespace-nowrap',
+                              (cellIndex === 2 || cellIndex === 3) && 'overflow-hidden text-ellipsis',
+                              cellIndex === 0 && 'sticky left-0 z-[2] bg-background',
+                              cellIndex === 1 &&
+                                'sticky left-[108px] z-[2] bg-background shadow-[inset_-1px_0_0_0_var(--border)]',
+                              selected && cellIndex > 1 && '!bg-transparent',
+                              selected &&
+                                cellIndex === 0 &&
+                                'shadow-[inset_0_0_0_999px_color-mix(in_srgb,var(--primary)_11%,transparent)] dark:shadow-[inset_0_0_0_999px_color-mix(in_srgb,var(--primary)_20%,transparent)]',
+                              selected &&
+                                cellIndex === 1 &&
+                                'shadow-[inset_-1px_0_0_0_var(--border),inset_0_0_0_999px_color-mix(in_srgb,var(--primary)_11%,transparent)] dark:shadow-[inset_-1px_0_0_0_var(--border),inset_0_0_0_999px_color-mix(in_srgb,var(--primary)_20%,transparent)]'
+                            )}
+                            title={cell}
+                          >
                             {cell}
                           </td>
                         ))}
@@ -781,13 +883,24 @@ export function WimsInfoPanel({
           </div>
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-border">
             <div className="min-h-0 flex-1 overflow-auto">
-              <table className="standard-list-table min-w-[560px]">
+              <table className="standard-list-table min-w-0 table-fixed">
+                <colgroup>
+                  {LIST_COLUMNS.map((col) => (
+                    <col
+                      key={col.key}
+                      style={col.widthPct != null ? { width: `${col.widthPct}%` } : undefined}
+                    />
+                  ))}
+                </colgroup>
                 <thead className="standard-table-thead">
                   <tr>
                     {LIST_COLUMNS.map((col) => (
                       <th
                         key={col.key}
-                        className="standard-table-th standard-table-th-left"
+                        className={cn(
+                          'standard-table-th standard-table-th-left',
+                          (col.key === 'gojikind' || col.key === 'induty') && 'whitespace-nowrap'
+                        )}
                         title={col.label}
                       >
                         {col.label}
@@ -796,7 +909,13 @@ export function WimsInfoPanel({
                   </tr>
                 </thead>
                 <tbody>
-                  {listLoading ? (
+                  {!trimId(customerNo) ? (
+                    <tr>
+                      <td colSpan={LIST_COLUMNS.length} className="standard-table-empty">
+                        수용가 번호를 선택해주세요
+                      </td>
+                    </tr>
+                  ) : listLoading ? (
                     <tr>
                       <td colSpan={LIST_COLUMNS.length} className="standard-table-loading-cell">
                         <span className="inline-flex items-center justify-center gap-2">
@@ -813,24 +932,18 @@ export function WimsInfoPanel({
                     </tr>
                   ) : (
                     rows.map((row, index) => {
-                      const selected =
-                        selectedRow != null &&
-                        selectedRow.meterNo === row.meterNo &&
-                        selectedRow.meterDay === row.meterDay &&
-                        selectedRow.customerNo === row.customerNo &&
-                        selectedRow.gojikind === row.gojikind &&
-                        selectedRow.useQty === row.useQty &&
-                        selectedRow.totalQty === row.totalQty;
+                      const selected = selectedRow != null && selectedRowIndex === index;
                       return (
                         <tr
                           key={`${row.meterNo}_${row.meterDay}_${index}`}
                           className={cn(
                             'standard-list-row',
-                            selected && 'standard-list-row-selected'
+                            selected && 'standard-list-row-selected !border-l-0'
                           )}
                           title="상세보기"
                           onClick={() => {
                             setSelectedRow(row);
+                            setSelectedRowIndex(index);
                             setDetailCollapsed(false);
                             const rect = resolveAddressInfoHostRect();
                             setDetailAnchor(
@@ -841,7 +954,18 @@ export function WimsInfoPanel({
                           {LIST_COLUMNS.map((col) => {
                             const text = dash(formatCell(row, col.key, col.kind));
                             return (
-                              <td key={col.key} className="standard-table-td-compact" title={text}>
+                              <td
+                                key={col.key}
+                                className={cn(
+                                  'standard-table-td-compact',
+                                  (col.key === 'gojikind' || col.key === 'induty') &&
+                                    'whitespace-nowrap',
+                                  selected &&
+                                    col.key === LIST_COLUMNS[0]?.key &&
+                                    'shadow-[inset_3px_0_0_0_var(--primary)]'
+                                )}
+                                title={text}
+                              >
                                 {text}
                               </td>
                             );
@@ -855,7 +979,7 @@ export function WimsInfoPanel({
             </div>
             <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-muted/30 px-2 py-1.5">
               <span className="text-[11px] text-muted-foreground">
-                {total === 0
+                {!trimId(customerNo) || total === 0
                   ? '0건'
                   : `${(page - 1) * WIMS_PAGE_SIZE + 1}–${Math.min(page * WIMS_PAGE_SIZE, total)} / ${total.toLocaleString()}건`}
               </span>
@@ -863,17 +987,19 @@ export function WimsInfoPanel({
                 <button
                   type="button"
                   title="이전"
-                  disabled={page <= 1 || listLoading}
+                  disabled={!trimId(customerNo) || page <= 1 || listLoading}
                   className="cursor-pointer rounded border border-border bg-background px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50"
                   onClick={() => void applyList(page - 1, listQuery({}))}
                 >
                   이전
                 </button>
-                <span className="px-1.5 text-[11px] text-muted-foreground">{page}페이지</span>
+                <span className="px-1.5 text-[11px] text-muted-foreground">
+                  {!trimId(customerNo) ? '—' : `${page}페이지`}
+                </span>
                 <button
                   type="button"
                   title="다음"
-                  disabled={page >= totalPages || listLoading}
+                  disabled={!trimId(customerNo) || page >= totalPages || listLoading}
                   className="cursor-pointer rounded border border-border bg-background px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50"
                   onClick={() => void applyList(page + 1, listQuery({}))}
                 >
@@ -955,30 +1081,68 @@ export function WimsInfoPanel({
             )}
           >
             <div className="standard-detail-scroll">
-              <div className="standard-detail-attr-table">
-                {DETAIL_COLUMNS.map((col) => {
-                  const text = dash(formatCell(selectedRow, col.key, col.kind));
-                  return (
-                    <div key={col.key} className="contents">
-                      <div className="standard-detail-attr-label standard-detail-attr-cell-border">
-                        {col.label}
-                      </div>
-                      <div
-                        className={cn(
-                          'standard-detail-attr-value standard-detail-attr-cell-border',
-                          col.title
-                            ? 'standard-detail-attr-value-title flex items-center justify-between gap-2'
-                            : 'text-foreground'
-                        )}
-                        title={text}
-                      >
-                        <span className="min-w-0 break-all">{text}</span>
-                        {col.title ? <ValueCopyButton text={text} /> : null}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+              <table className="standard-detail-attr-table w-full">
+                <tbody>
+                  {DETAIL_PAIRS.map(([left, right]) => {
+                    const leftText = dash(formatCell(selectedRow, left.key, left.kind));
+                    const rightText = right
+                      ? dash(formatCell(selectedRow, right.key, right.kind))
+                      : '';
+                    return (
+                      <tr key={`${left.key}_${right?.key ?? 'solo'}`}>
+                        <th
+                          scope="row"
+                          className="standard-detail-attr-label standard-detail-attr-cell-border"
+                          title={left.label}
+                        >
+                          {left.label}
+                        </th>
+                        <td
+                          className={cn(
+                            'standard-detail-attr-value standard-detail-attr-cell-border',
+                            left.title && left.key !== 'ymCustNo'
+                              ? 'standard-detail-attr-value-title'
+                              : 'text-foreground',
+                            !right && 'w-[75%]'
+                          )}
+                          colSpan={right ? 1 : 3}
+                          title={leftText}
+                        >
+                          <span className="inline-flex min-w-0 items-center justify-between gap-2">
+                            <span className="min-w-0 break-all">{leftText}</span>
+                            {left.title ? <ValueCopyButton text={leftText} /> : null}
+                          </span>
+                        </td>
+                        {right ? (
+                          <>
+                            <th
+                              scope="row"
+                              className="standard-detail-attr-label standard-detail-attr-cell-border"
+                              title={right.label}
+                            >
+                              {right.label}
+                            </th>
+                            <td
+                              className={cn(
+                                'standard-detail-attr-value standard-detail-attr-cell-border',
+                                right.title
+                                  ? 'standard-detail-attr-value-title'
+                                  : 'text-foreground'
+                              )}
+                              title={rightText}
+                            >
+                              <span className="inline-flex min-w-0 items-center justify-between gap-2">
+                                <span className="min-w-0 break-all">{rightText}</span>
+                                {right.title ? <ValueCopyButton text={rightText} /> : null}
+                              </span>
+                            </td>
+                          </>
+                        ) : null}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
             <div className="standard-detail-edit-footer">
               <button

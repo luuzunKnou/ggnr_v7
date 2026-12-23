@@ -146,7 +146,13 @@ const FACILITY_LAYER_SKIP = new Set<string>([
   ...WTL_NET_ZONE_LAYER_KEYS,
 ])
 const FACILITY_LAYER_KEYS = WTL_NET_LAYER_DEFS.filter(
-  (d) => d.table && !FACILITY_LAYER_SKIP.has(d.key)
+  (d) => d.table && !FACILITY_LAYER_SKIP.has(d.key) && !d.key.startsWith('swl_')
+).map((d) => d.key)
+
+/** 하수 공사대장 관련시설: 하수 관망 레이어(처리분구·배수구역·업데이트 영역 제외) */
+const SWL_FACILITY_SKIP = new Set<string>(['swl_aodp_as', 'swl_dodp_as', 'swl_aodr_as', 'swl_dodr_as', 'swl_bssb_as', 'swl_task_as'])
+const SWL_FACILITY_LAYER_KEYS = WTL_NET_LAYER_DEFS.filter(
+  (d) => d.key.startsWith('swl_') && !SWL_FACILITY_SKIP.has(d.key)
 ).map((d) => d.key)
 
 /** 하수 관련시설 — 방류·차집 등 대장과 무관한 레이어 제외 */
@@ -668,6 +674,8 @@ export function WtlConsRelatedTabs({
       cancelled = true
       window.clearTimeout(timer)
     }
+    // onRelatedFacilities는 setState라 안정. deps에 넣으면 콜백 교체 시 목록이 비워질 수 있음
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- parcelWkt·kind만
   }, [parcelWkt, kind])
 
   /** 수용가/배수설비 — 배지용 미리 조회. 구역 WKT마다 조회 후 id 합침 */
@@ -1054,7 +1062,7 @@ export function WtlConsRelatedTabs({
             onClick={handleBuildingClick}
           />
         ) : tab === 'customer' ? (
-          <CustomerTable tone={tone} rows={customers} pickedId={pickedId} onToggle={toggleRow} swl={kind === 'swl'} />
+          <CustomerTable tone={tone} rows={visibleCustomers} pickedId={pickedId} onToggle={toggleRow} swl={kind === 'swl'} />
         ) : tab === 'cons' ? (
           <ConsTable tone={tone} rows={visibleConsRows} pickedId={pickedId} onToggle={toggleRow} />
         ) : null}

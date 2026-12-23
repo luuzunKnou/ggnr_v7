@@ -52,12 +52,12 @@ export type UploadPreviewLayerStatus = {
   outOfKorea: boolean;
 };
 
-type PreparedPreview = UploadPreviewLayerStatus & { geometries4326: Geometry[] };
+export type PreparedPreview = UploadPreviewLayerStatus & { geometries4326: Geometry[] };
 
-const EMPTY_PREVIEW: PreparedPreview = { drawn: 0, failed: 0, outOfKorea: false, geometries4326: [] };
+export const EMPTY_PREVIEW: PreparedPreview = { drawn: 0, failed: 0, outOfKorea: false, geometries4326: [] };
 
 /** 원본 좌표를 고른 좌표계로 해석해 경위도로 바꾸고 국내 범위 여부를 판단한다 */
-function preparePreview(geometries: RawPreviewGeometry[], crs: UploadCrsCode): PreparedPreview {
+export function preparePreview(geometries: RawPreviewGeometry[], crs: UploadCrsCode): PreparedPreview {
   const sourceProjection = `EPSG:${crs}`;
   const extent = createEmpty();
   const out: Geometry[] = [];

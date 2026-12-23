@@ -6,6 +6,8 @@ export const DEFINE_FIELD_TYPE_OPTIONS = [
   "DATE",
   "BOOLEAN",
   "CODE",
+  "CODE:EMD",
+  "CODE:RI",
 ] as const
 
 export type DefineFieldTypeOption = (typeof DEFINE_FIELD_TYPE_OPTIONS)[number]

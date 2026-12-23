@@ -33,7 +33,7 @@
   </store>
   <serviceConfiguration>false</serviceConfiguration>
   <simpleConversionEnabled>false</simpleConversionEnabled>
-  <cqlFilter>sbd_cde = &apos;SBD001&apos;</cqlFilter>
+  <cqlFilter>sbd_cde IN (&apos;SBD001&apos;, &apos;SBD003&apos;, &apos;SBD900&apos;, &apos;SBD901&apos;)</cqlFilter>
   <maxFeatures>0</maxFeatures>
   <numDecimals>0</numDecimals>
   <padWithZeros>false</padWithZeros>

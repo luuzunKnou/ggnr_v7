@@ -81,7 +81,7 @@
     "define_field_show_search": "true",
     "define_field_show_list": "false",
     "define_field_show_detail": true,
-    "define_field_type": "CODE",
+    "define_field_type": "CODE:EMD",
     "define_field_sel_list": "",
     "define_field_read_only": "false",
     "define_field_is_key": "false",

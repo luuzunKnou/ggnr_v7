@@ -46,6 +46,54 @@ function redirectToAppHome(req: NextRequest, query?: Record<string, string>): Ne
   return NextResponse.redirect(home);
 }
 
+/** 하수행정 목업 on/off — src/lib/swlMock/swlMockEnabled.ts 와 동일하게 유지 */
+const SWL_ADMIN_MOCK_ENABLED = false;
+
+/** 하수행정 시안(system=swlAdmin) 화면에서 온 요청인지 — Referer로 판단 */
+function fromSwlAdmin(req: NextRequest): boolean {
+  const ref = req.headers.get('referer') || '';
+  return /[?&]system=swlAdmin(?:&|#|$)/.test(ref);
+}
+
+/** 1x1 투명 PNG */
+const SWL_BLANK_PNG = Uint8Array.from(
+  atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='),
+  (c) => c.charCodeAt(0)
+);
+
+/**
+ * 하수행정 시안: GeoServer(WMS·WFS·범례)와 DB를 읽는 API를 서버로 보내지 않는다.
+ * 통과: /api(서비스 호출 — 브라우저에서 이미 목업으로 가로챔, 설정·권한만 옴), /api/auth, /api/config
+ * SWL_ADMIN_MOCK_ENABLED=false 이면 실제 레이어·API 사용 (차단 없음).
+ */
+function swlAdminBlocked(req: NextRequest, path: string): NextResponse | null {
+  if (!SWL_ADMIN_MOCK_ENABLED) return null;
+  if (!fromSwlAdmin(req)) return null;
+  const isGeo = path === '/geoserver' || path.startsWith('/geoserver/') || path.includes('/geoserver/');
+  if (isGeo) {
+    const q = req.nextUrl.search.toLowerCase();
+    if (/request=(getmap|getlegendgraphic)/.test(q) || /format=image|\/gwc\//.test(q + path)) {
+      return new NextResponse(SWL_BLANK_PNG, {
+        status: 200,
+        headers: { 'content-type': 'image/png', 'cache-control': 'no-store' },
+      });
+    }
+    return NextResponse.json({ type: 'FeatureCollection', features: [], totalFeatures: 0, numberReturned: 0 });
+  }
+  if (path === '/api' || path.startsWith('/api/auth') || path.startsWith('/api/config')) return null;
+  // 범례 프록시는 이미지가 와야 img onError/스와치 폴백이 동작한다 (JSON이면 깨진 아이콘만 남음)
+  if (path.startsWith('/api/geoserver/legend')) {
+    return new NextResponse(SWL_BLANK_PNG, {
+      status: 200,
+      headers: { 'content-type': 'image/png', 'cache-control': 'no-store' },
+    });
+  }
+  if (path.startsWith('/api/')) {
+    return NextResponse.json({ success: true, rows: [], items: [], list: [], data: [], total: 0, totalCount: 0 });
+  }
+  return null;
+}
+
 /** 지도 그림·조회 프록시는 세션 확인 없이 통과. 관리 화면(/web)만 인증 미들웨어를 탄다. */
 function isGeoServerMapProxyPath(pathname: string): boolean {
   const isGeoServer =
@@ -65,6 +113,9 @@ function isGeoServerMapProxyPath(pathname: string): boolean {
 
 const authMiddleware = auth((req) => {
   const path = req.nextUrl.pathname;
+
+  // [비활성] const swlBlocked = swlAdminBlocked(req, path);
+  // [비활성] if (swlBlocked) return swlBlocked;
 
   // basePath 사용 시 matcher만으로는 _next 제외가 깨질 수 있음 → 핸들러에서도 방어
   if (isStaticAssetPath(path)) return NextResponse.next();

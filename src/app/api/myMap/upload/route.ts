@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
   const styleJson = String(form.get('styleJson') ?? '');
   const conflictModeRaw = String(form.get('conflictMode') ?? '').trim();
   const conflictMode =
-    conflictModeRaw === 'drop' || conflictModeRaw === 'append' ? conflictModeRaw : undefined;
+    conflictModeRaw === 'drop' ? conflictModeRaw : undefined;
 
   if (!layerKey || !layerName) {
     return NextResponse.json({ error: '영문명·한글명이 필요합니다.' }, { status: 400 });

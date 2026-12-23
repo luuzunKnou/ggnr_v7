@@ -4,7 +4,7 @@ import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { Search, X, ChevronDown, LayoutGrid, Check, Loader2, History, EyeOff, Scaling, Route, Waves, Building2 } from 'lucide-react';
+import { Search, X, ChevronDown, LayoutGrid, Check, Loader2, History, EyeOff, Route, Waves, Building2 } from 'lucide-react';
 import { systemDefaultLayersHoverLabel } from '../_mapContents/systemDefaultLayers/systemDefaultLayersConfig';
 import { Input } from '@/app/shadcnComponents/ui/input';
 import {
@@ -61,11 +61,6 @@ const mapSearchBarIconBtnActive = cn(
   'dark:bg-white/20 dark:text-primary'
 );
 
-/** 슈퍼유저 버튼 title. 보이기 조건과 지금 크기 상태만 적는다. */
-function pointScaleSizeButtonTitle(ignoreScale: boolean): string {
-  return ignoreScale ? 'super user 계정 전용.\n변경 X' : 'super user 계정 전용.\n축적따라 변경';
-}
-
 /** 검색바 공통 표면 — 시스템 선택 등 넓은 컨트롤 */
 const mapSearchBarSurface = cn(
   'opacity-90 rounded-[5px] backdrop-blur-sm shadow-lg border transition-colors',
@@ -94,7 +89,13 @@ type SystemOption = {
   sys_col?: string;
   serviceList?: string[];
   sys_is_private?: boolean | null;
+  /** http(s) 외부 주소면 지도 시스템 전환 대신 새 창으로 연다 (메인 시스템 목록과 동일) */
+  sys_link?: string;
 };
+
+function isExternalSystemLink(link?: string): link is string {
+  return !!link && /^https?:\/\//i.test(link.trim());
+}
 
 const SIDEBAR_WIDTH = 65;
 const SEARCH_BAR_MARGIN = 20;
@@ -325,8 +326,6 @@ export function MapSearchBar({
   const { levels: consoleMenuLevels, loading: consoleAccessLoading } = useConsoleMenuAccess();
 
   const showDebugUi = mapContext?.showDebugUi ?? false;
-  const showPointScaleSizeToggle = isSuperUser(session?.user?.id);
-  const pointScaleSizeOn = mapContext?.iconScaleSizeOn ?? false;
   /** 세션·콘솔 권한은 클라이언트에서만 확정 → SSR/첫 hydrate와 버튼 구성이 어긋나지 않게 */
   const [adminToolsReady, setAdminToolsReady] = useState(false);
   useEffect(() => {
@@ -703,6 +702,12 @@ export function MapSearchBar({
   };
 
   const trySelectSystem = (sys: SystemOption) => {
+    /** 외부 시스템 — 클릭 이벤트 안에서 바로 열어야 팝업 차단에 걸리지 않는다 */
+    if (isExternalSystemLink(sys.sys_link)) {
+      window.open(sys.sys_link.trim(), '_blank', 'noopener,noreferrer');
+      setSystemModalOpen(false);
+      return;
+    }
     void (async () => {
       let snap = snapshot;
       if (!canAccessPrivateSystem(snap, sys.sys_key, sys.sys_is_private)) {
@@ -1057,15 +1062,6 @@ export function MapSearchBar({
               logOn={showDebugUi}
               onToggleLog={() => mapContext?.setShowDebugUi(!showDebugUi)}
             />
-          )}
-          {adminToolsReady && showPointScaleSizeToggle && (
-            <MapSearchBarIconButton
-              title={pointScaleSizeButtonTitle(pointScaleSizeOn)}
-              active={pointScaleSizeOn}
-              onClick={() => mapContext?.setIconScaleSizeOn((on) => !on)}
-            >
-              <Scaling className="w-5 h-5" strokeWidth={2} />
-            </MapSearchBarIconButton>
           )}
           <div className={mapSearchBarIconShell}>
             <ThemeToggle variant="mapIcon" iconBtnClassName={mapSearchBarIconBtnInner} />

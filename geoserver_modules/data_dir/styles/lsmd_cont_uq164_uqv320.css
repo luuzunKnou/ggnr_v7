@@ -9,7 +9,7 @@
   label-anchor: 0.5 0.5;
   label-geometry: [centroid(geom)];
 
-  font-family: "Nanum Gothic", "Malgun Gothic", "SansSerif";
+  font-family: Gulim;
   font-size: 12;
   font-weight: bold;
   font-fill: #E91E63;
@@ -20,7 +20,7 @@
 
   label-conflict-resolution: true;
   label-group: true;
-  label-max-displacement: 0;
+  label-max-displacement: 100;
   label-priority: [area(geom)];
   label-fit-goodness: 0.1;
 }

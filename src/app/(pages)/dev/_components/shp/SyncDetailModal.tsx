@@ -334,6 +334,9 @@ export function SyncDetailModal({
   const fieldFilterRef = useRef<HTMLDivElement | null>(null);
   const opFilterRef = useRef<HTMLDivElement | null>(null);
   const fetchSeqRef = useRef(0);
+  /** 배경(모달 바깥)에서 mousedown이 시작됐는지 — 드래그 선택 후 click으로 닫히는 것 방지 */
+  const backdropPressRef = useRef(false);
+  const [firstListDone, setFirstListDone] = useState(false);
   const totalReadyRef = useRef(false);
   /** 탭 배지·상단 건수 — 최초 수신 전(Strict Mode 중복 effect 등)에는 includeCounts 유지 */
   const countsReadyRef = useRef(false);
@@ -446,7 +449,10 @@ export function SyncDetailModal({
       }
       return { rows: [] as SyncLogRow[], counts: undefined };
     } finally {
-      if (seq === fetchSeqRef.current) setLoading(false);
+      if (seq === fetchSeqRef.current) {
+        setLoading(false);
+        setFirstListDone(true);
+      }
     }
   }, [attachHistoryKey, historyKey, tableName, page, activeTab, pageSize, fieldFilters, opFilters, readOnly, syncService]);
 
@@ -520,10 +526,16 @@ export function SyncDetailModal({
     });
   }, [page, activeTab, pageSize]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 풀 고갈 방지: 목록 첫 조회가 끝난 뒤에 필터 옵션을 조회한다 (열 때 무거운 쿼리 동시 실행 방지)
   useEffect(() => {
-    void loadFieldOptions();
-    void loadOpOptions();
-  }, [loadFieldOptions, loadOpOptions]);
+    if (!firstListDone) return;
+    let cancelled = false;
+    void (async () => {
+      await loadOpOptions();
+      if (!cancelled) await loadFieldOptions();
+    })();
+    return () => { cancelled = true; };
+  }, [firstListDone, loadFieldOptions, loadOpOptions]);
 
   useEffect(() => {
     setPageInput(String(page));
@@ -712,15 +724,18 @@ export function SyncDetailModal({
       setFieldFilterOpen(false);
       setOpFilterOpen(false);
     }
-    const fresh = await fetchLogs({
-      page,
-      tab: activeTab,
-      fieldFilters: nextFields,
-      opFilters: nextOps,
-      refreshCounts: true,
-      includeTotal: true,
-    });
-    const available = await loadOpOptions();
+    // 목록·건수 조회와 구분 옵션 조회는 서로 의존하지 않으므로 동시에 요청한다
+    const [fresh, available] = await Promise.all([
+      fetchLogs({
+        page,
+        tab: activeTab,
+        fieldFilters: nextFields,
+        opFilters: nextOps,
+        refreshCounts: true,
+        includeTotal: true,
+      }),
+      loadOpOptions(),
+    ]);
     if (!clearFilters) {
       const allowed = new Set(available.map((o) => o.id));
       if (nextOps.some((id) => !allowed.has(id))) {
@@ -1029,8 +1044,14 @@ export function SyncDetailModal({
       <div className="absolute inset-0 bg-black/50" aria-hidden />
       <div
         className="relative flex min-h-full items-center justify-center p-4"
+        onMouseDown={(e) => {
+          // 텍스트 드래그 선택이 모달 밖에서 끝나도 닫히지 않도록, 배경에서 눌렀을 때만 닫기 후보로 본다
+          backdropPressRef.current = e.target === e.currentTarget;
+        }}
         onClick={(e) => {
-          if (e.target === e.currentTarget && canClose) onClose();
+          const pressedOnBackdrop = backdropPressRef.current;
+          backdropPressRef.current = false;
+          if (pressedOnBackdrop && e.target === e.currentTarget && canClose) onClose();
         }}
       >
         <div

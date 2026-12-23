@@ -6,9 +6,20 @@ import { waitForFirstServiceWms } from '@/lib/mapBootShare';
 import { sortLayersByDefineIdx } from '@/lib/defineTableOrder';
 import {
   buildThematicMapLayerGroups,
+  flattenThematicLeafLayers,
   type ThematicMapLayerGroup,
   type ThematicMapLayerOption,
 } from '../layerFactory/thematicMapLayerFactory';
+
+function sortThematicTree(layers: ThematicMapLayerOption[]): ThematicMapLayerOption[] {
+  return sortLayersByDefineIdx(
+    layers.map((opt) =>
+      opt.isParentFolder && opt.children
+        ? { ...opt, children: sortLayersByDefineIdx(opt.children) }
+        : opt
+    )
+  );
+}
 
 export type ThematicMapCatalog = {
   loading: boolean;
@@ -80,11 +91,14 @@ export function useThematicMapCatalog(): ThematicMapCatalog {
     if (layersWithData == null) return [];
     return buildThematicMapLayerGroups(null, layersWithData, legendColors).map((group) => ({
       ...group,
-      layers: sortLayersByDefineIdx(group.layers),
+      layers: sortThematicTree(group.layers),
     }));
   }, [layersWithData, legendColors]);
 
-  const layers = useMemo(() => groups.flatMap((g) => g.layers), [groups]);
+  const layers = useMemo(
+    () => groups.flatMap((g) => flattenThematicLeafLayers(g.layers)),
+    [groups]
+  );
 
   const availableLayerTableNames = useMemo(
     () => new Set(layers.map((l) => l.tableName)),

@@ -12,6 +12,7 @@ import {
   isFacilityDetailTargetTable,
   isFacilityInfoByFtrIdnSource,
   isFacilityNameLookupSource,
+  resolveFacilityInfoByFieldMatch,
   resolveFacilityInfoByFtrIdn,
   resolveFacilityNameLookupTargetBySuffix,
 } from './layerClickDetailRelatedConfig'
@@ -55,10 +56,45 @@ export function buildFacilityInfoByFtrIdnTarget(
   }
 }
 
+export type FacilityInfoSearchKind = 'byFtrIdn' | 'byNameLookup' | 'byFieldMatch'
+
+/**
+ * 칸 값과 대상 테이블 항목이 같으면 그 상세를 연다.
+ * 값이 비어 있으면 대상 없이 안내만 반환한다.
+ */
+export function buildFacilityInfoByFieldMatchTarget(
+  sourceTableKey: string,
+  fieldName: string,
+  rawValue: unknown,
+  schema = 'layer'
+): { target: WtlMappedFacilityTarget | null; error: string | null } {
+  const def = resolveFacilityInfoByFieldMatch(sourceTableKey, fieldName)
+  if (!def) {
+    return { target: null, error: '배수설비구역을 찾을 수 없습니다.' }
+  }
+  const value = rawValue != null ? String(rawValue).trim() : ''
+  if (!value) {
+    return { target: null, error: '조회할 값이 없습니다.' }
+  }
+  return {
+    target: {
+      table: def.table,
+      schema,
+      title: def.title,
+      fieldsTable: def.fieldsTable,
+      ftrIdn: '',
+      eqField: def.matchField,
+      eqValue: value,
+    },
+    error: null,
+  }
+}
+
 /**
  * 소스 테이블·필드에 Search(시설 상세보기)를 달지 여부.
  * - 가압장·배수지·정수장 본 시설: 비노출
  * - byFtrIdn: 펌프(가압장명·정수장명)·흡수정(가압장명)
+ * - byFieldMatch: 배수설비 배수구역 → 배수설비구역 지형지물부호
  * - byNameLookup: 염소(inf_nam)·수질(mtr_nam) 고정 컬럼
  */
 export function shouldShowFacilityInfoSearch(params: {
@@ -66,7 +102,7 @@ export function shouldShowFacilityInfoSearch(params: {
   fieldName: string
   korName: unknown
   fields: readonly DefineFieldLike[]
-}): 'byFtrIdn' | 'byNameLookup' | null {
+}): FacilityInfoSearchKind | null {
   const source = String(params.sourceTableKey ?? '')
     .trim()
     .toLowerCase()
@@ -84,6 +120,8 @@ export function shouldShowFacilityInfoSearch(params: {
       return 'byFtrIdn'
     }
   }
+
+  if (resolveFacilityInfoByFieldMatch(source, field)) return 'byFieldMatch'
 
   if (!isFacilityNameLookupSource(source)) return null
   const allowed = facilityNameLookupFieldsForSource(source)

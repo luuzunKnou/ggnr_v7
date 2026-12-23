@@ -1,0 +1,19 @@
+<layer>
+  <name>swl_conn_ls_sba004</name>
+  <id>LayerInfoImpl--47611843:1a264130eb5:-7fad</id>
+  <type>VECTOR</type>
+  <defaultStyle>
+    <id>StyleInfoImpl--47611843:1a264130eb5:-7faf</id>
+  </defaultStyle>
+  <resource class="featureType">
+    <id>FeatureTypeInfoImpl--47611843:1a264130eb5:-7fae</id>
+  </resource>
+  <queryable>true</queryable>
+  <opaque>false</opaque>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-12-11 08:01:48.197 UTC</dateCreated>
+  <dateModified>2026-12-11 08:01:48.441 UTC</dateModified>
+</layer>
