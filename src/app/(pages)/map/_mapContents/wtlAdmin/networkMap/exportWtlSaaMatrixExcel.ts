@@ -1,7 +1,7 @@
 import * as XLSX from 'xlsx-js-style'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { downloadExcelWithPledge } from '@/app/(pages)/_components/securityPledge/excelPledgeGate'
-import type { WtlNetworkSaaMatrix } from './wtlNetworkTypes'
+import { saaWord, type WtlNetworkSaaMatrix } from './wtlNetworkTypes'
 
 /** 화면 교차표와 동일(틀고정: 관재질·계 열 + 헤더·총계 행) */
 const STICKY_COLS = 2
@@ -83,20 +83,20 @@ function injectFrozenPanes(
   return zipSync(files, { level: 6 })
 }
 
-function downloadXlsxBytes(data: Uint8Array, filename: string): void {
+function downloadXlsxBytes(data: Uint8Array, filename: string, domain: 'wtl' | 'swl'): void {
   downloadExcelWithPledge({
     data,
     fileName: filename,
-    tableKorName: filename.replace(/\.xlsx?$/i, '') || '관용도별연장',
-    // 관로 교차표 — 부모 상수관로 SHP/엑셀 권한 적용
-    tableNames: ['wtl_pipe_lm'],
+    tableKorName: filename.replace(/\.xlsx?$/i, '') || `${saaWord()}별연장`,
+    // 관로 교차표 — 부모 상수·하수관로 SHP/엑셀 권한 적용
+    tableNames: [`${domain}_pipe_lm`],
   })
 }
 
 function buildSheet(matrix: WtlNetworkSaaMatrix): XLSX.WorkSheet {
   const ws: XLSX.WorkSheet = {}
   const headers = [
-    '관재질\\관용도',
+    `관재질\\${saaWord()}`,
     '계',
     ...matrix.columns.map((col) => matrix.columnLabels[col] ?? col),
   ]
@@ -131,20 +131,23 @@ function buildSheet(matrix: WtlNetworkSaaMatrix): XLSX.WorkSheet {
   return ws
 }
 
-/** 현재 화면에 보이는 관용도 교차표(검색 조건 반영분)를 틀고정 포함 엑셀로 저장 */
-export function exportWtlSaaMatrixExcel(matrix: WtlNetworkSaaMatrix): void {
+/** 현재 화면에 보이는 관용도(하수는 관종) 교차표(검색 조건 반영분)를 틀고정 포함 엑셀로 저장 */
+export function exportWtlSaaMatrixExcel(
+  matrix: WtlNetworkSaaMatrix,
+  domain: 'wtl' | 'swl' = 'wtl'
+): void {
   if (!matrix.rows.length) return
 
   const wb = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(wb, buildSheet(matrix), '관용도별연장')
+  XLSX.utils.book_append_sheet(wb, buildSheet(matrix), `${saaWord()}별연장`)
 
   const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '')
-  const filename = `관용도별_관로연장_${stamp}.xlsx`
+  const filename = `${saaWord()}별_관로연장_${stamp}.xlsx`
 
   const raw = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as Uint8Array
   const hasTotal = matrix.rows[0]?.isTotal
   const ySplit = 1 + (hasTotal ? 1 : 0)
   const topLeft = XLSX.utils.encode_cell({ r: ySplit, c: STICKY_COLS })
   const frozen = injectFrozenPanes(new Uint8Array(raw), STICKY_COLS, ySplit, topLeft)
-  downloadXlsxBytes(frozen, filename)
+  downloadXlsxBytes(frozen, filename, domain)
 }

@@ -100,6 +100,19 @@ function parseNetworkDomain(raw: unknown): NetworkDomain {
     : 'wtl';
 }
 
+/**
+ * 하수 «시설 개수»에만 더하는 맨홀 분할 — adminTabs.json은 시설관리 탭이 함께 써서 그대로 둔다.
+ * 합류맨홀은 tables.json에 없어 한글명을 여기서 지정(관망조회 레이어 버튼과 동일).
+ */
+const SWL_STATUS_MANHOLE_LAYERS = [
+  { key: 'swl_manh_ps_smu002', label: '오수맨홀' },
+  { key: 'swl_manh_ps_smu005', label: '차집맨홀' },
+  { key: 'swl_manh_ps_smu004', label: '합류맨홀' },
+  { key: 'swl_manh_ps_smu001', label: '우수맨홀' },
+  { key: 'swl_manh_ps_smu003', label: '집수맨홀' },
+  { key: 'swl_manh_ps_etc', label: '하수맨홀(기타)' },
+] as const;
+
 function statusFacilityLayers(
   domain: NetworkDomain
 ): readonly { key: string; label: string }[] {
@@ -111,12 +124,13 @@ function statusFacilityLayers(
       : Array.isArray(adminTabsJson.wtlFacility)
         ? adminTabsJson.wtlFacility
         : [];
-  return rawList.map((raw) => {
+  const facilities = rawList.map((raw) => {
     const key = String(raw ?? '')
       .trim()
       .toLowerCase();
     return { key, label: wtlNetKorNameForTable(key) || key };
   });
+  return domain === 'swl' ? [...facilities, ...SWL_STATUS_MANHOLE_LAYERS] : facilities;
 }
 
 /** 하수 관로 통계 — mapSources(상수 그룹) remap 없이 논리 테이블명 그대로 */
@@ -2725,7 +2739,7 @@ function diameterStatLabel(raw: unknown): string {
   const s = asStr(raw);
   if (!s) return '미상';
   const n = Number(String(s).replace(/[^\d.]/g, ''));
-  if (Number.isFinite(n) && n > 0) return `${n}㎜`;
+  if (Number.isFinite(n) && n > 0) return `${Math.round(n * 100) / 100}㎜`;
   return s;
 }
 
@@ -3280,6 +3294,30 @@ function usefulLifeForMop(mopKey: string): number {
   return MOP_USEFUL_LIFE[categoryOfMop(mopKey)] ?? 30;
 }
 
+/** 하수관거 합성수지관 (PVC·PE·GRP 등) */
+const SWL_RESIN_MOPS = new Set(
+  [
+    4, 5, 16, 26, 28, 32, 41, 800, 801, 807, 808, 809, 810, 811, 812, 816, 817, 818, 819,
+    829, 830, 850, 851, 875, 878, 880, 881, 882, 883, 884, 885, 886, 888, 889, 890, 909,
+    910, 919, 920, 928, 929, 930, 938, 940, 968,
+  ].map((n) => `MOP${String(n).padStart(3, '0')}`)
+);
+
+/** 하수관거 콘크리트관 — 원형관만 해당, 박스 형태는 콘크리트 박스 기준 */
+const SWL_CONCRETE_PIPE_MOPS = new Set(
+  [8, 12, 13, 20, 25, 823, 849, 854, 858, 859, 864, 865, 877, 887, 891, 892].map(
+    (n) => `MOP${String(n).padStart(3, '0')}`
+  )
+);
+
+/** 하수관거 내용년수 — 콘크리트 원형관·합성수지관 20년, 그 외(주철·강관, 콘크리트 박스, 분류 불가) 30년 */
+function usefulLifeForSwlMop(mopKey: string, isBox: boolean): number {
+  const m = mopKey.trim().toUpperCase();
+  if (SWL_RESIN_MOPS.has(m)) return 20;
+  if (SWL_CONCRETE_PIPE_MOPS.has(m) && !isBox) return 20;
+  return 30;
+}
+
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
@@ -3289,20 +3327,6 @@ function serviceYearOf(col: string, statYear: number): number | null {
   const y = Number(col);
   if (!Number.isFinite(y)) return null;
   return Math.max(0, statYear - y + 1);
-}
-
-function calcAgedLength(
-  byYear: Map<string, number>,
-  usefulLife: number | null,
-  statYear: number
-): number {
-  if (usefulLife == null) return 0;
-  let aged = 0;
-  for (const [col, len] of byYear) {
-    const age = serviceYearOf(col, statYear);
-    if (age != null && age > usefulLife) aged += len;
-  }
-  return aged;
 }
 
 /** 연장가중 평균연령 = Σ(연장×사용연수) / Σ(연장). 연도미상 제외 */
@@ -3576,9 +3600,19 @@ async function buildPipeUnionSql(
     const saaSel = hasPurpose
       ? `t.${purposeCol}::text AS saa_cde`
       : 'NULL::text AS saa_cde';
+    /** 하수 내용년수 판정용 — 가로·세로 값이 있으면 박스 형태 */
+    const hasBoxSize =
+      domain === 'swl' &&
+      (await tableHasColumn(base, 'std_hol')) &&
+      (await tableHasColumn(base, 'std_vel'));
+    const positive = (col: string) =>
+      `(CASE WHEN TRIM(t.${col}::text) ~ '^[0-9]+(\\.[0-9]+)?$' THEN TRIM(t.${col}::text)::numeric ELSE 0 END) > 0`;
+    const boxSel = hasBoxSize
+      ? `(${positive('std_hol')} AND ${positive('std_vel')}) AS is_box`
+      : 'FALSE AS is_box';
     const whereSql = (await collectListWheres(def, listOpts, base)).join(' AND ');
     parts.push(
-      `SELECT ${mopSel}, ${istSel}, ${hjdSel}, ${saaSel}, t."${dipCol}"::text AS std_dip, t."${lenCol}"::text AS byc_len FROM layer."${tbl}" t WHERE ${whereSql}`
+      `SELECT ${mopSel}, ${istSel}, ${hjdSel}, ${saaSel}, ${boxSel}, t."${dipCol}"::text AS std_dip, t."${lenCol}"::text AS byc_len FROM layer."${tbl}" t WHERE ${whereSql}`
     );
   }
   if (parts.length === 0) return null;
@@ -3781,18 +3815,19 @@ async function buildWtlNetworkStatusAxisMatrix(
   const lenExpr = `SUM(COALESCE(NULLIF(TRIM(byc_len::text), '')::numeric, 0))`;
   const axisKeySql = axis === 'year' ? YEAR_KEY_SQL : DIP_KEY_SQL;
 
-  let axisRaw: Array<{ mop_key?: unknown; col_key?: unknown; byc_len?: number }> = [];
-  let yearRaw: Array<{ mop_key?: unknown; col_key?: unknown; byc_len?: number }> = [];
+  type AxisRawRow = { mop_key?: unknown; col_key?: unknown; is_box?: unknown; byc_len?: number };
+  let axisRaw: AxisRawRow[] = [];
+  let yearRaw: AxisRawRow[] = [];
   try {
     const axisRes = await db.execute(
       sql.raw(
-        `SELECT mop_key, col_key, ${lenExpr} AS byc_len
+        `SELECT mop_key, col_key, is_box, ${lenExpr} AS byc_len
          FROM (
-           SELECT ${MOP_KEY_SQL} AS mop_key, ${axisKeySql} AS col_key, byc_len, hjd_cde, saa_cde, ist_ymd
+           SELECT ${MOP_KEY_SQL} AS mop_key, ${axisKeySql} AS col_key, is_box, byc_len, hjd_cde, saa_cde, ist_ymd
            FROM (${union}) src
          ) t
          WHERE 1=1 ${filterSql}
-         GROUP BY mop_key, col_key`
+         GROUP BY mop_key, col_key, is_box`
       )
     );
     axisRaw = (axisRes.rows ?? []) as typeof axisRaw;
@@ -3805,13 +3840,13 @@ async function buildWtlNetworkStatusAxisMatrix(
     try {
       const yearRes = await db.execute(
         sql.raw(
-          `SELECT mop_key, col_key, ${lenExpr} AS byc_len
+          `SELECT mop_key, col_key, is_box, ${lenExpr} AS byc_len
            FROM (
-             SELECT ${MOP_KEY_SQL} AS mop_key, ${YEAR_KEY_SQL} AS col_key, byc_len, hjd_cde, saa_cde, ist_ymd
+             SELECT ${MOP_KEY_SQL} AS mop_key, ${YEAR_KEY_SQL} AS col_key, is_box, byc_len, hjd_cde, saa_cde, ist_ymd
              FROM (${union}) src
            ) t
            WHERE 1=1 ${filterSql}
-           GROUP BY mop_key, col_key`
+           GROUP BY mop_key, col_key, is_box`
         )
       );
       yearRaw = (yearRes.rows ?? []) as typeof yearRaw;
@@ -3839,11 +3874,17 @@ async function buildWtlNetworkStatusAxisMatrix(
   }
 
   const yearMatrix = new Map<string, Map<string, number>>();
+  /** 관재질별 경년관 연장 — 하수는 박스 형태에 따라 내용년수가 달라 행 단위로 판정 */
+  const agedByMop = new Map<string, number>();
   for (const row of yearRaw) {
     const mop = asStr(row.mop_key) || '미분류';
     const col = asStr(row.col_key);
     if (!col) continue;
     const len = Number(row.byc_len) || 0;
+    const life =
+      domain === 'swl' ? usefulLifeForSwlMop(mop, row.is_box === true) : usefulLifeForMop(mop);
+    const age = serviceYearOf(col, statYear);
+    if (age != null && age > life) agedByMop.set(mop, (agedByMop.get(mop) ?? 0) + len);
     if (!yearMatrix.has(mop)) yearMatrix.set(mop, new Map());
     const m = yearMatrix.get(mop)!;
     m.set(col, (m.get(col) ?? 0) + len);
@@ -3885,9 +3926,10 @@ async function buildWtlNetworkStatusAxisMatrix(
   const bodyRows: WtlNetworkDipMatrixRow[] = mopOrder.map((mop) => {
     const lengthsMap = axisMatrix.get(mop);
     const total = sumMap(lengthsMap);
-    const life = usefulLifeForMop(mop);
+    /** 하수 콘크리트는 박스 구간만 30년 — 행 대표값은 원형 기준 */
+    const life = domain === 'swl' ? usefulLifeForSwlMop(mop, false) : usefulLifeForMop(mop);
     const byYear = yearMatrix.get(mop) ?? new Map();
-    const aged = calcAgedLength(byYear, life, statYear);
+    const aged = agedByMop.get(mop) ?? 0;
     const kor = mop === '미분류' ? '미분류' : mopLabelForDomain(domain, mop);
     return {
       mopCode: mop,
