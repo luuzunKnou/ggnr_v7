@@ -46,6 +46,8 @@ import {
   getRowValueByField,
   isDefineFieldFlagTrue,
   isGeomLikeDefineFieldName,
+  defineFieldIdxNum,
+  uniqueDefineLayerFields,
   selectDefineLayerDetailFields,
   selectDefineLayerListFields,
   type DefineFieldLike,
@@ -81,8 +83,8 @@ import { openLayerClickDetailBlank } from './openLayerClickDetailBlank'
 import { resolveLayerClickDbTableName } from './resolveLayerClickDbTable'
 import { recordDataViewLog } from '@/lib/recordDataViewLog'
 
-const DETAIL_WIDTH = 'min(520px, calc(100vw - 2rem))'
-const DETAIL_WIDTH_FALLBACK_PX = 520
+const DETAIL_WIDTH = 'min(540px, calc(100vw - 2rem))'
+const DETAIL_WIDTH_FALLBACK_PX = 540
 /** 다중 레이어 선택 목록 — 기본·최소·최대 너비(px). 우측 드래그로 조절 */
 const PICK_LIST_DEFAULT_WIDTH_PX = 256
 const PICK_LIST_MIN_WIDTH_PX = 200
@@ -727,23 +729,27 @@ export function LayerClickDetailFloating({
   /** 헤더 title-below — define show_title 필드 값 (없으면 identify titleValue) */
   const headerShowTitleValue = useMemo(() => {
     if (!selected) return ''
-    const titleField = fields.find((f) =>
-      isDefineFieldFlagTrue(f.define_field_show_title)
-    )
-    if (titleField) {
+    const titleFields = uniqueDefineLayerFields(fields)
+      .filter((f) => isDefineFieldFlagTrue(f.define_field_show_title))
+      .sort((a, b) => defineFieldIdxNum(a) - defineFieldIdxNum(b))
+    const parts: string[] = []
+    for (const titleField of titleFields) {
       const key = String(titleField.define_field_name ?? '').trim()
-      if (key) {
-        const raw = getRowValueByField(selected.data, key)
-        const formatted = formatDefineFieldDisplayValue(
-          raw,
-          titleField.define_field_type,
-          codesByField[key.toLowerCase()],
-          ''
-        )
-        if (formatted.trim()) return formatted.trim()
-        if (raw != null && String(raw).trim()) return String(raw).trim()
+      if (!key) continue
+      const raw = getRowValueByField(selected.data, key)
+      const formatted = formatDefineFieldDisplayValue(
+        raw,
+        titleField.define_field_type,
+        codesByField[key.toLowerCase()],
+        ''
+      ).trim()
+      if (formatted) {
+        parts.push(formatted)
+      } else if (raw != null && String(raw).trim()) {
+        parts.push(String(raw).trim())
       }
     }
+    if (parts.length > 0) return parts.join(' / ')
     return String(selected.titleValue ?? '').trim()
   }, [selected, fields, codesByField])
 

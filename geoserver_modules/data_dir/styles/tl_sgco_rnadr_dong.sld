@@ -79,7 +79,7 @@
             </sld:Priority>
             <sld:VendorOption name="conflictResolution">true</sld:VendorOption>
             <sld:VendorOption name="group">true</sld:VendorOption>
-            <sld:VendorOption name="maxDisplacement">0</sld:VendorOption>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
             <sld:VendorOption name="goodnessOfFit">0.1</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
@@ -133,7 +133,7 @@
             </sld:Priority>
             <sld:VendorOption name="conflictResolution">true</sld:VendorOption>
             <sld:VendorOption name="group">true</sld:VendorOption>
-            <sld:VendorOption name="maxDisplacement">0</sld:VendorOption>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
             <sld:VendorOption name="goodnessOfFit">0.1</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
@@ -187,7 +187,7 @@
             </sld:Priority>
             <sld:VendorOption name="conflictResolution">true</sld:VendorOption>
             <sld:VendorOption name="group">true</sld:VendorOption>
-            <sld:VendorOption name="maxDisplacement">0</sld:VendorOption>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
             <sld:VendorOption name="goodnessOfFit">0.1</sld:VendorOption>
           </sld:TextSymbolizer>
         </sld:Rule>
