@@ -10,12 +10,17 @@ const EMPTY_SNAPSHOT: ClientAccessSnapshot = {
   privateSysKeys: [],
 };
 
-async function fetchSnapshot(): Promise<ClientAccessSnapshot> {
-  const res = (await call('', 'POST', {
-    service: 'permissionService',
-    action: 'getMyAccessSnapshot',
-    params: {},
-  })) as { success?: boolean; data?: ClientAccessSnapshot; error?: string };
+async function fetchSnapshot(fresh = false): Promise<ClientAccessSnapshot> {
+  const res = (await call(
+    '',
+    'POST',
+    {
+      service: 'permissionService',
+      action: 'getMyAccessSnapshot',
+      params: {},
+    },
+    fresh ? { fresh: true } : undefined
+  )) as { success?: boolean; data?: ClientAccessSnapshot; error?: string };
   if (!res?.success || !res.data) {
     return EMPTY_SNAPSHOT;
   }

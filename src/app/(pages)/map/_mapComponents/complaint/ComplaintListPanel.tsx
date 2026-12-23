@@ -176,11 +176,9 @@ export default function ComplaintListPanel({
     const layerIds = lowerLayerIds(
       useLedgerList ? complaintMapLayerIdsForTables(activeQueryTables) : COMP_WMS_LAYER_IDS
     );
-    const leftover = ctx?.mapInstanceRef?.current
-      ?.getLayers()
-      .getArray()
-      .find((l) => l.get('serviceLayer') === true);
-    if (leftover?.get('complaintFlyHidden') === true) {
+    for (const leftover of ctx?.mapInstanceRef?.current?.getLayers().getArray() ?? []) {
+      if (leftover.get('serviceLayer') !== true) continue;
+      if (leftover.get('complaintFlyHidden') !== true) continue;
       const prev = leftover.get('complaintFlyPrevOpacity');
       leftover.setOpacity(typeof prev === 'number' ? prev : 1);
       leftover.unset('complaintFlyHidden');

@@ -67,7 +67,14 @@ function visitLayer(layer: BaseLayer, ignoreScale: boolean): void {
   const next = forceAlways
     ? setIgnoreScaleFlag(current, true)
     : mergeIgnoreScaleEnv(current, ignoreScale)
+  // ENV가 같으면 _dc를 바꾸지 않는다. 레이어가 추가될 때마다 같은 그림을 다시 받지 않게 한다.
+  if (current === next) return
   source.updateParams({ ENV: next, _dc: String(Date.now()) })
+}
+
+/** 새로 올라온 WMS 한 장에만 축척 무시 여부를 넣는다. */
+export function applyIconScaleWmsLayer(layer: BaseLayer, ignoreScale: boolean): void {
+  visitLayer(layer, ignoreScale)
 }
 
 /** 지도 WMS 요청에 축척 무시 여부(1/0)를 넣고 그림을 다시 받는다. */

@@ -1,5 +1,6 @@
 import { notifyAuthRequired } from '@/lib/authRequiredEvent';
 import { withBasePath } from '@/lib/basePath';
+import { bootSharedReadKey, shareBootRead } from '@/lib/mapBootShare';
 
 /** 호출 시점에 basePath 반영 (모듈 로드 시점 고정 방지) */
 function apiBaseUrl(): string {
@@ -55,8 +56,16 @@ export function call(
   api: string,
   method: 'GET' | 'POST',
   request?: any,
-  requestOptions?: { signal?: AbortSignal }
+  requestOptions?: { signal?: AbortSignal; fresh?: boolean }
 ): Promise<any> {
+  const shareKey =
+    method === 'POST' && !requestOptions?.signal && requestOptions?.fresh !== true
+      ? bootSharedReadKey(request)
+      : null;
+  if (shareKey) {
+    return shareBootRead(shareKey, () => call(api, method, request, { fresh: true }));
+  }
+
   const authToken = getAuthToken();
   const meta = requestMeta(request);
   let url = apiBaseUrl() + api;

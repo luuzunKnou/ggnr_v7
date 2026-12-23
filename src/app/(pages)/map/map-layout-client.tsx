@@ -5,37 +5,17 @@ import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMe
 import { createPortal } from "react-dom"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { X } from "lucide-react"
-import Map3DDataPanel from "./_mapComponents/Map3DDataPanel"
+import dynamic from "next/dynamic"
 import { HangulSearchIme } from "./_mapComponents/hangulIme/HangulSearchIme"
-import StandardList from "./_mapComponents/standard/StandardList"
-import { LayerDataPanel } from "./_mapComponents/standard/LayerDataPanel"
-import StandardDetail from "./_mapComponents/standard/StandardDetail"
-import ComplaintListPanel from "./_mapComponents/complaint/ComplaintListPanel"
-import ComplaintDetail from "./_mapComponents/complaint/ComplaintDetail"
-import ComplaintAdd from "./_mapComponents/complaint/ComplaintAdd"
+import { UsageDataAsNotifBootstrap } from "./_mapComponents/UsageDataAsNotifBootstrap"
 import { MAP_FLOATING_DETAIL_CLOSE_EVENT } from "./_mapComponents/mapFloatingDetailEvent"
-import AddressInfoDetail from "./_mapComponents/AddressInfoDetail"
-import MapRightClickMenu from "./_mapComponents/mapRightClick/MapRightClickMenu"
-import { RiverBasicPlanListPanel } from "./_mapContents/river/riverBasicPlan/RiverBasicPlanListPanel"
-import {
-  RiverBasicPlanDetailPanel,
-  type RiverBasicPlanPreferredPlan,
-} from "./_mapContents/river/riverBasicPlan/RiverBasicPlanDetailPanel"
+import type { RiverBasicPlanPreferredPlan } from "./_mapContents/river/riverBasicPlan/RiverBasicPlanDetailPanel"
 import {
   readRiverBasicPlanListAxis,
   writeRiverBasicPlanListAxis,
   type RiverBasicPlanListAxis,
 } from "./_mapContents/river/riverBasicPlan/RiverBasicPlanScopeModal"
-import { RiverBasicPlanMapDrawingFromMapHandler } from "./_mapContents/river/riverBasicPlan/RiverBasicPlanMapDrawingFromMapHandler"
-import { RoadLedgerListPanel } from "./_mapContents/road/roadLedger/RoadLedgerListPanel"
-import { RoadLedgerDetailPanel } from "./_mapContents/road/roadLedger/RoadLedgerDetailPanel"
-import { RoadLedgerFacilityAttrModal } from "./_mapContents/road/roadLedger/RoadLedgerFacilityAttrModal"
-import { LocalRoadLedgerListPanel } from "./_mapContents/road/localRoadLedger/LocalRoadLedgerListPanel"
-import { LocalRoadLedgerDetailPanel } from "./_mapContents/road/localRoadLedger/LocalRoadLedgerDetailPanel"
-import { LocalRoadLedgerFacilityAttrModal } from "./_mapContents/road/localRoadLedger/LocalRoadLedgerFacilityAttrModal"
 import { LOCAL_ROAD_LEDGER_OPENED_KEY } from "./_mapContents/road/localRoadLedger/localRoadLedgerConfig"
-import { RoadNetworkListPanel } from "./_mapContents/road/roadNetwork/RoadNetworkListPanel"
-import { RoadNetworkDetailPanel } from "./_mapContents/road/roadNetwork/RoadNetworkDetailPanel"
 import { clearRoadNetworkWmsLayers } from "./_mapContents/road/roadNetwork/roadNetworkMapSync"
 import { useRoadNetworkSourceMode } from "./_mapContents/road/roadNetwork/useRoadNetworkSourceMode"
 import { useSystemDefaultLayers } from "./_mapContents/systemDefaultLayers/useSystemDefaultLayers"
@@ -46,10 +26,6 @@ import {
 } from "./_mapContents/systemDefaultLayers/systemDefaultLayersConfig"
 import { fetchRoadSystemDefaultLayerPrefs } from "./_mapContents/systemDefaultLayers/roadSystemDefaultLayerPrefs"
 import { useRoadDefaultNetworkPick } from "./_mapContents/road/roadDefaultView/useRoadDefaultNetworkPick"
-import { BikeRoadDetailOverlay } from "./_mapContents/road/bikeRoad/BikeRoadDetailOverlay"
-import { BikeRoadMaintenancePanel } from "./_mapContents/road/bikeRoad/BikeRoadMaintenancePanel"
-import { BikeRoadMapOverlay } from "./_mapContents/road/bikeRoad/BikeRoadMapOverlay"
-import { BikeRoadMapLegend } from "./_mapContents/road/bikeRoad/BikeRoadMapLegend"
 import { patchBikeRoadSegmentMaintenance } from "./_mapContents/road/bikeRoad/bikeRoadMaintenance"
 import {
   createEmptyBikeRoadRoute,
@@ -58,58 +34,21 @@ import {
   type BikeRoadMaintenanceKey,
   type BikeRoadRoute,
 } from "./_mapContents/road/bikeRoad/bikeRoadMock"
-import { SecurityLightSupplyDetailPanel } from "./_mapContents/road/securityLight/SecurityLightSupplyDetailPanel"
-import { SecurityLightPublicDetailPanel } from "./_mapContents/road/securityLight/SecurityLightPublicDetailPanel"
 import { parseSecurityLightKey } from "./_mapContents/road/securityLight/securityLightTypes"
-import { StreetLightSupplyDetailPanel } from "./_mapContents/road/streetLight/StreetLightSupplyDetailPanel"
-import { StreetLightPublicDetailPanel } from "./_mapContents/road/streetLight/StreetLightPublicDetailPanel"
 import { parseStreetLightKey } from "./_mapContents/road/streetLight/streetLightTypes"
-import { PanelBoxDetailPanel } from "./_mapContents/road/panelBox/PanelBoxDetailPanel"
-import {
-  RoadLightingListPanel,
-  type RoadLightingTab,
-} from "./_mapContents/road/roadLighting/RoadLightingListPanel"
-import { SafetyMapLayerPanel } from "./_mapContents/safty/safetyMap/SafetyMapLayerPanel"
-import { SafetyInfoLayerPanel } from "./_mapContents/safty/safetyInfo/SafetyInfoLayerPanel"
-import { SafetyWaterShell } from "./_mapContents/safty/safetyWater/SafetyWaterShell"
+import type { RoadLightingTab } from "./_mapContents/road/roadLighting/RoadLightingListPanel"
 import type { SafetyWaterStationKind } from "./_mapContents/safty/safetyWater/safetyWaterTypes"
-import { SafetyFacPanel } from "./_mapContents/safty/safetyFac/SafetyFacPanel"
-import { SafetyFacDetailPanel } from "./_mapContents/safty/safetyFac/SafetyFacDetailPanel"
 import type { SafetyFacFacilityRow } from "./_mapContents/safty/safetyFac/safetyFacSymbols"
-import { VillagePatrolListPanel } from "./_mapContents/safty/villagePatrol/VillagePatrolListPanel"
-import { RadiationShelterPanel } from "./_mapContents/safty/radiationShelter/RadiationShelterPanel"
-import { RadiationShelterDetailPanel } from "./_mapContents/safty/radiationShelter/RadiationShelterDetailPanel"
-import { WaterPlaySignPanel } from "./_mapContents/safty/waterPlaySign/WaterPlaySignPanel"
-import { WaterPlaySignDetailPanel } from "./_mapContents/safty/waterPlaySign/WaterPlaySignDetailPanel"
-import { SafetyHospitalBadPanel } from "./_mapContents/safty/safetyHospitalBad/SafetyHospitalBadPanel"
-import { SafetyJsjReservoirPanel } from "./_mapContents/safty/saftyJsj/SafetyJsjReservoirPanel"
-import { RoadDocManualPanel } from "./_mapContents/road/roadDoc/roadDocManualPanel"
-import { RoadWorkHandbookDetailPanel } from "./_mapContents/road/roadWorkHandbook/RoadWorkHandbookDetailPanel"
-import { RoadWorkHandbookMapProvider } from "./_mapContents/road/roadWorkHandbook/roadWorkHandbookMapContext"
-import { RoadWorkHandbookMapHandler } from "./_mapContents/road/roadWorkHandbook/RoadWorkHandbookMapHandler"
 import {
   handbookMapSessionKey,
   type HandbookDetailSelection,
   type HandbookViewMode,
 } from "./_mapContents/road/roadWorkHandbook/roadWorkHandbookData"
-import { RoadCctvPanel } from "./_mapContents/road/roadCCTV/RoadCctvPanel"
-import { RoadInfraPanel } from "./_mapContents/road/roadInfra/RoadInfraPanel"
-import {
-  ParcelAnalysisOrchestrator,
-  ParcelAnalysisMapSidePanel,
-  PARCEL_ANALYSIS_PANEL_DEFAULT_WIDTH,
-  PARCEL_ANALYSIS_PANEL_MAX_WIDTH,
-  PARCEL_ANALYSIS_PANEL_MIN_WIDTH,
-} from "./_mapContents/parcelAnalysis/ParcelAnalysis.shell"
 import {
   PARCEL_ANALYSIS_OPENED_KEY,
   ParcelAnalysisProvider,
   useParcelAnalysis,
 } from "./_mapContents/parcelAnalysis/parcelAnalysisContext"
-import {
-  ChangeHistoryOrchestrator,
-  ChangeHistorySidePanel,
-} from "./_mapContents/changeHistory/ChangeHistory.shell"
 import {
   CHANGE_HISTORY_OPENED_KEY,
   CHANGE_HISTORY_PANEL_DEFAULT_WIDTH,
@@ -120,15 +59,7 @@ import {
   ChangeHistoryProvider,
   useChangeHistory,
 } from "./_mapContents/changeHistory/changeHistoryContext"
-import { RoadUseLedgerListPanel } from "./_mapContents/road/roadUseLedger/RoadUseLedgerListPanel"
-import { RoadUseLedgerDetailPanel } from "./_mapContents/road/roadUseLedger/RoadUseLedgerDetailPanel"
-import { RiverUseLedgerListPanel } from "./_mapContents/river/riverUseLedger/RiverUseLedgerListPanel"
-import { RiverUseLedgerDetailPanel } from "./_mapContents/river/riverUseLedger/RiverUseLedgerDetailPanel"
-import { AerialManagePanel } from "./_mapContents/aerialView/AerialManagePanel"
 import type { AerialKind } from "./_mapContents/aerialView/aerialMediaTypes"
-import { ShootingRequestPanel } from "./_mapContents/shootingRequest/ShootingRequestPanel"
-import { ShootingRequestDetailPanel } from "./_mapContents/shootingRequest/ShootingRequestDetailPanel"
-import { ShootingRequestFormModal } from "./_mapContents/shootingRequest/ShootingRequestFormModal"
 import {
   SHOOTING_REQUEST_NEW_ID,
   beginMediaRegistration,
@@ -148,26 +79,13 @@ import {
   consLedgerKindFromOpened,
   getConsLedgerVariant,
 } from "@/lib/consLedgerVariant"
-import { RiverConstructionLedgerListPanel } from "./_mapContents/river/riverConstructionLedger/RiverConstructionLedgerListPanel"
-import { RiverConstructionLedgerDetailPanel } from "./_mapContents/river/riverConstructionLedger/RiverConstructionLedgerDetailPanel"
 import {
   createEmptyRiverConstructionLedgerRow,
   isNewRiverConstructionLedgerRow,
 } from "./_mapContents/river/riverConstructionLedger/riverConstructionLedgerMock"
-import { UsageDataAsListPanel } from "./_mapContents/river/usageDataAs/UsageDataAsListPanel"
-import { UsageDataAsDetailPanel } from "./_mapContents/river/usageDataAs/UsageDataAsDetailPanel"
 import { clearUsageDataAsWmsLayers } from "./_mapContents/river/usageDataAs/usageDataAsMapSync"
-import { RoadRewardListPanel } from "./_mapContents/road/roadReward/RoadRewardListPanel"
-import { RoadRewardDetailPanel } from "./_mapContents/road/roadReward/RoadRewardDetailPanel"
-import { type RoadRewardCase } from "./_mapContents/road/roadReward/roadRewardMock"
-import { UnpaidLandCompensationListPanel } from "./_mapContents/road/unpaidLandCompensation/UnpaidLandCompensationListPanel"
-import { RoadFrontageBuildingListPanel } from "./_mapContents/road/roadFrontageBuilding/RoadFrontageBuildingListPanel"
-import { RoadFrontageBuildingDetailPanel } from "./_mapContents/road/roadFrontageBuilding/RoadFrontageBuildingDetailPanel"
+import type { RoadRewardCase } from "./_mapContents/road/roadReward/roadRewardMock"
 import { ROAD_FRONTAGE_BUILDING_NEW_ID } from "./_mapContents/road/roadFrontageBuilding/roadFrontageBuildingMock"
-import { SteepSlopeSafetyListPanel } from "./_mapContents/road/steepSlopeSafety/SteepSlopeSafetyListPanel"
-import { SteepSlopeSafetyDetailPanel } from "./_mapContents/road/steepSlopeSafety/SteepSlopeSafetyDetailPanel"
-import { PublicPropertyPermitListPanel } from "./_mapContents/road/publicPropertyPermit/PublicPropertyPermitListPanel"
-import { PublicPropertyPermitDetailPanel } from "./_mapContents/road/publicPropertyPermit/PublicPropertyPermitDetailPanel"
 import {
   PUBLIC_PROPERTY_PERMIT_DETAIL_DEFAULT_WIDTH,
   PUBLIC_PROPERTY_PERMIT_DETAIL_MAX_WIDTH,
@@ -187,12 +105,7 @@ import {
   STEEP_SLOPE_SAFETY_PANEL_MAX_WIDTH,
   STEEP_SLOPE_SAFETY_PANEL_MIN_WIDTH,
 } from "./_mapContents/road/steepSlopeSafety/steepSlopeSafetyConfig"
-import { RoadFrontageMarkerListPanel } from "./_mapContents/road/roadFrontageMarker/RoadFrontageMarkerListPanel"
-import { RoadFrontageMarkerDetailPanel } from "./_mapContents/road/roadFrontageMarker/RoadFrontageMarkerDetailPanel"
 import { ROAD_FRONTAGE_MARKER_NEW_ID } from "./_mapContents/road/roadFrontageMarker/roadFrontageMarkerMock"
-import { UsageDataAsNotifBootstrap } from "./_mapComponents/UsageDataAsNotifBootstrap"
-import { OccupationLedgerListPanel } from "./_mapContents/occupationLedger/OccupationLedgerListPanel"
-import { OccupationLedgerDetailPanel } from "./_mapContents/occupationLedger/OccupationLedgerDetailPanel"
 import {
   clearForeignOccupationLedgerWmsLayers,
   clearOccupationLedgerWmsLayers,
@@ -209,18 +122,9 @@ import {
   getUseFeeBinding,
   isUseFeeOpenedToken,
 } from "@/lib/useFeeBinding"
-import { BuildPublicLandListPanel } from "./_mapContents/buildPublicLand/BuildPublicLandListPanel"
-import { BuildPublicLandDetailPanel } from "./_mapContents/buildPublicLand/BuildPublicLandDetailPanel"
-import { MemoListPanel } from "./_mapContents/memo/MemoListPanel"
-import { MemoDetailPanel } from "./_mapContents/memo/MemoDetailPanel"
-import { WaterAdminShell } from "./_mapContents/waterAdminMemoComplaint/WaterAdminShell"
-import { WaterComplaintFloat } from "./_mapContents/waterAdminMemoComplaint/WaterComplaintFloat"
 import type { WaterPlaceFocus } from "./_mapContents/waterAdminMemoComplaint/waterComplaintMapFly"
 import { findOpenedWaterAdminMenu } from "./_mapContents/waterAdminMemoComplaint/waterAdminMemoComplaint"
 import { complaintMenuLabelForTable } from "@/lib/waterComplaintCategory"
-import { PolicyMapListPanel } from "./_mapContents/policyMap/PolicyMapListPanel"
-import { GcpListPanel } from "./_mapContents/gcp/GcpListPanel"
-import { GcpDetailPanel } from "./_mapContents/gcp/GcpDetailPanel"
 import {
   GCP_DETAIL_DEFAULT_WIDTH,
   GCP_DETAIL_MAX_WIDTH,
@@ -231,10 +135,7 @@ import {
   GCP_PANEL_MIN_WIDTH,
 } from "./_mapContents/gcp/gcpConfig"
 import { clearGcpCreate } from "./_mapContents/gcp/gcpCreateDraft"
-import { QgisLayerControlPanel } from "./_mapContents/qgisLayerControl/QgisLayerControlPanel"
-import {
-  QGIS_LAYER_CONTROL_OPENED_KEY,
-} from "./_mapContents/qgisLayerControl/qgisLayerControlConfig"
+import { QGIS_LAYER_CONTROL_OPENED_KEY } from "./_mapContents/qgisLayerControl/qgisLayerControlConfig"
 // 점용대장(프) 더미 — 대장↔점사용료 실연동 전까지 비활성
 // import {
 //   UseLedgerProtoListPanel,
@@ -242,71 +143,30 @@ import {
 //   UseLedgerProtoLinkedPanel,
 // } from "./_mapContents/prototypes/UseLedgerProtoPanels"
 import { LAYER_ROW_NEW_ID } from "./_mapComponents/layerRowEdit"
-import { UseFeeListPanel } from "./_mapContents/useFee/UseFeeListPanel"
-import { WtlAdminEmptyShell } from "./_mapContents/wtlAdmin/WtlAdminEmpty.shell"
-import { WtlConstructionLedgerShell } from "./_mapContents/wtlAdmin/constructionLedger/WtlConstructionLedgerShell"
 import {
   findOpenedWtlAdminEmptySerEng,
   isWtlAdminEmptyOpenedToken,
 } from "./_mapContents/wtlAdmin/wtlAdminBinding"
-import { UseFeeDetailPanel } from "./_mapContents/useFee/UseFeeDetailPanel"
 import { clearForeignUseFeeWmsLayers } from "./_mapContents/useFee/useFeeMapSync"
-import { GroundwaterPermitListPanel } from "./_mapContents/groundwaterPermit/GroundwaterPermitListPanel"
-import { GroundwaterPermitDetailPanel } from "./_mapContents/groundwaterPermit/GroundwaterPermitDetailPanel"
-import { WorksInquiryShell } from "./_mapContents/worksInquiry/WorksInquiry.shell"
 import {
   findOpenedWorksInquirySerEng,
   isWorksInquiryOpenedToken,
 } from "./_mapContents/worksInquiry/worksInquiryBinding"
 import {
-  SMALL_PUBLIC_FAC_OPENED_KEY,
-  SmallPublicFacShell,
-} from "./_mapContents/rdc/smallPublicFac/SmallPublicFac.shell"
-import {
   SMALL_PUBLIC_CANDIDATE_OPENED_KEY,
   SMALL_PUBLIC_INSPECTION_OPENED_KEY,
   SMALL_PUBLIC_PLAN_OPENED_KEY,
 } from "./_mapContents/smallPublic/smallPublicConfig"
-import { SmallPublicCandidateShell } from "./_mapContents/smallPublic/candidate/SmallPublicCandidate.shell"
-import { SmallPublicInspectionShell } from "./_mapContents/smallPublic/inspection/SmallPublicInspection.shell"
-import { SmallPublicPlanShell } from "./_mapContents/smallPublic/plan/SmallPublicPlan.shell"
-import {
-  WORKS_REGISTER_OPENED_KEY,
-  WorksRegisterShell,
-} from "./_mapContents/worksRegister/WorksRegister.shell"
-import {
-  ODOR_ALERT_OPENED_KEY,
-} from "./_mapContents/odorAlert/odorAlertConfig"
-import { OdorAlertShell } from "./_mapContents/odorAlert/OdorAlert.shell"
-import { OdorAlertPopupHost } from "./_mapContents/odorAlert/OdorAlertPopupHost"
-import {
-  ODOR_DASHBOARD2_OPENED_KEY,
-} from "./_mapContents/odorDashboard2/odorDashboard2Config"
-import { OdorDashboard2Shell } from "./_mapContents/odorDashboard2/OdorDashboard2.shell"
-import {
-  ODOR_ALERT_VIEW2_OPENED_KEY,
-} from "./_mapContents/odorAlertView2/odorAlertView2Config"
-import { OdorAlertView2Shell } from "./_mapContents/odorAlertView2/OdorAlertView2.shell"
-import { OdorAdminV2Host } from "./_mapContents/odorAdminV2/OdorAdminV2Host"
+import { ODOR_ALERT_OPENED_KEY } from "./_mapContents/odorAlert/odorAlertConfig"
+import { ODOR_DASHBOARD2_OPENED_KEY } from "./_mapContents/odorDashboard2/odorDashboard2Config"
+import { ODOR_ALERT_VIEW2_OPENED_KEY } from "./_mapContents/odorAlertView2/odorAlertView2Config"
 import {
   applyOdorSystemDefaultOpened,
   ODOR_SYSTEM_KEYS,
 } from "@/lib/odorSystemDefaultOpened"
-import {
-  ODOR_REPORT_VIEW_OPENED_KEY,
-} from "./_mapContents/odorReportView/odorReportViewMapConfig"
-import { OdorReportViewShell } from "./_mapContents/odorReportView/OdorReportView.shell"
-import {
-  ODOR_SYSTEM_STATUS_OPENED_KEY,
-} from "./_mapContents/odorSystemStatus/odorSystemStatusConfig"
-import { OdorSystemStatusShell } from "./_mapContents/odorSystemStatus/OdorSystemStatus.shell"
-import { FmsLinkageListPanel } from "./_mapContents/fmsLinkage/FmsLinkageListPanel"
-import { FmsLinkageDetailPanel } from "./_mapContents/fmsLinkage/FmsLinkageDetailPanel"
+import { ODOR_REPORT_VIEW_OPENED_KEY } from "./_mapContents/odorReportView/odorReportViewMapConfig"
+import { ODOR_SYSTEM_STATUS_OPENED_KEY } from "./_mapContents/odorSystemStatus/odorSystemStatusConfig"
 import { isFmsOpenedToken } from "@/lib/fmsLinkage/fmsBinding"
-import {
-  UserAccountProtoPanel,
-} from "./_mapContents/prototypes/UserAccountProtoPanel"
-import { SystemFeedbackModal } from "./_mapContents/systemFeedback/SystemFeedbackModal"
 // import { PROTO_LEDGERS, type ProtoLedgerRow } from "./_mapContents/prototypes/dummyData"
 // import { flyToProtoLedger } from "./_mapContents/prototypes/protoMapNavigation"
 import { ROAD_LEDGER_SUMMARY_LAYER_ID } from "./_mapContents/road/roadLedger/roadLedgerDocLayerMap"
@@ -315,7 +175,10 @@ import {
   ensureLocalRoadLedgerSummaryLayer,
   ensureRoadLedgerSummaryLayer,
 } from "@/lib/mapServiceMenuLayers"
-import { getOpenedKeyForSerEng, normalizeOpenedToken } from "@/lib/mapServiceOpened"
+import {
+  getOpenedKeyForSerEng,
+  normalizeOpenedToken,
+} from "@/lib/mapServiceOpened"
 import {
   parseConsAlertNotifKey,
   requestOpenConsFromAlert,
@@ -330,28 +193,28 @@ import {
   writeLastMapSystemKey,
 } from "./_mapComponents/hooks/useMapStatePersist"
 import { call } from "@/lib/api"
-import { dataRequestNavHref, withBasePath, withBasePathNav } from "@/lib/basePath"
+import {
+  dataRequestNavHref,
+  withBasePath,
+  withBasePathNav,
+} from "@/lib/basePath"
 import { cn } from "@/lib/utils"
 import { useSystemAccessGate } from "@/hooks/useSystemAccessGate"
-import { ResourceAccessDeniedDialog } from "@/app/(pages)/_components/AccessRequest"
 import { MapSidebar } from "./_mapComponents/map-sidebar"
 import { MapSearchBar } from "./_mapComponents/map-search-bar"
-import { MapContextProvider, useMapContext } from "./_mapComponents/MapContext"
+import {
+  MapContextProvider,
+  useMapContext,
+} from "./_mapComponents/MapContext"
 import { useUserLayerStyleSync } from "./_mapContents/layerStyle/useUserLayerStyleSync"
 import { applyViewPaddingPreservingVisualCenter } from "./_mapComponents/config/mapVisualCenter"
 import { MapSideListPanel } from "./_mapComponents/MapSideListPanel"
-import { PrivateLandAnalysisRoot } from "./_mapContents/privateLandAnalysis/PrivateLandAnalysisContext"
-import { PrivateLandAnalysisListPanel } from "./_mapContents/privateLandAnalysis/PrivateLandAnalysisListPanel"
-import { PrivateLandAnalysisDetailPanel } from "./_mapContents/privateLandAnalysis/PrivateLandAnalysisDetailPanel"
-import { UserDataUploadPanel } from "./_mapContents/userDataUpload/UserDataUploadPanel"
 import {
   USER_DATA_UPLOAD_OPENED_KEY,
   USER_DATA_UPLOAD_PANEL_DEFAULT_WIDTH,
   USER_DATA_UPLOAD_PANEL_MAX_WIDTH,
   USER_DATA_UPLOAD_PANEL_MIN_WIDTH,
 } from "./_mapContents/userDataUpload/userDataUploadConfig"
-import { MyMapListPanel } from "./_mapContents/myMap/MyMapListPanel"
-import { MyMapCreatePanel } from "./_mapContents/myMap/MyMapCreatePanel"
 import {
   MY_MAP_DETAIL_DEFAULT_WIDTH,
   MY_MAP_DETAIL_MAX_WIDTH,
@@ -362,11 +225,7 @@ import {
   MY_MAP_PANEL_MIN_WIDTH,
   matchMyMapDropFiles,
 } from "./_mapContents/myMap/myMapConfig"
-import { PopulationChangePanel } from "./_mapContents/populationChange/PopulationChangePanel"
-import { PopulationChangeDetailPanel } from "./_mapContents/populationChange/PopulationChangeDetailPanel"
-import { PopulationChangeDetailOpenSync } from "./_mapContents/populationChange/PopulationChangeDetailOpenSync"
 import { PopulationChangeProvider } from "./_mapContents/populationChange/populationChangeContext"
-import { PopulationChangeMapLegend } from "./_mapContents/populationChange/PopulationChangeMapLegend"
 import {
   POPULATION_CHANGE_DETAIL_DEFAULT_WIDTH,
   POPULATION_CHANGE_DETAIL_MAX_WIDTH,
@@ -376,13 +235,10 @@ import {
   POPULATION_CHANGE_PANEL_MAX_WIDTH,
   POPULATION_CHANGE_PANEL_MIN_WIDTH,
 } from "./_mapContents/populationChange/populationChangeConfig"
-import { DrawingDisplayControl } from "./_mapContents/drawingDisplay/DrawingDisplayControl"
 import {
   DRAWING_DISPLAY_OPENED_KEY,
   DRAWING_DISPLAY_PANEL_DEFAULT_WIDTH,
 } from "./_mapContents/drawingDisplay/drawingDisplayConfig"
-import { CadastralResurveyListPanel } from "./_mapContents/cadastralResurvey/CadastralResurveyListPanel"
-import { CadastralResurveyDetailPanel } from "./_mapContents/cadastralResurvey/CadastralResurveyDetailPanel"
 import {
   CADASTRAL_RESURVEY_DETAIL_DEFAULT_WIDTH,
   CADASTRAL_RESURVEY_DETAIL_MAX_WIDTH,
@@ -392,8 +248,6 @@ import {
   CADASTRAL_RESURVEY_PANEL_MAX_WIDTH,
   CADASTRAL_RESURVEY_PANEL_MIN_WIDTH,
 } from "./_mapContents/cadastralResurvey/cadastralResurveyConfig"
-import { LandArchiveListPanel } from "./_mapContents/landArchive/LandArchiveListPanel"
-import { LandArchiveDetailPanel } from "./_mapContents/landArchive/LandArchiveDetailPanel"
 import {
   LAND_ARCHIVE_DETAIL_DEFAULT_WIDTH,
   LAND_ARCHIVE_DETAIL_MAX_WIDTH,
@@ -403,8 +257,6 @@ import {
   LAND_ARCHIVE_PANEL_MAX_WIDTH,
   LAND_ARCHIVE_PANEL_MIN_WIDTH,
 } from "./_mapContents/landArchive/landArchiveConfig"
-import { IndividualLandPriceListPanel } from "./_mapContents/individualLandPrice/IndividualLandPriceListPanel"
-import { IndividualLandPriceDetailPanel } from "./_mapContents/individualLandPrice/IndividualLandPriceDetailPanel"
 import {
   INDIVIDUAL_LAND_PRICE_DETAIL_DEFAULT_WIDTH,
   INDIVIDUAL_LAND_PRICE_DETAIL_MAX_WIDTH,
@@ -414,8 +266,6 @@ import {
   INDIVIDUAL_LAND_PRICE_PANEL_MAX_WIDTH,
   INDIVIDUAL_LAND_PRICE_PANEL_MIN_WIDTH,
 } from "./_mapContents/individualLandPrice/individualLandPriceConfig"
-import { RealTransactionPriceListPanel } from "./_mapContents/realTransactionPrice/RealTransactionPriceListPanel"
-import { RealTransactionPriceDetailPanel } from "./_mapContents/realTransactionPrice/RealTransactionPriceDetailPanel"
 import {
   REAL_TRANSACTION_PRICE_DETAIL_DEFAULT_WIDTH,
   REAL_TRANSACTION_PRICE_DETAIL_MAX_WIDTH,
@@ -426,8 +276,6 @@ import {
   REAL_TRANSACTION_PRICE_PANEL_MIN_WIDTH,
   defaultDealYmd,
 } from "./_mapContents/realTransactionPrice/realTransactionPriceConfig"
-import { DevelopmentChargeListPanel } from "./_mapContents/developmentCharge/DevelopmentChargeListPanel"
-import { DevelopmentChargeDetailPanel } from "./_mapContents/developmentCharge/DevelopmentChargeDetailPanel"
 import {
   DEVELOPMENT_CHARGE_DETAIL_DEFAULT_WIDTH,
   DEVELOPMENT_CHARGE_DETAIL_MAX_WIDTH,
@@ -437,8 +285,6 @@ import {
   DEVELOPMENT_CHARGE_PANEL_MAX_WIDTH,
   DEVELOPMENT_CHARGE_PANEL_MIN_WIDTH,
 } from "./_mapContents/developmentCharge/developmentChargeConfig"
-import { CadastralControlPointListPanel } from "./_mapContents/cadastralControlPoint/CadastralControlPointListPanel"
-import { CadastralControlPointDetailPanel } from "./_mapContents/cadastralControlPoint/CadastralControlPointDetailPanel"
 import {
   CADASTRAL_CONTROL_POINT_DETAIL_DEFAULT_WIDTH,
   CADASTRAL_CONTROL_POINT_DETAIL_MAX_WIDTH,
@@ -448,8 +294,6 @@ import {
   CADASTRAL_CONTROL_POINT_PANEL_MAX_WIDTH,
   CADASTRAL_CONTROL_POINT_PANEL_MIN_WIDTH,
 } from "./_mapContents/cadastralControlPoint/cadastralControlPointConfig"
-import { RiverIllegalOccupationListPanel } from "./_mapContents/river/riverIllegalOccupation/RiverIllegalOccupationListPanel"
-import { RiverIllegalOccupationDetailPanel } from "./_mapContents/river/riverIllegalOccupation/RiverIllegalOccupationDetailPanel"
 import {
   RIVER_ILLEGAL_OCCUPATION_DETAIL_DEFAULT_WIDTH,
   RIVER_ILLEGAL_OCCUPATION_DETAIL_MAX_WIDTH,
@@ -461,8 +305,150 @@ import {
 } from "./_mapContents/river/riverIllegalOccupation/riverIllegalOccupationConfig"
 import { SerWriteAccessProvider } from "@/hooks/useSerWriteAccess"
 import { SearchBarOffsetContext } from "./searchBarOffsetContext"
+
+const Map3DDataPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.Map3DDataPanel), { ssr: false })
+const StandardList = dynamic(() => import("./map-layout-deferred").then((m) => m.StandardList), { ssr: false })
+const LayerDataPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.LayerDataPanel), { ssr: false })
+const StandardDetail = dynamic(() => import("./map-layout-deferred").then((m) => m.StandardDetail), { ssr: false })
+const ComplaintListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.ComplaintListPanel), { ssr: false })
+const ComplaintDetail = dynamic(() => import("./map-layout-deferred").then((m) => m.ComplaintDetail), { ssr: false })
+const ComplaintAdd = dynamic(() => import("./map-layout-deferred").then((m) => m.ComplaintAdd), { ssr: false })
+const AddressInfoDetail = dynamic(() => import("./map-layout-deferred").then((m) => m.AddressInfoDetail), { ssr: false })
+const MapRightClickMenu = dynamic(() => import("./map-layout-deferred").then((m) => m.MapRightClickMenu), { ssr: false })
+const RiverBasicPlanListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RiverBasicPlanListPanel), { ssr: false })
+const RiverBasicPlanDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RiverBasicPlanDetailPanel), { ssr: false })
+const RiverBasicPlanMapDrawingFromMapHandler = dynamic(() => import("./map-layout-deferred").then((m) => m.RiverBasicPlanMapDrawingFromMapHandler), { ssr: false })
+const RoadLedgerListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RoadLedgerListPanel), { ssr: false })
+const RoadLedgerDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RoadLedgerDetailPanel), { ssr: false })
+const RoadLedgerFacilityAttrModal = dynamic(() => import("./map-layout-deferred").then((m) => m.RoadLedgerFacilityAttrModal), { ssr: false })
+const LocalRoadLedgerListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.LocalRoadLedgerListPanel), { ssr: false })
+const LocalRoadLedgerDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.LocalRoadLedgerDetailPanel), { ssr: false })
+const LocalRoadLedgerFacilityAttrModal = dynamic(() => import("./map-layout-deferred").then((m) => m.LocalRoadLedgerFacilityAttrModal), { ssr: false })
+const RoadNetworkListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RoadNetworkListPanel), { ssr: false })
+const RoadNetworkDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RoadNetworkDetailPanel), { ssr: false })
+const BikeRoadDetailOverlay = dynamic(() => import("./map-layout-deferred").then((m) => m.BikeRoadDetailOverlay), { ssr: false })
+const BikeRoadMaintenancePanel = dynamic(() => import("./map-layout-deferred").then((m) => m.BikeRoadMaintenancePanel), { ssr: false })
+const BikeRoadMapOverlay = dynamic(() => import("./map-layout-deferred").then((m) => m.BikeRoadMapOverlay), { ssr: false })
+const BikeRoadMapLegend = dynamic(() => import("./map-layout-deferred").then((m) => m.BikeRoadMapLegend), { ssr: false })
+const SecurityLightSupplyDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.SecurityLightSupplyDetailPanel), { ssr: false })
+const SecurityLightPublicDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.SecurityLightPublicDetailPanel), { ssr: false })
+const StreetLightSupplyDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.StreetLightSupplyDetailPanel), { ssr: false })
+const StreetLightPublicDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.StreetLightPublicDetailPanel), { ssr: false })
+const PanelBoxDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.PanelBoxDetailPanel), { ssr: false })
+const RoadLightingListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RoadLightingListPanel), { ssr: false })
+const SafetyMapLayerPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.SafetyMapLayerPanel), { ssr: false })
+const SafetyInfoLayerPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.SafetyInfoLayerPanel), { ssr: false })
+const SafetyWaterShell = dynamic(() => import("./map-layout-deferred").then((m) => m.SafetyWaterShell), { ssr: false })
+const SafetyFacPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.SafetyFacPanel), { ssr: false })
+const SafetyFacDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.SafetyFacDetailPanel), { ssr: false })
+const VillagePatrolListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.VillagePatrolListPanel), { ssr: false })
+const RadiationShelterPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RadiationShelterPanel), { ssr: false })
+const RadiationShelterDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RadiationShelterDetailPanel), { ssr: false })
+const WaterPlaySignPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.WaterPlaySignPanel), { ssr: false })
+const WaterPlaySignDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.WaterPlaySignDetailPanel), { ssr: false })
+const SafetyHospitalBadPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.SafetyHospitalBadPanel), { ssr: false })
+const SafetyJsjReservoirPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.SafetyJsjReservoirPanel), { ssr: false })
+const RoadDocManualPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RoadDocManualPanel), { ssr: false })
+const RoadWorkHandbookDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RoadWorkHandbookDetailPanel), { ssr: false })
+const RoadWorkHandbookMapProvider = dynamic(() => import("./map-layout-deferred").then((m) => m.RoadWorkHandbookMapProvider), { ssr: false })
+const RoadWorkHandbookMapHandler = dynamic(() => import("./map-layout-deferred").then((m) => m.RoadWorkHandbookMapHandler), { ssr: false })
+const RoadCctvPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RoadCctvPanel), { ssr: false })
+const RoadInfraPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RoadInfraPanel), { ssr: false })
+const ParcelAnalysisOrchestrator = dynamic(() => import("./map-layout-deferred").then((m) => m.ParcelAnalysisOrchestrator), { ssr: false })
+const ParcelAnalysisMapSidePanel = dynamic(() => import("./map-layout-deferred").then((m) => m.ParcelAnalysisMapSidePanel), { ssr: false })
+const ChangeHistoryOrchestrator = dynamic(() => import("./map-layout-deferred").then((m) => m.ChangeHistoryOrchestrator), { ssr: false })
+const ChangeHistorySidePanel = dynamic(() => import("./map-layout-deferred").then((m) => m.ChangeHistorySidePanel), { ssr: false })
+const RoadUseLedgerListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RoadUseLedgerListPanel), { ssr: false })
+const RoadUseLedgerDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RoadUseLedgerDetailPanel), { ssr: false })
+const RiverUseLedgerListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RiverUseLedgerListPanel), { ssr: false })
+const RiverUseLedgerDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RiverUseLedgerDetailPanel), { ssr: false })
+const AerialManagePanel = dynamic(() => import("./map-layout-deferred").then((m) => m.AerialManagePanel), { ssr: false })
+const ShootingRequestPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.ShootingRequestPanel), { ssr: false })
+const ShootingRequestDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.ShootingRequestDetailPanel), { ssr: false })
+const ShootingRequestFormModal = dynamic(() => import("./map-layout-deferred").then((m) => m.ShootingRequestFormModal), { ssr: false })
+const RiverConstructionLedgerListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RiverConstructionLedgerListPanel), { ssr: false })
+const RiverConstructionLedgerDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RiverConstructionLedgerDetailPanel), { ssr: false })
+const UsageDataAsListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.UsageDataAsListPanel), { ssr: false })
+const UsageDataAsDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.UsageDataAsDetailPanel), { ssr: false })
+const RoadRewardListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RoadRewardListPanel), { ssr: false })
+const RoadRewardDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RoadRewardDetailPanel), { ssr: false })
+const UnpaidLandCompensationListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.UnpaidLandCompensationListPanel), { ssr: false })
+const RoadFrontageBuildingListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RoadFrontageBuildingListPanel), { ssr: false })
+const RoadFrontageBuildingDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RoadFrontageBuildingDetailPanel), { ssr: false })
+const SteepSlopeSafetyListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.SteepSlopeSafetyListPanel), { ssr: false })
+const SteepSlopeSafetyDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.SteepSlopeSafetyDetailPanel), { ssr: false })
+const PublicPropertyPermitListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.PublicPropertyPermitListPanel), { ssr: false })
+const PublicPropertyPermitDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.PublicPropertyPermitDetailPanel), { ssr: false })
+const RoadFrontageMarkerListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RoadFrontageMarkerListPanel), { ssr: false })
+const RoadFrontageMarkerDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RoadFrontageMarkerDetailPanel), { ssr: false })
+const OccupationLedgerListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.OccupationLedgerListPanel), { ssr: false })
+const OccupationLedgerDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.OccupationLedgerDetailPanel), { ssr: false })
+const BuildPublicLandListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.BuildPublicLandListPanel), { ssr: false })
+const BuildPublicLandDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.BuildPublicLandDetailPanel), { ssr: false })
+const MemoListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.MemoListPanel), { ssr: false })
+const MemoDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.MemoDetailPanel), { ssr: false })
+const WaterAdminShell = dynamic(() => import("./map-layout-deferred").then((m) => m.WaterAdminShell), { ssr: false })
+const WaterComplaintFloat = dynamic(() => import("./map-layout-deferred").then((m) => m.WaterComplaintFloat), { ssr: false })
+const PolicyMapListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.PolicyMapListPanel), { ssr: false })
+const GcpListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.GcpListPanel), { ssr: false })
+const GcpDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.GcpDetailPanel), { ssr: false })
+const QgisLayerControlPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.QgisLayerControlPanel), { ssr: false })
+const UseFeeListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.UseFeeListPanel), { ssr: false })
+const WtlAdminEmptyShell = dynamic(() => import("./map-layout-deferred").then((m) => m.WtlAdminEmptyShell), { ssr: false })
+const WtlConstructionLedgerShell = dynamic(() => import("./map-layout-deferred").then((m) => m.WtlConstructionLedgerShell), { ssr: false })
+const UseFeeDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.UseFeeDetailPanel), { ssr: false })
+const GroundwaterPermitListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.GroundwaterPermitListPanel), { ssr: false })
+const GroundwaterPermitDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.GroundwaterPermitDetailPanel), { ssr: false })
+const WorksInquiryShell = dynamic(() => import("./map-layout-deferred").then((m) => m.WorksInquiryShell), { ssr: false })
+const SmallPublicFacShell = dynamic(() => import("./map-layout-deferred").then((m) => m.SmallPublicFacShell), { ssr: false })
+const SmallPublicCandidateShell = dynamic(() => import("./map-layout-deferred").then((m) => m.SmallPublicCandidateShell), { ssr: false })
+const SmallPublicInspectionShell = dynamic(() => import("./map-layout-deferred").then((m) => m.SmallPublicInspectionShell), { ssr: false })
+const SmallPublicPlanShell = dynamic(() => import("./map-layout-deferred").then((m) => m.SmallPublicPlanShell), { ssr: false })
+const WorksRegisterShell = dynamic(() => import("./map-layout-deferred").then((m) => m.WorksRegisterShell), { ssr: false })
+const OdorAlertShell = dynamic(() => import("./map-layout-deferred").then((m) => m.OdorAlertShell), { ssr: false })
+const OdorAlertPopupHost = dynamic(() => import("./map-layout-deferred").then((m) => m.OdorAlertPopupHost), { ssr: false })
+const OdorDashboard2Shell = dynamic(() => import("./map-layout-deferred").then((m) => m.OdorDashboard2Shell), { ssr: false })
+const OdorAlertView2Shell = dynamic(() => import("./map-layout-deferred").then((m) => m.OdorAlertView2Shell), { ssr: false })
+const OdorAdminV2Host = dynamic(() => import("./map-layout-deferred").then((m) => m.OdorAdminV2Host), { ssr: false })
+const OdorReportViewShell = dynamic(() => import("./map-layout-deferred").then((m) => m.OdorReportViewShell), { ssr: false })
+const OdorSystemStatusShell = dynamic(() => import("./map-layout-deferred").then((m) => m.OdorSystemStatusShell), { ssr: false })
+const FmsLinkageListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.FmsLinkageListPanel), { ssr: false })
+const FmsLinkageDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.FmsLinkageDetailPanel), { ssr: false })
+const UserAccountProtoPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.UserAccountProtoPanel), { ssr: false })
+const SystemFeedbackModal = dynamic(() => import("./map-layout-deferred").then((m) => m.SystemFeedbackModal), { ssr: false })
+const ResourceAccessDeniedDialog = dynamic(() => import("./map-layout-deferred").then((m) => m.ResourceAccessDeniedDialog), { ssr: false })
+const PrivateLandAnalysisRoot = dynamic(() => import("./map-layout-deferred").then((m) => m.PrivateLandAnalysisRoot), { ssr: false })
+const PrivateLandAnalysisListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.PrivateLandAnalysisListPanel), { ssr: false })
+const PrivateLandAnalysisDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.PrivateLandAnalysisDetailPanel), { ssr: false })
+const UserDataUploadPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.UserDataUploadPanel), { ssr: false })
+const MyMapListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.MyMapListPanel), { ssr: false })
+const MyMapCreatePanel = dynamic(() => import("./map-layout-deferred").then((m) => m.MyMapCreatePanel), { ssr: false })
+const PopulationChangePanel = dynamic(() => import("./map-layout-deferred").then((m) => m.PopulationChangePanel), { ssr: false })
+const PopulationChangeDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.PopulationChangeDetailPanel), { ssr: false })
+const PopulationChangeDetailOpenSync = dynamic(() => import("./map-layout-deferred").then((m) => m.PopulationChangeDetailOpenSync), { ssr: false })
+const PopulationChangeMapLegend = dynamic(() => import("./map-layout-deferred").then((m) => m.PopulationChangeMapLegend), { ssr: false })
+const DrawingDisplayControl = dynamic(() => import("./map-layout-deferred").then((m) => m.DrawingDisplayControl), { ssr: false })
+const CadastralResurveyListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.CadastralResurveyListPanel), { ssr: false })
+const CadastralResurveyDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.CadastralResurveyDetailPanel), { ssr: false })
+const LandArchiveListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.LandArchiveListPanel), { ssr: false })
+const LandArchiveDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.LandArchiveDetailPanel), { ssr: false })
+const IndividualLandPriceListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.IndividualLandPriceListPanel), { ssr: false })
+const IndividualLandPriceDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.IndividualLandPriceDetailPanel), { ssr: false })
+const RealTransactionPriceListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RealTransactionPriceListPanel), { ssr: false })
+const RealTransactionPriceDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RealTransactionPriceDetailPanel), { ssr: false })
+const DevelopmentChargeListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.DevelopmentChargeListPanel), { ssr: false })
+const DevelopmentChargeDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.DevelopmentChargeDetailPanel), { ssr: false })
+const CadastralControlPointListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.CadastralControlPointListPanel), { ssr: false })
+const CadastralControlPointDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.CadastralControlPointDetailPanel), { ssr: false })
+const RiverIllegalOccupationListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RiverIllegalOccupationListPanel), { ssr: false })
+const RiverIllegalOccupationDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RiverIllegalOccupationDetailPanel), { ssr: false })
 const SIDEBAR_WIDTH = 65
 const SEARCH_BAR_MARGIN = 20
+const PARCEL_ANALYSIS_PANEL_DEFAULT_WIDTH = 280
+const PARCEL_ANALYSIS_PANEL_MIN_WIDTH = 260
+const PARCEL_ANALYSIS_PANEL_MAX_WIDTH = 400
+const SMALL_PUBLIC_FAC_OPENED_KEY = "rdcSmallPublicFac"
+const WORKS_REGISTER_OPENED_KEY = "worksRegister"
 /** 주소/지번 검색창과 같은 위치(px)에 맞출 때 사용. left = SIDEBAR_WIDTH + listPanelWidth + SEARCH_BAR_MARGIN, top = 16 */
 export { useSearchBarOffset } from "./searchBarOffsetContext"
 
@@ -3744,8 +3730,8 @@ function MapLayoutContent({
 
         <MapSidebar indexLogoSrc={indexLogoSrc} />
         <UsageDataAsNotifBootstrap />
-        <ParcelAnalysisOrchestrator />
-        <ChangeHistoryOrchestrator />
+        {parcelAnalysisOpen && <ParcelAnalysisOrchestrator />}
+        {changeHistoryOpen && <ChangeHistoryOrchestrator />}
 
         <div className="relative z-10 pl-[65px] flex h-full pointer-events-none">
           {roadInfraOpen && (
@@ -4010,6 +3996,7 @@ function MapLayoutContent({
               </MapSideListPanel>
             </div>
           )}
+          {bikeRoadOpen && (
           <BikeRoadMapOverlay
             open={bikeRoadOpen}
             selectedId={bikeRoadSelectedId}
@@ -4021,6 +4008,7 @@ function MapLayoutContent({
               setBikeRoadSelectedId(id)
             }}
           />
+          )}
           {bikeRoadListOpen && (
             <div className="pointer-events-auto flex h-full shrink-0 flex-col">
               <MapSideListPanel
@@ -4839,14 +4827,13 @@ function MapLayoutContent({
               </MapSideListPanel>
             </div>
           )}
+          {shootingUiEnabled &&
+            (myInfoShootingModalId != null ||
+              (isUavFamilySystemKey(systemKeyFromUrl) &&
+                shootingPanelOpen &&
+                shootingRequestDetailId === SHOOTING_REQUEST_NEW_ID)) && (
           <ShootingRequestFormModal
-            open={
-              shootingUiEnabled &&
-              (myInfoShootingModalId != null ||
-                (isUavFamilySystemKey(systemKeyFromUrl) &&
-                  shootingPanelOpen &&
-                  shootingRequestDetailId === SHOOTING_REQUEST_NEW_ID))
-            }
+            open
             detailId={
               myInfoShootingModalId ??
               (shootingRequestDetailId === SHOOTING_REQUEST_NEW_ID
@@ -4886,6 +4873,7 @@ function MapLayoutContent({
               setShootingRequestListMode("approval")
             }}
           />
+          )}
           {policyMapOpen && (
             <div className="pointer-events-auto shrink-0">
               <MapSideListPanel
@@ -5939,14 +5927,16 @@ function MapLayoutContent({
               onClose={handleCloseOdorAlertView2}
             />
           )}
+          {systemKeyFromUrl === "odorAdminV2" && (
           <OdorAdminV2Host
             openedWindows={openedWindows}
             setOpened={setOpened}
             leftOffsetPx={odorAdminV2PanelLeftPx}
             onTotalWidthChange={setOdorAdminV2TotalWidth}
-            systemActive={systemKeyFromUrl === "odorAdminV2"}
+            systemActive
           />
-          <OdorAlertPopupHost enabled={systemKeyFromUrl === "odorAdmin"} />
+          )}
+          {systemKeyFromUrl === "odorAdmin" && <OdorAlertPopupHost enabled />}
           {odorReportViewOpen && (
             <OdorReportViewShell
               leftOffsetPx={odorReportViewPanelLeftPx}
@@ -6007,8 +5997,11 @@ function MapLayoutContent({
               {populationChangeOpen && (
                 <PopulationChangeMapLegend mapPaddingLeft={mapPaddingLeft} />
               )}
-              <BikeRoadMapLegend open={bikeRoadOpen} mapPaddingLeft={mapPaddingLeft} />
+              {bikeRoadOpen && (
+                <BikeRoadMapLegend open={bikeRoadOpen} mapPaddingLeft={mapPaddingLeft} />
+              )}
               {riverBasicPlanOpen && <RiverBasicPlanMapDrawingFromMapHandler />}
+              {(roadLedgerOpen || roadLedgerDetailOpen || Boolean(mapContext?.roadLedgerFacilityModal)) && (
               <RoadLedgerFacilityAttrModal
                 overlayLeftPx={
                   roadLedgerOpen
@@ -6020,6 +6013,8 @@ function MapLayoutContent({
                   (roadLedgerDetailOpen ? roadLedgerDetailWidth : 0)
                 }
               />
+              )}
+              {(localRoadLedgerOpen || localRoadLedgerDetailOpen || Boolean(mapContext?.localRoadLedgerFacilityModal)) && (
               <LocalRoadLedgerFacilityAttrModal
                 overlayLeftPx={localRoadLedgerListLeftPx}
                 overlayWidthPx={
@@ -6027,9 +6022,12 @@ function MapLayoutContent({
                   (localRoadLedgerDetailOpen ? localRoadLedgerDetailWidth : 0)
                 }
               />
+              )}
+              {mapContext?.selectedDetail && (
               <SerWriteAccessProvider serEng="dataQuery">
                 <StandardDetail />
               </SerWriteAccessProvider>
+              )}
               {memoAddTable && (
                 <SerWriteAccessProvider serEng={waterAdminMenu?.kind === "memo" ? waterAdminMenu.serEng : "memo"}>
                   <MemoDetailPanel
@@ -6145,22 +6143,27 @@ function MapLayoutContent({
                   />
                 </SerWriteAccessProvider>
               )}
+              {mapContext?.complaintDetail && (
               <SerWriteAccessProvider serEng="complaint">
                 <ComplaintDetail
                   commonUi={complaintCommonUi}
                   onListRefresh={() => setComplaintListRefreshKey((k) => k + 1)}
                 />
               </SerWriteAccessProvider>
+              )}
 
-              <AddressInfoDetail />
-              <MapRightClickMenu />
+              {mapContext?.addressInfoDetail && <AddressInfoDetail />}
+              {mapContext?.mapRightClickMenu && <MapRightClickMenu />}
             </div>
             <div className="pointer-events-auto">
+              {systemFeedbackKind != null && (
               <SystemFeedbackModal
-                open={systemFeedbackKind != null}
-                kind={systemFeedbackKind ?? 'systemFeedback'}
+                open
+                kind={systemFeedbackKind}
                 onClose={() => setSystemFeedbackKind(null)}
               />
+              )}
+              {protoUserAccountOpen && (
               <UserAccountProtoPanel
                 open={protoUserAccountOpen}
                 onClose={() => setProtoUserAccountOpen(false)}
@@ -6336,12 +6339,15 @@ function MapLayoutContent({
                   window.location.assign(dataRequestNavHref())
                 }}
               />
+              )}
+              {notifAccessDeniedOpen && (
               <ResourceAccessDeniedDialog
                 open={notifAccessDeniedOpen}
                 onOpenChange={setNotifAccessDeniedOpen}
                 resource="system"
                 sysKey={notifAccessDeniedSysKey}
               />
+              )}
             </div>
           </div>
         </div>

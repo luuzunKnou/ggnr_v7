@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { call } from '@/lib/api';
+import { waitForFirstServiceWms } from '@/lib/mapBootShare';
 import { sortLayersByDefineIdx } from '@/lib/defineTableOrder';
 import {
   buildThematicMapLayerGroups,
@@ -30,7 +31,9 @@ export function useThematicMapCatalog(): ThematicMapCatalog {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    call('', 'POST', {
+    void waitForFirstServiceWms().then(() => {
+      if (cancelled) return;
+      return call('', 'POST', {
       service: 'thematicMapService',
       action: 'listAvailableThematicMapLayerNames',
       params: {},
@@ -67,6 +70,7 @@ export function useThematicMapCatalog(): ThematicMapCatalog {
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
+    });
     return () => {
       cancelled = true;
     };

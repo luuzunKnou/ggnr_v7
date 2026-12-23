@@ -200,11 +200,13 @@ export function useWtlNetworkMapLayer({
         source: new ImageWMS({
           url: wmsUrl,
           params: {
+            VERSION: '1.1.1',
             LAYERS: '',
             TRANSPARENT: true,
             FORMAT: 'image/png',
           },
           serverType: 'geoserver',
+          projection: 'EPSG:5181',
           ratio: 1,
           imageLoadFunction: geoserverWmsImageLoadFunction,
         }),
@@ -362,6 +364,7 @@ export function useWtlNetworkMapLayer({
         source: new ImageWMS({
           url: wmsUrl,
           params: {
+            VERSION: '1.1.1',
             LAYERS: `${WORKSPACE}:${detailRelatedTable}`,
             STYLES: detailRelatedTable,
             TRANSPARENT: true,
@@ -369,7 +372,8 @@ export function useWtlNetworkMapLayer({
             CQL_FILTER: cql,
           },
           serverType: 'geoserver',
-          ratio: 1.5,
+          projection: 'EPSG:5181',
+          ratio: 1,
           imageLoadFunction: geoserverWmsImageLoadFunction,
         }),
         visible: true,
