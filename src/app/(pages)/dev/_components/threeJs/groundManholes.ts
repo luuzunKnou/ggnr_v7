@@ -570,50 +570,81 @@ export function createManholesOverlay(opts: {
     const surfY = resolveSurfaceY(m, lx, lz, opts.field);
     const table = String(m.fieldsTable ?? '').trim().toLowerCase();
     const isSpot = table === 'swl_spot_ps';
+    const isSpew = table === 'swl_spew_ps';
+    const sizedBox = isSpot || isSpew;
     // 점 시설 평면 크기는 배수설비 기본 크기(0.2m). 우수받이·오수받이도 동일
     const isSewerManhole = table === 'swl_manh_ps';
     const sewerDiameterM =
       isSewerManhole && Number.isFinite(m.diameterM) && m.diameterM > 0 ? m.diameterM : 0;
-    const side = isSewerManhole ? sewerDiameterM : 0.2;
     // 물받이: 각형물받이가로길이·세로길이. 없으면 원형 구경, 그것도 없으면 0
+    // 토구: 각형토구가로길이. 원형은 원형토구내경. 없으면 0
     const spotFallback =
       isSpot && Number.isFinite(m.diameterM) && m.diameterM > 0 && m.circular ? m.diameterM : 0;
     const widthM = isSewerManhole
       ? sewerDiameterM
-      : isSpot && Number.isFinite(m.widthM) && (m.widthM ?? 0) > 0
-        ? m.widthM!
-        : isSpot
-          ? spotFallback
-          : 0.2;
+      : isSpew
+        ? Number.isFinite(m.widthM) && (m.widthM ?? 0) > 0
+          ? m.widthM!
+          : 0
+        : sizedBox && Number.isFinite(m.widthM) && (m.widthM ?? 0) > 0
+          ? m.widthM!
+          : sizedBox
+            ? spotFallback
+            : 0.2;
     const lengthM = isSewerManhole
       ? sewerDiameterM
-      : isSpot && Number.isFinite(m.lengthM) && (m.lengthM ?? 0) > 0
-        ? m.lengthM!
-        : isSpot
-          ? spotFallback
-          : 0.2;
+      : isSpew
+        ? Number.isFinite(m.lengthM) && (m.lengthM ?? 0) > 0
+          ? m.lengthM!
+          : 0
+        : sizedBox && Number.isFinite(m.lengthM) && (m.lengthM ?? 0) > 0
+          ? m.lengthM!
+          : sizedBox
+            ? spotFallback
+            : 0.2;
+    const side = isSewerManhole
+      ? sewerDiameterM
+      : isSpew
+        ? Math.max(widthM, lengthM)
+        : 0.2;
     // 하수맨홀 높이 = 고도 - 저고. 값이 없거나 0이면 0
     // 물받이 높이는 물받이깊이. 0이면 0
-    const h = isSewerManhole
+    // 토구 높이는 각형토구세로길이, 원형은 원형토구내경. 0이면 0
+    const h = isSewerManhole || isSpot || isSpew
       ? Number.isFinite(m.depthM) && m.depthM > 0
         ? m.depthM
         : 0
-      : isSpot
-        ? Number.isFinite(m.depthM) && m.depthM > 0
-          ? m.depthM
-          : 0
-        : Math.max(0.2, m.depthM || 0.4);
+      : Math.max(0.2, m.depthM || 0.4);
     const topAtGrade =
       !!opts.topAtGrade || isTopAtGradePointTable(table);
     // 물받이: 윗면=지표·아래로. 그 외: 바닥=지표·위로
     // 하수맨홀: 윗면 = 하수맨홀 고도, 바닥 = 하수맨홀 저고
+    // 토구: 윗면 = 토구표고, 바닥 = 토구표고 - 개구 높이
     const sewerAbs =
-      isSewerManhole &&
+      (isSewerManhole || isSpew) &&
       m.topElevM != null &&
       m.bottomElevM != null &&
       Number.isFinite(m.topElevM) &&
       Number.isFinite(m.bottomElevM) &&
       m.topElevM > m.bottomElevM;
+    // 토구는 가로·세로·표고가 없으면 몸통 없이 점만 둔다
+    if (isSpew && (!sewerAbs || widthM <= 0 || lengthM <= 0 || h <= 0)) {
+      const dot = new THREE.Mesh(
+        new THREE.SphereGeometry(0.06, 10, 8),
+        new THREE.MeshBasicMaterial({ color: featureColor })
+      );
+      dot.position.set(lx, surfY, lz);
+      dot.userData[MANHOLE_MESH_KEY] = true;
+      dot.userData.manholeId = m.id;
+      dot.userData.featureId = m.id;
+      dot.userData.tooltipLayer = layerKor || '토구';
+      dot.userData.tooltipLabel = String(m.label ?? '').trim() || m.id;
+      dot.userData.tooltipProps = m.props ?? null;
+      dot.userData.tooltipFieldsTable = m.fieldsTable || null;
+      dot.renderOrder = 3;
+      root.add(dot);
+      continue;
+    }
     const topY = sewerAbs
       ? elevToSceneY(m.topElevM!)
       : topAtGrade
@@ -656,7 +687,7 @@ export function createManholesOverlay(opts: {
     );
     mesh.position.set(lx, centerY, lz);
     if (
-      isSpot &&
+      sizedBox &&
       m.angleDeg != null &&
       Number.isFinite(m.angleDeg)
     ) {
@@ -690,7 +721,7 @@ export function createManholesOverlay(opts: {
           [-widthM / 2, lengthM / 2],
         ].map(([dx, dz]) => {
           const angle =
-            isSpot && m.angleDeg != null && Number.isFinite(m.angleDeg)
+            sizedBox && m.angleDeg != null && Number.isFinite(m.angleDeg)
               ? -THREE.MathUtils.degToRad(m.angleDeg)
               : 0;
           const rx = dx! * Math.cos(angle) + dz! * Math.sin(angle);

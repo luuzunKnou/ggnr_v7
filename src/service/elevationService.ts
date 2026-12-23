@@ -1869,6 +1869,47 @@ function spotBodyShape(props: Record<string, unknown>): {
 }
 
 /**
+ * 토구 정의.
+ * 각형은 가로가 폭, 세로가 개구 높이. 가로·세로가 둘 다 없을 때만 원형 내경을 쓴다.
+ * 가로·세로·내경·토구표고가 없으면 0. 한쪽 값을 다른 쪽으로 채우지 않는다.
+ * 토구표고는 개구 윗면이고, 바닥은 윗면에서 높이만큼 아래.
+ */
+function spewBodyShape(props: Record<string, unknown>): {
+  widthM: number;
+  lengthM: number;
+  diameterM: number;
+  depthM: number;
+  circular: boolean;
+  angleDeg?: number;
+  topElevM?: number;
+  bottomElevM?: number;
+} {
+  const holRaw = propNumber(props, ['spw_hol']);
+  const velRaw = propNumber(props, ['spw_vel']);
+  const dip = parseStdDipToMetersOrNull(propValue(props, ['spw_dip']));
+  const hol = holRaw != null ? lengthToMeters(holRaw) : 0;
+  const vel = velRaw != null ? lengthToMeters(velRaw) : 0;
+  const angRaw = propValue(props, ['ang_dir']);
+  const ang = angRaw == null || String(angRaw).trim() === '' ? NaN : Number(angRaw);
+  const rectangular = hol > 0 || vel > 0;
+  const widthM = rectangular ? hol : (dip ?? 0);
+  const heightM = rectangular ? vel : (dip ?? 0);
+  const hslRaw = propValue(props, ['spw_hsl']);
+  const hsl = hslRaw == null || String(hslRaw).trim() === '' ? NaN : Number(hslRaw);
+  const hasTop = Number.isFinite(hsl) && hsl > 0 && heightM > 0;
+  return {
+    widthM,
+    // 평면 길이 자료가 없어 가로와 같은 폭으로 둔다. 가로가 없으면 0.
+    lengthM: widthM,
+    diameterM: widthM,
+    depthM: heightM,
+    circular: !rectangular && dip != null,
+    angleDeg: Number.isFinite(ang) ? ang : undefined,
+    ...(hasTop ? { topElevM: hsl, bottomElevM: hsl - heightM } : {}),
+  };
+}
+
+/**
  * 우수받이·오수받이·배수설비(오수)와 선이 겹치는 하수연결관(우수/오수).
  * 시작점·끝점만이 아니라 연결관 선 전체와 겹치면 대상.
  * 수직관 끝은 하수관로 심도.
@@ -3901,7 +3942,8 @@ export async function getWtlPointLayerInExtent(
       if (!xy) continue;
 
       const props = parseRowProps(row.props);
-      const noSizeDefault = def.table === 'swl_manh_ps' || def.table === 'swl_spot_ps';
+      const noSizeDefault =
+        def.table === 'swl_manh_ps' || def.table === 'swl_spot_ps' || def.table === 'swl_spew_ps';
       let diameterM = dipCol
         ? noSizeDefault
           ? (parseStdDipToMetersOrNull(row.man_std) ?? 0)
@@ -3989,6 +4031,14 @@ export async function getWtlPointLayerInExtent(
         depthM = def.defaultDisplayDepthM;
       }
 
+      // 토구: 가로·세로·내경·토구표고. 수직관은 만들지 않는다.
+      let spewShape: ReturnType<typeof spewBodyShape> | null = null;
+      if (def.table === 'swl_spew_ps') {
+        spewShape = spewBodyShape(props ?? {});
+        diameterM = spewShape.diameterM;
+        depthM = spewShape.depthM;
+      }
+
       let riserToDepthM: number | undefined;
       let riserColor: string | undefined;
       let riserLayer: string | undefined;
@@ -4066,6 +4116,17 @@ export async function getWtlPointLayerInExtent(
         fieldsTable: def.table,
         ogcFid: ogcFidFromRow(row, props),
         ...(def.table === 'swl_spot_ps' ? spotBodyShape(props ?? {}) : {}),
+        ...(spewShape
+          ? {
+              widthM: spewShape.widthM,
+              lengthM: spewShape.lengthM,
+              circular: spewShape.circular,
+              angleDeg: spewShape.angleDeg,
+              ...(spewShape.topElevM != null && spewShape.bottomElevM != null
+                ? { topElevM: spewShape.topElevM, bottomElevM: spewShape.bottomElevM }
+                : {}),
+            }
+          : {}),
         ...sewerShape,
         ...sewerSectionSize,
         ...(riserToDepthM != null ? { riserToDepthM, riserColor, riserLayer } : {}),
