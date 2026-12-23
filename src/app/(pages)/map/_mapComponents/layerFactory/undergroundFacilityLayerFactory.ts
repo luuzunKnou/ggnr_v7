@@ -2,12 +2,11 @@
  * 지하시설물 — 레이어관리 그룹(상수·하수 등)과 동일한 define_table_group 기준.
  * schema: layer
  *
- * 지도 본 표시는 건물·도로와 같이 테이블당 ImageWMS.
- * 급수구역·분구·블록만 예외로 한 GetMap(LAYERS 복수) — 라벨 충돌 회피.
- * 기본으로 쌓기 종류(면·선·점·심볼)별로 한 GetMap에 묶어 이미지·요청 수를 줄인다(줌·이동 시 끊김 감소).
- * 문제가 있으면 localStorage `ggnr_uf_bundle`='0' 으로 끄고 새로고침하면 테이블당 레이어로 돌아간다.
- * - 켠 테이블만 lazy 생성, 끄면 setVisible(false)만 (소스 유지·재요청 최소화)
- * - 관망 검색 CQL은 해당 테이블·묶음 레이어에 updateParams
+ * 지도 본 표시는 켠 테이블을 면·선·점·심볼 GetMap 으로 묶는다.
+ * 그림은 저장 좌표(5181)로 받고, 웹 좌표 화면에 브라우저가 붙인다.
+ * 한 장 안에서는 지도 서버가 글자 겹침을 같이 처리한다. 테이블별 그림은 위상분석 전용 복제만 쓴다.
+ * - 끄면 해당 모양 묶음에서 빼거나 묶음을 숨긴다 (소스 유지·재요청 최소화)
+ * - 관망 검색 CQL은 묶음 레이어 updateParams
  */
 import { useEffect } from 'react';
 import ImageLayer from 'ol/layer/Image';
@@ -16,25 +15,22 @@ import type { Map as OlMap } from 'ol';
 import tables from '@/config/defineLayer/tables.json';
 import {
   applyGeomStackZIndexToLayer,
+  GEOM_STACK_ORDER,
   markLayerGeomStack,
   mergeDefineLayerShpTypesIntoGeometryMap,
-  sortLayerNamesForWmsStack,
   wmsLayerStackKind,
   type LayerDbGeometryKind,
   type LayerStackKind,
 } from '@/lib/mapLayerGeometryOrder';
-import { WORKSPACE } from './serviceLayerFactory';
+import { reapplyStoredServiceLayers, WORKSPACE } from './serviceLayerFactory';
 import type {
   ThematicMapLayerGroup,
   ThematicMapLayerOption,
 } from './thematicMapLayerFactory';
-import {
-  flattenThematicLeafLayers,
-  nestThematicLayersByParent,
-} from './thematicMapLayerFactory';
 import { getGeoServerBase } from '@/lib/geoserverUrl';
 import { geoserverWmsImageLoadFunction } from '@/lib/geoserverWmsImageLoad';
 import { applyIconScaleWmsEnvToLayer, getMapIconScaleIgnore } from './iconScaleWmsEnv';
+import '../config/projections';
 import { compareDefineTableOrder, parseDefineTableIdx } from '@/lib/defineTableOrder';
 
 type DefineTableRow = {
@@ -68,15 +64,11 @@ export const UF_MAP_SEARCH_CQL = 'layerSearchCqlByTable';
  * 한 GetMap에 여러 LAYERS로 그려 라벨 충돌을 GeoServer가 같이 처리하는 그룹.
  * 급수구역·분구·블록은 중첩 폴리곤 중심 라벨이 겹치기 쉬워 실험적으로 묶음.
  */
-export type UfMergedGroup = {
+export const UF_MERGED_GETMAP_GROUPS: readonly {
   id: string;
   name: string;
   tables: readonly string[];
-  /** 쌓기 종류별 묶음(시험)이면 종류. 이 경우 tables는 비어 있고 켠 테이블을 그때그때 모은다 */
-  bundleKind?: LayerStackKind;
-};
-
-export const UF_MERGED_GETMAP_GROUPS: readonly UfMergedGroup[] = [
+}[] = [
   {
     id: 'wtl_supply_zone',
     name: '급수구역',
@@ -85,84 +77,17 @@ export const UF_MERGED_GETMAP_GROUPS: readonly UfMergedGroup[] = [
 ];
 
 const UF_MERGED_TABLE_TO_GROUP = (() => {
-  const m = new Map<string, UfMergedGroup>();
+  const m = new Map<string, (typeof UF_MERGED_GETMAP_GROUPS)[number]>();
   for (const g of UF_MERGED_GETMAP_GROUPS) {
     for (const t of g.tables) m.set(t.toLowerCase(), g);
   }
   return m;
 })();
 
-/** 쌓기 종류별 묶음 합성. 기본 켜짐, localStorage 값이 '0'이면 끔(끄고 켠 뒤 새로고침). */
-const UF_BUNDLE_STORAGE_KEY = 'ggnr_uf_bundle';
-const UF_BUNDLE_GROUP_PREFIX = 'uf_bundle_';
-const UF_BUNDLE_KINDS: readonly LayerStackKind[] = ['POLYGON', 'LINE', 'POINT', 'SYMBOL'];
-const UF_BUNDLE_KIND_LABEL: Record<LayerStackKind, string> = {
-  POLYGON: '면',
-  LINE: '선',
-  POINT: '점',
-  SYMBOL: '심볼',
-};
-/**
- * 묶음에서 뺄 테이블. 한 레이어만 실패(스타일 미등록·레이어 미게시)해도 묶음 이미지 전체가 비므로,
- * GeoServer에서 오류가 확인된 테이블은 기존처럼 테이블당 레이어로 그린다.
- */
-const UF_BUNDLE_EXCLUDE_TABLES = new Set<string>([
-  'wtl_cons_as_solo',
-  'swl_manh_ps_sewer',
-  'swl_manh_ps_unclass',
-  'swl_conn_ls_sba003',
-  'swl_conn_ls_sba004',
-]);
-const UF_BUNDLE_GROUPS = new Map<LayerStackKind, UfMergedGroup>();
-
-export function isUfGeomBundleEnabled(): boolean {
-  try {
-    if (typeof window === 'undefined') return true;
-    return window.localStorage.getItem(UF_BUNDLE_STORAGE_KEY) !== '0';
-  } catch {
-    return true;
-  }
-}
-
-function ufBundleGroup(kind: LayerStackKind): UfMergedGroup {
-  let g = UF_BUNDLE_GROUPS.get(kind);
-  if (!g) {
-    g = {
-      id: `${UF_BUNDLE_GROUP_PREFIX}${kind}`,
-      name: `지하시설물 ${UF_BUNDLE_KIND_LABEL[kind]}`,
-      tables: [],
-      bundleKind: kind,
-    };
-    UF_BUNDLE_GROUPS.set(kind, g);
-  }
-  return g;
-}
-
-/** 고정 묶음(급수구역) + 쌓기 종류별 묶음 전체. 스위치가 꺼져 있어도 남은 묶음 레이어를 숨기려고 항상 포함 */
-function ufAllMergedGroups(): UfMergedGroup[] {
-  return [...UF_MERGED_GETMAP_GROUPS, ...UF_BUNDLE_KINDS.map(ufBundleGroup)];
-}
-
-function resolveUfMergedGroupById(id: string): UfMergedGroup | undefined {
-  const fixed = UF_MERGED_GETMAP_GROUPS.find((g) => g.id === id);
-  if (fixed) return fixed;
-  if (id.startsWith(UF_BUNDLE_GROUP_PREFIX)) {
-    const kind = id.slice(UF_BUNDLE_GROUP_PREFIX.length) as LayerStackKind;
-    if (UF_BUNDLE_KINDS.includes(kind)) return ufBundleGroup(kind);
-  }
-  return undefined;
-}
-
-export function findUfMergedGetMapGroup(tableName: string): UfMergedGroup | undefined {
-  const key = String(tableName ?? '').trim().toLowerCase();
-  const fixed = UF_MERGED_TABLE_TO_GROUP.get(key);
-  if (fixed) return fixed;
-  if (key && !UF_BUNDLE_EXCLUDE_TABLES.has(key) && isUfGeomBundleEnabled()) {
-    return ufBundleGroup(
-      wmsLayerStackKind(tableName, UF_GEOM_TYPES) ?? ufServiceWmsGeomBucket(tableName)
-    );
-  }
-  return undefined;
+export function findUfMergedGetMapGroup(
+  tableName: string
+): (typeof UF_MERGED_GETMAP_GROUPS)[number] | undefined {
+  return UF_MERGED_TABLE_TO_GROUP.get(String(tableName ?? '').trim().toLowerCase());
 }
 
 export function isUfMergedGetMapTable(tableName: string): boolean {
@@ -201,8 +126,21 @@ const UNDERGROUND_FACILITY_GROUP_ORDER = [
 ];
 
 const UNDERGROUND_FACILITY_SCHEMA = 'layer';
-/** 분할 자식의 부모여도 지하시설물 목록에 그대로 보여줄 테이블 (하수도과 «하수관로») */
-const UNDERGROUND_FACILITY_KEEP_PARENT_TABLES = new Set(['swl_pipe_lm']);
+
+/** 지하시설물 저장 좌표. 화면이 3857이어도 GetMap은 이 좌표로 요청한다. */
+const UF_WMS_DATA_PROJECTION = 'EPSG:5181';
+
+function createUfWmsSource(url: string, params: Record<string, string>): ImageWMS {
+  return new ImageWMS({
+    url,
+    // 1.3.0은 5181의 가로·세로 순서를 서버가 반대로 읽어 위치가 어긋난다.
+    params: { VERSION: '1.1.1', ...params },
+    serverType: 'geoserver',
+    projection: UF_WMS_DATA_PROJECTION,
+    ratio: 1,
+    imageLoadFunction: geoserverWmsImageLoadFunction,
+  });
+}
 
 /** 지도 «지하시설물» 목록에서 제외할 테이블 (가압장 펌프/흡수정, 정수장 펌프 현황) */
 const UNDERGROUND_FACILITY_EXCLUDE_TABLES = new Set([
@@ -210,12 +148,6 @@ const UNDERGROUND_FACILITY_EXCLUDE_TABLES = new Set([
   'wtl_pres_hj_ps',
   'wtl_puri_dt_ps',
 ]);
-
-/**
- * runtime.env 의 UNDERGROUND_FACILITY_GROUPS 에 정확히 명시된 경우에만 보이는 그룹.
- * (접두 일치 '하수' 로 자동 포함되지 않도록 별도 관리)
- */
-export const UNDERGROUND_FACILITY_EXPLICIT_ONLY_GROUPS: ReadonlySet<string> = new Set(['하수도과']);
 
 /** 그룹명 접두 일치 (LIKE '허용그룹%') */
 export function isUndergroundFacilityGroup(group: string): boolean {
@@ -249,8 +181,7 @@ function hasLayerTable(existing: Set<string>, name: string): boolean {
 
 /**
  * tables.json(또는 프로젝트 분할 merge 결과) `layer` 스키마 중 지하시설물 대상 그룹을 묶어 패널·WMS 목록 생성.
- * 부모는 UI 폴더, 선택·WMS는 자식·단독 리프. 선택적 DB·데이터 필터.
- * 분할 자식의 부모여도 KEEP_PARENT(하수도과 하수관로)는 리프로 남긴다.
+ * 주제도와 동일: 부모 제외, 선택적 DB·데이터 필터.
  */
 export function buildUndergroundFacilityLayerGroups(
   existingLayerTables?: Set<string> | null,
@@ -270,11 +201,7 @@ export function buildUndergroundFacilityLayerGroups(
       ? new Set([...layersWithData].map((n) => n.trim().toLowerCase()).filter(Boolean))
       : null;
 
-  const parentMetaByGroup = new Map<
-    string,
-    Map<string, { tableName: string; layerName: string; tableIdx?: number }>
-  >();
-  const byGroupLeaves = new Map<string, ThematicMapLayerOption[]>();
+  const byGroup = new Map<string, ThematicMapLayerOption[]>();
 
   for (const t of rows) {
     const schema = String(t.define_table_schema ?? '').trim();
@@ -291,16 +218,8 @@ export function buildUndergroundFacilityLayerGroups(
     const parentTableName = String(t.define_table_parents_layer ?? '').trim() || undefined;
     const cqlFilter = String(t.define_table_div_query ?? '').trim() || undefined;
     const tableIdx = parseDefineTableIdx(t.define_table_idx);
-    const tableKey = tableName.toLowerCase();
 
-    if (parentNames.has(tableKey)) {
-      if (!UNDERGROUND_FACILITY_KEEP_PARENT_TABLES.has(tableKey)) {
-        const metaMap = parentMetaByGroup.get(group) ?? new Map();
-        metaMap.set(tableKey, { tableName, layerName, tableIdx });
-        parentMetaByGroup.set(group, metaMap);
-        continue;
-      }
-    }
+    if (parentNames.has(tableName.toLowerCase())) continue;
     if (!parentTableName && layerName.startsWith('(연속주제)')) continue;
 
     if (existingLayerTables) {
@@ -311,9 +230,9 @@ export function buildUndergroundFacilityLayerGroups(
       }
     }
 
-    if (dataNamesLower && !dataNamesLower.has(tableKey)) continue;
+    if (dataNamesLower && !dataNamesLower.has(tableName.toLowerCase())) continue;
 
-    const list = byGroupLeaves.get(group) ?? [];
+    const list = byGroup.get(group) ?? [];
     list.push({
       tableName,
       layerName,
@@ -323,33 +242,27 @@ export function buildUndergroundFacilityLayerGroups(
       minZoom: 8,
       maxZoom: 30,
     });
-    byGroupLeaves.set(group, list);
+    byGroup.set(group, list);
   }
 
-  return [...byGroupLeaves.entries()]
+  return [...byGroup.entries()]
     .sort(([a], [b]) => {
       const da = groupSortKey(a) - groupSortKey(b);
       if (da !== 0) return da;
       return a.localeCompare(b, 'ko');
     })
-    .map(([title, leaves]) => ({
+    .map(([title, layers]) => ({
       id: title,
       title,
-      layers: nestThematicLayersByParent(
-        leaves,
-        parentMetaByGroup.get(title) ?? new Map(),
-        compareUndergroundLayers,
-        compareUndergroundLayers
-      ),
-    }))
-    .filter((g) => g.layers.length > 0);
+      layers: layers.sort(compareUndergroundLayers),
+    }));
 }
 
 export const UNDERGROUND_FACILITY_LAYER_GROUPS: ThematicMapLayerGroup[] =
   buildUndergroundFacilityLayerGroups();
 
 export const UNDERGROUND_FACILITY_LAYERS: ThematicMapLayerOption[] =
-  UNDERGROUND_FACILITY_LAYER_GROUPS.flatMap((g) => flattenThematicLeafLayers(g.layers));
+  UNDERGROUND_FACILITY_LAYER_GROUPS.flatMap((g) => g.layers);
 
 /** 테이블별 div_query(CQL) */
 function buildBaseCqlByTable(
@@ -420,6 +333,39 @@ export function ufServiceWmsGeomBucket(tableName: string): LayerDbGeometryKind {
   const kind = lookupUfShpType(tableName);
   if (kind === 'POLYGON' || kind === 'LINE' || kind === 'POINT') return kind;
   return 'LINE';
+}
+
+/** 본 지도 묶음 키. `_ps` 시설은 심볼 장으로 올린다. */
+const UF_GEOM_BUNDLE_PREFIX = 'geom:';
+
+const UF_GEOM_BUNDLE_LABEL: Record<LayerStackKind, string> = {
+  POLYGON: '지하시설물 면',
+  LINE: '지하시설물 선',
+  POINT: '지하시설물 점',
+  SYMBOL: '지하시설물 심볼',
+};
+
+function ufDisplayStackKind(tableName: string): LayerStackKind {
+  return wmsLayerStackKind(tableName, UF_GEOM_TYPES) ?? 'LINE';
+}
+
+export function ufGeomBundleGroupId(kind: LayerStackKind): string {
+  return `${UF_GEOM_BUNDLE_PREFIX}${kind}`;
+}
+
+function ufGeomBundleKindFromId(groupId: string): LayerStackKind | null {
+  const id = String(groupId ?? '').trim();
+  if (!id.startsWith(UF_GEOM_BUNDLE_PREFIX)) return null;
+  const kind = id.slice(UF_GEOM_BUNDLE_PREFIX.length);
+  return (GEOM_STACK_ORDER as readonly string[]).includes(kind)
+    ? (kind as LayerStackKind)
+    : null;
+}
+
+function sortUfTableNames(names: readonly string[]): string[] {
+  return [...names].sort((a, b) =>
+    compareUndergroundLayers(resolveUfLayerOption(a), resolveUfLayerOption(b))
+  );
 }
 
 function resolveUfLayerOption(tableName: string): ThematicMapLayerOption {
@@ -513,10 +459,7 @@ export function findUndergroundFacilityServiceLayer(
 function applyCqlToUfLayer(layer: ImageLayer<ImageWMS>, cql: string | undefined): void {
   const source = layer.getSource();
   if (!source || typeof source.updateParams !== 'function') return;
-  // 같은 함수를 다시 넣어도 OL이 changed()를 내보내 같은 URL을 다시 받는다. 다를 때만 설정
-  if (source.getImageLoadFunction() !== geoserverWmsImageLoadFunction) {
-    source.setImageLoadFunction(geoserverWmsImageLoadFunction);
-  }
+  source.setImageLoadFunction(geoserverWmsImageLoadFunction);
   const prev = String(
     (source.getParams() as { CQL_FILTER?: string } | null)?.CQL_FILTER ?? ''
   );
@@ -548,14 +491,7 @@ function createOneUfTableLayer(opt: ThematicMapLayerOption): ImageLayer<ImageWMS
     minZoom,
     maxZoom,
     visible: false,
-    source: new ImageWMS({
-      url: wmsUrl,
-      params,
-      serverType: 'geoserver',
-      ratio: 1.5,
-      // 긴 CQL(관망 검색·행정경계) POST 전송용. 건물·도로와 달리 필터 URL이 길어질 수 있음
-      imageLoadFunction: geoserverWmsImageLoadFunction,
-    }),
+    source: createUfWmsSource(wmsUrl, params),
   });
   layer.set('name', layerName);
   layer.set('undergroundFacilityLayer', true);
@@ -585,24 +521,20 @@ function resolveUfMergedCql(
   return merged === 'INCLUDE' ? undefined : merged;
 }
 
-function createUfMergedGetMapLayer(group: UfMergedGroup): ImageLayer<ImageWMS> {
+function createUfMergedGetMapLayer(
+  group: (typeof UF_MERGED_GETMAP_GROUPS)[number]
+): ImageLayer<ImageWMS> {
   const geoServerBase = getGeoServerBase();
   const wmsUrl = `${geoServerBase}/${WORKSPACE}/wms`;
   const layer = new ImageLayer({
     minZoom: 8,
     maxZoom: 30,
     visible: false,
-    source: new ImageWMS({
-      url: wmsUrl,
-      params: {
-        LAYERS: '',
-        STYLES: '',
-        TRANSPARENT: 'true',
-        EXCEPTIONS: 'application/vnd.ogc.se_xml',
-      },
-      serverType: 'geoserver',
-      ratio: 1.5,
-      imageLoadFunction: geoserverWmsImageLoadFunction,
+    source: createUfWmsSource(wmsUrl, {
+      LAYERS: '',
+      STYLES: '',
+      TRANSPARENT: 'true',
+      EXCEPTIONS: 'application/vnd.ogc.se_xml',
     }),
   });
   layer.set('name', `${group.name}(묶음)`);
@@ -610,36 +542,24 @@ function createUfMergedGetMapLayer(group: UfMergedGroup): ImageLayer<ImageWMS> {
   layer.set('undergroundFacilityMergedLayer', true);
   layer.set('ufMergedGroupId', group.id);
   layer.set('layerTableNames', [] as string[]);
-  markLayerGeomStack(layer, group.bundleKind ?? 'POLYGON');
+  markLayerGeomStack(layer, 'POLYGON');
   return layer;
 }
 
-/** 그룹 정의 순서 유지한 채 켠 테이블만 GetMap LAYERS/STYLES/CQL에 반영 */
-function syncUfMergedGetMapLayerParams(
+/** 여러 테이블을 화면 그림 한 장의 LAYERS/STYLES/CQL로 맞춘다. */
+function syncUfMultiGetMapParams(
   layer: ImageLayer<ImageWMS>,
-  group: UfMergedGroup,
-  activeTables: readonly string[],
+  ordered: readonly string[],
   searchCql: Record<string, string>
 ): void {
   const source = layer.getSource();
   if (!source || typeof source.updateParams !== 'function') return;
-  // 같은 함수를 다시 넣어도 OL이 changed()를 내보내 같은 URL을 다시 받는다. 다를 때만 설정
-  if (source.getImageLoadFunction() !== geoserverWmsImageLoadFunction) {
-    source.setImageLoadFunction(geoserverWmsImageLoadFunction);
-  }
+  source.setImageLoadFunction(geoserverWmsImageLoadFunction);
 
-  const activeSet = new Set(
-    activeTables.map((t) => String(t ?? '').trim().toLowerCase()).filter(Boolean)
-  );
-  const ordered = group.bundleKind
-    ? sortLayerNamesForWmsStack(
-        [...new Set(activeTables.map((t) => String(t ?? '').trim()).filter(Boolean))],
-        UF_GEOM_TYPES
-      )
-    : group.tables.filter((t) => activeSet.has(t.toLowerCase()));
-  layer.set('layerTableNames', [...ordered]);
+  const names = ordered.map((t) => String(t ?? '').trim()).filter(Boolean);
+  layer.set('layerTableNames', [...names]);
 
-  if (ordered.length === 0) {
+  if (names.length === 0) {
     source.updateParams({
       LAYERS: '',
       STYLES: '',
@@ -648,9 +568,9 @@ function syncUfMergedGetMapLayerParams(
     return;
   }
 
-  const layersParam = ordered.map((n) => `${WORKSPACE}:${n}`).join(',');
-  const stylesParam = ordered.join(',');
-  const cqlArr = ordered.map((n) => {
+  const layersParam = names.map((n) => `${WORKSPACE}:${n}`).join(',');
+  const stylesParam = names.join(',');
+  const cqlArr = names.map((n) => {
     const opt = resolveUfLayerOption(n);
     const resolved = resolveUfMergedCql(n, searchCql, opt.cqlFilter);
     return resolved ?? 'INCLUDE';
@@ -676,16 +596,69 @@ function syncUfMergedGetMapLayerParams(
   source.updateParams(next);
 }
 
+/** 그룹 정의 순서 유지한 채 켠 테이블만 GetMap LAYERS/STYLES/CQL에 반영 */
+function syncUfMergedGetMapLayerParams(
+  layer: ImageLayer<ImageWMS>,
+  group: (typeof UF_MERGED_GETMAP_GROUPS)[number],
+  activeTables: readonly string[],
+  searchCql: Record<string, string>
+): void {
+  const activeSet = new Set(
+    activeTables.map((t) => String(t ?? '').trim().toLowerCase()).filter(Boolean)
+  );
+  const ordered = group.tables.filter((t) => activeSet.has(t.toLowerCase()));
+  syncUfMultiGetMapParams(layer, ordered, searchCql);
+}
+
+function createUfGeomBundleLayer(kind: LayerStackKind): ImageLayer<ImageWMS> {
+  const geoServerBase = getGeoServerBase();
+  const wmsUrl = `${geoServerBase}/${WORKSPACE}/wms`;
+  const layer = new ImageLayer({
+    minZoom: 8,
+    maxZoom: 30,
+    visible: false,
+    source: createUfWmsSource(wmsUrl, {
+      LAYERS: '',
+      STYLES: '',
+      TRANSPARENT: 'true',
+      EXCEPTIONS: 'application/vnd.ogc.se_xml',
+    }),
+  });
+  layer.set('name', UF_GEOM_BUNDLE_LABEL[kind]);
+  layer.set('undergroundFacilityLayer', true);
+  layer.set('undergroundFacilityMergedLayer', true);
+  layer.set('undergroundFacilityGeomBundle', true);
+  layer.set('ufMergedGroupId', ufGeomBundleGroupId(kind));
+  layer.set('layerTableNames', [] as string[]);
+  markLayerGeomStack(layer, kind);
+  return layer;
+}
+
+function ensureUfGeomBundleLayer(
+  map: OlMap,
+  kind: LayerStackKind
+): ImageLayer<ImageWMS> {
+  const groupId = ufGeomBundleGroupId(kind);
+  const existing = findUndergroundFacilityMergedLayer(map, groupId);
+  if (existing) return existing;
+  const layer = createUfGeomBundleLayer(kind);
+  applyIconScaleWmsEnvToLayer(layer, getMapIconScaleIgnore(map));
+  map.addLayer(layer);
+  applyGeomStackZIndexToLayer(layer, UF_GEOM_TYPES);
+  return layer;
+}
+
 export function ensureUndergroundFacilityMergedLayer(
   map: OlMap,
   groupId: string
 ): ImageLayer<ImageWMS> | null {
-  const group = resolveUfMergedGroupById(groupId);
+  const geomKind = ufGeomBundleKindFromId(groupId);
+  if (geomKind) return ensureUfGeomBundleLayer(map, geomKind);
+  const group = UF_MERGED_GETMAP_GROUPS.find((g) => g.id === groupId);
   if (!group) return null;
   const existing = findUndergroundFacilityMergedLayer(map, groupId);
   if (existing) return existing;
   const layer = createUfMergedGetMapLayer(group);
-  // 축척 무시 ENV를 추가 전에 넣어, 추가 후 ENV 변경으로 재요청이 나가지 않게 한다
   applyIconScaleWmsEnvToLayer(layer, getMapIconScaleIgnore(map));
   map.addLayer(layer);
   applyGeomStackZIndexToLayer(layer, UF_GEOM_TYPES);
@@ -718,7 +691,6 @@ export function ensureUndergroundFacilityTableLayer(
     const source = layer.getSource();
     source?.updateParams({ CQL_FILTER: merged });
   }
-  // 축척 무시 ENV를 추가 전에 넣어, 추가 후 ENV 변경으로 재요청이 나가지 않게 한다
   applyIconScaleWmsEnvToLayer(layer, getMapIconScaleIgnore(map));
   map.addLayer(layer);
   applyGeomStackZIndexToLayer(layer, UF_GEOM_TYPES);
@@ -749,9 +721,8 @@ export function createUndergroundFacilityLayers(
 }
 
 /**
- * 선택·그룹 ON에 맞춰 테이블당 레이어 visible / CQL만 맞춤.
- * 급수구역 묶음 대상은 켠 테이블만 모아 한 GetMap(LAYERS 복수).
- * 끄기 = setVisible(false) (소스 유지). 켜기 = lazy 생성 후 visible true.
+ * 선택·그룹 ON에 맞춰 면·선·점·심볼 GetMap 한 장씩만 보이게 한다.
+ * 테이블을 끄면 그 모양 그림의 목록에서만 빼고, 모양에 남은 테이블이 없으면 숨긴다.
  */
 export function applyUndergroundFacilityServiceWms(
   map: OlMap | null | undefined,
@@ -763,74 +734,9 @@ export function applyUndergroundFacilityServiceWms(
   map.set(UF_MAP_SYNC_SELECTED, [...selectedNames]);
   map.set(UF_MAP_SYNC_GROUP_ON, groupOn);
 
-  const hideRaw = map.get(UF_MAP_TEMP_HIDE);
-  const hide = new Set(
-    (Array.isArray(hideRaw) ? hideRaw : [])
-      .map((n) => String(n ?? '').trim())
-      .filter(Boolean)
-  );
-  const searchCql =
-    (map.get(UF_MAP_SEARCH_CQL) as Record<string, string> | undefined) ?? {};
-
-  const wanted = new Set<string>();
-  if (groupOn) {
-    for (const raw of selectedNames) {
-      const n = String(raw ?? '').trim();
-      if (!n || hide.has(n)) continue;
-      wanted.add(n);
-    }
-  }
-
-  const wantedLower = new Set([...wanted].map((n) => n.toLowerCase()));
-  const activeByMergeGroup = new Map<string, string[]>();
-  const standaloneWanted: string[] = [];
-  for (const name of wanted) {
-    const g = findUfMergedGetMapGroup(name);
-    if (!g) {
-      standaloneWanted.push(name);
-      continue;
-    }
-    const list = activeByMergeGroup.get(g.id) ?? [];
-    list.push(name);
-    activeByMergeGroup.set(g.id, list);
-  }
-
+  // 본 표시는 데이터조회 면·선·점 세 장. 지하시설물 묶음 그림은 다시 받지 않는다.
   for (const layer of findUndergroundFacilityTableLayers(map)) {
-    if (layer.get('undergroundFacilityMergedLayer')) {
-      const gid = String(layer.get('ufMergedGroupId') ?? '').trim();
-      if (!activeByMergeGroup.has(gid)) layer.setVisible(false);
-      continue;
-    }
-    const t = String(layer.get('layerTableName') ?? '').trim();
-    // 묶음 대상은 개별 ImageWMS로 그리지 않음(이전 lazy 잔여분 숨김)
-    if (isUfMergedGetMapTable(t) || !wantedLower.has(t.toLowerCase())) {
-      layer.setVisible(false);
-    }
-  }
-
-  for (const group of ufAllMergedGroups()) {
-    const active = activeByMergeGroup.get(group.id) ?? [];
-    if (active.length === 0) {
-      const existing = findUndergroundFacilityMergedLayer(map, group.id);
-      if (existing) existing.setVisible(false);
-      continue;
-    }
-    const layer = ensureUndergroundFacilityMergedLayer(map, group.id);
-    if (!layer) continue;
-    syncUfMergedGetMapLayerParams(layer, group, active, searchCql);
-    layer.setVisible(true);
-  }
-
-  for (const name of standaloneWanted) {
-    const layer = ensureUndergroundFacilityTableLayer(map, name);
-    if (!layer || layer.get('undergroundFacilityMergedLayer')) continue;
-    const merged = resolveUfMergedCql(
-      name,
-      searchCql,
-      String(layer.get('layerCqlFilter') ?? '').trim() || undefined
-    );
-    applyCqlToUfLayer(layer, merged);
-    layer.setVisible(true);
+    layer.setVisible(false);
   }
 }
 
@@ -842,17 +748,23 @@ export function patchUndergroundFacilityLayerSearchCql(
   map: OlMap | null | undefined
 ): void {
   if (!map) return;
+  reapplyStoredServiceLayers(map);
   const searchCql =
     (map.get(UF_MAP_SEARCH_CQL) as Record<string, string> | undefined) ?? {};
   for (const layer of findUndergroundFacilityTableLayers(map)) {
     if (layer.get('undergroundFacilityMergedLayer')) {
       const gid = String(layer.get('ufMergedGroupId') ?? '').trim();
-      const group = resolveUfMergedGroupById(gid);
-      if (!group) continue;
       const names = layer.get('layerTableNames');
       const active = Array.isArray(names)
         ? names.map((n) => String(n ?? '').trim()).filter(Boolean)
         : [];
+      const geomKind = ufGeomBundleKindFromId(gid);
+      if (geomKind) {
+        syncUfMultiGetMapParams(layer, active, searchCql);
+        continue;
+      }
+      const group = UF_MERGED_GETMAP_GROUPS.find((g) => g.id === gid);
+      if (!group) continue;
       syncUfMergedGetMapLayerParams(layer, group, active, searchCql);
       continue;
     }
@@ -878,6 +790,7 @@ export function reapplyUndergroundFacilityServiceWms(
     : [];
   const groupOn = map.get(UF_MAP_SYNC_GROUP_ON) === true;
   applyUndergroundFacilityServiceWms(map, names, groupOn);
+  reapplyStoredServiceLayers(map);
 }
 
 /** 검색 CQL·임시 숨김 등을 맵에 저장 (테이블 레이어 전체에 일괄 적용은 reapply) */
@@ -910,6 +823,7 @@ export function refreshUndergroundFacilityWmsLayers(map: OlMap | null | undefine
     source.changed();
     raw.changed();
   }
+  reapplyStoredServiceLayers(map, { refresh: true });
   map.render();
 }
 

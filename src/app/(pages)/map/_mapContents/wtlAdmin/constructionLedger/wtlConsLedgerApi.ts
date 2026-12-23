@@ -3,8 +3,8 @@ import WKT from 'ol/format/WKT'
 import { call } from '@/lib/api'
 import type { ConsLedgerKind } from '@/lib/consLedgerVariant'
 import '../../../_mapComponents/config/projections'
-import type { WtlConsWork } from './wtlConsSample'
-import type { ZoneMock } from './WtlConsRelatedTabs'
+import type { WtlConsWork } from './wtlConsUtils'
+import type { WtlConsZone } from './WtlConsRelatedTabs'
 
 /** 본표 도형. 경위도(4326) GeoJSON */
 export type WtlConsGeom4326 = {
@@ -50,7 +50,7 @@ export type WtlConsLedgerItem = WtlConsWork & {
   geom4326: WtlConsGeom4326 | null
 }
 
-export type WtlConsZoneItem = ZoneMock & {
+export type WtlConsZoneItem = WtlConsZone & {
   geometry3857: Record<string, unknown> | null
   extent3857: [number, number, number, number] | null
 }
@@ -128,7 +128,6 @@ function rowToWork(row: LedgerApiRow): WtlConsLedgerItem {
     reason: row.reason,
     descript: row.descript,
     geomWkt5181: null,
-    attachments: [],
     geom4326: row.geom,
   }
 }
@@ -260,7 +259,7 @@ export async function loadWtlConsIntersecting(
   }
 }
 
-/** 지금 지도 화면(extent 3857)과 공사위치가 겹치는 공사코드 — 사업목록 «화면만» 필터 */
+/** 지금 지도 화면(extent 3857)과 공사위치가 겹치는 공사코드 — 사업·공사목록 «화면만» 필터 */
 export async function loadWtlConsInMapView(
   kind: Extract<ConsLedgerKind, 'wtl' | 'swl'>,
   extent3857: number[]
@@ -277,7 +276,7 @@ export async function loadWtlConsInMapView(
   const res = await call('', 'POST', {
     service: 'consDataAsService',
     action: 'listConsCodesBySoloView',
-    params: { kind, extent3857: extent.slice(0, 4), limit: 2000 },
+    params: { kind, extent3857: extent.slice(0, 4), limit: 20000 },
   })
   const body = asBody(res)
   const raw = Array.isArray(body.consCodes) ? (body.consCodes as unknown[]) : []

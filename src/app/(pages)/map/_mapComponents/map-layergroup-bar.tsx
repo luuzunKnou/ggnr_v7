@@ -31,6 +31,7 @@ import { useMapContext } from './MapContext';
 import { LayerManagementPanel } from './LayerManagementPanel';
 import { cn } from '@/lib/utils';
 import { call } from '@/lib/api';
+import { fetchDefineLayerConfig, waitForFirstServiceWms } from '@/lib/mapBootShare';
 import { getLayerGroupIconMap, defaultLayerGroupIcon } from '@/config/layerGroupIcon';
 import { isWmsCompanionLayer } from '@/lib/wmsCompanionLayers';
 import { useUserLegendUrl } from '../_mapContents/layerStyle/useUserLegendUrl';
@@ -154,6 +155,7 @@ export function MapLayergroupBar() {
       });
     return () => {
       cancelled = true;
+    });
     };
   }, []);
 

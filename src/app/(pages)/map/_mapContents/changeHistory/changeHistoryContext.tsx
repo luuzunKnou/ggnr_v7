@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { call } from '@/lib/api';
+import { fetchDefineLayerConfig } from '@/lib/mapBootShare';
 import { useMapContext } from '../../_mapComponents/MapContext';
 import { canStartMapDrawInteraction } from '../../_mapComponents/mapDrawInteraction';
 import {

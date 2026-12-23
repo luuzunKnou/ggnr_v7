@@ -11,6 +11,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import 'ol/ol.css';
 import { fromLonLat } from 'ol/proj';
 import { call } from '@/lib/api';
+import { fetchDefineLayerConfig, waitForFirstServiceWms } from '@/lib/mapBootShare';
 import { notifyMapRightClick } from './mapFloatingDetailEvent';
 import { isConsLedgerSoloTableName } from '@/lib/consLedgerVariant';
 import {
@@ -129,6 +130,7 @@ import {
   mergeDefineLayerShpTypesIntoGeometryMap,
   type LayerDbGeometryKind,
 } from '@/lib/mapLayerGeometryOrder';
+import defineLayerTables from '@/config/defineLayer/tables.json';
 import { expandWmsCompanionLayers } from '@/lib/wmsCompanionLayers';
 import { useConsoleCapture, useMapViewInfo } from './hooks/useConsoleCapture';
 import { useMapVisualCenterPixel } from './hooks/useMapVisualCenterPixel';
@@ -811,10 +813,10 @@ export default function OpenLayersMap({
   const [mapControlPortalReady, setMapControlPortalReady] = useState(false);
   const [backgroundPanelHeight, setBackgroundPanelHeight] = useState<number | null>(null);
   const [restored, setRestored] = useState(false);
-  /** PostGIS geometry_columns 기반 — WMS 다중 레이어 시 면→선→점→심볼 순으로 쌓기 */
+  /** 첫 요청부터 면·선·점을 나누기 위해 레이어 정의의 도형 종류로 시작한다. DB 조회 후 보강한다. */
   const [layerGeometryTypes, setLayerGeometryTypes] = useState<
     Record<string, LayerDbGeometryKind>
-  >({});
+  >(() => mergeDefineLayerShpTypesIntoGeometryMap({}, defineLayerTables as unknown[]));
   const [dbLayerTableNames, setDbLayerTableNames] = useState<ReadonlySet<string> | null>(null);
 
   /** 통합현황 등 — 측정·레이어 패널 종료 */
@@ -1319,7 +1321,9 @@ export default function OpenLayersMap({
         /* ignore */
       }
     };
-    void run();
+    void waitForFirstServiceWms().then(() => {
+      if (!cancelled) void run();
+    });
     return () => {
       cancelled = true;
     };
@@ -1472,23 +1476,25 @@ export default function OpenLayersMap({
   ]);
 
   /**
-   * 지하시설물 카탈로그 테이블은 묶음 ImageWMS 전용.
-   * 패널 선택·그룹 ON 전이라도 serviceLayer에 넣으면 이중·잔상(이전 그룹 깜빡임)이 난다.
+   * 켠 레이어는 데이터조회 면·선·점 세 장에 모은다.
+   * 관망이 부모 관로를 숨기면 그 이름만 세 장에서 뺀다.
    */
   const serviceVisibleLayerNames = useMemo(() => {
-    if (undergroundFacilityCatalogLoading) return visibleLayerNames;
-    const available = undergroundFacilityAvailableTableNames;
-    if (available.size === 0) return visibleLayerNames;
+    const suppress = mapContext?.networkMapSuppressUfTableNamesRef?.current;
+    if (!suppress || suppress.size === 0) return visibleLayerNames;
     const next = new Set(visibleLayerNames);
     let changed = false;
-    for (const t of available) {
-      if (next.delete(t)) changed = true;
+    for (const name of visibleLayerNames) {
+      if (suppress.has(name) || suppress.has(name.toLowerCase())) {
+        next.delete(name);
+        changed = true;
+      }
     }
     return changed ? next : visibleLayerNames;
   }, [
     visibleLayerNames,
-    undergroundFacilityAvailableTableNames,
-    undergroundFacilityCatalogLoading,
+    mapContext?.networkMapSuppressUfTableNamesSig,
+    mapContext?.networkMapSuppressUfTableNamesRef,
   ]);
 
   /** 부서업무 본표는 위, 패널에서 켠 보조 레이어(점사용료·타 점용 등)는 아래 */
@@ -1574,7 +1580,7 @@ export default function OpenLayersMap({
         action: 'getLayerTableGeometryTypes',
         params: {},
       }),
-      fetch('/api/config/defineLayer').then((r) => r.json()),
+      fetchDefineLayerConfig(),
     ])
       .then(([pubRes, layerRes, defineBody]) => {
         if (cancelled) return;
@@ -1593,7 +1599,9 @@ export default function OpenLayersMap({
       })
       .catch(() => {
         if (!cancelled) {
-          setLayerGeometryTypes({});
+          setLayerGeometryTypes(
+            mergeDefineLayerShpTypesIntoGeometryMap({}, defineLayerTables as unknown[])
+          );
           setDbLayerTableNames(null);
         }
       });
@@ -4302,7 +4310,7 @@ export default function OpenLayersMap({
           onPickPoint={aerialMarkerPopups.pano.onPickPoint}
         />
       ) : null}
-      <div ref={mapRef} className="w-full h-full bg-black [&_.ol-viewport]:bg-black" />
+      <div ref={mapRef} className="w-full h-full bg-slate-100 [&_.ol-viewport]:bg-slate-100" />
       {/* 풀오버레이 화면(실시간 통합현황·통신 상태)에서는 맵 크롬과 함께 축척도 숨김 */}
       {!mapChromeSuppressed ? (
         <MapScaleIndicator
@@ -4954,6 +4962,9 @@ export default function OpenLayersMap({
                 onSelectedUpdated={(hit) => {
                   layerClickDetail.patchSelectedHit(hit)
                 }}
+                onNavigateToHit={(hit) => {
+                  layerClickDetail.replaceWithHit(hit)
+                }}
               />
             ) : null}
             {layerClickDetail.keptModals.map((kept) => {
@@ -4992,6 +5003,9 @@ export default function OpenLayersMap({
                   onClose={() => layerClickDetail.closeKeep(kept.key)}
                   onSelectedUpdated={(hit) => {
                     layerClickDetail.patchKeepHit(kept.key, hit)
+                  }}
+                  onNavigateToHit={(hit) => {
+                    layerClickDetail.replaceKeepWithHit(kept.key, hit)
                   }}
                 />
               )

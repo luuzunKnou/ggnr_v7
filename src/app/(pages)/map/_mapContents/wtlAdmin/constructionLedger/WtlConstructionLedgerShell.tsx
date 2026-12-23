@@ -1,11 +1,13 @@
 'use client'
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
-import { Bell, RefreshCw, Search, X } from 'lucide-react'
+import { Bell, Pencil, RefreshCw, Search, X } from 'lucide-react'
 import { call } from '@/lib/api'
 import { appFetch } from '@/lib/basePath'
 import { getConsLedgerVariant, type ConsLedgerKind } from '@/lib/consLedgerVariant'
+import { recordDataViewLog } from '@/lib/recordDataViewLog'
 import { cn } from '@/lib/utils'
+import type { DefineFieldLike } from '../../../_mapComponents/standard/defineLayerRowUtils'
 import { Switch } from '@/app/shadcnComponents/ui/switch'
 import { claimMapLayerClickDetailHighlight } from '@/lib/mapLayerClickDetailHighlight'
 import { MapSideListPanel } from '../../../_mapComponents/MapSideListPanel'
@@ -22,9 +24,10 @@ import {
   workPeriodLabel,
   type WtlConsProject,
   type WtlConsWork,
-} from './wtlConsSample'
+} from './wtlConsUtils'
 import {
   geom4326ToWkt5181,
+  loadWtlConsDetail,
   loadWtlConsGeoms,
   loadWtlConsInMapView,
   loadWtlConsLedger,
@@ -46,8 +49,17 @@ import {
   clearPendingConsAlert,
   peekPendingConsAlert,
 } from './wtlConsAlertNotif'
+import {
+  CONS_LEDGER_JUMP_EVENT,
+  CONS_LEDGER_ROW_REFRESH_EVENT,
+  clearPendingConsLedgerJump,
+  peekPendingConsLedgerJump,
+} from './wtlConsLedgerJump'
 import { WtlConsRelatedTabs, type RelatedTab } from './WtlConsRelatedTabs'
-import { WtlConsWorkAttrTable } from './WtlConsWorkAttrTable'
+import {
+  WtlConsWorkAttrTable,
+  type WtlConsWorkEditActions,
+} from './WtlConsWorkAttrTable'
 import {
   clearWtlConsLedgerWmsLayers,
   ensureWtlConsLedgerWmsLayersVisible,
@@ -161,6 +173,26 @@ function AttrRow({ label, value }: { label: string; value: string }) {
 }
 
 
+/** 선택 행. 불투명. 내리면 칸 위, 올리면 칸 아래에 고정 */
+const SELECTED_STICKY_ROW =
+  'sticky top-0 bottom-0 z-20 bg-[color-mix(in_srgb,var(--primary)_24%,var(--background))] shadow-[0_1px_0_0_var(--border),0_-1px_0_0_var(--border)]'
+
+/** 필터에 없는 선택만 원래 순서로 끼운다. 목록 맨 앞으로 올리지 않는다. */
+function keepSelectedInOrder<T extends { id: string }>(
+  ordered: readonly T[],
+  visible: readonly T[],
+  selectedId: string | null
+): T[] {
+  if (!selectedId || visible.some((item) => item.id === selectedId)) return [...visible]
+  const selected = ordered.find((item) => item.id === selectedId)
+  if (!selected) return [...visible]
+  const indexOf = new Map(ordered.map((item, index) => [item.id, index]))
+  const selectedIndex = indexOf.get(selectedId) ?? ordered.length
+  const insertAt = visible.findIndex((item) => (indexOf.get(item.id) ?? 0) > selectedIndex)
+  if (insertAt < 0) return [...visible, selected]
+  return [...visible.slice(0, insertAt), selected, ...visible.slice(insertAt)]
+}
+
 function workMatchesConsQuery(work: WtlConsWork, query: string): boolean {
   const q = query.trim().toLowerCase()
   if (!q) return true
@@ -208,6 +240,7 @@ export function WtlConstructionLedgerShell({
   /** 알림으로 연 fitToken. 이 값과 같으면 지도가 그 공사로 이동한다 */
   const [alertFitToken, setAlertFitToken] = useState(0)
   const [alertJump, setAlertJump] = useState(0)
+  const [mapJump, setMapJump] = useState(0)
   const pinProjectRef = useRef<string | null>(null)
   /**
    * 첫 행 자동 선택 금지 플래그.
@@ -226,6 +259,10 @@ export function WtlConstructionLedgerShell({
   const [relatedFacilities, setRelatedFacilities] = useState<WtlConsRelatedFacility[]>([])
   const [alertOpen, setAlertOpen] = useState(false)
   const [attachCount, setAttachCount] = useState(0)
+  /** 공사정보 define 필드 — 데이터 이력관리 탭 공유 */
+  const [detailFields, setDetailFields] = useState<DefineFieldLike[]>([])
+  /** 공사정보 수정 버튼 — 알림설정 옆 */
+  const [workEditActions, setWorkEditActions] = useState<WtlConsWorkEditActions | null>(null)
   const [supplyZoneText, setSupplyZoneText] = useState<Record<string, string>>({})
   const [showAllProjectGeoms, setShowAllProjectGeoms] = useState(false)
   const [workScrollToken, setWorkScrollToken] = useState(0)
@@ -327,13 +364,13 @@ export function WtlConstructionLedgerShell({
 
   const projects = useMemo(() => groupWtlConsProjects(rows), [rows])
 
-  /** 사업목록 «화면에 보이는 사업만» — 기본 OFF (요청: 진입 시 전체 사업 목록) */
+  /** 사업·공사목록 «화면에 보이는 사업만» — 기본 OFF (요청: 진입 시 전체 사업 목록) */
   const [projectOnlyInView, setProjectOnlyInView] = useState(false)
   /** null = 조회 전·OFF / Set = 화면과 겹치는 공사코드 */
   const [inViewConsCodes, setInViewConsCodes] = useState<Set<string> | null>(null)
   const [inViewLoading, setInViewLoading] = useState(false)
 
-  /** 화면만 ON → 지도 이동 끝마다 공사위치 교차 공사코드 갱신 */
+  /** 화면만 ON → 지도 이동 끝마다 공사위치 교차 공사코드 갱신. 사업·공사목록이 이 코드를 씀 */
   useEffect(() => {
     if (!projectOnlyInView) {
       setInViewConsCodes(null)
@@ -409,14 +446,13 @@ export function WtlConstructionLedgerShell({
   ])
 
   /**
-   * 선택 사업은 필터(화면만·검색)에 없어도 목록 최상단에 고정.
-   * 지도 이동으로 «화면만» 목록이 바뀌어도 선택 행이 사라지지 않게.
+   * 선택 사업은 원래 순서를 유지한다.
+   * 화면만·검색에서 빠질 때만 그 순서 자리에 남긴다.
    */
-  const displayProjects = useMemo(() => {
-    const selected = projectId ? projects.find((item) => item.id === projectId) : null
-    if (!selected) return filteredProjects
-    return [selected, ...filteredProjects.filter((item) => item.id !== selected.id)]
-  }, [filteredProjects, projectId, projects])
+  const displayProjects = useMemo(
+    () => keepSelectedInOrder(projects, filteredProjects, projectId),
+    [filteredProjects, projectId, projects]
+  )
 
   const project = projects.find((item) => item.id === projectId) ?? null
   /** 검색·필터와 무관. 클릭으로 연 공사만 우측 패널에 유지 */
@@ -453,6 +489,19 @@ export function WtlConstructionLedgerShell({
       cancelled = true
     }
   }, [work?.consCode, ledgerVariant.serEng, ledgerVariant.mainTable])
+
+  // 데이터 이력관리에 조회 저장
+  useEffect(() => {
+    const code = String(work?.consCode ?? '').trim()
+    if (!code) return
+    recordDataViewLog({
+      tableName: ledgerVariant.mainTable,
+      keyField: 'cons_code',
+      keyValue: code,
+      serviceName: ledgerVariant.title,
+      tableKorName: ledgerVariant.title,
+    })
+  }, [work?.consCode, ledgerVariant.mainTable, ledgerVariant.title])
 
   const workGeom = work ? geomByCode[work.consCode] ?? null : null
   useEffect(() => {
@@ -537,8 +586,8 @@ export function WtlConstructionLedgerShell({
   }, [projectGeoms, work, showAllProjectGeoms])
 
   /**
-   * «화면에 보이는 시설만» — 로직 유지.
-   * 체크 UI·기본 ON은 공사이력 탭 진입 시(RelatedTabs). 그 외 탭은 OFF.
+   * «화면에 보이는 시설만» — 공사이력 목록·건수만.
+   * 탭을 옮겨도 체크를 끄지 않는다. 다른 탭 건수는 공사 전체 기준.
    */
   const [onlyInView, setOnlyInView] = useState(false)
 
@@ -628,6 +677,96 @@ export function WtlConstructionLedgerShell({
     setAlertFitToken((token) => token + 1)
   }, [alertJump, projects, projectId, kind])
 
+  /** DB 최신 속성으로 목록 한 행만 맞춤 — 레이어 상세 수정·조회 직후 */
+  const refreshLedgerRow = useCallback(
+    (consCodeRaw: string) => {
+      const code = consCodeRaw.trim()
+      if (!code) return
+      void loadWtlConsDetail(kind === 'swl' ? 'swl' : 'wtl', code).then((result) => {
+        const next = result.row
+        if (!next) return
+        setRows((prev) => {
+          const idx = prev.findIndex(
+            (item) => item.consCode === code || item.id === code
+          )
+          if (idx < 0) return prev
+          const merged: WtlConsLedgerItem = { ...prev[idx]!, ...next, id: prev[idx]!.id }
+          if (prev[idx] === merged) return prev
+          const copy = prev.slice()
+          copy[idx] = merged
+          return copy
+        })
+      })
+    },
+    [kind]
+  )
+
+  /** 공사정보 저장·이력 되돌리기 — 즉시 반영 후 DB 재조회 */
+  const applyWorkUpdate = useCallback(
+    (next: WtlConsWork) => {
+      const code = next.consCode.trim()
+      if (!code) return
+      setRows((prev) => {
+        const idx = prev.findIndex(
+          (item) => item.consCode === code || item.id === next.id || item.id === code
+        )
+        if (idx < 0) return prev
+        const copy = prev.slice()
+        copy[idx] = { ...prev[idx]!, ...next, id: prev[idx]!.id }
+        return copy
+      })
+      refreshLedgerRow(code)
+    },
+    [refreshLedgerRow]
+  )
+
+  useEffect(() => {
+    const ledgerKind = kind === 'swl' ? 'swl' : 'wtl'
+    const take = () => {
+      if (peekPendingConsLedgerJump(ledgerKind)) setMapJump((n) => n + 1)
+    }
+    take()
+    window.addEventListener(CONS_LEDGER_JUMP_EVENT, take)
+    return () => window.removeEventListener(CONS_LEDGER_JUMP_EVENT, take)
+  }, [kind])
+
+  useEffect(() => {
+    const ledgerKind = kind === 'swl' ? 'swl' : 'wtl'
+    const onRefresh = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ kind?: string; consCode?: string }>).detail
+      if (detail?.kind !== ledgerKind) return
+      const code = String(detail?.consCode ?? '').trim()
+      if (code) refreshLedgerRow(code)
+    }
+    window.addEventListener(CONS_LEDGER_ROW_REFRESH_EVENT, onRefresh)
+    return () => window.removeEventListener(CONS_LEDGER_ROW_REFRESH_EVENT, onRefresh)
+  }, [kind, refreshLedgerRow])
+
+  /** 지도 설명 모달 «조회» — 해당 사업·공사 행 선택 후 목록 스크롤 */
+  useEffect(() => {
+    const ledgerKind = kind === 'swl' ? 'swl' : 'wtl'
+    const code = peekPendingConsLedgerJump(ledgerKind)
+    if (!code || projects.length === 0) return
+    const hit = projects.find((item) =>
+      item.works.some((workItem) => workItem.consCode === code || workItem.id === code)
+    )
+    const workItem = hit?.works.find((item) => item.consCode === code || item.id === code)
+    clearPendingConsLedgerJump(ledgerKind)
+    if (!hit || !workItem) return
+    pinProjectRef.current = hit.id
+    skipAutoProjectRef.current = false
+    setMapFocus(null)
+    if (projectId !== hit.id) {
+      keepWorkRef.current = workItem.id
+      setProjectId(hit.id)
+    } else {
+      setWorkId(workItem.id)
+    }
+    setFitToken((token) => token + 1)
+    setWorkScrollToken((token) => token + 1)
+    refreshLedgerRow(code)
+  }, [mapJump, projects, projectId, kind, refreshLedgerRow])
+
   /** 공사이력 정보박스 «조회» — 해당 공사 패널 + 관련탭 공사위치 */
   const openHistoryWork = useCallback(
     (codeRaw: string) => {
@@ -665,17 +804,24 @@ export function WtlConstructionLedgerShell({
 
   const searchText = projectQuery.trim()
   const searchActive = searchText.length > 0
-  /** 선택 공사는 검색에 안 걸려도 공사목록 최상단 고정 */
+  const viewFilterActive = projectOnlyInView && inViewConsCodes != null
+  /**
+   * 선택 공사는 원래 순서를 유지한다. 검색·화면만에서 빠질 때만 그 순서 자리에 남긴다.
+   * 선택 사업은 지도 이동으로 화면에서 빠져도 유지한다. 그 동안 화면 안 공사가 없으면
+   * 다른 사업을 고르기 전까지 이 사업 공사를 남겨, 사업만 있고 공사목록이 비는 상태를 막는다.
+   */
   const listedWorks = useMemo(() => {
     if (!project) return []
-    const base = !searchActive
+    const searched = !searchActive
       ? project.works
       : project.works.filter((item) => workMatchesConsQuery(item, searchText))
-    if (!workId) return base
-    const selected = project.works.find((item) => item.id === workId)
-    if (!selected) return base
-    return [selected, ...base.filter((item) => item.id !== selected.id)]
-  }, [project, searchActive, searchText, workId])
+    let base = searched
+    if (viewFilterActive && inViewConsCodes) {
+      const inView = searched.filter((item) => inViewConsCodes.has(item.consCode))
+      base = inView.length > 0 ? inView : searched
+    }
+    return keepSelectedInOrder(project.works, base, workId)
+  }, [project, searchActive, searchText, workId, viewFilterActive, inViewConsCodes])
 
   useEffect(() => {
     setAlertOpen(false)
@@ -821,7 +967,7 @@ export function WtlConstructionLedgerShell({
                     ) : null}
                   </div>
                 </div>
-                <ul className="min-h-0 flex-1 overflow-y-auto">
+                <ul className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
                   {listLoading ? (
                     <li className="px-3 py-8 text-center text-xs text-muted-foreground">사업 목록을 불러오는 중…</li>
                   ) : listError ? (
@@ -867,7 +1013,7 @@ export function WtlConstructionLedgerShell({
                   <div className="shrink-0 border-b border-border px-3 py-1.5 text-[11px] font-semibold text-foreground">
                     사업 상세정보
                   </div>
-                  <div className="shrink-0 max-h-[38%] overflow-y-auto border-b border-border p-2">
+                  <div className="shrink-0 max-h-[38%] overflow-y-auto scrollbar-thin border-b border-border p-2">
                     <ProjectInfo project={project} />
                   </div>
                   <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-1.5 text-[11px] font-semibold text-foreground">
@@ -876,7 +1022,9 @@ export function WtlConstructionLedgerShell({
                       <span className="ml-1 font-normal text-muted-foreground">
                         {searchActive
                           ? `검색 ${listedWorks.length}건`
-                          : `${project.workCount}건${project.changeCount > 0 ? ` · 변경 ${project.changeCount}` : ''}`}
+                          : viewFilterActive
+                            ? `${listedWorks.length}건`
+                            : `${project.workCount}건${project.changeCount > 0 ? ` · 변경 ${project.changeCount}` : ''}`}
                       </span>
                     </div>
                     <label className="flex shrink-0 items-center gap-1 font-normal text-muted-foreground">
@@ -890,13 +1038,19 @@ export function WtlConstructionLedgerShell({
                       />
                     </label>
                   </div>
-                  <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+                  <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin px-2 pb-2">
                     <WorkList
                       works={listedWorks}
                       projectName={project.name}
                       selectedId={workId}
                       scrollToken={workScrollToken}
-                      empty={searchActive ? '검색된 공사가 없습니다.' : '공사가 없습니다.'}
+                      empty={
+                        searchActive
+                          ? '검색된 공사가 없습니다.'
+                          : viewFilterActive
+                            ? '화면에 보이는 공사가 없습니다.'
+                            : '공사가 없습니다.'
+                      }
                       onSelect={(item) => {
                         setMapFocus(null)
                         // 같은 공사 다시 선택 → 공사 해제, 사업만 남은 상태
@@ -950,22 +1104,64 @@ export function WtlConstructionLedgerShell({
                 </button>
               </div>
               <div className="flex min-h-0 flex-1 flex-col">
-                <div className="min-h-0 flex-1 overflow-y-auto p-2">
+                <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin p-2">
                   <div className="mb-1.5 flex items-center justify-between gap-2">
                     <p className="text-[11px] font-semibold text-foreground">공사정보</p>
-                    <button
-                      type="button"
-                      className="inline-flex h-7 shrink-0 items-center gap-1 rounded border border-border bg-background px-2 text-[11px] text-foreground hover:bg-muted/50"
-                      onClick={() => setAlertOpen(true)}
-                    >
-                      <Bell className="h-3.5 w-3.5 text-primary" aria-hidden />
-                      알림설정
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      {workEditActions?.canEdit ? (
+                        !workEditActions.editing ? (
+                          <button
+                            type="button"
+                            className="inline-flex h-7 items-center gap-1 rounded border border-border bg-background px-2 text-[11px] text-foreground hover:bg-muted/50"
+                            title="수정"
+                            onClick={workEditActions.beginEdit}
+                          >
+                            <Pencil className="h-3.5 w-3.5 text-primary" aria-hidden />
+                            수정
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="inline-flex h-7 items-center rounded border border-border bg-background px-2 text-[11px] text-foreground hover:bg-muted/50 disabled:opacity-50"
+                              title="취소"
+                              disabled={workEditActions.saving}
+                              onClick={workEditActions.cancelEdit}
+                            >
+                              취소
+                            </button>
+                            <button
+                              type="button"
+                              className="inline-flex h-7 items-center rounded border border-primary bg-primary px-2 text-[11px] text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                              title={workEditActions.saving ? '저장 중…' : '저장'}
+                              disabled={workEditActions.saving}
+                              onClick={workEditActions.save}
+                            >
+                              {workEditActions.saving ? '저장 중…' : '저장'}
+                            </button>
+                          </>
+                        )
+                      ) : null}
+                      <button
+                        type="button"
+                        className="inline-flex h-7 items-center gap-1 rounded border border-border bg-background px-2 text-[11px] text-foreground hover:bg-muted/50"
+                        onClick={() => setAlertOpen(true)}
+                      >
+                        <Bell className="h-3.5 w-3.5 text-primary" aria-hidden />
+                        알림설정
+                      </button>
+                    </div>
                   </div>
                   {kind !== 'swl' ? (
                     <SupplyZoneChips text={supplyZoneText} className="mb-1.5" />
                   ) : null}
-                  <WtlConsWorkAttrTable work={work} kind={kind} />
+                  <WtlConsWorkAttrTable
+                    work={work}
+                    kind={kind}
+                    onUpdated={applyWorkUpdate}
+                    onFieldsReady={setDetailFields}
+                    onEditActionsChange={setWorkEditActions}
+                  />
                 </div>
                 <WtlConsRelatedTabs
                   zones={zones}
@@ -1001,6 +1197,11 @@ export function WtlConstructionLedgerShell({
                       onCountChange={setAttachCount}
                     />
                   }
+                  historyWork={work}
+                  historyFields={detailFields}
+                  onHistoryReverted={() => {
+                    if (work?.consCode) refreshLedgerRow(work.consCode)
+                  }}
                 />
               </div>
             </div>
@@ -1032,14 +1233,14 @@ function ProjectRow({
   onSelect: () => void
 }) {
   return (
-    <li>
+    <li className={cn(active && SELECTED_STICKY_ROW)}>
       <button
         ref={buttonRef}
         type="button"
         onClick={onSelect}
         className={cn(
           'flex w-full items-center gap-2 border-b border-border px-3 py-1.5 text-left text-[11px]',
-          active ? 'bg-muted' : 'hover:bg-muted/50'
+          active ? SELECTED_STICKY_ROW : 'hover:bg-muted/50'
         )}
       >
         <span className="min-w-0 flex-1 truncate font-medium text-foreground" title={project.name}>
@@ -1093,18 +1294,19 @@ function WorkList({
     return <p className="py-8 text-center text-xs text-muted-foreground">{empty}</p>
   }
   return (
-    <ul className="overflow-hidden rounded border border-border">
+    <ul className="rounded border border-border">
       {works.map((w) => {
         const label = works.length === 1 ? w.name.trim() || '—' : workListDisplayName(w.name, projectName)
+        const selected = selectedId === w.id
         return (
-          <li key={w.id}>
+          <li key={w.id} className={cn(selected && SELECTED_STICKY_ROW)}>
             <button
-              ref={selectedId === w.id ? selectedRef : undefined}
+              ref={selected ? selectedRef : undefined}
               type="button"
               onClick={() => onSelect(w)}
               className={cn(
                 'flex w-full items-center gap-2 border-b border-border px-2 py-1.5 text-left text-[11px] last:border-b-0',
-                selectedId === w.id ? 'bg-muted' : 'hover:bg-muted/50'
+                selected ? SELECTED_STICKY_ROW : 'hover:bg-muted/50'
               )}
             >
               <span className="min-w-0 flex-1 truncate font-medium text-foreground" title={w.name}>

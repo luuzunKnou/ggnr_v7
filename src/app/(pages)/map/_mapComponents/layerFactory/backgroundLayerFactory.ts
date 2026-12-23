@@ -43,6 +43,9 @@ export function isDynamicOrthoBackgroundId(id: string): boolean {
 /** 배경 바로 위에 겹치는 다음 명칭(하이브리드) 타일 */
 export const BACKGROUND_LABEL_LAYER_NAME = 'background-labels';
 
+/** 새 타일 페이드(기본 250ms)를 끈다. 한 단계 낮은 타일은 미리 받아 확대 직후 빈 칸을 줄인다. */
+const FAST_BG_PRELOAD = 1;
+
 const KAKAO_RESOLUTIONS = [2048, 1024, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1, 0.5, 0.25];
 const KAKAO_EXTENT = [-30000, -60000, 494288, 988576];
 
@@ -121,8 +124,10 @@ export function createLocalOrthoTileLayer(
 ): TileLayer<XYZ> {
   const url = buildLocalOrthoXyzUrlTemplate(tileSetId, groupName, outputSlug);
   return new TileLayer({
+    preload: FAST_BG_PRELOAD,
     source: new XYZ({
       url,
+      transition: 0,
       projection: sourceProjectionCode ? (getProjection(sourceProjectionCode) ?? undefined) : undefined,
       maxZoom: VWORLD_MAX_ZOOM_INDEX,
       crossOrigin: 'anonymous',
@@ -147,7 +152,9 @@ export function createVWorldLayer(type: VWorldLayerType): WebGLTileLayer {
   const layerInfo = layerMap[type];
 
   return new WebGLTileLayer({
+    preload: FAST_BG_PRELOAD,
     source: new ImageTile({
+      transition: 0,
       /** 줌 19까지만 타일 요청. 뷰가 그보다 크면 동일 타일을 확대만(재요청 없음). */
       maxZoom: VWORLD_MAX_ZOOM_INDEX,
       loader: (z, x, y) => {
@@ -180,7 +187,9 @@ export function createVWorldRasterLayer(type: VWorldLayerType): TileLayer<XYZ> {
   };
   const layerInfo = layerMap[type];
   return new TileLayer({
+    preload: FAST_BG_PRELOAD,
     source: new XYZ({
+      transition: 0,
       url: `https://xdworld.vworld.kr/2d/${layerInfo.path}/service/{z}/{x}/{y}.${layerInfo.ext}`,
       crossOrigin: 'anonymous',
       maxZoom: VWORLD_MAX_ZOOM_INDEX,
@@ -206,7 +215,9 @@ export function createKakaoLayer(type: KakaoLayerType): TileLayer<XYZ> {
 
   if (type === 'satellite') {
     return new TileLayer({
+      preload: FAST_BG_PRELOAD,
       source: new XYZ({
+        transition: 0,
         projection: kakaoProjection,
         tileSize: 256,
         tileGrid: new TileGrid({
@@ -225,7 +236,9 @@ export function createKakaoLayer(type: KakaoLayerType): TileLayer<XYZ> {
     });
   } else {
     return new TileLayer({
+      preload: FAST_BG_PRELOAD,
       source: new XYZ({
+        transition: 0,
         projection: kakaoProjection,
         tileSize: 256,
         tileGrid: new TileGrid({
@@ -252,7 +265,9 @@ export function createKakaoLayer(type: KakaoLayerType): TileLayer<XYZ> {
 export function createKakaoHybridLabelLayer(): TileLayer<XYZ> {
   const { projection, tileGrid } = createKakaoTileGrid();
   return new TileLayer({
+    preload: FAST_BG_PRELOAD,
     source: new XYZ({
+      transition: 0,
       projection,
       tileSize: 256,
       tileGrid,
@@ -280,7 +295,9 @@ export function createGoogleLayer(type: GoogleLayerType): WebGLTileLayer {
   const layer = layerMap[type];
 
   return new WebGLTileLayer({
+    preload: FAST_BG_PRELOAD,
     source: new ImageTile({
+      transition: 0,
       url: `https://mt0.google.com/vt/lyrs=${layer}&hl=en&x={x}&y={y}&z={z}`,
       attributions: '© Google',
       tileSize: 256,
@@ -296,7 +313,9 @@ export function createGoogleLayer(type: GoogleLayerType): WebGLTileLayer {
 export function createOSMLayer(type: OSMLayerType): WebGLTileLayer {
   if (type === 'base') {
     return new WebGLTileLayer({
+      preload: FAST_BG_PRELOAD,
       source: new ImageTile({
+        transition: 0,
         url: 'https://{a-c}.tile.openstreetmap.org/{z}/{x}/{y}.png',
         attributions: '© OpenStreetMap',
         tileSize: 256,
@@ -305,7 +324,9 @@ export function createOSMLayer(type: OSMLayerType): WebGLTileLayer {
     });
   } else if (type === 'satellite') {
     return new WebGLTileLayer({
+      preload: FAST_BG_PRELOAD,
       source: new ImageTile({
+        transition: 0,
         url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
         attributions: '© Esri',
         tileSize: 256,
@@ -314,7 +335,9 @@ export function createOSMLayer(type: OSMLayerType): WebGLTileLayer {
     });
   } else {
     return new WebGLTileLayer({
+      preload: FAST_BG_PRELOAD,
       source: new ImageTile({
+        transition: 0,
         url: 'https://{a-c}.tile.opentopomap.org/{z}/{x}/{y}.png',
         attributions: '© OpenTopoMap',
         tileSize: 256,

@@ -480,7 +480,7 @@ export async function listConsCodesBySoloView(params?: {
   limit?: number;
 }): Promise<{ consCodes: string[]; error?: string }> {
   const limitRaw = Number(params?.limit ?? 500);
-  const limit = Number.isFinite(limitRaw) ? Math.min(2000, Math.max(1, Math.floor(limitRaw))) : 500;
+  const limit = Number.isFinite(limitRaw) ? Math.min(20000, Math.max(1, Math.floor(limitRaw))) : 500;
   const cfg = variantOf(params);
 
   const extent = Array.isArray(params?.extent3857) ? params!.extent3857!.map(Number) : [];
@@ -844,6 +844,99 @@ export async function getExtent3857ByConsCode(params: {
     return { extent3857: coords as [number, number, number, number] };
   } catch (e: unknown) {
     return { extent3857: null, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** 하수 공사대장 배수설비 탭 — 올린 swl_bssb_ps 중 공사 도형(5181)과 겹치는 점 */
+export async function listDrainageByWkt5181(params?: {
+  wkt5181?: string;
+  wkts5181?: string[];
+  limit?: number;
+}): Promise<{
+  customers: Array<{
+    id: string;
+    name: string;
+    address: string;
+    meterNo: string;
+    point: [number, number] | null;
+  }>;
+  error?: string;
+}> {
+  const wkts = [
+    ...(Array.isArray(params?.wkts5181) ? params.wkts5181 : []),
+    params?.wkt5181,
+  ]
+    .map((w) => String(w ?? '').trim())
+    .filter(Boolean)
+    .slice(0, 200);
+  if (wkts.length === 0) return { customers: [], error: '검색 범위가 없습니다.' };
+
+  const meta = await resolveTableWithSchema('swl_bssb_ps');
+  if (!meta) return { customers: [] };
+  const cols = await getTableColumns(meta.schema, meta.tableName);
+  const geomCol = findColumn(cols, 'geom');
+  if (!geomCol) return { customers: [], error: '배수설비 도형이 없습니다.' };
+
+  const idCol = findFirstColumn(cols, ['ftr_idn', 'ogc_fid']);
+  const nameCol = findFirstColumn(cols, ['own_name', 'owner', 'name']);
+  const addrCol = findFirstColumn(cols, ['jibun_adr', 'jibun', 'do_adr']);
+  const meterCol = findFirstColumn(cols, ['ftr_idn', 'ogc_fid']);
+  const limit = Math.min(Math.max(Math.floor(Number(params?.limit ?? 500)) || 500, 1), 2000);
+  const geom = `t.${quoteIdent(geomCol)}`;
+  const geom5181 = `CASE
+      WHEN ST_SRID(${geom}) IN (0, 5181) THEN ST_SetSRID(ST_MakeValid(ST_Force2D(${geom})), 5181)
+      ELSE ST_Transform(ST_MakeValid(ST_Force2D(${geom})), 5181)
+    END`;
+  const searchUnion = wkts
+    .map((wkt) => `ST_SetSRID(ST_GeomFromText('${esc(wkt)}'), 5181)`)
+    .join(', ');
+  const sqlText = `
+    WITH search AS (
+      SELECT ST_MakeValid(ST_UnaryUnion(ST_Collect(ARRAY[${searchUnion}]))) AS g
+    )
+    SELECT
+      COALESCE(${idCol ? `t.${quoteIdent(idCol)}::text` : `''`}, '') AS id,
+      COALESCE(${nameCol ? `t.${quoteIdent(nameCol)}::text` : `''`}, '') AS name,
+      COALESCE(${addrCol ? `t.${quoteIdent(addrCol)}::text` : `''`}, '') AS address,
+      COALESCE(${meterCol ? `t.${quoteIdent(meterCol)}::text` : `''`}, '') AS meter_no,
+      ST_X(ST_Transform(ST_PointOnSurface(${geom5181}), 4326)) AS lon,
+      ST_Y(ST_Transform(ST_PointOnSurface(${geom5181}), 4326)) AS lat
+    FROM ${quoteIdent(meta.schema)}.${quoteIdent(meta.tableName)} t
+    CROSS JOIN search s
+    WHERE ${geom} IS NOT NULL
+      AND s.g IS NOT NULL
+      AND ${geom5181} && s.g
+      AND ST_Intersects(${geom5181}, s.g)
+    LIMIT ${limit}`;
+
+  try {
+    const res = await db.execute(sql.raw(sqlText));
+    const seen = new Set<string>();
+    const customers: Array<{
+      id: string;
+      name: string;
+      address: string;
+      meterNo: string;
+      point: [number, number] | null;
+    }> = [];
+    for (const raw of res.rows ?? []) {
+      const row = raw as Record<string, unknown>;
+      const id = cell(row.id);
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      const lon = Number(row.lon);
+      const lat = Number(row.lat);
+      customers.push({
+        id,
+        name: cell(row.name),
+        address: cell(row.address).replace('경상북도 의성군 ', ''),
+        meterNo: cell(row.meter_no),
+        point: Number.isFinite(lon) && Number.isFinite(lat) ? [lon, lat] : null,
+      });
+    }
+    return { customers };
+  } catch (e: unknown) {
+    return { customers: [], error: e instanceof Error ? e.message : String(e) };
   }
 }
 

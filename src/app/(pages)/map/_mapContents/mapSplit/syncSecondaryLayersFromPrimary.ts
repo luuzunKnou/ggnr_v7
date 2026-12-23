@@ -42,6 +42,21 @@ function layerMatchKey(layer: BaseLayer): string | undefined {
   return undefined;
 }
 
+function wmsParamText(value: unknown): string {
+  return value == null ? '' : String(value);
+}
+
+function sameWmsParams(
+  current: Record<string, unknown>,
+  next: Record<string, unknown>,
+): boolean {
+  const keys = new Set([...Object.keys(current), ...Object.keys(next)]);
+  for (const key of keys) {
+    if (wmsParamText(current[key]) !== wmsParamText(next[key])) return false;
+  }
+  return true;
+}
+
 function copySourceParams(from: BaseLayer, to: BaseLayer): void {
   const pAsLayer = from as Layer<Source>;
   const sAsLayer = to as Layer<Source>;
@@ -53,7 +68,12 @@ function copySourceParams(from: BaseLayer, to: BaseLayer): void {
     typeof pSource.getParams === 'function' &&
     typeof sSource.updateParams === 'function'
   ) {
-    sSource.updateParams({ ...pSource.getParams() });
+    const next = { ...pSource.getParams() };
+    const current =
+      typeof sSource.getParams === 'function' ? sSource.getParams() : {};
+    // 값이 같아도 updateParams는 그림을 버리고 GetMap을 다시 보낸다.
+    if (sameWmsParams(current, next)) return;
+    sSource.updateParams(next);
   }
 }
 
@@ -74,11 +94,11 @@ export function syncSecondaryLayersFromPrimary(
   mirrorRegistry?: DynamicMirrorRegistry
 ): void {
   const secondaryByKey = new globalThis.Map<string, BaseLayer>();
-  let secondaryService: BaseLayer | undefined;
+  const secondaryServiceByGeom = new globalThis.Map<string, BaseLayer>();
   for (const layer of secondary.getLayers().getArray()) {
     if (layer.get(MAP_SPLIT_MIRROR_TWIN)) continue;
     if (layer.get('serviceLayer')) {
-      secondaryService = layer;
+      secondaryServiceByGeom.set(String(layer.get('serviceLayerGeom') ?? 'POLYGON'), layer);
       continue;
     }
     const key = layerMatchKey(layer);
@@ -88,6 +108,9 @@ export function syncSecondaryLayersFromPrimary(
 
   for (const pLayer of primary.getLayers().getArray()) {
     if (pLayer.get('serviceLayer')) {
+      const secondaryService = secondaryServiceByGeom.get(
+        String(pLayer.get('serviceLayerGeom') ?? 'POLYGON'),
+      );
       if (secondaryService) {
         copyVisibility(pLayer, secondaryService);
         copySourceParams(pLayer, secondaryService);

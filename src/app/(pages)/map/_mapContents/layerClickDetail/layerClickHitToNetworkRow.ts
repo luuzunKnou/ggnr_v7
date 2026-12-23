@@ -32,5 +32,37 @@ export function layerClickHitToNetworkRow(hit: LayerClickHit): WtlNetworkRow {
     attrs: [],
     record: hit.data,
     fieldsTable: fieldsTable || tableName || null,
+    geom: geoJsonGeom(hit.data),
   }
+}
+
+const GEOM_KEYS = ['geom', 'wkb_geometry', 'shape', 'the_geom', 'geometry']
+
+/** 클릭 속성 안의 도형. 공사대장 구역 겹침 조회용 (경위도 GeoJSON) */
+function geoJsonGeom(data: Record<string, unknown> | null | undefined): GeoJSON.Geometry | null {
+  if (!data) return null
+  let raw: unknown = null
+  for (const key of GEOM_KEYS) {
+    if (data[key] != null) {
+      raw = data[key]
+      break
+    }
+  }
+  if (raw == null) {
+    for (const [key, value] of Object.entries(data)) {
+      if (value != null && GEOM_KEYS.includes(key.toLowerCase())) {
+        raw = value
+        break
+      }
+    }
+  }
+  if (typeof raw === 'string') {
+    try {
+      raw = JSON.parse(raw)
+    } catch {
+      return null
+    }
+  }
+  if (!raw || typeof raw !== 'object' || !('type' in raw) || !('coordinates' in raw)) return null
+  return raw as GeoJSON.Geometry
 }

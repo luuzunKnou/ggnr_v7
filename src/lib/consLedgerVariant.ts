@@ -67,6 +67,20 @@ export function getConsLedgerVariant(kind: unknown): ConsLedgerVariant {
   return CONS_LEDGER_VARIANTS[resolveConsLedgerKind(kind)];
 }
 
+/** 레이어 테이블이 상수·하수 쪽이면 공사대장 종류. 하천 대장·그 밖은 null */
+export function waterSewerLedgerKindFromTable(
+  name: string | null | undefined
+): Extract<ConsLedgerKind, 'wtl' | 'swl'> | null {
+  const table = String(name ?? '')
+    .trim()
+    .replace(/^.*\./, '')
+    .toLowerCase();
+  if (!table) return null;
+  if (table.startsWith('swl_')) return 'swl';
+  if (table.startsWith('wtl_')) return 'wtl';
+  return null;
+}
+
 /** URL opened 토큰 중 공사대장 메뉴 — 사이드바는 한 번에 하나만 연다 */
 export function consLedgerKindFromOpened(openedTokens: readonly string[]): ConsLedgerKind | null {
   for (const kind of CONS_LEDGER_KINDS) {

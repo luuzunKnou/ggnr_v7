@@ -1,6 +1,6 @@
 import { auth } from '@/auth';
 import { getBasePath } from '@/lib/basePath';
-import { NextResponse, type NextRequest } from 'next/server';
+import { NextResponse, type NextFetchEvent, type NextRequest } from 'next/server';
 
 /** CSS/JS·이미지 등 — basePath(/프로젝트명) 뒤에서도 인증 리다이렉트 금지 */
 function isStaticAssetPath(pathname: string): boolean {
@@ -94,7 +94,24 @@ function swlAdminBlocked(req: NextRequest, path: string): NextResponse | null {
   return null;
 }
 
-export default auth((req) => {
+/** 지도 그림·조회 프록시는 세션 확인 없이 통과. 관리 화면(/web)만 인증 미들웨어를 탄다. */
+function isGeoServerMapProxyPath(pathname: string): boolean {
+  const isGeoServer =
+    pathname === '/geoserver' ||
+    pathname.startsWith('/geoserver/') ||
+    pathname.includes('/geoserver/');
+  if (!isGeoServer) return false;
+  if (
+    pathname === '/geoserver/web' ||
+    pathname.startsWith('/geoserver/web/') ||
+    pathname.includes('/geoserver/web/')
+  ) {
+    return false;
+  }
+  return true;
+}
+
+const authMiddleware = auth((req) => {
   const path = req.nextUrl.pathname;
 
   // [비활성] const swlBlocked = swlAdminBlocked(req, path);
@@ -146,6 +163,14 @@ export default auth((req) => {
 
   return NextResponse.next();
 });
+
+export default function middleware(req: NextRequest, event: NextFetchEvent) {
+  // WMS GetMap은 새로고침 때 세션 해석을 건너뛰어 그림 응답 대기를 줄인다.
+  if (isGeoServerMapProxyPath(req.nextUrl.pathname)) {
+    return NextResponse.next();
+  }
+  return authMiddleware(req, event);
+}
 
 export const config = {
   /**
