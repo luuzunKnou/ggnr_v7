@@ -1402,6 +1402,9 @@ export default function OpenLayersMap({
     };
   }, []);
 
+  /** 같은 렌더에서 양방향 sync가 서로의 이전 값을 복사하면 끝없이 맞바뀐다 → visible 우선 */
+  const visibleDrivesUfRef = useRef(false);
+
   // 데이터 조회(·관망조회) visible → 지하시설물 선택 동기화
   useEffect(() => {
     if (!restored || undergroundFacilityCatalogLoading) return;
@@ -1431,6 +1434,7 @@ export default function OpenLayersMap({
       visibleLayerNames,
       undergroundFacilityAvailableTableNames
     );
+    visibleDrivesUfRef.current = true;
     setVisibleUndergroundFacilityLayerNames((prev) => {
       if (prev != null && sameStringSet(prev, fromVisible)) return prev;
       // 카탈로그에 없는 이름만 visible에 남은 경우
@@ -1458,6 +1462,7 @@ export default function OpenLayersMap({
   // 지하시설물 → 데이터 조회 선택 동기화
   useEffect(() => {
     if (!restored || undergroundFacilityCatalogLoading || !setVisibleLayerNames) return;
+    if (visibleDrivesUfRef.current) return;
     if (visibleUndergroundFacilityLayerNames == null) return;
     const selected = visibleUndergroundFacilityLayerNames;
     const available = undergroundFacilityAvailableTableNames;
@@ -1474,6 +1479,10 @@ export default function OpenLayersMap({
     ufAvailableSig,
     setVisibleLayerNames,
   ]);
+
+  useEffect(() => {
+    visibleDrivesUfRef.current = false;
+  });
 
   /**
    * 켠 레이어는 데이터조회 면·선·점 세 장에 모은다.
