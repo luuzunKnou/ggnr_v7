@@ -9,6 +9,7 @@ import { finished } from 'node:stream/promises';
 import archiver from 'archiver';
 import { sql } from 'drizzle-orm';
 import db from '@/database/db';
+import { getEmdGeometry, getRiGeometry } from './devTestService';
 import {
   RELATED_CHILD_BY_PARENT,
   RELATED_CHILD_BIZ_NAME_FIELD_BY_TABLE,
@@ -1039,13 +1040,19 @@ async function collectListWheres(
     String(def.key ?? '')
       .trim()
       .toLowerCase() === 'wtl_wtsba_as';
-  if (supplyBlockName && isSupplyBlockTable) {
-    // 급수블록 레이어: 이름·부호 속성필터 (옵션 목록·도형조회와 동일)
+  const isDrainageZoneTable = [def.table, def.defineTable, def.key].some(
+    (v) => String(v ?? '').trim().toLowerCase() === LOCATION_BLOCK_SOURCE.swl.table
+  );
+  if (supplyBlockName && (isSupplyBlockTable || isDrainageZoneTable)) {
+    // 급수블록·처리분구 레이어: 이름·부호 속성필터 (옵션 목록·도형조회와 동일)
+    const blockSource = LOCATION_BLOCK_SOURCE[isDrainageZoneTable ? 'swl' : 'wtl'];
     const physCols = physicalTable
       ? await listLayerPhysicalColumns(physicalTable)
       : [];
-    const namCol = resolvePhysicalColumn(physCols, 'wbb_nam');
-    const cdeCol = resolvePhysicalColumn(physCols, 'wbb_cde');
+    const namCol = resolvePhysicalColumn(physCols, blockSource.namCol);
+    const cdeCol = blockSource.cdeCol
+      ? resolvePhysicalColumn(physCols, blockSource.cdeCol)
+      : null;
     const nameParts: string[] = [];
     if (namCol) {
       nameParts.push(`NULLIF(trim(t."${namCol}"::text),'') = '${esc(supplyBlockName)}'`);
@@ -1056,7 +1063,7 @@ async function collectListWheres(
     if (nameParts.length > 0) {
       wheres.push(`(${nameParts.join(' OR ')})`);
     } else {
-      wheres.push(`NULLIF(trim(t.wbb_nam::text),'') = '${esc(supplyBlockName)}'`);
+      wheres.push(`NULLIF(trim(t.${blockSource.namCol}::text),'') = '${esc(supplyBlockName)}'`);
     }
   } else if (areaWkts.length > 0 && isWtlSupplyZoneOrSubzoneLayerDef(def)) {
     // 급수구역·분구: 블록보다 큼 → ST_Within(구역, 블록) 불가.
@@ -1921,14 +1928,20 @@ export async function getWtlNetworkAtPoint(params: {
   return { row: rows[0] ?? null, rows };
 }
 
-/** layer 스키마에서 wtl_wtsba_as 계열 테이블명 */
-async function discoverWtlWtsbaTables(): Promise<string[]> {
+/** 위치 검색 블록 원천 — 상수=급수블록, 하수=처리분구 */
+const LOCATION_BLOCK_SOURCE = {
+  wtl: { table: 'wtl_wtsba_as', namCol: 'wbb_nam', cdeCol: 'wbb_cde' },
+  swl: { table: 'swl_dodp_as', namCol: 'ddp_nam', cdeCol: null },
+} as const;
+
+/** layer 스키마에서 해당 이름 계열 테이블명 */
+async function discoverLocationBlockTables(table: string): Promise<string[]> {
   const disco = await db.execute(
     sql.raw(
       `SELECT lower(table_name) AS t
        FROM information_schema.tables
        WHERE table_schema = 'layer'
-         AND lower(table_name) LIKE '%wtl_wtsba_as'`
+         AND lower(table_name) LIKE '%${esc(table)}'`
     )
   );
   return [
@@ -1941,24 +1954,26 @@ async function discoverWtlWtsbaTables(): Promise<string[]> {
 }
 
 /**
- * 급수블록 도형 WKT(EPSG:5181) — 동일 이름/부호 면 합침
+ * 급수블록(domain=swl: 처리분구) 도형 WKT(EPSG:5181) — 동일 이름/부호 면 합침
  */
 export async function getWtlSupplyBlockGeometry(params: {
   block?: string;
+  domain?: string;
 } = {}): Promise<{ wkt: string | null; error?: string }> {
   const block = String(params.block ?? '').trim();
   if (!block) return { wkt: null, error: 'block required' };
-  const tables = await discoverWtlWtsbaTables();
-  if (tables.length === 0) return { wkt: null, error: 'wtl_wtsba_as not found' };
+  const { table, namCol, cdeCol } = LOCATION_BLOCK_SOURCE[parseNetworkDomain(params.domain)];
+  const tables = await discoverLocationBlockTables(table);
+  if (tables.length === 0) return { wkt: null, error: `${table} not found` };
 
   const safeBlock = esc(block);
   for (const tbl of tables) {
-    const hasNam = await tableHasColumn(tbl, 'wbb_nam');
-    const hasCde = await tableHasColumn(tbl, 'wbb_cde');
+    const hasNam = await tableHasColumn(tbl, namCol);
+    const hasCde = cdeCol ? await tableHasColumn(tbl, cdeCol) : false;
     if (!hasNam && !hasCde) continue;
     const whereParts: string[] = [];
-    if (hasNam) whereParts.push(`NULLIF(trim(wbb_nam::text),'') = '${safeBlock}'`);
-    if (hasCde) whereParts.push(`NULLIF(trim(wbb_cde::text),'') = '${safeBlock}'`);
+    if (hasNam) whereParts.push(`NULLIF(trim(${namCol}::text),'') = '${safeBlock}'`);
+    if (hasCde) whereParts.push(`NULLIF(trim(${cdeCol}::text),'') = '${safeBlock}'`);
     const safe = tbl.replace(/"/g, '""');
     try {
       const res = await db.execute(
@@ -1977,37 +1992,67 @@ export async function getWtlSupplyBlockGeometry(params: {
   return { wkt: null, error: 'supply block geometry not found' };
 }
 
+/** 행정경계와 겹친 면적이 작은 쪽의 이 비율 이하면 경계만 맞닿은 옆 블록으로 보고 목록에서 뺌 */
+const LOCATION_BLOCK_MIN_OVERLAP = 0.01;
+
 /**
- * 급수블록 검색 옵션 — layer.wtl_wtsba_as(및 *_wtl_wtsba_as) 블록명 목록
+ * 급수블록 검색 옵션 — layer.wtl_wtsba_as(및 *_wtl_wtsba_as) 블록명 목록.
+ * domain=swl 이면 layer.swl_dodp_as 처리분구명 목록.
+ * 읍면동·리 코드가 오면 그 행정경계 안에 걸친 것만 (리 우선)
  */
-export async function listWtlSupplyBlockOptions(): Promise<{
+export async function listWtlSupplyBlockOptions(params: {
+  domain?: string;
+  emdCode?: string;
+  riCode?: string;
+} = {}): Promise<{
   options: { value: string; label: string }[];
 }> {
-  const tables = await discoverWtlWtsbaTables();
+  const { table, namCol, cdeCol } = LOCATION_BLOCK_SOURCE[parseNetworkDomain(params.domain)];
+  const tables = await discoverLocationBlockTables(table);
   if (tables.length === 0) return { options: [] };
+
+  const riCode = String(params.riCode ?? '').trim();
+  const emdCode = String(params.emdCode ?? '').trim();
+  let areaWkt: string | null = null;
+  if (riCode || emdCode) {
+    const area = riCode ? await getRiGeometry({ riCode }) : await getEmdGeometry({ emdCode });
+    areaWkt = area.wkt;
+    if (!areaWkt) return { options: [] };
+  }
 
   const unions: string[] = [];
   for (const tbl of tables) {
-    const hasNam = await tableHasColumn(tbl, 'wbb_nam');
-    const hasCde = await tableHasColumn(tbl, 'wbb_cde');
+    const hasNam = await tableHasColumn(tbl, namCol);
+    const hasCde = cdeCol ? await tableHasColumn(tbl, cdeCol) : false;
     if (!hasNam && !hasCde) continue;
     const labelExpr = hasNam
       ? hasCde
-        ? `COALESCE(NULLIF(trim(wbb_nam::text),''), NULLIF(trim(wbb_cde::text),''))`
-        : `NULLIF(trim(wbb_nam::text),'')`
-      : `NULLIF(trim(wbb_cde::text),'')`;
+        ? `COALESCE(NULLIF(trim(${namCol}::text),''), NULLIF(trim(${cdeCol}::text),''))`
+        : `NULLIF(trim(${namCol}::text),'')`
+      : `NULLIF(trim(${cdeCol}::text),'')`;
     const safe = tbl.replace(/"/g, '""');
+    const geomSelect = areaWkt ? ', ST_MakeValid(ST_Transform(geom, 5181)) AS geom' : '';
     unions.push(
-      `SELECT ${labelExpr} AS label FROM layer."${safe}" WHERE ${labelExpr} IS NOT NULL`
+      `SELECT ${labelExpr} AS label${geomSelect} FROM layer."${safe}" WHERE ${labelExpr} IS NOT NULL`
     );
   }
   if (unions.length === 0) return { options: [] };
 
+  const source = `(${unions.join(' UNION ALL ')}) u`;
   const res = await db.execute(
     sql.raw(
-      `SELECT DISTINCT label FROM (${unions.join(' UNION ALL ')}) u
-       WHERE label IS NOT NULL AND trim(label) <> ''
-       ORDER BY label`
+      areaWkt
+        ? `WITH area AS (SELECT ST_MakeValid(ST_GeomFromText('${esc(areaWkt)}', 5181)) AS g),
+           blk AS (SELECT label, ST_UnaryUnion(ST_Collect(geom)) AS g FROM ${source} GROUP BY label)
+           SELECT blk.label FROM blk, area
+           WHERE trim(blk.label) <> ''
+             AND ST_Intersects(blk.g, area.g)
+             AND ST_Area(ST_Intersection(blk.g, area.g))
+               > ${LOCATION_BLOCK_MIN_OVERLAP} * LEAST(ST_Area(blk.g), ST_Area(area.g))
+           ORDER BY blk.label`
+        : `SELECT DISTINCT label FROM ${source}
+           WHERE label IS NOT NULL AND trim(label) <> ''
+           ORDER BY label`
     )
   );
   const options: { value: string; label: string }[] = [];

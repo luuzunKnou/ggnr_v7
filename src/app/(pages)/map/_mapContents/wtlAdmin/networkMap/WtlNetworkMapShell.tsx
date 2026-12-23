@@ -2155,7 +2155,7 @@ export function WtlNetworkMapShell({
         if (locSelected && areaWkts5181.length === 0) {
           window.alert(
             domain === 'swl'
-              ? '선택한 위치 경계를 찾지 못했습니다. 읍면동·리를 다시 선택하세요.'
+              ? '선택한 위치 경계를 찾지 못했습니다. 읍면동·리·처리분구를 다시 선택하세요.'
               : '선택한 위치 경계를 찾지 못했습니다. 읍면동·리·급수블록을 다시 선택하세요.'
           )
           return
@@ -2959,12 +2959,17 @@ export function WtlNetworkMapShell({
     void call('', 'POST', {
       service: 'wtlNetworkService',
       action: 'listWtlSupplyBlockOptions',
-      params: {},
+      params: { domain, emdCode: emdSelected, riCode: riSelected },
     })
       .then((res) => {
         if (cancelled) return
         const data = res?.data ?? res
-        setSupplyBlockOptions(Array.isArray(data?.options) ? data.options : [])
+        const options: { value: string; label: string }[] = Array.isArray(data?.options)
+          ? data.options
+          : []
+        setSupplyBlockOptions(options)
+        // 바뀐 읍면동·리에 없는 선택은 해제 — 칸은 비었는데 조건만 남지 않게
+        setSupplyBlock((prev) => (options.some((o) => o.value === prev) ? prev : ''))
       })
       .catch(() => {
         if (!cancelled) setSupplyBlockOptions([])
@@ -2972,7 +2977,7 @@ export function WtlNetworkMapShell({
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [domain, emdSelected, riSelected])
 
   /** 읍면동·리·급수블록 → 5181 WKT (목록·CQL). 지도 오버레이는 effectiveAreaWkts 효과에서 처리 */
   useEffect(() => {
@@ -3010,7 +3015,7 @@ export function WtlNetworkMapShell({
           const res = await call('', 'POST', {
             service: 'wtlNetworkService',
             action: 'getWtlSupplyBlockGeometry',
-            params: { block },
+            params: { block, domain },
           })
           const w = String((res?.data ?? res)?.wkt ?? '').trim()
           if (w) wkts.push(w)
@@ -3026,7 +3031,7 @@ export function WtlNetworkMapShell({
     return () => {
       cancelled = true
     }
-  }, [emdSelected, riSelected, supplyBlock])
+  }, [emdSelected, riSelected, supplyBlock, domain])
 
   /** 행정경계·구역설정 합본 → 지도 공간필터 오버레이 */
   useEffect(() => {
@@ -3785,22 +3790,20 @@ export function WtlNetworkMapShell({
                             </option>
                           ))}
                         </select>
-                        {domain !== 'swl' && (
                         <select
                           value={supplyBlock}
                           onChange={(e) => setSupplyBlock(e.target.value)}
                           className="standard-detail-input h-7 min-w-0 cursor-pointer px-1 text-[11px]"
-                          title="급수블록"
-                          aria-label="급수블록"
+                          title={domain === 'swl' ? '처리분구' : '급수블록'}
+                          aria-label={domain === 'swl' ? '처리분구' : '급수블록'}
                         >
-                          <option value="">급수블록</option>
+                          <option value="">{domain === 'swl' ? '처리분구' : '급수블록'}</option>
                           {supplyBlockOptions.map((opt) => (
                             <option key={opt.value} value={opt.value}>
                               {opt.label}
                             </option>
                           ))}
                         </select>
-                        )}
                       </div>
                     </div>
                     <DualRange

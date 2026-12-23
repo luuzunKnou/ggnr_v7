@@ -76,7 +76,7 @@ type Props = {
   active?: boolean
   variant?: WtlNetworkToolBtnVariant
   icon?: ReactNode
-  /** 'swl' = 하수행정 관망조회 (급수블록 검색 없음) */
+  /** 'swl' = 하수행정 관망조회 (급수블록 대신 처리분구 검색) */
   domain?: 'wtl' | 'swl'
   /** 전체 레이어 목록 */
   layers: WtlNetworkExportLayerOption[]
@@ -607,7 +607,7 @@ export function WtlNetworkExportMenu({
     )
   }
 
-  const areaWords = domain === 'swl' ? '읍면동·리·구역설정' : '읍면동·리·급수블록·구역설정'
+  const areaWords = domain === 'swl' ? '읍면동·리·처리분구·구역설정' : '읍면동·리·급수블록·구역설정'
   /** 수치지형도 — 전체=원본 / 검색조건=도형·화면 */
   const digitalMapStatusHint =
     scope === 'all' || (!hasSearchAreaGeom && !onlyInViewFacilities)
