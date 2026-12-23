@@ -113,10 +113,48 @@ export function swlPlantFullName(name: string): string {
 }
 
 /** '의성 공공하수처리시설' → '의성' */
+/**
+ * 처리장 이름 → 자산 자료 처리장 이름.
+ * 목업 '의성 공공하수처리시설', 실제 DB(layer.swl_dran_ps.drn_nam) '의성공공하수처리시설'·'다인하수처리장'·
+ * '비안동부 하수처리장' 처럼 띄어쓰기·꼬리말이 달라 공백·괄호·'(공공|소규모)(하수)(처리장|처리시설)'를 떼고 비교한다.
+ * 맞는 처리장이 없으면 입력을 그대로 돌려준다(자산 탭은 '없음'으로 나옴).
+ */
 export function swlPlantShortName(full: string): string {
   const s = String(full ?? '').trim()
-  const hit = SWL_PLANTS.find((p) => s === p.name || s.startsWith(`${p.name} `))
+  const core = s
+    .replace(/\(.*?\)/g, '')
+    .replace(/\s+/g, '')
+    .replace(/(공공|소규모)?(하수)?(처리장|처리시설)$/, '')
+  const hit = SWL_PLANTS.find((p) => core === p.name || s === p.name || s.startsWith(`${p.name} `))
   return hit?.name ?? s
+}
+
+/**
+ * 실제 DB에서 처리장명(drn_nam)이 비어 있어 이름으로 못 찾는 처리장 — 관리번호(ftr_idn)로 지정.
+ * water_us(dev) layer.swl_dran_ps 조회 기준. 같은 읍면에 자산 자료 처리장이 하나뿐이라 그곳으로 본 추정값.
+ */
+const SWL_PLANT_BY_FTR_IDN: Record<string, string> = {
+  DRAN_0000000007: '옥산입암', // 옥산면(4773033000), drn_nam 없음 — 추정
+}
+
+/** 시설 레코드(목업 한글 키·실제 DB 칸 둘 다) → 자산 자료 처리장 이름. 못 찾으면 '' */
+export function swlPlantOfRecord(record: Record<string, unknown>): string {
+  const get = (keys: string[]): string => {
+    for (const k of keys) {
+      const lower = k.toLowerCase()
+      const hit = Object.keys(record).find((x) => x === k || x.toLowerCase() === lower)
+      const v = hit != null ? record[hit] : undefined
+      if (v != null && String(v).trim() !== '') return String(v).trim()
+    }
+    return ''
+  }
+  const name = get(['하수처리장명', 'drn_nam'])
+  if (name) {
+    const short = swlPlantShortName(name)
+    if (SWL_PLANTS.some((p) => p.name === short)) return short
+  }
+  const byFtr = SWL_PLANT_BY_FTR_IDN[get(['관리번호', 'ftr_idn'])]
+  return byFtr ?? ''
 }
 
 let cache: SwlAssetData | null = null
@@ -182,8 +220,47 @@ export function swlAssetOverLife(a: SwlAsset): boolean {
   return life != null && used != null && used > life
 }
 
+/**
+ * 자산코드 비교용 형식 — 원본 양식이 처리장마다 'T-1I-ET-PUM-PUM025-001'(의성식)과
+ * 'T-I-ET-PUM-PUM025_001'(금성식)으로 달라, 진단표와 자산 양식 형식이 다르면 못 찾는다.
+ * 'T-1' → 'T-', 끝 '-NNN' → '_NNN' 으로 맞춰 비교.
+ */
+function swlAssetCodeKey(code: string): string {
+  return String(code ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/^T-1/, 'T-')
+    .replace(/-(\d+)$/, '_$1')
+}
+let diagIndex: { src: SwlAssetData; map: Map<string, SwlAssetDiag[]> } | null = null
+/** 처리장|비교용 코드 → 진단 기록 (두 형식이 같은 설비로 모이면 합침) */
+function swlDiagIndex(): Map<string, SwlAssetDiag[]> | null {
+  if (!cache) return null
+  if (diagIndex?.src === cache) return diagIndex.map
+  const map = new Map<string, SwlAssetDiag[]>()
+  for (const [k, list] of Object.entries(cache.diag)) {
+    const i = k.indexOf('|')
+    const key = `${k.slice(0, i)}|${swlAssetCodeKey(k.slice(i + 1))}`
+    const prev = map.get(key)
+    map.set(key, prev ? [...prev, ...list] : list)
+  }
+  // 두 코드 형식에 같은 진단표가 함께 적혀 있으면 합칠 때 겹친다 — 진단일·진단표·점수·측정값이 모두 같으면 한 번만
+  for (const [key, list] of map) {
+    const seen = new Set<string>()
+    const uniq = list.filter((d) => {
+      const sig = JSON.stringify([d.at, d.sheet, d.score, d.meas])
+      if (seen.has(sig)) return false
+      seen.add(sig)
+      return true
+    })
+    if (uniq.length !== list.length) map.set(key, uniq)
+  }
+  diagIndex = { src: cache, map }
+  return map
+}
 export function swlAssetDiag(plant: string, code: string): SwlAssetDiag[] {
-  return cache?.diag[`${plant}|${code}`] ?? []
+  if (!String(code ?? '').trim()) return []
+  return swlDiagIndex()?.get(`${plant}|${swlAssetCodeKey(code)}`) ?? []
 }
 
 /**

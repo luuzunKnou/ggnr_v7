@@ -9,7 +9,6 @@ import { LayerRowPanelButton } from "../../../_mapComponents/layerRowEdit";
 import { useMapContext } from "../../../_mapComponents/MapContext";
 import { warmBikeRoadNetByBbox } from "./loadBikeRoadNet";
 import {
-  BIKE_ROAD_MOCK_ROUTES,
   normalizeBikeRoadKind,
   type BikeRoadRoute,
 } from "./bikeRoadMock";
@@ -70,7 +69,7 @@ export function BikeRoadListPanel({
   selectedId,
   onSelect,
   onAdd,
-  routes = BIKE_ROAD_MOCK_ROUTES,
+  routes = [],
   view,
   onChangeView,
 }: Props) {
@@ -114,6 +113,7 @@ export function BikeRoadListPanel({
         r.startPoint.toLowerCase().includes(q) ||
         r.endPoint.toLowerCase().includes(q) ||
         r.remark.toLowerCase().includes(q) ||
+        r.bridges.toLowerCase().includes(q) ||
         r.totalLength.toLowerCase().includes(q)
       );
     });

@@ -1,6 +1,18 @@
 import { notifyAuthRequired } from '@/lib/authRequiredEvent';
 import { withBasePath } from '@/lib/basePath';
-import { swlMockCall } from '@/lib/swlMock';
+/**
+ * 하수행정 시안(system=swlAdmin) 여부. swlMock 은 tables.json 을 import 하므로
+ * 정적 import 하면 모든 페이지 번들에 tables.json 이 들어가, dev 에서 그 파일이 저장될 때마다
+ * 전체 새로고침(Fast Refresh full reload)이 일어난다. 그래서 해당 화면에서만 동적으로 불러온다.
+ */
+function isSwlMockPage(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return new URLSearchParams(window.location.search).get('system') === 'swlAdmin';
+  } catch {
+    return false;
+  }
+}
 
 /** 호출 시점에 basePath 반영 (모듈 로드 시점 고정 방지) */
 function apiBaseUrl(): string {
@@ -99,9 +111,22 @@ export function call(
   requestOptions?: { signal?: AbortSignal }
 ): Promise<any> {
   // 하수행정 시안(system=swlAdmin)은 서버를 부르지 않고 목업으로 답한다
-  const swlMock = swlMockCall(request);
-  if (swlMock) return swlMock;
+  if (isSwlMockPage()) {
+    return import('@/lib/swlMock').then(
+      ({ swlMockCall }) =>
+        swlMockCall(request) ?? callShared(api, method, request, requestOptions)
+    );
+  }
+  return callShared(api, method, request, requestOptions);
+}
 
+/* eslint-disable @typescript-eslint/no-explicit-any -- 기존 call 시그니처와 동일 */
+function callShared(
+  api: string,
+  method: 'GET' | 'POST',
+  request?: any,
+  requestOptions?: { signal?: AbortSignal }
+): Promise<any> {
   const key = inFlightKey(api, method, request, requestOptions);
   if (key == null) return callRaw(api, method, request, requestOptions);
   let shared = inFlightShared.get(key);
@@ -113,6 +138,7 @@ export function call(
   }
   return shared.then(cloneJson);
 }
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- 기존 call 시그니처와 동일 */
 function callRaw(

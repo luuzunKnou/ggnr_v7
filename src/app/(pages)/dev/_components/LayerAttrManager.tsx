@@ -260,8 +260,8 @@ export function LayerAttrManager({
   }, [fields])
 
   // 테이블 목록 로드 (전체)
-  const loadTables = useCallback(async () => {
-    setLoadingTables(true)
+  const loadTables = useCallback(async (silent = false) => {
+    if (!silent) setLoadingTables(true)
     try {
       const body = await fetchDefineLayerTables()
       if (body.success && Array.isArray(body.data)) {
@@ -306,7 +306,7 @@ export function LayerAttrManager({
 
   useEffect(() => {
     return registerLayerManagerDefineRefresh(() => {
-      void loadTables()
+      void loadTables(true)
       void loadDbTableKeySet()
     })
   }, [loadTables, loadDbTableKeySet])

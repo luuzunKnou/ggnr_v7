@@ -3,6 +3,7 @@
  *
  * 일일 호출 한도 약 1000회라 전국(~2254페이지)을 하루에 끝낼 수 없다.
  * 하루 최대 STREET_LIGHT_SYNC_DAILY_PAGE_BUDGET 페이지만 받고, 다음 페이지는 DB 체크포인트에 저장한다.
+ * 시군구 매칭 행은 stage 없이 street_lamp 에 바로 upsert 한다.
  *
  * 프로젝트 runtime.env (경산 road_gs 에만 켬):
  *   STREET_LIGHT_SYNC=1
@@ -11,21 +12,43 @@
  * common.runtime.env:
  *   STREETLIGHT_API_KEY=
  *
- * 스케줄: 매일 05:00 슬롯 — 스케줄러가 매월 1·2·3일(및 미완료 이어받기)만 실행.
+ * 스케줄: 매일 슬롯(기본 05:00) — 매월 1·2·3일 + 미완료 이어받기.
+ * 임시(이번 달 등): STREET_LIGHT_SYNC_HOUR / STREET_LIGHT_SYNC_OVERFLOW_DAY
  */
 import type { SafetydataRefreshSchedule } from '@/integrations/safetydata.config';
 import { readProjectRuntimeEnvVars } from '@/lib/runtimeEnvFile';
 
 export const STREET_LIGHT_SYNC_API_URL = 'https://www.safetydata.go.kr/V2/api/DSSP-IF-00084';
-/** 공개 조회용 최종 테이블 */
+/** 공개 조회용 최종 테이블 — 매칭 즉시 upsert */
 export const STREET_LIGHT_SYNC_TABLE = 'street_lamp';
-/** 회차 중 누적 적재 (완료 시 최종 테이블로 교체) */
-export const STREET_LIGHT_SYNC_STAGE_TABLE = 'street_lamp_stage';
 /** 이어받기 상태 1행 */
 export const STREET_LIGHT_SYNC_STATE_TABLE = 'street_lamp_sync_state';
 export const STREET_LIGHT_SYNC_SOURCE = '재난안전데이터공유플랫폼';
 
-/** 매일 05:00 (KST) 슬롯 — 매월 1·2·3일만 실제 실행 */
+function envValue(name: string, fileVars: Record<string, string>): string {
+  const fromProc = (process.env[name] ?? '').trim();
+  if (fromProc) return fromProc;
+  return (fileVars[name] ?? '').trim();
+}
+
+/** 매일 슬롯 (기본 05:00 KST). STREET_LIGHT_SYNC_HOUR / _MINUTE 로 덮어씀 */
+export function resolveStreetLightSyncSchedule(): Extract<
+  SafetydataRefreshSchedule,
+  { mode: 'daily' }
+> {
+  const fileVars = readProjectRuntimeEnvVars();
+  const hourRaw = envValue('STREET_LIGHT_SYNC_HOUR', fileVars);
+  const minuteRaw = envValue('STREET_LIGHT_SYNC_MINUTE', fileVars);
+  const hourN = hourRaw ? Number(hourRaw) : 5;
+  const minuteN = minuteRaw ? Number(minuteRaw) : 0;
+  return {
+    mode: 'daily',
+    hour: Number.isFinite(hourN) ? Math.min(23, Math.max(0, Math.trunc(hourN))) : 5,
+    minute: Number.isFinite(minuteN) ? Math.min(59, Math.max(0, Math.trunc(minuteN))) : 0,
+  };
+}
+
+/** @deprecated resolveStreetLightSyncSchedule() 사용 */
 export const STREET_LIGHT_SYNC_SCHEDULE: Extract<SafetydataRefreshSchedule, { mode: 'daily' }> = {
   mode: 'daily',
   hour: 5,
@@ -34,6 +57,16 @@ export const STREET_LIGHT_SYNC_SCHEDULE: Extract<SafetydataRefreshSchedule, { mo
 
 /** 매월 적재 창: 1·2·3일 */
 export const STREET_LIGHT_SYNC_MONTH_DAYS = [1, 2, 3] as const;
+
+/** 미완료 이어받기 허용 일(기본 5). STREET_LIGHT_SYNC_OVERFLOW_DAY 로 덮어씀 */
+export function resolveStreetLightSyncOverflowDay(): number {
+  const raw = envValue('STREET_LIGHT_SYNC_OVERFLOW_DAY', readProjectRuntimeEnvVars());
+  if (!raw) return 5;
+  const n = Number(raw);
+  return Number.isFinite(n) ? Math.min(31, Math.max(1, Math.trunc(n))) : 5;
+}
+
+/** @deprecated resolveStreetLightSyncOverflowDay() 사용 — 기본값 호환 */
 export const STREET_LIGHT_SYNC_OVERFLOW_DAY = 5;
 
 export const STREET_LIGHT_SYNC_PAGE_SIZE = 1000;
@@ -52,12 +85,6 @@ export type StreetLightSyncSettings = {
   ctpvCode: string;
   sggName: string;
 };
-
-function envValue(name: string, fileVars: Record<string, string>): string {
-  const fromProc = (process.env[name] ?? '').trim();
-  if (fromProc) return fromProc;
-  return (fileVars[name] ?? '').trim();
-}
 
 export function resolveStreetLightSyncSettings(): StreetLightSyncSettings {
   const fileVars = readProjectRuntimeEnvVars();

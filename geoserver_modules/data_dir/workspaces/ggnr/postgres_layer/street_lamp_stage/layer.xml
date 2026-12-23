@@ -1,0 +1,19 @@
+<layer>
+  <name>street_lamp_stage</name>
+  <id>LayerInfoImpl--fbb5f5:1a25f2276b4:-76cd</id>
+  <type>VECTOR</type>
+  <defaultStyle>
+    <id>StyleInfoImpl--fbb5f5:1a25f2276b4:-76cc</id>
+  </defaultStyle>
+  <resource class="featureType">
+    <id>FeatureTypeInfoImpl--fbb5f5:1a25f2276b4:-76ce</id>
+  </resource>
+  <queryable>true</queryable>
+  <opaque>false</opaque>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-12-11 00:32:22.415 UTC</dateCreated>
+  <dateModified>2026-12-11 00:32:22.521 UTC</dateModified>
+</layer>

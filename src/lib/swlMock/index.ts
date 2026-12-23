@@ -1,8 +1,8 @@
 /**
  * 하수행정(swlAdmin) 프론트 시안 목업.
  * SWL_ADMIN_MOCK_ENABLED=false(기본)이면 동작하지 않고 실제 API·GeoServer를 쓴다.
- * true일 때만 system=swlAdmin 에서 서비스 호출을 가로채고(GeoServer는 middleware에서 막음),
- * 핸들러 키는 'service.action', 미등록 action은 swlEmpty.
+ * true일 때만 system=swlAdmin 에서, shouldMockSwlCall 에 해당하는 호출만 목업이 답하고 나머지는 실제 서버로 간다.
+ * 핸들러 키는 'service.action'.
  */
 import { swlNetworkMockHandlers } from './networkMock';
 import { swlFacilityMockHandlers } from './facilityMock';
@@ -11,7 +11,7 @@ import { swlSpatialMockHandlers } from './spatialMock';
 import { swlCommonMockHandlers } from './commonMock';
 import { swlComplaintMockHandlers } from './complaintMock';
 import type { SwlMockHandler } from './types';
-import { loadSwlAssets } from './assetMock';
+import { SWL_EQUIP_TABLE_PREFIX, SWL_EQUIP_TYPES, loadSwlAssets } from './assetMock';
 import { SWL_ADMIN_MOCK_ENABLED } from './swlMockEnabled';
 
 export { SWL_ADMIN_MOCK_ENABLED } from './swlMockEnabled';
@@ -26,10 +26,27 @@ const HANDLERS: Record<string, SwlMockHandler> = {
 };
 
 /**
- * 하수행정 시안에서는 DB를 읽는 서비스 호출을 전부 가로챈다.
- * 통과: configService(설정 파일 읽기), permissionService(로그인 권한 — 메뉴 표시용)
+ * 하수행정 시안: 지도·목록은 실제 서버·DB 기준이고, 아래에 해당하는 호출만 목업으로 답한다.
+ *  - 설비관리(swl_eqp_* 테이블): 탭·목록·속성·지도 클릭 조회
+ *  - 이력 카드(safedataHistoryService.listByFacility, swl_* 테이블)
+ * 내부시설·공정·구축물·건물·기술진단 이력 탭은 서비스 호출 없이 assetMock·swlPlantInnerSample 을 직접 읽는다.
  */
-const PASS_SERVICES = new Set(['configService', 'permissionService']);
+const EQUIP_KOR_NAMES = new Set(SWL_EQUIP_TYPES.map((e) => e.kor));
+function shouldMockSwlCall(service: string, action: string, params: Record<string, unknown>): boolean {
+  const key = `${service}.${action}`;
+  if (key === 'wtlFacilityService.listAdminTabs') return String(params.key ?? '').trim() === 'swlEquipment';
+  if (key === 'wtlFacilityService.listEquipmentTabs') return true;
+  if (key === 'wtlFacilityService.listFacilitySources') return EQUIP_KOR_NAMES.has(String(params.korName ?? '').trim());
+  if (key === 'safedataHistoryService.listByFacility') {
+    return String(params.hisGubun ?? '').trim().toLowerCase().replace(/^.*\./, '').startsWith('swl_');
+  }
+  // 설비 테이블이 파라미터에 들어 있는 목록·속성·클릭 조회·컬럼 정보
+  try {
+    return JSON.stringify(params).toLowerCase().includes(SWL_EQUIP_TABLE_PREFIX);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * DB·GeoServer 없이 tables.json만 읽는 호출 — 지하시설물 카탈로그(하수·배수설비 그룹) 구성에 필요.
@@ -60,10 +77,11 @@ export function swlMockCall(request: unknown): Promise<unknown> | undefined {
   const service = String(r.service ?? '');
   const action = String(r.action ?? '');
   const key = `${service}.${action}`;
-  if (!service || PASS_SERVICES.has(service)) return undefined;
+  if (!service) return undefined;
   if (PASS_ACTIONS.has(key)) return undefined;
-  const handler = HANDLERS[key];
   const params = (r.params && typeof r.params === 'object' ? r.params : {}) as Record<string, unknown>;
+  const handler = HANDLERS[key];
+  if (!handler || !shouldMockSwlCall(service, action, params)) return undefined;
   // 처리장 자산 자료(의성 자산등록양식)를 먼저 불러 둔다 — 시설관리·설비관리 목업이 동기로 쓴다
   const ready = loadSwlAssets().catch(() => null);
   return new Promise((resolve, reject) => {
@@ -71,7 +89,7 @@ export function swlMockCall(request: unknown): Promise<unknown> | undefined {
     setTimeout(() => {
       void ready.then(() => {
         try {
-          resolve(handler ? handler(params, r as Record<string, unknown>) : swlEmpty());
+          resolve(handler(params, r as Record<string, unknown>));
         } catch (e) {
           reject(e);
         }

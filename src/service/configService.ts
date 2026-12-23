@@ -225,6 +225,14 @@ export function getSystemKorName(): string {
   return name || "공간정보 통합관리 플랫폼"
 }
 
+/**
+ * runtime.env 의 UNDERGROUND_FACILITY_GROUPS (쉼표 구분, define_table_group 정확 일치).
+ * 비어 있으면 제한 없음(기존 허용 그룹 전체). 단 «하수도과» 는 여기에 명시된 프로젝트에서만 노출.
+ */
+export function getUndergroundFacilityGroups(_params?: unknown): { groups: string[] } {
+  const raw = getRuntimeEnvVars().UNDERGROUND_FACILITY_GROUPS ?? ""
+  return { groups: raw.split(",").map((g) => g.trim()).filter(Boolean) }
+}
 /** runtime.env 의 SYSTEM_NAME / SYSTEM_KOR_NAME (GNMS 전송 등). UI 표시용 아님 */
 export function getSystemIdentity(_params?: unknown): {
   systemName: string
@@ -505,7 +513,7 @@ export function getMapConfig(_params?: unknown): {
   }
 }
 
-/** 필지 연계(행망 KRAS·KOREPS·브이월드 fallback) 설정 */
+/** 필지 연계(행망 KRAS·KOREPS·KLIP·브이월드 fallback) 설정 */
 export function getLandLinkageConfig(_params?: unknown): {
   useKras: boolean
   krasKey: string
@@ -516,6 +524,13 @@ export function getLandLinkageConfig(_params?: unknown): {
   korepsIp: string
   korepsPort: string
   korepsPath: string
+  /** KLIP 표준연계 (토지이용계획·레이어 목록·SHAPE) */
+  klipIp: string
+  klipPort: string
+  klipPath: string
+  klipToken: string
+  /** 논리 ID 콤마 목록. 포함되면 해당 서비스만 KLIP (예: KRAS000025,KRAS000037,KRAS000038) */
+  klipServices: string
   sggCode: string
   vworldKey: string
   dataPortalKey: string
@@ -533,6 +548,11 @@ export function getLandLinkageConfig(_params?: unknown): {
     korepsIp: vars.KOREPS_IP?.trim() ?? vars.KRAS_IP?.trim() ?? "",
     korepsPort: vars.KOREPS_PORT?.trim() ?? vars.KRAS_PORT?.trim() ?? "",
     korepsPath: vars.KOREPS_PATH?.trim() ?? "",
+    klipIp: vars.KLIP_IP?.trim() ?? "",
+    klipPort: vars.KLIP_PORT?.trim() ?? "",
+    klipPath: vars.KLIP_PATH?.trim() ?? "/api/v1/services",
+    klipToken: vars.KLIP_TOKEN?.trim() ?? vars.KLIP_KEY?.trim() ?? "",
+    klipServices: vars.KLIP_SERVICES?.trim() ?? "",
     sggCode: vars.SGG_CODE?.trim() ?? "",
     vworldKey: map.VWORLD_API_KEY,
     dataPortalKey: map.DATA_PORTAL_KEY,

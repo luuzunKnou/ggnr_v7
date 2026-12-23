@@ -70,7 +70,8 @@ export type WtlMappedFacilityTarget = {
   eqValue?: string | null
 }
 
-function FloatingChrome({
+/** 상세 하위 항목 플로팅 껍데기 — 접기·닫기 헤더 + 닫기 하단 (하수 처리장 설비 상세도 같이 씀) */
+export function FloatingChrome({
   title,
   subtitle,
   onClose,
@@ -80,8 +81,11 @@ function FloatingChrome({
   zLayer,
   collapsed,
   onToggleCollapsed,
+  width = '420px',
   children,
 }: {
+  /** 패널 너비 (기본 420px) */
+  width?: string
   title: string
   subtitle?: string
   onClose: () => void
@@ -97,7 +101,7 @@ function FloatingChrome({
     <MapFloatingPanel
       viewport
       zLayer={zLayer}
-      width="420px"
+      width={width}
       maxHeight={
         anchorPosition?.maxHeightPx != null
           ? `${anchorPosition.maxHeightPx}px`

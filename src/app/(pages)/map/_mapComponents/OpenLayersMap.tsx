@@ -1,5 +1,10 @@
 'use client';
 
+import {
+  findMyMapIdentifyHit,
+  MY_MAP_IDENTIFY_PICK_EVENT,
+  type MyMapIdentifyPickDetail,
+} from '../_mapContents/myMap/myMapTableRegistry';
 import { useRef, useState, useEffect, useCallback, useMemo, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -3493,6 +3498,21 @@ export default function OpenLayersMap({
         }
       }
 
+      /** 나의지도 레이어 → 공통 상세 모달 대신 나의지도 상세 패널 */
+      const myMapHit = await findMyMapIdentifyHit(withFeat);
+      if (cancelled) return;
+      if (myMapHit) {
+        const row = myMapHit.features[0]?.data;
+        if (row && typeof row === 'object') {
+          const detail: MyMapIdentifyPickDetail = {
+            tableName: myMapHit.tableName,
+            row: row as Record<string, unknown>,
+          };
+          window.dispatchEvent(new CustomEvent(MY_MAP_IDENTIFY_PICK_EVENT, { detail }));
+        }
+        clearIdentifyIntake();
+        return;
+      }
       if (hitOpenScan) {
         if (cancelled) return;
         window.alert('하천 기본계획 패널이 열린 상태입니다. 스캔 보기는 추후 구현 예정입니다.');

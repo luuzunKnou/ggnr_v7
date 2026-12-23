@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 import { PanelBoxListPanel } from '../panelBox/PanelBoxListPanel';
 import { SecurityLightListPanel } from '../securityLight/SecurityLightListPanel';
 import { StreetLightListPanel } from '../streetLight/StreetLightListPanel';
+import { RoadLightingCompanionMapLayers } from './RoadLightingCompanionMapLayers';
 
 export type RoadLightingTab = 'security' | 'street' | 'panel';
 
@@ -82,6 +83,16 @@ export function RoadLightingListPanel({
           );
         })}
       </div>
+
+      {(tab === 'street' || tab === 'panel') && (
+        <RoadLightingCompanionMapLayers
+          tab={tab}
+          streetSelectedKey={streetSelectedKey}
+          panelSelectedKey={panelSelectedKey}
+          onOpenStreetLight={onOpenStreetLight}
+          onOpenPanelBox={onOpenPanelBox}
+        />
+      )}
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {tab === 'security' ? (

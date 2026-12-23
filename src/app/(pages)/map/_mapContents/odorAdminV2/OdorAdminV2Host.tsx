@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTheme } from '@/app/(pages)/(index)/theme-provider'
 import { attachOdorScadaChrome } from '@/app/(pages)/(index)/odorPhV2/OdorPhScadaChromeSync'
 import { OdorDashboardShell } from '@/app/(pages)/map/_mapContents/odorDashboardV2/OdorDashboard.shell'
@@ -9,6 +9,7 @@ import {
 } from '@/app/(pages)/map/_mapContents/odorDashboardV2/odorDashboardConfig'
 import { OdorAlertShell } from '@/app/(pages)/map/_mapContents/odorAlertV2/OdorAlert.shell'
 import { ODOR_ALERT_V2_OPENED_KEY } from '@/app/(pages)/map/_mapContents/odorAlertV2/odorAlertConfig'
+import { pushMockNewOdorAlert } from '@/app/(pages)/map/_mapContents/odorAlertV2/odorAlertStore'
 import { OdorAlertToastHost } from '@/app/(pages)/map/_mapContents/odorAlertV2/OdorAlertToastHost'
 import { OdorComplaintShell } from '@/app/(pages)/map/_mapContents/odorComplaintV2/OdorComplaint.shell'
 import { ODOR_COMPLAINT_V2_OPENED_KEY } from '@/app/(pages)/map/_mapContents/odorComplaintV2/odorComplaintConfig'
@@ -24,6 +25,13 @@ import { OdorReportViewShell } from '@/app/(pages)/map/_mapContents/odorReportVi
 import { ODOR_REPORT_VIEW_V2_OPENED_KEY } from '@/app/(pages)/map/_mapContents/odorReportViewV2/odorReportViewConfig'
 
 const noopWidth = () => {}
+
+/** 목업 경보 발생 시점 (ms) */
+/** 실시간 통합 현황 첫 진입: 진입 후 이 시간 안에 모두 발생 */
+const FIRST_ENTRY_ALERT_MAX_MS = 5000
+/** 그 외 간헐 발생 간격: 10~60초 */
+const ALERT_INTERVAL_MIN_MS = 10_000
+const ALERT_INTERVAL_MAX_MS = 60_000
 
 type Props = {
   openedWindows: string[]
@@ -83,6 +91,33 @@ export function OdorAdminV2Host({
   const commStatusOpen = openedWindows.includes(ODOR_COMM_STATUS_V2_OPENED_KEY)
   const reportViewOpen = openedWindows.includes(ODOR_REPORT_VIEW_V2_OPENED_KEY)
 
+  /* 목업: 대시보드 최초 진입 시 2~4건의 신규 경보를 진입 후 5초 이내 랜덤 시점에 발생 */
+  const firstEntryDoneRef = useRef(false)
+  useEffect(() => {
+    if (!systemActive) {
+      firstEntryDoneRef.current = false
+      return
+    }
+    if (!dashboardOpen || firstEntryDoneRef.current) return
+    firstEntryDoneRef.current = true
+    const count = 2 + Math.floor(Math.random() * 3)
+    for (let i = 0; i < count; i++) {
+      window.setTimeout(() => pushMockNewOdorAlert(), Math.random() * FIRST_ENTRY_ALERT_MAX_MS)
+    }
+  }, [systemActive, dashboardOpen])
+  /* 목업: 어느 페이지에서든 10~60초 간격으로 간헐적으로 신규 경보 1건 발생 */
+  useEffect(() => {
+    if (!systemActive) return
+    let timer: number | undefined
+    const schedule = () => {
+      timer = window.setTimeout(() => {
+        pushMockNewOdorAlert()
+        schedule()
+      }, ALERT_INTERVAL_MIN_MS + Math.random() * (ALERT_INTERVAL_MAX_MS - ALERT_INTERVAL_MIN_MS))
+    }
+    schedule()
+    return () => window.clearTimeout(timer)
+  }, [systemActive])
   const [dashboardW, setDashboardW] = useState(0)
   const [alertW, setAlertW] = useState(0)
   const [complaintW, setComplaintW] = useState(0)
@@ -159,6 +194,11 @@ export function OdorAdminV2Host({
           }}
           initialFocusId={alertFocusId}
           onConsumeInitialFocus={() => setAlertFocusId(null)}
+          onOpenStationDetail={(sensorKey) => {
+            /* 통합현황과 같은 방식: 관제 지점이 sensorKey로 지점을 찾아 상세까지 연다 */
+            setStationListFocusKey(String(sensorKey))
+            setOpened([ODOR_STATION_LIST_V2_OPENED_KEY])
+          }}
         />
       ) : null}
 

@@ -52,6 +52,8 @@ type Props = {
   /** 토스트·내 정보 알림에서 열 때 선택할 경보 id */
   initialFocusId?: string | null
   onConsumeInitialFocus?: () => void
+  /** 팝업 «지점 상세» — 관제 지점 메뉴로 이동해 해당 지점 상세를 연다 */
+  onOpenStationDetail?: (sensorKey: string) => void
 }
 
 const ACK_REASON_SAMPLES = [
@@ -113,6 +115,7 @@ export function OdorAlertShell({
   onClose,
   initialFocusId = null,
   onConsumeInitialFocus,
+  onOpenStationDetail,
 }: Props) {
   const mapContext = useMapContext()
   const { alerts: storeAlerts } = useOdorAlertStore()
@@ -437,6 +440,11 @@ export function OdorAlertShell({
           facilityId={selectedAlert.facilityId || selectedPoint.facilityId}
           alert={selectedAlert}
           onAck={(id, payload) => handleAck([id], payload)}
+          onOpenStationDetail={
+            onOpenStationDetail
+              ? () => onOpenStationDetail(selectedPoint.sensorKey)
+              : undefined
+          }
           onClose={() => {
             setSelectedPoint(null)
             setSelectedId(null)

@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { CheckCircle2, X } from 'lucide-react'
+import { CheckCircle2, ExternalLink, X } from 'lucide-react'
 import {
   OdorCommStatusIcon,
   odorCommStatusHex,
@@ -36,6 +36,8 @@ type Props = {
   alert: OdorAlertWorkRow
   onClose: () => void
   onAck: (id: string, payload: OdorAlertAckInput) => void
+  /** 지정하면 제목 줄에 «지점 상세» 버튼 표시 */
+  onOpenStationDetail?: () => void
 }
 
 function placeAbove(
@@ -68,6 +70,7 @@ export function OdorAlertMapPopup({
   alert,
   onClose,
   onAck,
+  onOpenStationDetail,
 }: Props) {
   const rootRef = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
@@ -182,6 +185,17 @@ export function OdorAlertMapPopup({
           >
             {title}
           </span>
+          {onOpenStationDetail ? (
+            <button
+              type="button"
+              title="지점 상세 보기"
+              aria-label="지점 상세 보기"
+              onClick={onOpenStationDetail}
+              className="standard-map-float-header-close cursor-pointer"
+            >
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          ) : null}
           <button
             type="button"
             title="닫기"

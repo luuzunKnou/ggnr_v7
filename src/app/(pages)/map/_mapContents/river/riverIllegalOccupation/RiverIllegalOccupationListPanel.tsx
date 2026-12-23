@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, FileDown, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, FileDown, FileSpreadsheet, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { call } from "@/lib/api";
 import { formatAddressStripSidoSigungu } from "@/lib/formatAddressStripAdmin";
@@ -13,12 +13,19 @@ import {
   loadRiverIllegalOccupationCards,
   riverIllegalMgmtNoRank,
   splitRiverIllegalLines,
+  useRiverIllegalExtraFields,
   useRiverIllegalOccupationCards,
   useRiverIllegalOccupationLoading,
   type RiverIllegalOccupationCard,
 } from "./riverIllegalOccupationStore";
-import { formatRiverIllegalCardDate } from "./riverIllegalOccupationFormat";
+import {
+  formatRiverIllegalCardDate,
+  riverIllegalDisplayAtAsSpace,
+  stripRiverIllegalRedMarkup,
+} from "./riverIllegalOccupationFormat";
+import { RiverIllegalRedMarkupText } from "./RiverIllegalRedMarkupText";
 import { downloadRiverIllegalOccupationCardsPdf } from "./riverIllegalOccupationPrint";
+import { exportRiverIllegalMaintenanceExcel } from "./exportRiverIllegalMaintenanceExcel";
 import {
   riverIllegalColumnLabel,
   useRiverIllegalOccupationFieldLabels,
@@ -27,10 +34,22 @@ import {
   clearRiverIllegalOccupationWmsLayer,
   ensureRiverIllegalOccupationWmsLayer,
 } from "./riverIllegalOccupationMapSync";
+import {
+  resolveRiverIllegalStatusMode,
+  type RiverIllegalStatusMode,
+} from "./riverIllegalOccupationConfig";
 
 type SortKey = "serialNo" | "location" | "firstCheckYmd";
 type SortDir = "asc" | "desc";
 type SortSpec = { key: SortKey; dir: SortDir };
+type RiverFilter = "all" | RiverIllegalStatusMode;
+
+const RIVER_FILTERS: { value: RiverFilter; label: string }[] = [
+  { value: "all", label: "전체" },
+  { value: "gugeo", label: "구거" },
+  { value: "secheon", label: "세천" },
+  { value: "sohacheon", label: "소하천" },
+];
 
 /** 접도구역 건축물 목록과 같은 정렬 머리 — 누를 때마다 오름 → 내림 → 해제, 여러 열 함께 */
 const SORT_COLUMNS: { key: SortKey; align: "left" | "center" }[] = [
@@ -39,6 +58,32 @@ const SORT_COLUMNS: { key: SortKey; align: "left" | "center" }[] = [
   { key: "firstCheckYmd", align: "center" },
 ];
 
+function ymdTime(ymd: string): number | null {
+  const s = String(ymd ?? "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  const t = new Date(`${s}T12:00:00`).getTime();
+  return Number.isNaN(t) ? null : t;
+}
+
+/** 기본: 최초확인일이 오늘에 가까운 순. 날짜 없으면 뒤. 동일이면 관리번호 큰 값 */
+function compareDefaultByFirstCheckYmd(
+  a: RiverIllegalOccupationCard,
+  b: RiverIllegalOccupationCard
+): number {
+  const now = Date.now();
+  const ta = ymdTime(a.firstCheckYmd);
+  const tb = ymdTime(b.firstCheckYmd);
+  if (ta == null && tb != null) return 1;
+  if (ta != null && tb == null) return -1;
+  if (ta != null && tb != null) {
+    const da = Math.abs(ta - now);
+    const db = Math.abs(tb - now);
+    if (da !== db) return da - db;
+    if (ta !== tb) return ta - tb;
+  }
+  return riverIllegalMgmtNoRank(b.mgmtNo) - riverIllegalMgmtNoRank(a.mgmtNo);
+}
+
 function compareCards(a: RiverIllegalOccupationCard, b: RiverIllegalOccupationCard, sorts: SortSpec[]): number {
   for (const { key, dir } of sorts) {
     const av = String(a[key] ?? "").trim();
@@ -46,6 +91,13 @@ function compareCards(a: RiverIllegalOccupationCard, b: RiverIllegalOccupationCa
     /** 빈 값은 방향과 관계없이 뒤로 */
     if (!av && bv) return 1;
     if (av && !bv) return -1;
+    if (key === "firstCheckYmd") {
+      const ta = ymdTime(av);
+      const tb = ymdTime(bv);
+      if (ta != null && tb != null && ta !== tb) {
+        return dir === "asc" ? ta - tb : tb - ta;
+      }
+    }
     const c = av.localeCompare(bv, "ko", { numeric: true });
     if (c !== 0) return dir === "asc" ? c : -c;
   }
@@ -66,9 +118,15 @@ export function RiverIllegalOccupationListPanel({ selectedId, onSelectId, onClos
   const cards = useRiverIllegalOccupationCards();
   const loading = useRiverIllegalOccupationLoading();
   const fieldLabels = useRiverIllegalOccupationFieldLabels();
+  const extraFields = useRiverIllegalExtraFields();
+  /** 확장 칸(영덕 등)이 있을 때만 «정비실적» 엑셀 — 인쇄·PDF와 별도 */
+  const showMaintenanceExcel =
+    extraFields.focusYn || extraFields.selfRcv || extraFields.maintenance;
   const [keyword, setKeyword] = useState("");
+  const [riverFilter, setRiverFilter] = useState<RiverFilter>("all");
   const [sorts, setSorts] = useState<SortSpec[]>([]);
   const [pdfSaving, setPdfSaving] = useState(false);
+  const [excelSaving, setExcelSaving] = useState(false);
   /** 서버 PDF 캐시 워밍 완료 전 — 전체 PDF 버튼 비활성 */
   const [pdfCacheReady, setPdfCacheReady] = useState(false);
   const [pdfCacheProgress, setPdfCacheProgress] = useState<{ cached: number; total: number }>({
@@ -175,18 +233,19 @@ export function RiverIllegalOccupationListPanel({ selectedId, onSelectId, onClos
 
   const items = useMemo(() => {
     const q = keyword.trim().toLowerCase();
-    const filtered = q
-      ? cards.filter((c) =>
-          [c.serialNo, c.location, c.riverType, splitRiverIllegalLines(c.actor).join(" ")]
-            .join(" ")
-            .toLowerCase()
-            .includes(q)
-        )
-      : [...cards];
+    let filtered = cards.filter((c) => {
+      if (riverFilter !== "all" && resolveRiverIllegalStatusMode(c.riverType) !== riverFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return [c.serialNo, c.location, c.riverType, splitRiverIllegalLines(c.actor).join(" ")]
+        .join(" ")
+        .toLowerCase()
+        .includes(q);
+    });
     if (sorts.length > 0) return filtered.sort((a, b) => compareCards(a, b, sorts));
-    // 기본: 최신 관리번호(숫자 큰 값) 위
-    return filtered.sort((a, b) => riverIllegalMgmtNoRank(b.mgmtNo) - riverIllegalMgmtNoRank(a.mgmtNo));
-  }, [cards, keyword, sorts]);
+    return filtered.sort(compareDefaultByFirstCheckYmd);
+  }, [cards, keyword, riverFilter, sorts]);
 
   const toggleSort = (key: SortKey) => {
     setSorts((prev) => {
@@ -206,6 +265,27 @@ export function RiverIllegalOccupationListPanel({ selectedId, onSelectId, onClos
       <div className="standard-panel-header">
         <span className="standard-panel-title truncate">불법점용 관리카드</span>
         <div className="flex items-center gap-1">
+          {showMaintenanceExcel ? (
+            <LayerRowPanelButton
+              loading={excelSaving}
+              disabled={items.length === 0 || excelSaving}
+              title="현재 목록 기준으로 정비실적 엑셀을 내려받습니다. 인쇄·PDF에는 포함되지 않습니다."
+              onClick={() => {
+                if (excelSaving || items.length === 0) return;
+                setExcelSaving(true);
+                void exportRiverIllegalMaintenanceExcel(items)
+                  .catch((e: unknown) =>
+                    window.alert(
+                      e instanceof Error ? e.message : "정비실적 엑셀 저장에 실패했습니다."
+                    )
+                  )
+                  .finally(() => setExcelSaving(false));
+              }}
+            >
+              {excelSaving ? null : <FileSpreadsheet className="h-3 w-3" />}
+              {excelSaving ? "엑셀 준비 중…" : "정비실적"}
+            </LayerRowPanelButton>
+          ) : null}
           <LayerRowPanelButton
             loading={pdfSaving || (!pdfCacheReady && items.length > 0)}
             disabled={items.length === 0 || !pdfCacheReady || pdfSaving}
@@ -234,7 +314,7 @@ export function RiverIllegalOccupationListPanel({ selectedId, onSelectId, onClos
                   : pdfCacheProgress.total > 0
                     ? `준비 중 (${pdfCacheProgress.cached}/${pdfCacheProgress.total})…`
                     : "준비 중…"
-                : "전체 PDF 저장"}
+                : "전체 PDF"}
           </LayerRowPanelButton>
           <LayerRowAddButton
             onClick={() => onSelectId(RIVER_ILLEGAL_OCCUPATION_NEW_ID)}
@@ -262,6 +342,21 @@ export function RiverIllegalOccupationListPanel({ selectedId, onSelectId, onClos
             placeholder="검색 (연번, 위치, 하천구분, 행위자)"
             className="standard-search-input"
           />
+        </div>
+        <div className="standard-filter-chips">
+          {RIVER_FILTERS.map((opt) => {
+            const active = riverFilter === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setRiverFilter(opt.value)}
+                className={cn("standard-filter-chip", active && "standard-filter-chip-active")}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -318,7 +413,7 @@ export function RiverIllegalOccupationListPanel({ selectedId, onSelectId, onClos
                   <td colSpan={3} className="standard-table-empty">
                     {loading
                       ? "불러오는 중..."
-                      : keyword.trim()
+                      : keyword.trim() || riverFilter !== "all"
                         ? "검색 결과가 없습니다."
                         : "목록이 비어 있습니다. 데이터 적재 후 새로고침하세요."}
                   </td>
@@ -341,11 +436,31 @@ export function RiverIllegalOccupationListPanel({ selectedId, onSelectId, onClos
                       }}
                       className={cn("standard-list-row", isSelected && "standard-list-row-selected")}
                     >
-                      <td className="standard-table-td-text" title={c.serialNo}>
-                        {c.serialNo || "(연번 미입력)"}
+                      <td
+                        className="standard-table-td-text"
+                        title={
+                          c.serialNo
+                            ? stripRiverIllegalRedMarkup(riverIllegalDisplayAtAsSpace(c.serialNo))
+                            : undefined
+                        }
+                      >
+                        {c.serialNo ? (
+                          <RiverIllegalRedMarkupText value={riverIllegalDisplayAtAsSpace(c.serialNo)} />
+                        ) : (
+                          "(연번 미입력)"
+                        )}
                       </td>
-                      <td className="standard-table-td-text-muted" title={c.location}>
-                        {loc}
+                      <td
+                        className="standard-table-td-text-muted"
+                        title={
+                          loc
+                            ? stripRiverIllegalRedMarkup(riverIllegalDisplayAtAsSpace(loc))
+                            : undefined
+                        }
+                      >
+                        {loc ? (
+                          <RiverIllegalRedMarkupText value={riverIllegalDisplayAtAsSpace(loc)} />
+                        ) : null}
                       </td>
                       <td className="standard-table-td-date text-center" title={c.firstCheckYmd}>
                         {formatRiverIllegalCardDate(c.firstCheckYmd) || "—"}
@@ -359,7 +474,9 @@ export function RiverIllegalOccupationListPanel({ selectedId, onSelectId, onClos
         </div>
         <div className="standard-list-footer">
           {items.length.toLocaleString()}건
-          {keyword.trim() && items.length !== cards.length ? ` / 전체 ${cards.length.toLocaleString()}건` : ""}
+          {(keyword.trim() || riverFilter !== "all") && items.length !== cards.length
+            ? ` / 전체 ${cards.length.toLocaleString()}건`
+            : ""}
         </div>
       </div>
     </div>

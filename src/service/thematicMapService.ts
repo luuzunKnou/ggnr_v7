@@ -73,7 +73,8 @@ type LayerSchemaName = 'public_layer' | 'layer';
 function collectCandidates(
   existingTables: Set<string>,
   isGroup: (group: string) => boolean,
-  schemaName: LayerSchemaName = 'public_layer'
+  schemaName: LayerSchemaName = 'public_layer',
+  keepParents: ReadonlySet<string> = new Set()
 ): Candidate[] {
   const rows = loadDefineTables();
   const parentNames = new Set<string>();
@@ -97,7 +98,7 @@ function collectCandidates(
     const parentTableName = String(t.define_table_parents_layer ?? '').trim();
     const divQuery = String(t.define_table_div_query ?? '').trim();
 
-    if (parentNames.has(tableName.toLowerCase())) continue;
+    if (parentNames.has(tableName.toLowerCase()) && !keepParents.has(tableName.toLowerCase())) continue;
     if (!parentTableName && layerName.startsWith('(연속주제)')) continue;
 
     if (parentTableName) {
@@ -114,7 +115,8 @@ function collectCandidates(
 
 async function listAvailableLayerNames(
   isGroup: (group: string) => boolean,
-  schemaName: LayerSchemaName = 'public_layer'
+  schemaName: LayerSchemaName = 'public_layer',
+  keepParents: ReadonlySet<string> = new Set()
 ) {
   try {
     const listRes = await getLayerTableList();
@@ -129,7 +131,7 @@ async function listAvailableLayerNames(
         .filter(Boolean)
     );
 
-    const candidates = collectCandidates(existingTables, isGroup, schemaName);
+    const candidates = collectCandidates(existingTables, isGroup, schemaName, keepParents);
     if (candidates.length === 0) {
       return { success: true as const, tableNames: [] as string[] };
     }
@@ -238,7 +240,8 @@ function isUndergroundFacilityGroup(group: string): boolean {
  * GeoServer에 미발행인 분할명은 제외 — 묶음 GetMap에 들어가면 LayerNotDefined로 전체가 실패한다.
  */
 export async function listAvailableUndergroundFacilityLayerNames() {
-  const res = await listAvailableLayerNames(isUndergroundFacilityGroup, 'layer');
+  // 분할 자식(우수관·오수관 등)의 부모여도 하수도과 «하수관로»(swl_pipe_lm)는 남긴다
+  const res = await listAvailableLayerNames(isUndergroundFacilityGroup, 'layer', new Set(['swl_pipe_lm']));
   if (!res.success || res.tableNames.length === 0) return res;
 
   const gs = await getGeoServerLayerList();
