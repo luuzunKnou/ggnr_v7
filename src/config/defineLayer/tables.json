@@ -12646,7 +12646,7 @@
     "define_table_read_share": "P",
     "define_table_write_share": "P",
     "define_table_group": "하수",
-    "define_table_idx": "",
+    "define_table_idx": "5200",
     "define_table_etc": "",
     "define_table_schema": "layer",
     "define_table_source": "shp",
