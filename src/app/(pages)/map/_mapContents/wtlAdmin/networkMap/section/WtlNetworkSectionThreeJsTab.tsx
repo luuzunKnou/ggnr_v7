@@ -691,6 +691,7 @@ export function WtlNetworkSectionThreeJsTab({
             srid: 3857,
             radiusM,
             stepM: SECTION_STEP_M,
+            blendDigitalMap: true,
           },
         })
         const elevData = (elevRes?.data ?? elevRes) as {
@@ -755,6 +756,7 @@ export function WtlNetworkSectionThreeJsTab({
           srid: 3857,
           radiusM: field.radiusM,
           polygon3857,
+          blendDigitalMap: true,
         }
         const collected: SectionFeatureMark[] = [
           {

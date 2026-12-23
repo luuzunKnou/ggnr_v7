@@ -1,10 +1,9 @@
 /**
- * 고도 측정 — public_layer.elevation 상·하 인접 등고 보간, 시군구(sgg) 범위 검사
+ * 고도 측정 — public_layer.elevation 상·하 인접 등고 보간, 시군구(sgg) 범위 검사.
+ * 수치지형도 근처 표고점이 있으면 등고선 고도와 거리 가중으로 섞는다.
  */
 import { db } from '@/database/db';
 import { sql } from 'drizzle-orm';
-import { getSessionUsrId } from '@/lib/auth/guard';
-import { isSuperUser } from '@/lib/auth/superUser';
 import {
   readWtlLayerLineColor,
   readGeoServerCssFillColor,
@@ -24,7 +23,7 @@ import {
 import {
   contourPolylinesFromGeoJson,
   contourSegmentsFromPolylines,
-  visibleContourCandidates,
+  nearestContourCandidates,
   type ContourPolyline,
 } from '@/service/elevationContourRays';
 
@@ -51,8 +50,6 @@ export type ElevationAtPointResult = {
   distanceM?: number;
   /** nearest=한 선만, idw=상·하 등고 거리가중 보간 */
   method?: 'nearest' | 'idw';
-  /** 슈퍼유저·digital_map 있을 때 DXF 등고 고도(m) */
-  digitalMapElevation?: number;
 };
 
 function esc(value: string): string {
@@ -251,7 +248,7 @@ export async function getElevationAtPoint(params: {
     }
     const candidates: ElevCandidate[] =
       Number.isFinite(px) && Number.isFinite(py)
-        ? visibleContourCandidates(px, py, contourSegmentsFromPolylines(polylines), SEARCH_RADIUS_M)
+        ? nearestContourCandidates(px, py, contourSegmentsFromPolylines(polylines), SEARCH_RADIUS_M)
         : [];
 
     if (!candidates.length) {
@@ -271,15 +268,15 @@ export async function getElevationAtPoint(params: {
       };
     }
 
-    const base: ElevationAtPointResult = {
+    const blended = await blendContourElevationAtPoint(elevation, x, y, inputSrid);
+    return {
       success: true,
       code: 'OK',
-      message: `고도 : ${formatElevationM(elevation)}`,
-      elevation,
+      message: `고도 : ${formatElevationM(blended)}`,
+      elevation: blended,
       distanceM: Number.isFinite(distanceM) ? distanceM : undefined,
       method,
     };
-    return appendDigitalMapElevation(base, x, y, inputSrid);
   } catch {
     return {
       success: false,
@@ -289,37 +286,101 @@ export async function getElevationAtPoint(params: {
   }
 }
 
-/** 슈퍼유저·digital_map 폴더 있을 때만 수치지형도 고도 줄 추가 */
-async function appendDigitalMapElevation(
-  base: ElevationAtPointResult,
-  x: number,
-  y: number,
-  srid: number
-): Promise<ElevationAtPointResult> {
-  try {
-    const usrId = await getSessionUsrId();
-    if (!isSuperUser(usrId)) return base;
-    const { hasDigitalMapFolders, getDigitalMapElevationAtPoint } = await import(
-      '@/service/digitalMapElevation'
-    );
-    if (!(await hasDigitalMapFolders())) return base;
-    const dm = await getDigitalMapElevationAtPoint({ x, y, srid });
-    if (!dm || !Number.isFinite(dm.elevation)) return base;
-    return {
-      ...base,
-      digitalMapElevation: dm.elevation,
-      message: `${base.message}\n수치지형도 고도 : ${formatElevationM(dm.elevation)}`,
-    };
-  } catch {
-    return base;
-  }
-}
-
 function formatElevationM(value: number): string {
   // 보간값은 소수 1자리까지 (5m 등고 간격보다 세밀하게)
   const rounded = Math.round(value * 10) / 10;
   if (Number.isInteger(rounded)) return `${rounded} m`;
   return `${rounded.toFixed(1)} m`;
+}
+
+/** 근처 표고점이 가까울수록 수치지형도 값에 가깝게 섞고, 소수 1자리로 맞춘다 */
+function blendContourAndSpot(
+  contourElev: number,
+  spot: { elevation: number; distanceM: number; radiusM: number }
+): number {
+  const radius = spot.radiusM > 0 ? spot.radiusM : 80;
+  const w = Math.max(0, Math.min(1, 1 - spot.distanceM / radius));
+  return Math.round(((1 - w) * contourElev + w * spot.elevation) * 10) / 10;
+}
+
+async function blendContourElevationAtPoint(
+  contourElev: number,
+  x: number,
+  y: number,
+  srid: number
+): Promise<number> {
+  const [blended] = await blendContourElevationsWithDigitalMapSpots(
+    [[x, y]],
+    [contourElev],
+    srid
+  );
+  return blended != null && Number.isFinite(blended) ? blended : contourElev;
+}
+
+/** 등고선 고도 배열에 근처 표고점을 거리 가중. 실패·표고점 없음이면 등고선 값 유지 */
+async function blendContourElevationsWithDigitalMapSpots(
+  points: [number, number][],
+  contourElevs: Array<number | null>,
+  srid = 3857
+): Promise<Array<number | null>> {
+  if (!points.length) return contourElevs;
+  try {
+    const { getDigitalMapSpotsAtPoints } = await import('@/service/digitalMapElevation');
+    const spots = await getDigitalMapSpotsAtPoints({ points, srid });
+    return contourElevs.map((elev, i) => {
+      if (elev == null || !Number.isFinite(elev)) return elev;
+      const spot = spots[i];
+      if (!spot || !Number.isFinite(spot.elevation)) return elev;
+      return blendContourAndSpot(elev, spot);
+    });
+  } catch {
+    return contourElevs;
+  }
+}
+
+async function blendPipeSurfaceElevations(pipes: WtlPipeInExtent[]): Promise<void> {
+  const points: [number, number][] = [];
+  const idxs: number[] = [];
+  const elevs: Array<number | null> = [];
+  for (let i = 0; i < pipes.length; i++) {
+    const pipe = pipes[i]!;
+    const elev = pipe.surfaceElevM;
+    if (elev == null || !Number.isFinite(elev)) continue;
+    const coords = pipe.coords3857;
+    if (!coords?.length) continue;
+    const mid = coords[Math.floor(coords.length / 2)];
+    if (!mid) continue;
+    points.push(mid);
+    idxs.push(i);
+    elevs.push(elev);
+  }
+  if (!points.length) return;
+  const blended = await blendContourElevationsWithDigitalMapSpots(points, elevs);
+  for (let k = 0; k < idxs.length; k++) {
+    const next = blended[k];
+    if (next != null && Number.isFinite(next)) pipes[idxs[k]!]!.surfaceElevM = next;
+  }
+}
+
+async function blendPointSurfaceElevations(pointsIn: WtlManholeInExtent[]): Promise<void> {
+  const points: [number, number][] = [];
+  const idxs: number[] = [];
+  const elevs: Array<number | null> = [];
+  for (let i = 0; i < pointsIn.length; i++) {
+    const pt = pointsIn[i]!;
+    const elev = pt.surfaceElevM;
+    if (elev == null || !Number.isFinite(elev)) continue;
+    if (!Number.isFinite(pt.x3857) || !Number.isFinite(pt.y3857)) continue;
+    points.push([pt.x3857, pt.y3857]);
+    idxs.push(i);
+    elevs.push(elev);
+  }
+  if (!points.length) return;
+  const blended = await blendContourElevationsWithDigitalMapSpots(points, elevs);
+  for (let k = 0; k < idxs.length; k++) {
+    const next = blended[k];
+    if (next != null && Number.isFinite(next)) pointsIn[idxs[k]!]!.surfaceElevM = next;
+  }
 }
 
 /** 등고 레벨 이하로 양자화(간격 사이 평지) */
@@ -457,7 +518,7 @@ async function fetchElevationGridIdwBatch(opts: {
   const segments = contourSegmentsFromPolylines(polylines);
   const candByCell = new Map<string, ElevCandidate[]>();
   for (const pt of gridPoints) {
-    const candidates = visibleContourCandidates(pt.x, pt.y, segments, searchR);
+    const candidates = nearestContourCandidates(pt.x, pt.y, segments, searchR);
     if (candidates.length) candByCell.set(pt.key, candidates);
   }
 
@@ -590,6 +651,8 @@ export async function getElevationGrid(params: {
   srid?: number;
   radiusM?: number;
   stepM?: number;
+  /** 관망조회 단면도 3D만 true. 지형 편집 격자는 등고선 그대로 */
+  blendDigitalMap?: boolean;
 }): Promise<ElevationGridResult> {
   const x = Number(params?.x);
   const y = Number(params?.y);
@@ -673,6 +736,36 @@ export async function getElevationGrid(params: {
       if (elev == null || !Number.isFinite(elev)) continue;
       heights[j * size + i] = elev;
       levelSet.add(elev);
+    }
+  }
+
+  if (params?.blendDigitalMap) {
+    const gridPts: [number, number][] = [];
+    const gridIdx: number[] = [];
+    const gridElevs: Array<number | null> = [];
+    for (let j = 0; j < size; j++) {
+      for (let i = 0; i < size; i++) {
+        const idx = j * size + i;
+        const elev = heights[idx];
+        if (elev == null || !Number.isFinite(elev)) continue;
+        gridPts.push([x + (i - mid) * stepProj, y + (j - mid) * stepProj]);
+        gridIdx.push(idx);
+        gridElevs.push(elev);
+      }
+    }
+    const blended = await blendContourElevationsWithDigitalMapSpots(
+      gridPts,
+      gridElevs,
+      inputSrid
+    );
+    levelSet.clear();
+    for (let k = 0; k < gridIdx.length; k++) {
+      const next = blended[k];
+      if (next == null || !Number.isFinite(next)) continue;
+      heights[gridIdx[k]!] = next;
+    }
+    for (const h of heights) {
+      if (h != null && Number.isFinite(h)) levelSet.add(h);
     }
   }
 
@@ -2267,6 +2360,7 @@ export async function getWtlPipesInExtent(params: {
    * EPSG:3857 링(닫힘 권장). 유효하면 radius 정사각 대신 사용.
    */
   polygon3857?: [number, number][] | number[][];
+  blendDigitalMap?: boolean;
 }): Promise<{ success: boolean; pipes: WtlPipeInExtent[]; error?: string }> {
   const x = Number(params?.x);
   const y = Number(params?.y);
@@ -2513,6 +2607,7 @@ export async function getWtlPipesInExtent(params: {
     }
 
     connectPipeEndpointDepths(pipes);
+    if (params?.blendDigitalMap) await blendPipeSurfaceElevations(pipes);
     return { success: true, pipes };
   } catch (e) {
     return {
@@ -2533,6 +2628,7 @@ export async function getSwlPipesInExtent(params: {
   srid?: number;
   radiusM?: number;
   polygon3857?: [number, number][] | number[][];
+  blendDigitalMap?: boolean;
 }): Promise<{ success: boolean; pipes: WtlPipeInExtent[]; error?: string }> {
   const x = Number(params?.x);
   const y = Number(params?.y);
@@ -2866,6 +2962,7 @@ export async function getSwlPipesInExtent(params: {
     }
 
     connectPipeEndpointDepths(pipes);
+    if (params?.blendDigitalMap) await blendPipeSurfaceElevations(pipes);
     return { success: true, pipes };
   } catch (e) {
     return {
@@ -3115,6 +3212,7 @@ export async function getWtlManholesInExtent(params: {
   srid?: number;
   radiusM?: number;
   polygon3857?: [number, number][] | number[][];
+  blendDigitalMap?: boolean;
 }): Promise<{ success: boolean; manholes: WtlManholeInExtent[]; error?: string }> {
   const x = Number(params?.x);
   const y = Number(params?.y);
@@ -3240,6 +3338,7 @@ export async function getWtlManholesInExtent(params: {
       /* ignore */
     }
 
+    if (params?.blendDigitalMap) await blendPointSurfaceElevations(manholes);
     return { success: true, manholes };
   } catch (e) {
     return {
@@ -3352,7 +3451,7 @@ export async function fetchSurfaceElevIdwAtPoints3857(
   const segments = contourSegmentsFromPolylines(polylines);
   const candByIdx = new Map<number, ElevCandidate[]>();
   for (const pt of queryPoints) {
-    const candidates = visibleContourCandidates(pt.x, pt.y, segments, SEARCH_RADIUS_M);
+    const candidates = nearestContourCandidates(pt.x, pt.y, segments, SEARCH_RADIUS_M);
     if (candidates.length) candByIdx.set(pt.idx, candidates);
   }
 
@@ -3370,6 +3469,7 @@ type ExtentParams = {
   srid?: number;
   radiusM?: number;
   polygon3857?: [number, number][] | number[][];
+  blendDigitalMap?: boolean;
 };
 
 /** 채움색 없을 때 POINT 기본색 */
@@ -3837,6 +3937,7 @@ export async function getWtlLineLayerInExtent(
     }
 
     connectPipeEndpointDepths(pipes);
+    if (params?.blendDigitalMap) await blendPipeSurfaceElevations(pipes);
     return { success: true, pipes };
   } catch (e) {
     return {
@@ -4143,6 +4244,7 @@ export async function getWtlPointLayerInExtent(
       /* ignore */
     }
 
+    if (params?.blendDigitalMap) await blendPointSurfaceElevations(manholes);
     return { success: true, manholes };
   } catch (e) {
     return {
@@ -4240,9 +4342,9 @@ export async function getElevationAlongLine(params: {
   }
 
   try {
-    const elevs = await fetchSurfaceElevIdwAtPoints3857(
-      samples.map((s) => [s.x3857, s.y3857] as [number, number])
-    );
+    const samplePts = samples.map((s) => [s.x3857, s.y3857] as [number, number]);
+    const contourElevs = await fetchSurfaceElevIdwAtPoints3857(samplePts);
+    const elevs = await blendContourElevationsWithDigitalMapSpots(samplePts, contourElevs);
     const points: ElevationAlongPoint[] = [];
     for (let i = 0; i < samples.length; i++) {
       const elev = elevs[i];
@@ -4796,7 +4898,8 @@ async function sampleElevationAlongDepthAxis(params: {
   }
 
   try {
-    const elevs = await fetchSurfaceElevIdwAtPoints3857(queryPts);
+    const contourElevs = await fetchSurfaceElevIdwAtPoints3857(queryPts);
+    const elevs = await blendContourElevationsWithDigitalMapSpots(queryPts, contourElevs);
     const ground: ElevationAlongPoint[] = [];
     const groundMin: ElevationAlongPoint[] = [];
     const groundMax: ElevationAlongPoint[] = [];
@@ -5033,6 +5136,8 @@ export async function getWtlNetworkSectionData(params: {
     });
     if (res.success && res.manholes.length) points.push(...res.manholes);
   }
+  await blendPipeSurfaceElevations(pipes);
+  await blendPointSurfaceElevations(points);
 
   const supplyAreaTables = [
     ...new Set(
