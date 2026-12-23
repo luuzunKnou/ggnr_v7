@@ -201,7 +201,7 @@ const UNDERGROUND_FACILITY_GROUP_ORDER = [
 ];
 
 const UNDERGROUND_FACILITY_SCHEMA = 'layer';
-/** 분할 자식의 부모여도 지하시설물 목록에 그대로 보여줄 테이블 (하수도과 «하수관로») */
+/** 같은 그룹에 분할 자식이 없을 때만 부모를 리프로 남김 (하수도과 «하수관로») */
 const UNDERGROUND_FACILITY_KEEP_PARENT_TABLES = new Set(['swl_pipe_lm']);
 
 /** 지도 «지하시설물» 목록에서 제외할 테이블 (가압장 펌프/흡수정, 정수장 펌프 현황) */
@@ -250,7 +250,7 @@ function hasLayerTable(existing: Set<string>, name: string): boolean {
 /**
  * tables.json(또는 프로젝트 분할 merge 결과) `layer` 스키마 중 지하시설물 대상 그룹을 묶어 패널·WMS 목록 생성.
  * 부모는 UI 폴더, 선택·WMS는 자식·단독 리프. 선택적 DB·데이터 필터.
- * 분할 자식의 부모여도 KEEP_PARENT(하수도과 하수관로)는 리프로 남긴다.
+ * KEEP_PARENT(하수도과 하수관로)는 같은 그룹에 분할 자식이 없을 때만 리프로 남긴다.
  */
 export function buildUndergroundFacilityLayerGroups(
   existingLayerTables?: Set<string> | null,
@@ -275,6 +275,7 @@ export function buildUndergroundFacilityLayerGroups(
     Map<string, { tableName: string; layerName: string; tableIdx?: number }>
   >();
   const byGroupLeaves = new Map<string, ThematicMapLayerOption[]>();
+  const keepParentByGroup = new Map<string, ThematicMapLayerOption[]>();
 
   for (const t of rows) {
     const schema = String(t.define_table_schema ?? '').trim();
@@ -294,12 +295,27 @@ export function buildUndergroundFacilityLayerGroups(
     const tableKey = tableName.toLowerCase();
 
     if (parentNames.has(tableKey)) {
-      if (!UNDERGROUND_FACILITY_KEEP_PARENT_TABLES.has(tableKey)) {
-        const metaMap = parentMetaByGroup.get(group) ?? new Map();
-        metaMap.set(tableKey, { tableName, layerName, tableIdx });
-        parentMetaByGroup.set(group, metaMap);
-        continue;
+      const metaMap = parentMetaByGroup.get(group) ?? new Map();
+      metaMap.set(tableKey, { tableName, layerName, tableIdx });
+      parentMetaByGroup.set(group, metaMap);
+      if (UNDERGROUND_FACILITY_KEEP_PARENT_TABLES.has(tableKey)) {
+        const parentMissing =
+          existingLayerTables != null && !hasLayerTable(existingLayerTables, tableName);
+        const parentNoData = dataNamesLower != null && !dataNamesLower.has(tableKey);
+        if (!parentMissing && !parentNoData) {
+          const keepList = keepParentByGroup.get(group) ?? [];
+          keepList.push({
+            tableName,
+            layerName,
+            tableIdx,
+            minZoom: 8,
+            maxZoom: 30,
+          });
+          keepParentByGroup.set(group, keepList);
+          if (!byGroupLeaves.has(group)) byGroupLeaves.set(group, []);
+        }
       }
+      continue;
     }
     if (!parentTableName && layerName.startsWith('(연속주제)')) continue;
 
@@ -332,16 +348,28 @@ export function buildUndergroundFacilityLayerGroups(
       if (da !== 0) return da;
       return a.localeCompare(b, 'ko');
     })
-    .map(([title, leaves]) => ({
-      id: title,
-      title,
-      layers: nestThematicLayersByParent(
+    .map(([title, leaves]) => {
+      const nested = nestThematicLayersByParent(
         leaves,
         parentMetaByGroup.get(title) ?? new Map(),
         compareUndergroundLayers,
         compareUndergroundLayers
-      ),
-    }))
+      );
+      const folderKeys = new Set(
+        nested
+          .filter((opt) => opt.isParentFolder)
+          .map((opt) => String(opt.tableName ?? '').trim().toLowerCase())
+          .filter(Boolean)
+      );
+      const keepLeaves = (keepParentByGroup.get(title) ?? []).filter(
+        (opt) => !folderKeys.has(String(opt.tableName ?? '').trim().toLowerCase())
+      );
+      const layers =
+        keepLeaves.length === 0
+          ? nested
+          : [...nested, ...keepLeaves].sort(compareUndergroundLayers);
+      return { id: title, title, layers };
+    })
     .filter((g) => g.layers.length > 0);
 }
 
