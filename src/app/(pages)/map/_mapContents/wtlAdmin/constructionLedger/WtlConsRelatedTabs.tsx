@@ -1056,7 +1056,7 @@ export function WtlConsRelatedTabs({
             onClick={handleBuildingClick}
           />
         ) : tab === 'customer' ? (
-          <CustomerTable tone={tone} rows={visibleCustomers} pickedId={pickedId} onToggle={toggleRow} swl={kind === 'swl'} />
+          <CustomerTable tone={tone} rows={customers} pickedId={pickedId} onToggle={toggleRow} swl={kind === 'swl'} />
         ) : tab === 'cons' ? (
           <ConsTable tone={tone} rows={visibleConsRows} pickedId={pickedId} onToggle={toggleRow} />
         ) : null}

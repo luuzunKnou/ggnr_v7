@@ -119,11 +119,11 @@ type PointRow = {
   sectionLengthM?: number
   /** 단면도용 하수맨홀 방향각(도) */
   sectionAngleDeg?: number
-  /** 물받이 가로길이(m) — 각형물받이가로길이, 없으면 원형물받이내경 */
+  /** 물받이·토구 가로(m) — 각형 가로, 없으면 원형 내경 */
   widthM?: number
-  /** 물받이 세로길이(m) — 각형물받이세로길이, 없으면 원형물받이내경 */
+  /** 물받이 세로·토구 평면 폭(m) */
   lengthM?: number
-  /** 물받이 방향각(도) */
+  /** 물받이·토구 방향각(도) */
   angleDeg?: number
 }
 
@@ -594,7 +594,12 @@ function buildFeatures(
           ? pt.depthM
           : 0
         : 0,
-      diameterM: Math.max(0.05, Math.min(0.4, pt.diameterM)),
+      diameterM:
+        table === 'swl_spew_ps'
+          ? Number.isFinite(pt.diameterM) && pt.diameterM > 0
+            ? pt.diameterM
+            : 0
+          : Math.max(0.05, Math.min(0.4, pt.diameterM)),
       label: String(pt.label ?? '').trim() || meta.kor || table,
       layerKorName: meta.kor,
       color: pt.color || '#7A7A7A',
@@ -628,7 +633,8 @@ function sewerManholeFace(
   'manholeTopElevM' | 'manholeBottomElevM' | 'manholeFaceWidthM'
 > {
   const isSpot = table === 'swl_spot_ps'
-  if (table !== 'swl_manh_ps' && !isSpot) return {}
+  const isSpew = table === 'swl_spew_ps'
+  if (table !== 'swl_manh_ps' && !isSpot && !isSpew) return {}
   let top = pt.topElevM
   let bottom = pt.bottomElevM
   if (isSpot) {
@@ -637,6 +643,13 @@ function sewerManholeFace(
     const depth = Number.isFinite(pt.depthM) && pt.depthM > 0 ? pt.depthM : 0
     top = surfaceElevM
     bottom = surfaceElevM - depth
+  }
+  if (
+    isSpew &&
+    (top == null || bottom == null || !Number.isFinite(top) || !Number.isFinite(bottom))
+  ) {
+    // 토구표고가 없으면 지표로 채우지 않는다
+    return {}
   }
   if (
     top == null ||
@@ -687,18 +700,21 @@ function sewerManholeFace(
   const spotLength =
     pt.lengthM != null && Number.isFinite(pt.lengthM) && pt.lengthM > 0
       ? pt.lengthM
-      : spotWidth
-  const w = isSpot
+      : isSpew
+        ? 0
+        : spotWidth
+  const sized = isSpot || isSpew
+  const w = sized
     ? spotWidth
     : pt.sectionWidthM != null && Number.isFinite(pt.sectionWidthM) && pt.sectionWidthM > 0
       ? pt.sectionWidthM
       : 0
-  const l = isSpot
+  const l = sized
     ? spotLength
     : pt.sectionLengthM != null && Number.isFinite(pt.sectionLengthM) && pt.sectionLengthM > 0
       ? pt.sectionLengthM
       : w
-  const a = (((isSpot ? pt.angleDeg : pt.sectionAngleDeg) ?? 0) * Math.PI) / 180
+  const a = (((sized ? pt.angleDeg : pt.sectionAngleDeg) ?? 0) * Math.PI) / 180
   const widthDirX = Math.cos(a)
   const widthDirY = -Math.sin(a)
   const lengthDirX = Math.sin(a)

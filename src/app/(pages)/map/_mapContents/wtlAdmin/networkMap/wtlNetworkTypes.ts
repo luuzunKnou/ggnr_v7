@@ -186,68 +186,49 @@ export function saaWord(): string {
   return NET_SAA_WORD
 }
 
-/** 하수 통계 탭 — 지역별 | 관종별(레거시 관재질) | 관경별 | 맨홀 */
-export type SwlPipeStatsTab = 'area' | 'mop' | 'dip' | 'manh'
-
-export type SwlAreaStatRow = {
-  emdCd: string
-  emdNm: string
-  hapLen: number
-  hapCulvertRect: number
-  hapCulvertRound: number
-  hapOpen: number
-  hapGutter: number
-  osuLen: number
-  osuCulvertRect: number
-  osuCulvertRound: number
-  osuOpen: number
-  osuGutter: number
-  usuLen: number
-  usuCulvertRect: number
-  usuCulvertRound: number
-  usuOpen: number
-  usuGutter: number
-  hapManh: number
-  osuManh: number
-  usuManh: number
-  osuInlet: number
-  usuInlet: number
-  usuChamber: number
+/** 경년관 판정 기준 [내용년수, 관종류] — 서버(wtlNetworkService)의 내용년수 판정과 같게 유지 */
+export const AGED_CRITERIA: Record<
+  'wtl' | 'swl',
+  { title: string; rows: readonly (readonly [number, string])[] }
+> = {
+  wtl: {
+    title: '경년관 판정 기준 (상수)',
+    rows: [
+      [20, 'PVC관'],
+      [20, 'PE관'],
+      [20, '내충격수도관'],
+      [30, '강관'],
+      [30, '주철관·덕타일주철관'],
+      [30, '흄관'],
+      [30, '기타'],
+    ],
+  },
+  swl: {
+    title: '경년관 판정 기준 (하수)',
+    rows: [
+      [20, '콘크리트 원형관 (흄관 등)'],
+      [20, '합성수지관 (PVC·PE·GRP 등)'],
+      [30, '주철관·강관'],
+      [30, '콘크리트 박스'],
+      [30, '분류할 수 없는 재질'],
+    ],
+  },
 }
 
-export type SwlMopCdeRawRow = {
-  emdCd: string
-  emdNm: string
-  mopCde: string
-  mopNm: string
-  year: string
-  bycLen: number
+export const AGED_CRITERIA_FOOTNOTES: readonly string[] = [
+  '사용연수(올해 - 매설연도 + 1)가',
+  '위 기간을 넘으면 경년관',
+  '매설연도를 모르는 관로는 제외',
+]
+
+/** Excel 셀 메모 본문 */
+export function agedCriteriaMemoLines(domain: 'wtl' | 'swl'): string[] {
+  const { title, rows } = AGED_CRITERIA[domain]
+  return [title, ...rows.map(([years, kind]) => `${years}년  ${kind}`), '', ...AGED_CRITERIA_FOOTNOTES]
 }
 
-export type SwlStdDipStatRow = {
-  emdCd: string
-  emdNm: string
-  mopCde: string
-  mopNm: string
-  roundLt200: number
-  roundGe200Lt300: number
-  roundGe300Lt500: number
-  roundGe500Lt800: number
-  roundGe800: number
-  rectLen: number
-  etcLen: number
-}
-
-export type SwlManhStatRow = {
-  emdCd: string
-  emdNm: string
-  totalCnt: number
-  hapManh: number
-  osuManh: number
-  usuManh: number
-  coverTotal: number
-  coverCastIron: number
-  coverCastIronDecor: number
-  coverConcrete: number
-  coverEtc: number
+/** 교차표·그래프 축 제목 — 숫자(관경)는 소수점 2자리까지, 그 외(관경미상 등)는 그대로 */
+export function formatAxisColumnLabel(col: string): string {
+  const n = Number(col)
+  return col.trim() !== '' && Number.isFinite(n) ? String(Math.round(n * 100) / 100) : col
 }

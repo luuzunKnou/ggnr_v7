@@ -280,3 +280,158 @@ export function visibleContourCandidates(
     .map(([elevation, distanceM]) => ({ elevation, distanceM, onBoundary: true }))
     .sort((a, b) => a.distanceM - b.distanceM);
 }
+
+function closestPointOnSegment(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number
+): { distanceM: number; x: number; y: number } {
+  const vx = x2 - x1;
+  const vy = y2 - y1;
+  const c2 = vx * vx + vy * vy;
+  let t = c2 <= 1e-18 ? 0 : ((px - x1) * vx + (py - y1) * vy) / c2;
+  if (t < 0) t = 0;
+  else if (t > 1) t = 1;
+  const x = x1 + t * vx;
+  const y = y1 + t * vy;
+  return { distanceM: Math.hypot(px - x, py - y), x, y };
+}
+
+function bboxDistanceM(
+  px: number,
+  py: number,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number
+): number {
+  const dx = px < minX ? minX - px : px > maxX ? px - maxX : 0;
+  const dy = py < minY ? minY - py : py > maxY ? py - maxY : 0;
+  return Math.hypot(dx, dy);
+}
+
+function visitSegmentsInBox(
+  segments: ContourSegment[],
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+  visit: (seg: ContourSegment, idx: number) => void
+): void {
+  const index = segmentIndex(segments);
+  const { cell, cols, rows, cells, seen } = index;
+  const indexMaxX = index.minX + cols * cell;
+  const indexMaxY = index.minY + rows * cell;
+  if (maxX < index.minX || minX > indexMaxX || maxY < index.minY || minY > indexMaxY) return;
+  index.stamp++;
+  const stamp = index.stamp;
+  const c0 = Math.max(0, Math.min(cols - 1, Math.floor((minX - index.minX) / cell)));
+  const c1 = Math.max(0, Math.min(cols - 1, Math.floor((maxX - index.minX) / cell)));
+  const r0 = Math.max(0, Math.min(rows - 1, Math.floor((minY - index.minY) / cell)));
+  const r1 = Math.max(0, Math.min(rows - 1, Math.floor((maxY - index.minY) / cell)));
+  for (let r = r0; r <= r1; r++) {
+    for (let c = c0; c <= c1; c++) {
+      const list = cells[r * cols + c]!;
+      for (let n = 0; n < list.length; n++) {
+        const k = list[n]!;
+        if (seen[k] === stamp) continue;
+        seen[k] = stamp;
+        visit(segments[k]!, k);
+      }
+    }
+  }
+}
+
+function segmentIntersectionPoint(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number,
+  dx: number,
+  dy: number
+): { x: number; y: number } | null {
+  const sx = bx - ax;
+  const sy = by - ay;
+  const rx = dx - cx;
+  const ry = dy - cy;
+  const denom = sx * ry - sy * rx;
+  if (Math.abs(denom) < 1e-12) return null;
+  const t = ((cx - ax) * ry - (cy - ay) * rx) / denom;
+  const u = ((cx - ax) * sy - (cy - ay) * sx) / denom;
+  if (t <= 1e-9 || t >= 1 - 1e-9) return null;
+  if (u <= 1e-9 || u >= 1 - 1e-9) return null;
+  return { x: ax + t * sx, y: ay + t * sy };
+}
+
+/** 측정점→다른 등고 최근접점 선이 가장 가까운 등고선을 홀수 번 넘으면 건너편 */
+function crossesNearestOddTimes(
+  px: number,
+  py: number,
+  qx: number,
+  qy: number,
+  nearestElev: number,
+  segments: ContourSegment[]
+): boolean {
+  const hits = new Set<string>();
+  visitSegmentsInBox(
+    segments,
+    Math.min(px, qx),
+    Math.min(py, qy),
+    Math.max(px, qx),
+    Math.max(py, qy),
+    (s) => {
+      if (Math.abs(s.elevation - nearestElev) > 0.05) return;
+      const hit = segmentIntersectionPoint(px, py, qx, qy, s.x1, s.y1, s.x2, s.y2);
+      if (!hit) return;
+      hits.add(`${Math.round(hit.x * 100)},${Math.round(hit.y * 100)}`);
+    }
+  );
+  return hits.size % 2 === 1;
+}
+
+/**
+ * 높이(cont)별 최근접 등고선 후보.
+ * 방향선 첫 교차 거리는 가까운 등고에 가려 실제보다 멀어질 수 있어,
+ * 보간에는 점↔선 최근접 거리를 쓴다.
+ */
+export function nearestContourCandidates(
+  px: number,
+  py: number,
+  segments: ContourSegment[],
+  radiusM: number
+): ElevCandidate[] {
+  type Hit = { elevation: number; distanceM: number; x: number; y: number };
+  const byElevation = new Map<number, Hit>();
+  if (!segments.length) return [];
+  visitSegmentsInBox(segments, px - radiusM, py - radiusM, px + radiusM, py + radiusM, (s) => {
+    if (bboxDistanceM(px, py, s.minX, s.minY, s.maxX, s.maxY) > radiusM) return;
+    const hit = closestPointOnSegment(px, py, s.x1, s.y1, s.x2, s.y2);
+    if (hit.distanceM > radiusM) return;
+    const prev = byElevation.get(s.elevation);
+    if (prev && prev.distanceM <= hit.distanceM) return;
+    byElevation.set(s.elevation, {
+      elevation: s.elevation,
+      distanceM: hit.distanceM,
+      x: hit.x,
+      y: hit.y,
+    });
+  });
+  if (!byElevation.size) return [];
+
+  const hits = [...byElevation.values()].sort((a, b) => a.distanceM - b.distanceM);
+  const nearest = hits[0]!;
+
+  return hits.map((h) => ({
+    elevation: h.elevation,
+    distanceM: h.distanceM,
+    beyondNearest:
+      Math.abs(h.elevation - nearest.elevation) <= 0.05
+        ? false
+        : crossesNearestOddTimes(px, py, h.x, h.y, nearest.elevation, segments),
+  }));
+}

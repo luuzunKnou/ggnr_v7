@@ -388,8 +388,8 @@ export const WTL_LAYER_SHAPE_DEFS: readonly WtlLayerShapeDef[] = [
     colorMode: 'point_svg',
     styleName: 'swl_spew_ps',
     fallbackColor: '#0891b2',
-    defaultDisplayDepthM: 0.35,
-    defaultDiameterM: 0.3,
+    defaultDisplayDepthM: 0,
+    defaultDiameterM: 0,
     fromGround: true,
   },
   {
@@ -553,7 +553,12 @@ export function isBuriedLineLayerTable(table: string): boolean {
 /**
  * 윗면 지표·몸통 지하 POINT — 물받이·배수설비.
  */
-const TOP_AT_GRADE_POINT_TABLES = new Set(['swl_spot_ps', 'swl_bssb_ps', 'swl_manh_ps']);
+const TOP_AT_GRADE_POINT_TABLES = new Set([
+  'swl_spot_ps',
+  'swl_bssb_ps',
+  'swl_manh_ps',
+  'swl_spew_ps',
+]);
 
 export function isTopAtGradePointTable(table: string): boolean {
   return TOP_AT_GRADE_POINT_TABLES.has(String(table ?? '').trim().toLowerCase());

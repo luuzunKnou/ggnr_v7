@@ -25,7 +25,7 @@ import type {
   WtlNetworkStatusListFilter,
 } from './wtlNetworkTypes'
 import { wtlNetworkStatusListFilterReloadSig } from './wtlNetworkMapSources'
-import { saaWord } from './wtlNetworkTypes'
+import { formatAxisColumnLabel, saaWord } from './wtlNetworkTypes'
 
 ChartJS.register(
   CategoryScale,
@@ -120,6 +120,8 @@ type Props = {
   mapSources: string[]
   listFilter: WtlNetworkStatusListFilter
   filterMeta?: WtlNetworkFilterMeta | null
+  /** 상수(wtl) | 하수(swl) — 교차표 조회 대상 */
+  domain?: 'wtl' | 'swl'
   className?: string
   /** LengthTable SectionTitle 과 동일 톤 */
   solidHeader?: boolean
@@ -147,6 +149,7 @@ type Props = {
 export function WtlNetworkStatusCombinedChart({
   mapSources,
   listFilter,
+  domain = 'wtl',
   className,
   solidHeader = false,
   seriesMode = 'material',
@@ -174,7 +177,7 @@ export function WtlNetworkStatusCombinedChart({
     [mapSourcesSig]
   )
   /** 상수·급수관로(%wtl_pipe_lm%·%wtl_sply_ls%) 계열 키·검색조건만 — 타 레이어 토글은 차트 리로드하지 않음 */
-  const listFilterReloadSig = wtlNetworkStatusListFilterReloadSig(listFilter)
+  const listFilterReloadSig = wtlNetworkStatusListFilterReloadSig(listFilter, { pipeOnly: true })
   const listFilterParam = useMemo(
     () => listFilter,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 관로 계열 서명으로 안정화
@@ -197,6 +200,7 @@ export function WtlNetworkStatusCombinedChart({
     const baseParams = {
       mapSources: mapSourcesParam,
       listFilter: listFilterParam,
+      domain,
     }
     ;(async () => {
       try {
@@ -253,7 +257,7 @@ export function WtlNetworkStatusCombinedChart({
       unfollow()
       ac.abort()
     }
-  }, [queryEnabled, mapSourcesParam, listFilterParam, abortSignal])
+  }, [queryEnabled, mapSourcesParam, listFilterParam, domain, abortSignal])
 
   const useTotalOnly = seriesMode === 'total'
 
@@ -309,7 +313,7 @@ export function WtlNetworkStatusCombinedChart({
         (c) => Number(totalRow.lengths[c] ?? 0) > 0
       )
       return {
-        labels: activeCols,
+        labels: activeCols.map(formatAxisColumnLabel),
         series: [
           {
             label: totalRow.label || '총계',
@@ -329,7 +333,7 @@ export function WtlNetworkStatusCombinedChart({
     )
     return {
       /** X = 관경/연도 */
-      labels: activeCols,
+      labels: activeCols.map(formatAxisColumnLabel),
       /** 시리즈 = 관재질 */
       series: rows.map((r) => ({
         label: r.label,

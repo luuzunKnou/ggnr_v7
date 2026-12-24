@@ -195,14 +195,12 @@ export function updateViewProjection(
       minZoom?: number;
       maxZoom?: number;
       constrainResolution?: boolean;
-      smoothResolutionConstraint?: boolean;
       enableRotation?: boolean;
       padding?: [number, number, number, number];
     } = {
       projection: targetProj,
       center: newCenter,
       zoom: currentZoom,
-      smoothResolutionConstraint: false,
       enableRotation: false,
     };
     if (newProjection === 'EPSG:3857') {

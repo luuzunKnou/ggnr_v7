@@ -126,7 +126,12 @@ export function useMapSplitPointerBridge(
       evt: MapBrowserEvent<PointerEvent>,
       coordinate: Coordinate
     ) => {
-      const pixel = primary.getPixelFromCoordinate(coordinate);
+      let pixel = primary.getPixelFromCoordinate(coordinate);
+      if (!pixelInMap(primary, pixel)) {
+        // 뷰 이동 후 아직 다시 그려지지 않았으면 변환값이 이전 화면 기준이라 클릭이 버려짐
+        primary.renderSync();
+        pixel = primary.getPixelFromCoordinate(coordinate);
+      }
       if (!pixelInMap(primary, pixel)) return;
       dispatchToPrimary(type, evt, coordinate, pixel.slice() as [number, number]);
     };

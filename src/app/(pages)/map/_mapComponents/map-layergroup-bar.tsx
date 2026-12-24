@@ -155,7 +155,6 @@ export function MapLayergroupBar() {
       });
     return () => {
       cancelled = true;
-    });
     };
   }, []);
 

@@ -105,7 +105,7 @@ function emdShort(emdIdx: number): string {
 
 /* ───────────────────────── 코드·분포 ───────────────────────── */
 
-/** field_swl_pipe_lm__MOP_CDE.json 기준 (흉관 표기만 흄관으로) */
+/** field_swl_pipe_lm__MOP_CDE.json 기준 */
 const MOP_LABELS: Record<string, string> = {
   MOP000: '미분류',
   MOP001: '닥타일주철관(DCIP)',
