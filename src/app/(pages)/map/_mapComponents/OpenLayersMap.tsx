@@ -95,6 +95,10 @@ import {
 } from '../_mapContents/layerClickDetail/layerClickDetailMatchClose';
 import { useLayerClickDetail } from '../_mapContents/layerClickDetail/useLayerClickDetail';
 import {
+  LAYER_CLICK_DETAIL_OPEN_EVENT,
+  type LayerClickDetailOpenPayload,
+} from '../_mapContents/layerClickDetail/layerClickDetailOpenEvent';
+import {
   WTL_FACILITY_IDENTIFY_PICK_EVENT,
   type WtlFacilityIdentifyPickDetail,
 } from '../_mapContents/wtlAdmin/facility/useWtlFacilityMapClick';
@@ -221,6 +225,7 @@ import {
 } from '../_mapContents/aerialView/useAerialViewCheckedMarkers';
 import { AerialMediaPointPopup } from '../_mapContents/aerialView/AerialMediaPointPopup';
 import { AerialPanoPointViewer } from '../_mapContents/aerialView/AerialPanoPointViewer';
+import { openAerialFileFromIdentifyHit } from '../_mapContents/aerialView/openAerialFileFromIdentifyHit';
 import { useAerialOrthoCheckedTiles } from '../_mapContents/aerialView/useAerialOrthoCheckedTiles';
 import { useOrthoExtentBboxLayer } from '../_mapContents/aerialView/useOrthoExtentBboxLayer';
 import { useAerialOrthoPanelBbox } from '../_mapContents/aerialView/useAerialOrthoPanelBbox';
@@ -2054,6 +2059,40 @@ export default function OpenLayersMap({
   const layerClickDetail = useLayerClickDetail();
   const openLayerClickDetailRef = useRef(layerClickDetail.openFromIdentify);
   openLayerClickDetailRef.current = layerClickDetail.openFromIdentify;
+  /** 사진,동영상 등 자체 마커가 겹친 곳 — 기능에서 공통 기본 모달을 직접 연다 */
+  useEffect(() => {
+    const onOpen = (ev: Event) => {
+      const detail = (ev as CustomEvent<LayerClickDetailOpenPayload>).detail;
+      if (!detail?.popup) return;
+      layerClickFollowPendingRef.current = true;
+      setLayerClickFollowCoord(detail.popup.coordinate);
+      openLayerClickDetailRef.current(detail.popup, detail.anchor);
+    };
+    window.addEventListener(LAYER_CLICK_DETAIL_OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(LAYER_CLICK_DETAIL_OPEN_EVENT, onOpen);
+  }, []);
+  /** 기능에서 연 겹침 목록은 처음 클릭한 지도 위치에 붙어 지도와 함께 움직인다 */
+  const [layerClickFollowCoord, setLayerClickFollowCoord] = useState<[number, number] | null>(null);
+  const layerClickFollowPendingRef = useRef(false);
+  useEffect(() => {
+    if (!layerClickDetail.open) setLayerClickFollowCoord(null);
+  }, [layerClickDetail.open]);
+  /** 다른 경로(일반 지도 클릭)로 새로 열린 목록은 따라가지 않는다 */
+  useEffect(() => {
+    if (layerClickFollowPendingRef.current) {
+      layerClickFollowPendingRef.current = false;
+      return;
+    }
+    setLayerClickFollowCoord(null);
+  }, [layerClickDetail.placementToken]);
+  const layerClickMapFollow = useMemo(
+    () =>
+      layerClickFollowCoord && mapInstanceRef.current
+        ? { map: mapInstanceRef.current, coordinate: layerClickFollowCoord }
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 지도 인스턴스는 ref, 좌표가 바뀔 때만 갱신
+    [layerClickFollowCoord, mapReady]
+  );
   /** 그리기 시작 시 기본 모달만 닫기(고정창 kept 유지) */
   const closeLayerClickPrimaryRef = useRef(layerClickDetail.close);
   closeLayerClickPrimaryRef.current = layerClickDetail.close;
@@ -4824,6 +4863,7 @@ export default function OpenLayersMap({
                 onMinimizedChange={layerClickDetail.setMinimized}
                 focusToken={layerClickDetail.focusToken}
                 placementAsTopLeft
+                mapFollow={layerClickMapFollow}
                 anchorLeftPx={
                   layerClickDetail.anchor?.left ?? mapPaddingLeft + 56
                 }
@@ -4837,6 +4877,15 @@ export default function OpenLayersMap({
                 }
                 writeSerEng="dataQuery"
                 onSelectHit={(hitKey) => {
+                  /** 사진,동영상·항공뷰 행은 상세·간략 대신 지도 위 사진 창/뷰어로 연다 */
+                  const pickedHit = layerClickDetail.hits.find((h) => h.key === hitKey)
+                  if (
+                    pickedHit?.tableName === 'file_unit' &&
+                    openAerialFileFromIdentifyHit(pickedHit.data)
+                  ) {
+                    layerClickDetail.close()
+                    return
+                  }
                   if (isWtlFacilityIdentifyMenu) {
                     const hit = layerClickDetail.hits.find(
                       (h) => h.key === hitKey

@@ -7,10 +7,8 @@ import type MapBrowserEvent from 'ol/MapBrowserEvent';
 import Point from 'ol/geom/Point';
 import VectorLayer from 'ol/layer/Vector';
 import VectorSource from 'ol/source/Vector';
-import ClusterSource from 'ol/source/Cluster';
 import { getTransform } from 'ol/proj';
-import type { FeatureLike } from 'ol/Feature';
-import { Fill, Stroke, Style, Text, Circle as CircleStyle } from 'ol/style';
+import { Fill, Stroke, Style, Circle as CircleStyle } from 'ol/style';
 import type Map from 'ol/Map';
 import { boundingExtent } from 'ol/extent';
 import {
@@ -26,51 +24,14 @@ const LAYER_ID = 'aerial-media-locations';
 const HIGHLIGHT_LAYER_ID = 'aerial-media-location-highlight';
 const to3857 = getTransform('EPSG:5181', 'EPSG:3857');
 
-/** 이 픽셀 거리 안의 점은 하나의 숫자 원으로 묶는다. */
-const CLUSTER_DISTANCE_PX = 45;
-/** 이 줌 이상 확대하면 묶지 않고 개별 점을 그린다. */
-const CLUSTER_MAX_ZOOM = 17;
-
-const SINGLE_MARKER_STYLE = new Style({
-  image: new CircleStyle({
-    radius: 7,
-    fill: new Fill({ color: 'rgba(245, 158, 11, 0.9)' }),
-    stroke: new Stroke({ color: '#fff', width: 2 }),
-  }),
-});
-
-const clusterStyleCache = new globalThis.Map<number, Style[]>();
-
-function clusterMembers(feature: FeatureLike): Feature[] {
-  const list = feature.get('features');
-  return Array.isArray(list) ? (list as Feature[]) : [];
-}
-
-function clusterOrMarkerStyle(feature: FeatureLike): Style | Style[] {
-  const size = clusterMembers(feature).length;
-  if (size <= 1) return SINGLE_MARKER_STYLE;
-  const cached = clusterStyleCache.get(size);
-  if (cached) return cached;
-  const radius = size >= 100 ? 20 : size >= 30 ? 17 : size >= 10 ? 15 : 13;
-  const styles = [
-    new Style({
-      image: new CircleStyle({ radius: radius + 4, fill: new Fill({ color: 'rgba(245, 158, 11, 0.3)' }) }),
+function defaultMarkerStyle() {
+  return new Style({
+    image: new CircleStyle({
+      radius: 7,
+      fill: new Fill({ color: 'rgba(245, 158, 11, 0.9)' }),
+      stroke: new Stroke({ color: '#fff', width: 2 }),
     }),
-    new Style({
-      image: new CircleStyle({
-        radius,
-        fill: new Fill({ color: 'rgba(245, 158, 11, 0.95)' }),
-        stroke: new Stroke({ color: '#fff', width: 2 }),
-      }),
-      text: new Text({
-        text: size > 999 ? '999+' : String(size),
-        fill: new Fill({ color: '#fff' }),
-        font: '600 12px sans-serif',
-      }),
-    }),
-  ];
-  clusterStyleCache.set(size, styles);
-  return styles;
+  });
 }
 
 function moveMapToPoint(
@@ -90,6 +51,13 @@ export type MediaPointPick = {
   fileId: string;
 };
 
+export type MediaPointOverlap = {
+  coordinate: [number, number];
+  /** 실제 클릭 화면 좌표(client) — 공통 겹침 목록 모달 위치 */
+  screenPixel?: { left: number; top: number };
+  items: MediaPointPick[];
+};
+
 /**
  * 목록·선택 모두 촬영 위치 점은 유지.
  * 파일 선택 → 해당 지점으로 이동하고, 점 표시 위에 강조만 얹는다.
@@ -103,14 +71,26 @@ export function useAerialMediaMapFocus(params: {
   listUnits?: WorkUnitItem[] | null;
   /** 같은 배열을 갈아끼워도 지도 점을 다시 그리게 하는 목록 갱신 번호 */
   listRevision?: number;
+  /** false 면 목록이 바뀌어도 지도를 점들에 맞추지 않는다 (지도 범위 필터 중) */
+  fitOnListChange?: boolean;
+  /** 같은 자리에 점이 겹쳐 있을 때 — 겹친 파일 목록과 클릭 좌표(EPSG:3857) */
+  onPickMany?: (hit: MediaPointOverlap) => void;
   onPick?: (hit: MediaPointPick) => void;
 }) {
-  const { enabled, unit, selectedFileId, listUnits = null, listRevision = 0, onPick } = params;
+  const {
+    enabled,
+    unit,
+    selectedFileId,
+    listUnits = null,
+    listRevision = 0,
+    fitOnListChange = true,
+    onPickMany,
+    onPick,
+  } = params;
   const mapContext = useMapContext();
   const mapReady = Boolean(mapContext?.mapReady);
   const layerRef = useRef<VectorLayer<VectorSource> | null>(null);
   const sourceRef = useRef<VectorSource | null>(null);
-  const clusterSourceRef = useRef<ClusterSource | null>(null);
   const highlightLayerRef = useRef<VectorLayer<VectorSource> | null>(null);
   const highlightSourceRef = useRef<VectorSource | null>(null);
   const pulsePhaseRef = useRef(0);
@@ -120,6 +100,8 @@ export function useAerialMediaMapFocus(params: {
   const radarStyleFnRef = useRef(createDataQuerySelectionRowHighlightStyle(() => pulsePhaseRef.current));
   const onPickRef = useRef(onPick);
   onPickRef.current = onPick;
+  const onPickManyRef = useRef(onPickMany);
+  onPickManyRef.current = onPickMany;
 
   useEffect(() => {
     if (!enabled) {
@@ -129,7 +111,6 @@ export function useAerialMediaMapFocus(params: {
       }
       layerRef.current = null;
       sourceRef.current = null;
-      clusterSourceRef.current = null;
       highlightLayerRef.current = null;
       highlightSourceRef.current = null;
       return;
@@ -139,18 +120,16 @@ export function useAerialMediaMapFocus(params: {
 
     if (!sourceRef.current) {
       const source = new VectorSource();
-      const clusterSource = new ClusterSource({ source, distance: CLUSTER_DISTANCE_PX, minDistance: 12 });
       const layer = new VectorLayer({
-        source: clusterSource,
+        source,
         properties: { id: LAYER_ID, geomStackSkip: true },
         zIndex: 9500,
         updateWhileAnimating: true,
         updateWhileInteracting: true,
-        style: clusterOrMarkerStyle,
+        style: defaultMarkerStyle(),
       });
       map.addLayer(layer);
       sourceRef.current = source;
-      clusterSourceRef.current = clusterSource;
       layerRef.current = layer;
     }
     if (!highlightSourceRef.current) {
@@ -169,44 +148,38 @@ export function useAerialMediaMapFocus(params: {
     }
     layerRef.current?.setVisible(true);
 
-    /** 충분히 확대하면 묶지 않고 개별 점으로 보여 준다. */
-    const syncClusterDistance = () => {
-      const zoom = map.getView().getZoom() ?? 0;
-      const want = zoom >= CLUSTER_MAX_ZOOM ? 0 : CLUSTER_DISTANCE_PX;
-      const cs = clusterSourceRef.current;
-      if (cs && cs.getDistance() !== want) cs.setDistance(want);
-    };
-    syncClusterDistance();
-    map.on('moveend', syncClusterDistance);
-
-    const hitMembers = (evt: MapBrowserEvent): Feature[] => {
-      if (!layerRef.current) return [];
+    const onClick = (evt: MapBrowserEvent) => {
+      if (!layerRef.current) return;
       const hits = map.getFeaturesAtPixel(evt.pixel, {
         layerFilter: (candidate) => candidate === layerRef.current,
         hitTolerance: 8,
       }) as Feature[];
-      return hits.flatMap((feat) => clusterMembers(feat));
-    };
-
-    const onClick = (evt: MapBrowserEvent) => {
-      if (!layerRef.current) return;
-      const members = hitMembers(evt);
-      if (members.length > 1) {
+      if (!onPickRef.current) return;
+      /** 같은 자리에 파일 점이 둘 이상 겹쳐 있으면 고르는 목록을 띄운다 */
+      const overlap: MediaPointPick[] = [];
+      const seen = new Set<string>();
+      for (const feat of hits) {
+        const unitId = feat.get('unitId');
+        const fileId = feat.get('fileId');
+        if (!unitId || !fileId || seen.has(String(fileId))) continue;
+        seen.add(String(fileId));
+        overlap.push({ unitId: String(unitId), fileId: String(fileId) });
+      }
+      if (overlap.length > 1 && onPickManyRef.current) {
         evt.stopPropagation();
-        const coords = members
-          .map((m) => (m.getGeometry() as Point | undefined)?.getCoordinates())
-          .filter((c): c is number[] => Array.isArray(c));
-        const view = map.getView();
-        const extent = boundingExtent(coords);
-        if (extent[0] === extent[2] && extent[1] === extent[3]) {
-          view.animate({ center: coords[0], zoom: CLUSTER_MAX_ZOOM + 2, duration: 300 });
-        } else {
-          view.fit(extent, { padding: [90, 90, 90, 90], maxZoom: CLUSTER_MAX_ZOOM + 2, duration: 350 });
-        }
+        const oe = evt.originalEvent as MouseEvent | PointerEvent | undefined;
+        const screenPixel =
+          oe && Number.isFinite(oe.clientX) && Number.isFinite(oe.clientY)
+            ? { left: oe.clientX, top: oe.clientY }
+            : undefined;
+        onPickManyRef.current({
+          coordinate: evt.coordinate as [number, number],
+          screenPixel,
+          items: overlap,
+        });
         return;
       }
-      if (!onPickRef.current) return;
-      const picked = members.find((feat) => feat.get('unitId') && feat.get('fileId'));
+      const picked = hits.find((feat) => feat.get('unitId') && feat.get('fileId'));
       if (!picked) return;
       evt.stopPropagation();
       onPickRef.current({
@@ -216,7 +189,10 @@ export function useAerialMediaMapFocus(params: {
     };
     const onMove = (evt: MapBrowserEvent) => {
       if (!layerRef.current) return;
-      const hit = hitMembers(evt).length > 0;
+      const hit = map.hasFeatureAtPixel(evt.pixel, {
+        layerFilter: (candidate) => candidate === layerRef.current,
+        hitTolerance: 8,
+      });
       const el = map.getTargetElement();
       if (el) el.style.cursor = hit ? 'pointer' : '';
     };
@@ -226,7 +202,6 @@ export function useAerialMediaMapFocus(params: {
     return () => {
       map.un('singleclick', onClick as never);
       map.un('pointermove', onMove as never);
-      map.un('moveend', syncClusterDistance);
       const el = map.getTargetElement();
       if (el) el.style.cursor = '';
     };
@@ -240,7 +215,6 @@ export function useAerialMediaMapFocus(params: {
       }
       layerRef.current = null;
       sourceRef.current = null;
-      clusterSourceRef.current = null;
       highlightLayerRef.current = null;
       highlightSourceRef.current = null;
     };
@@ -301,7 +275,7 @@ export function useAerialMediaMapFocus(params: {
         );
       }
     }
-    if (coords3857.length === 0 || unit) return;
+    if (coords3857.length === 0 || unit || !fitOnListChange) return;
 
     const applyPadding = () => mapContext?.applyMapViewPaddingRef?.current?.();
     if (coords3857.length === 1) {
@@ -314,7 +288,15 @@ export function useAerialMediaMapFocus(params: {
       maxZoom: 17,
       padding: [80, 80, 80, 80],
     });
-  }, [enabled, listUnits, listRevision, unit, mapReady, mapContext?.mapInstanceRef]);
+  }, [
+    enabled,
+    listUnits,
+    listRevision,
+    unit,
+    fitOnListChange,
+    mapReady,
+    mapContext?.mapInstanceRef,
+  ]);
 
   /** 강조와 지도 이동만. 촬영 위치 점은 건드리지 않는다. */
   useEffect(() => {

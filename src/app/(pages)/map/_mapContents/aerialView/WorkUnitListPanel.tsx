@@ -40,6 +40,10 @@ type Props = {
   showDropFolderHint?: boolean;
   dropFolderKind?: 'drone' | 'panorama' | 'ortho';
   emptyHint?: string;
+  /** 조건에 맞는 전체 건수. items 가 앞쪽만 잘라 준 경우 «n / 전체»로 표시 */
+  totalCount?: number;
+  /** 잘려 있는 나머지를 더 불러온다 (이전 자료 더 보기) */
+  onLoadMore?: () => void;
 };
 
 function formatListDate(iso: string): string {
@@ -84,6 +88,8 @@ export function WorkUnitListPanel({
   showDropFolderHint = false,
   dropFolderKind = 'drone',
   emptyHint = '폴더를 업로드하거나 검색어를 바꿔 보세요.',
+  totalCount,
+  onLoadMore,
 }: Props) {
   const filtered = items.filter((u) => {
     const q = keyword.trim().toLowerCase();
@@ -180,7 +186,9 @@ export function WorkUnitListPanel({
       </div>
 
       <div className="shrink-0 border-b border-border/60 px-3 py-1.5 text-[11px] text-muted-foreground">
-        {filtered.length.toLocaleString()}건
+        {totalCount != null && totalCount > filtered.length
+          ? `최근 ${filtered.length.toLocaleString()}건 / 전체 ${totalCount.toLocaleString()}건`
+          : `${filtered.length.toLocaleString()}건`}
       </div>
 
       {/* 목록 — 카드형 */}
@@ -268,6 +276,15 @@ export function WorkUnitListPanel({
             })}
           </ul>
         )}
+        {onLoadMore && totalCount != null && totalCount > filtered.length ? (
+          <button
+            type="button"
+            onClick={onLoadMore}
+            className="mt-2 h-9 w-full rounded-md border border-dashed border-border text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            이전 자료 더 보기 ({(totalCount - filtered.length).toLocaleString()}건 남음)
+          </button>
+        ) : null}
       </div>
     </div>
   );

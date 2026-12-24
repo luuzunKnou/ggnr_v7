@@ -9,10 +9,13 @@ import {
   useRef,
   useState,
 } from 'react'
+import type { Map as OlMap } from 'ol'
 import {
   ChevronLeft,
   Crosshair,
+  Film,
   GripVertical,
+  ImageIcon,
   Pin,
   Search,
   SquareArrowOutUpRight,
@@ -282,6 +285,8 @@ type Props = {
   startAsSimple?: boolean
   /** true면 anchor를 패널 좌상단으로 사용(사분면 배치 생략) */
   placementAsTopLeft?: boolean
+  /** 지정하면 창이 처음 클릭한 지도 위치를 따라 이동(지도 이동·확대 시 화면 고정 아님) */
+  mapFollow?: { map: OlMap; coordinate: [number, number] } | null
   /** 최소화 하단 도킹 슬롯 (여러 모달 겹침 방지) */
   dockIndex?: number
   dockLeftStartPx?: number
@@ -300,6 +305,13 @@ type Props = {
 function parseFieldMaxLength(raw: unknown): number {
   const n = parseInt(String(raw ?? '').trim(), 10)
   return Number.isFinite(n) && n > 0 ? n : 0
+}
+
+/** 영상관리(file_unit) 행이 동영상인지 — media_type 또는 파일 확장자 */
+function isVideoFileHit(hit: LayerClickHit): boolean {
+  if (String(hit.data.media_type ?? '').toLowerCase() === 'video') return true
+  const name = String(hit.data.file_name ?? hit.titleValue ?? '').toLowerCase()
+  return /\.(mp4|mov|avi|mkv|wmv)$/.test(name)
 }
 
 function hitLabel(hit: LayerClickHit): string {
@@ -357,6 +369,7 @@ export function LayerClickDetailFloating({
   onOpenFullDetail,
   startAsSimple = false,
   placementAsTopLeft = false,
+  mapFollow = null,
   dockIndex = 0,
   dockLeftStartPx,
   undergroundFacilityTableNames = null,
@@ -367,6 +380,31 @@ export function LayerClickDetailFloating({
   useLayerClickDetailMapHighlight(open ? selected : null)
   const canWrite = useSerWriteAccess(writeSerEng)
   const panelRef = useRef<HTMLDivElement | null>(null)
+
+  /** 지도 위 한 지점에 붙여 두기 — 지도가 움직이는 만큼 창도 같이 이동 */
+  useEffect(() => {
+    if (!mapFollow) return
+    const { map, coordinate } = mapFollow
+    const toClient = () => {
+      const pixel = map.getPixelFromCoordinate(coordinate)
+      const rect = (map.getTargetElement?.() as HTMLElement | null | undefined)?.getBoundingClientRect?.()
+      if (!pixel || !rect) return null
+      return { x: rect.left + pixel[0], y: rect.top + pixel[1] }
+    }
+    const base = toClient()
+    if (!base) return
+    const onPostRender = () => {
+      const cur = toClient()
+      const el = panelRef.current
+      if (!cur || !el) return
+      el.style.transform = `translate(${cur.x - base.x}px, ${cur.y - base.y}px)`
+    }
+    map.on('postrender', onPostRender)
+    return () => {
+      map.un('postrender', onPostRender)
+      if (panelRef.current) panelRef.current.style.transform = ''
+    }
+  }, [mapFollow])
   const [uiTipVisible, setUiTipVisible] = useState(false)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<Record<string, string>>({})
@@ -1453,14 +1491,24 @@ export function LayerClickDetailFloating({
                     className="standard-map-float-row-hover flex w-full cursor-pointer items-center justify-between gap-2 py-0.5 pl-2 pr-2 text-left"
                   >
                     <span className="flex min-w-0 flex-1 items-center gap-2">
-                      <img
-                        src={legendSrc}
-                        alt=""
-                        className="h-5 w-5 shrink-0 rounded border border-slate-200 object-contain dark:border-white/20"
-                        onError={(e) => {
-                          e.currentTarget.style.display = 'none'
-                        }}
-                      />
+                      {hit.tableName === 'file_unit' ? (
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center">
+                          {isVideoFileHit(hit) ? (
+                            <Film className="h-4 w-4 text-violet-500" aria-label="동영상" />
+                          ) : (
+                            <ImageIcon className="h-4 w-4 text-sky-500" aria-label="사진" />
+                          )}
+                        </span>
+                      ) : (
+                        <img
+                          src={legendSrc}
+                          alt=""
+                          className="h-5 w-5 shrink-0 rounded border border-slate-200 object-contain dark:border-white/20"
+                          onError={(e) => {
+                            e.currentTarget.style.display = 'none'
+                          }}
+                        />
+                      )}
                       <span className="min-w-0 flex-1 truncate text-xs text-slate-700 dark:text-white/90">
                         {hit.korName ? (
                           <>

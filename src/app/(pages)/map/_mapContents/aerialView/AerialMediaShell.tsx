@@ -39,7 +39,21 @@ import { AerialMediaPointPopup } from './AerialMediaPointPopup';
 import { openAerialDroneFileOnMap } from './useAerialViewCheckedMarkers';
 import { PanoViewerInsetMap } from './PanoViewerInsetMap';
 import { DroneFileGeomEdit } from './DroneFileGeomEdit';
-import { useAerialMediaMapFocus, type MediaPointPick } from './useAerialMediaMapFocus';
+import {
+  useAerialMediaMapFocus,
+  type MediaPointOverlap,
+  type MediaPointPick,
+} from './useAerialMediaMapFocus';
+import { openAerialMediaOverlapList } from './openAerialMediaOverlapList';
+import {
+  applyMediaListFilter,
+  EMPTY_MEDIA_LIST_FILTER,
+  listPersons,
+  MEDIA_LIST_PAGE_SIZE,
+  type MediaListFilter,
+} from './aerialMediaListFilter';
+import { useMapViewExtent5181 } from './useMapViewExtent5181';
+import { WorkUnitFilterBar } from './WorkUnitFilterBar';
 import { useAerialOrthoCheckedTiles } from './useAerialOrthoCheckedTiles';
 import { useAerialOrthoPanelBbox, type OrthoBboxPick } from './useAerialOrthoPanelBbox';
 import {
@@ -129,6 +143,10 @@ export function AerialMediaShell({
   const [keyword, setKeyword] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  /** 사진,동영상 목록 필터(유형·작성자/촬영자·위치 유무·현재 지도 범위) */
+  const [mediaFilter, setMediaFilter] = useState<MediaListFilter>(EMPTY_MEDIA_LIST_FILTER);
+  /** 사진,동영상 목록에 보여 줄 최근 작업 수 — «이전 자료 더 보기»로 늘린다 */
+  const [listLimit, setListLimit] = useState(MEDIA_LIST_PAGE_SIZE);
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
   const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
   /** 알림에서 연 경우만 파일 상세. 목록 클릭은 지도 사진,동영상 카드만 연다. */
@@ -136,6 +154,7 @@ export function AerialMediaShell({
   const [geomEditFile, setGeomEditFile] = useState<WorkFileItem | null>(null);
   /** 지도 점 클릭 — 넓은 파일 상세 대신 좌표 위 작은 미리보기 */
   const [pointPopup, setPointPopup] = useState<MediaPointPick | null>(null);
+  /** 지도에서 겹친 점을 눌렀을 때 고르는 목록 */
   const [checkedOrthoIds, setCheckedOrthoIds] = useState<Set<string>>(new Set());
   const [orthoOverlapOptions, setOrthoOverlapOptions] = useState<MapHitOverlapOption[]>([]);
   const [detailTab, setDetailTab] = useState<DetailTab>('info');
@@ -364,6 +383,7 @@ export function AerialMediaShell({
     setKeyword('');
     setDateFrom('');
     setDateTo('');
+    setMediaFilter(EMPTY_MEDIA_LIST_FILTER);
     setUploadOpen(false);
     setUploadLinkRequestId(null);
     setMediaUploadTarget(null);
@@ -390,6 +410,33 @@ export function AerialMediaShell({
     void listTick;
     return mockUnitsForKind(kind);
   }, [kind, listTick]);
+
+  const isDroneList = kind === 'drone';
+  const viewExtent = useMapViewExtent5181(useRealMap && isDroneList && mediaFilter.inMapView);
+  const droneFiltered = useMemo(
+    () =>
+      isDroneList
+        ? applyMediaListFilter(units, { keyword, dateFrom, dateTo, filter: mediaFilter, viewExtent })
+        : units,
+    [isDroneList, units, keyword, dateFrom, dateTo, mediaFilter, viewExtent]
+  );
+  const dronePersons = useMemo(() => (isDroneList ? listPersons(units) : []), [isDroneList, units]);
+  /** 목록·지도 점이 함께 쓰는 최근 작업 (조건 맞는 것 중 앞쪽 listLimit 건) */
+  const listItems = useMemo(
+    () => (isDroneList ? droneFiltered.slice(0, listLimit) : units),
+    [isDroneList, droneFiltered, listLimit, units]
+  );
+
+  useEffect(() => {
+    setListLimit(MEDIA_LIST_PAGE_SIZE);
+  }, [keyword, dateFrom, dateTo, mediaFilter, kind]);
+
+  /** 지도 점·알림으로 고른 작업이 잘려 있으면 그 작업까지 보이게 늘린다 */
+  useEffect(() => {
+    if (!isDroneList || !selectedUnitId) return;
+    const idx = droneFiltered.findIndex((u) => u.id === selectedUnitId);
+    if (idx >= listLimit) setListLimit(idx + 1);
+  }, [isDroneList, selectedUnitId, droneFiltered, listLimit]);
 
   const selectedUnit = units.find((u) => u.id === selectedUnitId) ?? null;
   const selectedFile = selectedUnit?.files.find((f) => f.id === selectedFileId) ?? null;
@@ -442,13 +489,40 @@ export function AerialMediaShell({
     setDetailTab('info');
   }, [kind]);
 
+  /**
+   * 겹친 점: 지도 공통 «지도에서 선택된 항목» 목록(기본 모달)을 클릭 위치에 연다.
+   * 클릭 식별과 같은 서버 조회(영상관리 레이어)로 겹친 파일을 가져온다.
+   */
+  const handleMediaPointPickMany = useCallback(
+    async (hit: MediaPointOverlap) => {
+      setSelectedUnitId(null);
+      setSelectedFileId(null);
+      setDroneFileDetailId(null);
+      setPointPopup(null);
+      const opened = await openAerialMediaOverlapList({
+        map: mapContext?.mapInstanceRef?.current,
+        coordinate: hit.coordinate,
+        screenPixel: hit.screenPixel,
+      });
+      if (opened) return;
+      /* 조회 결과가 없거나 실패하면 첫 점 미리보기로 대체 */
+      const first = hit.items[0];
+      if (first) handleMediaPointPick(first);
+    },
+    [mapContext?.mapInstanceRef, handleMediaPointPick]
+  );
+
   useAerialMediaMapFocus({
     /** 항공영상은 geom 없음 · 단순 목록 조회만 — 지도 이동·마커 없음 */
     enabled: useRealMap && kind !== 'satellite',
     unit: popupUnit ?? selectedUnit,
     selectedFileId: pointPopup?.fileId ?? selectedFileId,
-    listUnits: kind === 'drone' ? units : null,
+    listUnits: kind === 'drone' ? listItems : null,
     listRevision: listTick,
+    /** 현재 지도 범위 필터 중에는 지도가 움직일 때마다 다시 맞추면 목록이 계속 바뀌므로 맞추지 않는다 */
+    fitOnListChange: !(kind === 'drone' && mediaFilter.inMapView),
+    /** 같은 자리에 겹친 점을 누르면 고르는 목록을 띄운다 */
+    onPickMany: kind === 'drone' ? handleMediaPointPickMany : undefined,
     onPick: kind === 'drone' || kind === 'panorama' ? handleMediaPointPick : undefined,
   });
 
@@ -512,6 +586,7 @@ export function AerialMediaShell({
     setKeyword('');
     setDateFrom('');
     setDateTo('');
+    setMediaFilter(EMPTY_MEDIA_LIST_FILTER);
   };
 
   const handleSelectUnit = (id: string) => {
@@ -533,7 +608,6 @@ export function AerialMediaShell({
       showSatelliteOnBackgroundMap(mapContext, unit);
     }
   };
-
   const openLinkedFolderUpload = (requestId: string | undefined) => {
     setUploadLinkRequestId(requestId ?? null);
     setUploadOpen(true);
@@ -1275,7 +1349,9 @@ export function AerialMediaShell({
       <div className={cn('flex flex-col border-r border-border', listWidth)}>
         <WorkUnitListPanel
           title={listTitle}
-          items={units}
+          items={listItems}
+          totalCount={isDroneList ? droneFiltered.length : undefined}
+          onLoadMore={isDroneList ? () => setListLimit((n) => n + MEDIA_LIST_PAGE_SIZE) : undefined}
           selectedId={selectedUnitId}
           onSelect={handleSelectUnit}
           keyword={keyword}
@@ -1294,7 +1370,9 @@ export function AerialMediaShell({
           onDateToChange={setDateTo}
           emptyHint={viewOnly ? '검색어를 바꿔 보세요.' : undefined}
           toolsExtra={
-            !viewOnly && kind === 'ortho' && canManageZoomLimit ? (
+            isDroneList ? (
+              <WorkUnitFilterBar filter={mediaFilter} onChange={setMediaFilter} persons={dronePersons} />
+            ) : !viewOnly && kind === 'ortho' && canManageZoomLimit ? (
               <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/50 px-2.5 py-2">
                 <span className="text-[11px] font-medium text-foreground">고화질 제한</span>
                 <Switch
