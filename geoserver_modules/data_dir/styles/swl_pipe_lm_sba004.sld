@@ -178,7 +178,7 @@
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Fill>
-            <sld:VendorOption name="allowOverlaps">true</sld:VendorOption>
+            <sld:VendorOption name="conflictResolution">false</sld:VendorOption>
             <sld:VendorOption name="followLine">true</sld:VendorOption>
             <sld:VendorOption name="maxAngleDelta">90</sld:VendorOption>
             <sld:VendorOption name="goodnessOfFit">0</sld:VendorOption>
@@ -468,7 +468,7 @@
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Fill>
-            <sld:VendorOption name="allowOverlaps">true</sld:VendorOption>
+            <sld:VendorOption name="conflictResolution">false</sld:VendorOption>
             <sld:VendorOption name="followLine">true</sld:VendorOption>
             <sld:VendorOption name="maxAngleDelta">90</sld:VendorOption>
             <sld:VendorOption name="goodnessOfFit">0</sld:VendorOption>

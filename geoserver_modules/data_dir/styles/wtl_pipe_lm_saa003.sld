@@ -51,7 +51,7 @@
                   <ogc:Function name="greaterThan">
                     <ogc:Function name="env">
                       <ogc:Literal>wtl_pipe_lm_saa003_stroke_width</ogc:Literal>
-                      <ogc:Literal>2</ogc:Literal>
+                      <ogc:Literal>0</ogc:Literal>
                     </ogc:Function>
                     <ogc:Literal>0</ogc:Literal>
                   </ogc:Function>
@@ -114,7 +114,7 @@
                   <ogc:Function name="greaterThan">
                     <ogc:Function name="env">
                       <ogc:Literal>wtl_pipe_lm_saa003_label_size</ogc:Literal>
-                      <ogc:Literal>15</ogc:Literal>
+                      <ogc:Literal>0</ogc:Literal>
                     </ogc:Function>
                     <ogc:Literal>0</ogc:Literal>
                   </ogc:Function>
@@ -199,6 +199,7 @@
               </ogc:PropertyIsLessThanOrEqualTo>
             </ogc:Or>
           </ogc:Filter>
+          <sld:MaxScaleDenominator>10000</sld:MaxScaleDenominator>
           <sld:PointSymbolizer>
             <sld:Geometry>
               <ogc:Function name="endPoint">
@@ -251,7 +252,7 @@
                       <ogc:Function name="greaterThan">
                         <ogc:Function name="env">
                           <ogc:Literal>wtl_pipe_lm_saa003_stroke_width</ogc:Literal>
-                          <ogc:Literal>2</ogc:Literal>
+                          <ogc:Literal>0</ogc:Literal>
                         </ogc:Function>
                         <ogc:Literal>0</ogc:Literal>
                       </ogc:Function>
@@ -346,7 +347,7 @@
                   <ogc:Function name="greaterThan">
                     <ogc:Function name="env">
                       <ogc:Literal>wtl_pipe_lm_saa003_stroke_width</ogc:Literal>
-                      <ogc:Literal>2</ogc:Literal>
+                      <ogc:Literal>0</ogc:Literal>
                     </ogc:Function>
                     <ogc:Literal>0</ogc:Literal>
                   </ogc:Function>
@@ -404,7 +405,7 @@
                   <ogc:Function name="greaterThan">
                     <ogc:Function name="env">
                       <ogc:Literal>wtl_pipe_lm_saa003_label_size</ogc:Literal>
-                      <ogc:Literal>15</ogc:Literal>
+                      <ogc:Literal>0</ogc:Literal>
                     </ogc:Function>
                     <ogc:Literal>0</ogc:Literal>
                   </ogc:Function>
@@ -484,6 +485,7 @@
               <ogc:Literal>100</ogc:Literal>
             </ogc:PropertyIsGreaterThan>
           </ogc:Filter>
+          <sld:MaxScaleDenominator>10000</sld:MaxScaleDenominator>
           <sld:PointSymbolizer>
             <sld:Geometry>
               <ogc:Function name="endPoint">
@@ -536,7 +538,7 @@
                       <ogc:Function name="greaterThan">
                         <ogc:Function name="env">
                           <ogc:Literal>wtl_pipe_lm_saa003_stroke_width</ogc:Literal>
-                          <ogc:Literal>2</ogc:Literal>
+                          <ogc:Literal>0</ogc:Literal>
                         </ogc:Function>
                         <ogc:Literal>0</ogc:Literal>
                       </ogc:Function>

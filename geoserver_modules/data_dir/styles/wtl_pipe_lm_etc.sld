@@ -23,23 +23,23 @@
                   <ogc:Literal>100</ogc:Literal>
                 </ogc:PropertyIsLessThanOrEqualTo>
               </ogc:Or>
+              <ogc:PropertyIsNotEqualTo>
+                <ogc:Function name="strToUpperCase">
+                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                </ogc:Function>
+                <ogc:Literal>SAA917</ogc:Literal>
+              </ogc:PropertyIsNotEqualTo>
               <ogc:And>
                 <ogc:PropertyIsNotEqualTo>
-                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
-                  <ogc:Literal>SAA917</ogc:Literal>
-                </ogc:PropertyIsNotEqualTo>
-                <ogc:PropertyIsNotEqualTo>
-                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
-                  <ogc:Literal>saa917</ogc:Literal>
-                </ogc:PropertyIsNotEqualTo>
-              </ogc:And>
-              <ogc:And>
-                <ogc:PropertyIsNotEqualTo>
-                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  <ogc:Function name="strToUpperCase">
+                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  </ogc:Function>
                   <ogc:Literal>SAA003</ogc:Literal>
                 </ogc:PropertyIsNotEqualTo>
                 <ogc:PropertyIsNotEqualTo>
-                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  <ogc:Function name="strToUpperCase">
+                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  </ogc:Function>
                   <ogc:Literal>SAA004</ogc:Literal>
                 </ogc:PropertyIsNotEqualTo>
               </ogc:And>
@@ -110,23 +110,23 @@
                     <ogc:Literal>100</ogc:Literal>
                   </ogc:PropertyIsLessThanOrEqualTo>
                 </ogc:Or>
+                <ogc:PropertyIsNotEqualTo>
+                  <ogc:Function name="strToUpperCase">
+                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  </ogc:Function>
+                  <ogc:Literal>SAA917</ogc:Literal>
+                </ogc:PropertyIsNotEqualTo>
                 <ogc:And>
                   <ogc:PropertyIsNotEqualTo>
-                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
-                    <ogc:Literal>SAA917</ogc:Literal>
-                  </ogc:PropertyIsNotEqualTo>
-                  <ogc:PropertyIsNotEqualTo>
-                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
-                    <ogc:Literal>saa917</ogc:Literal>
-                  </ogc:PropertyIsNotEqualTo>
-                </ogc:And>
-                <ogc:And>
-                  <ogc:PropertyIsNotEqualTo>
-                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                    <ogc:Function name="strToUpperCase">
+                      <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                    </ogc:Function>
                     <ogc:Literal>SAA003</ogc:Literal>
                   </ogc:PropertyIsNotEqualTo>
                   <ogc:PropertyIsNotEqualTo>
-                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                    <ogc:Function name="strToUpperCase">
+                      <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                    </ogc:Function>
                     <ogc:Literal>SAA004</ogc:Literal>
                   </ogc:PropertyIsNotEqualTo>
                 </ogc:And>
@@ -243,23 +243,23 @@
                   <ogc:Literal>100</ogc:Literal>
                 </ogc:PropertyIsLessThanOrEqualTo>
               </ogc:Or>
+              <ogc:PropertyIsNotEqualTo>
+                <ogc:Function name="strToUpperCase">
+                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                </ogc:Function>
+                <ogc:Literal>SAA917</ogc:Literal>
+              </ogc:PropertyIsNotEqualTo>
               <ogc:And>
                 <ogc:PropertyIsNotEqualTo>
-                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
-                  <ogc:Literal>SAA917</ogc:Literal>
-                </ogc:PropertyIsNotEqualTo>
-                <ogc:PropertyIsNotEqualTo>
-                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
-                  <ogc:Literal>saa917</ogc:Literal>
-                </ogc:PropertyIsNotEqualTo>
-              </ogc:And>
-              <ogc:And>
-                <ogc:PropertyIsNotEqualTo>
-                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  <ogc:Function name="strToUpperCase">
+                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  </ogc:Function>
                   <ogc:Literal>SAA003</ogc:Literal>
                 </ogc:PropertyIsNotEqualTo>
                 <ogc:PropertyIsNotEqualTo>
-                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  <ogc:Function name="strToUpperCase">
+                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  </ogc:Function>
                   <ogc:Literal>SAA004</ogc:Literal>
                 </ogc:PropertyIsNotEqualTo>
               </ogc:And>
@@ -390,23 +390,23 @@
                   <ogc:Literal>100</ogc:Literal>
                 </ogc:PropertyIsLessThanOrEqualTo>
               </ogc:Or>
-              <ogc:Or>
-                <ogc:PropertyIsEqualTo>
+              <ogc:PropertyIsEqualTo>
+                <ogc:Function name="strToUpperCase">
                   <ogc:PropertyName>saa_cde</ogc:PropertyName>
-                  <ogc:Literal>SAA917</ogc:Literal>
-                </ogc:PropertyIsEqualTo>
-                <ogc:PropertyIsEqualTo>
-                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
-                  <ogc:Literal>saa917</ogc:Literal>
-                </ogc:PropertyIsEqualTo>
-              </ogc:Or>
+                </ogc:Function>
+                <ogc:Literal>SAA917</ogc:Literal>
+              </ogc:PropertyIsEqualTo>
               <ogc:And>
                 <ogc:PropertyIsNotEqualTo>
-                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  <ogc:Function name="strToUpperCase">
+                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  </ogc:Function>
                   <ogc:Literal>SAA003</ogc:Literal>
                 </ogc:PropertyIsNotEqualTo>
                 <ogc:PropertyIsNotEqualTo>
-                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  <ogc:Function name="strToUpperCase">
+                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  </ogc:Function>
                   <ogc:Literal>SAA004</ogc:Literal>
                 </ogc:PropertyIsNotEqualTo>
               </ogc:And>
@@ -478,23 +478,23 @@
                     <ogc:Literal>100</ogc:Literal>
                   </ogc:PropertyIsLessThanOrEqualTo>
                 </ogc:Or>
-                <ogc:Or>
-                  <ogc:PropertyIsEqualTo>
+                <ogc:PropertyIsEqualTo>
+                  <ogc:Function name="strToUpperCase">
                     <ogc:PropertyName>saa_cde</ogc:PropertyName>
-                    <ogc:Literal>SAA917</ogc:Literal>
-                  </ogc:PropertyIsEqualTo>
-                  <ogc:PropertyIsEqualTo>
-                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
-                    <ogc:Literal>saa917</ogc:Literal>
-                  </ogc:PropertyIsEqualTo>
-                </ogc:Or>
+                  </ogc:Function>
+                  <ogc:Literal>SAA917</ogc:Literal>
+                </ogc:PropertyIsEqualTo>
                 <ogc:And>
                   <ogc:PropertyIsNotEqualTo>
-                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                    <ogc:Function name="strToUpperCase">
+                      <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                    </ogc:Function>
                     <ogc:Literal>SAA003</ogc:Literal>
                   </ogc:PropertyIsNotEqualTo>
                   <ogc:PropertyIsNotEqualTo>
-                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                    <ogc:Function name="strToUpperCase">
+                      <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                    </ogc:Function>
                     <ogc:Literal>SAA004</ogc:Literal>
                   </ogc:PropertyIsNotEqualTo>
                 </ogc:And>
@@ -607,23 +607,23 @@
                 <ogc:PropertyName>std_dip</ogc:PropertyName>
                 <ogc:Literal>100</ogc:Literal>
               </ogc:PropertyIsGreaterThan>
+              <ogc:PropertyIsNotEqualTo>
+                <ogc:Function name="strToUpperCase">
+                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                </ogc:Function>
+                <ogc:Literal>SAA917</ogc:Literal>
+              </ogc:PropertyIsNotEqualTo>
               <ogc:And>
                 <ogc:PropertyIsNotEqualTo>
-                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
-                  <ogc:Literal>SAA917</ogc:Literal>
-                </ogc:PropertyIsNotEqualTo>
-                <ogc:PropertyIsNotEqualTo>
-                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
-                  <ogc:Literal>saa917</ogc:Literal>
-                </ogc:PropertyIsNotEqualTo>
-              </ogc:And>
-              <ogc:And>
-                <ogc:PropertyIsNotEqualTo>
-                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  <ogc:Function name="strToUpperCase">
+                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  </ogc:Function>
                   <ogc:Literal>SAA003</ogc:Literal>
                 </ogc:PropertyIsNotEqualTo>
                 <ogc:PropertyIsNotEqualTo>
-                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  <ogc:Function name="strToUpperCase">
+                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  </ogc:Function>
                   <ogc:Literal>SAA004</ogc:Literal>
                 </ogc:PropertyIsNotEqualTo>
               </ogc:And>
@@ -689,23 +689,23 @@
                   <ogc:PropertyName>std_dip</ogc:PropertyName>
                   <ogc:Literal>100</ogc:Literal>
                 </ogc:PropertyIsGreaterThan>
+                <ogc:PropertyIsNotEqualTo>
+                  <ogc:Function name="strToUpperCase">
+                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  </ogc:Function>
+                  <ogc:Literal>SAA917</ogc:Literal>
+                </ogc:PropertyIsNotEqualTo>
                 <ogc:And>
                   <ogc:PropertyIsNotEqualTo>
-                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
-                    <ogc:Literal>SAA917</ogc:Literal>
-                  </ogc:PropertyIsNotEqualTo>
-                  <ogc:PropertyIsNotEqualTo>
-                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
-                    <ogc:Literal>saa917</ogc:Literal>
-                  </ogc:PropertyIsNotEqualTo>
-                </ogc:And>
-                <ogc:And>
-                  <ogc:PropertyIsNotEqualTo>
-                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                    <ogc:Function name="strToUpperCase">
+                      <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                    </ogc:Function>
                     <ogc:Literal>SAA003</ogc:Literal>
                   </ogc:PropertyIsNotEqualTo>
                   <ogc:PropertyIsNotEqualTo>
-                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                    <ogc:Function name="strToUpperCase">
+                      <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                    </ogc:Function>
                     <ogc:Literal>SAA004</ogc:Literal>
                   </ogc:PropertyIsNotEqualTo>
                 </ogc:And>
@@ -817,23 +817,23 @@
                 <ogc:PropertyName>std_dip</ogc:PropertyName>
                 <ogc:Literal>100</ogc:Literal>
               </ogc:PropertyIsGreaterThan>
+              <ogc:PropertyIsNotEqualTo>
+                <ogc:Function name="strToUpperCase">
+                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                </ogc:Function>
+                <ogc:Literal>SAA917</ogc:Literal>
+              </ogc:PropertyIsNotEqualTo>
               <ogc:And>
                 <ogc:PropertyIsNotEqualTo>
-                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
-                  <ogc:Literal>SAA917</ogc:Literal>
-                </ogc:PropertyIsNotEqualTo>
-                <ogc:PropertyIsNotEqualTo>
-                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
-                  <ogc:Literal>saa917</ogc:Literal>
-                </ogc:PropertyIsNotEqualTo>
-              </ogc:And>
-              <ogc:And>
-                <ogc:PropertyIsNotEqualTo>
-                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  <ogc:Function name="strToUpperCase">
+                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  </ogc:Function>
                   <ogc:Literal>SAA003</ogc:Literal>
                 </ogc:PropertyIsNotEqualTo>
                 <ogc:PropertyIsNotEqualTo>
-                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  <ogc:Function name="strToUpperCase">
+                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  </ogc:Function>
                   <ogc:Literal>SAA004</ogc:Literal>
                 </ogc:PropertyIsNotEqualTo>
               </ogc:And>
@@ -959,23 +959,23 @@
                 <ogc:PropertyName>std_dip</ogc:PropertyName>
                 <ogc:Literal>100</ogc:Literal>
               </ogc:PropertyIsGreaterThan>
-              <ogc:Or>
-                <ogc:PropertyIsEqualTo>
+              <ogc:PropertyIsEqualTo>
+                <ogc:Function name="strToUpperCase">
                   <ogc:PropertyName>saa_cde</ogc:PropertyName>
-                  <ogc:Literal>SAA917</ogc:Literal>
-                </ogc:PropertyIsEqualTo>
-                <ogc:PropertyIsEqualTo>
-                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
-                  <ogc:Literal>saa917</ogc:Literal>
-                </ogc:PropertyIsEqualTo>
-              </ogc:Or>
+                </ogc:Function>
+                <ogc:Literal>SAA917</ogc:Literal>
+              </ogc:PropertyIsEqualTo>
               <ogc:And>
                 <ogc:PropertyIsNotEqualTo>
-                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  <ogc:Function name="strToUpperCase">
+                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  </ogc:Function>
                   <ogc:Literal>SAA003</ogc:Literal>
                 </ogc:PropertyIsNotEqualTo>
                 <ogc:PropertyIsNotEqualTo>
-                  <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  <ogc:Function name="strToUpperCase">
+                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                  </ogc:Function>
                   <ogc:Literal>SAA004</ogc:Literal>
                 </ogc:PropertyIsNotEqualTo>
               </ogc:And>
@@ -1042,23 +1042,23 @@
                   <ogc:PropertyName>std_dip</ogc:PropertyName>
                   <ogc:Literal>100</ogc:Literal>
                 </ogc:PropertyIsGreaterThan>
-                <ogc:Or>
-                  <ogc:PropertyIsEqualTo>
+                <ogc:PropertyIsEqualTo>
+                  <ogc:Function name="strToUpperCase">
                     <ogc:PropertyName>saa_cde</ogc:PropertyName>
-                    <ogc:Literal>SAA917</ogc:Literal>
-                  </ogc:PropertyIsEqualTo>
-                  <ogc:PropertyIsEqualTo>
-                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
-                    <ogc:Literal>saa917</ogc:Literal>
-                  </ogc:PropertyIsEqualTo>
-                </ogc:Or>
+                  </ogc:Function>
+                  <ogc:Literal>SAA917</ogc:Literal>
+                </ogc:PropertyIsEqualTo>
                 <ogc:And>
                   <ogc:PropertyIsNotEqualTo>
-                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                    <ogc:Function name="strToUpperCase">
+                      <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                    </ogc:Function>
                     <ogc:Literal>SAA003</ogc:Literal>
                   </ogc:PropertyIsNotEqualTo>
                   <ogc:PropertyIsNotEqualTo>
-                    <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                    <ogc:Function name="strToUpperCase">
+                      <ogc:PropertyName>saa_cde</ogc:PropertyName>
+                    </ogc:Function>
                     <ogc:Literal>SAA004</ogc:Literal>
                   </ogc:PropertyIsNotEqualTo>
                 </ogc:And>

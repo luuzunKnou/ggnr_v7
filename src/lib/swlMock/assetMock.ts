@@ -35,35 +35,44 @@ export type SwlAssetData = {
 /** 자산 한 건 — 처리장 + 양식 칸(한국어 머리글 그대로) */
 export type SwlAsset = { plant: string; type: string; f: Record<string, SwlAssetValue> }
 
-/** 설비관리 탭 — 양식의 설비 종류 26개 (건수 많은 순). 건물·구축물·토지는 시설관리(처리장 상세)로 */
-export const SWL_EQUIP_TYPES: { code: string; kor: string }[] = [
-  { code: 'gpf', kor: '발전및동력설비' },
-  { code: 'pum', kor: '펌프' },
-  { code: 'ins', kor: '계측기' },
-  { code: 'equ', kor: '공기구비품' },
-  { code: 'val', kor: '밸브' },
-  { code: 'mix', kor: '교반장치' },
-  { code: 'slg', kor: '수문' },
-  { code: 'blo', kor: '송풍기' },
-  { code: 'inf', kor: '계장설비' },
-  { code: 'aid', kor: '산기장치' },
-  { code: 'stt', kor: '저장장치' },
-  { code: 'scc', kor: '협잡물제거장치' },
-  { code: 'lif', kor: '인양기' },
-  { code: 'cbc', kor: '적재함' },
-  { code: 'trs', kor: '운송장치' },
-  { code: 'ase', kor: '소포및살수장치' },
-  { code: 'slc', kor: '하수찌꺼기제거장치' },
-  { code: 'fae', kor: '여과흡착장치' },
-  { code: 'def', kor: '탈취팬장치' },
-  { code: 'wsd', kor: '급배수장치' },
-  { code: 'dis', kor: '소독기' },
-  { code: 'deh', kor: '탈수기' },
-  { code: 'mes', kor: '분리막' },
-  { code: 'deo', kor: '탈취장치' },
-  { code: 'aif', kor: '공기여과장치' },
-  { code: 'thi', kor: '농축기' },
+/**
+ * 설비관리 탭 — 양식의 설비 종류 26개 (건수 많은 순). 건물·구축물·토지는 시설관리(처리장 상세)로
+ * sys: 설비관리 탭 1단 — 하수도설계기준(KDS 61 00 00:2022)의 시설 편 구분
+ *   펌프장·전처리(61 45 00) · 수처리(61 50 00) · 찌꺼기처리(61 55 00) · 전기·계측제어(61 31 05) · 일반관리(61 90 05)
+ *   종류별 배정은 양식 '세부기능' 값 기준(예: 하수찌꺼기제거장치=슬러지수집기→침전지, 급배수장치=디켄터→SBR).
+ *   판단으로 정한 것: 밸브(공정 공통 배관 → 처리장 내 연결관로, 수처리), 공기여과장치(일반관리), 저장장치(약품탱크 위주 → 수처리)
+ */
+export const SWL_EQUIP_TYPES: { code: string; kor: string; sys: string }[] = [
+  { code: 'gpf', kor: '발전및동력설비', sys: '전기·계측제어' },
+  { code: 'pum', kor: '펌프', sys: '펌프장·전처리' },
+  { code: 'ins', kor: '계측기', sys: '전기·계측제어' },
+  { code: 'equ', kor: '공기구비품', sys: '일반관리' },
+  { code: 'val', kor: '밸브', sys: '수처리' },
+  { code: 'mix', kor: '교반장치', sys: '수처리' },
+  { code: 'slg', kor: '수문', sys: '펌프장·전처리' },
+  { code: 'blo', kor: '송풍기', sys: '수처리' },
+  { code: 'inf', kor: '계장설비', sys: '전기·계측제어' },
+  { code: 'aid', kor: '산기장치', sys: '수처리' },
+  { code: 'stt', kor: '저장장치', sys: '수처리' },
+  { code: 'scc', kor: '협잡물제거장치', sys: '펌프장·전처리' },
+  { code: 'lif', kor: '인양기', sys: '일반관리' },
+  { code: 'cbc', kor: '적재함', sys: '펌프장·전처리' },
+  { code: 'trs', kor: '운송장치', sys: '펌프장·전처리' },
+  { code: 'ase', kor: '소포및살수장치', sys: '수처리' },
+  { code: 'slc', kor: '하수찌꺼기제거장치', sys: '수처리' },
+  { code: 'fae', kor: '여과흡착장치', sys: '수처리' },
+  { code: 'def', kor: '탈취팬장치', sys: '일반관리' },
+  { code: 'wsd', kor: '급배수장치', sys: '수처리' },
+  { code: 'dis', kor: '소독기', sys: '수처리' },
+  { code: 'deh', kor: '탈수기', sys: '찌꺼기처리' },
+  { code: 'mes', kor: '분리막', sys: '수처리' },
+  { code: 'deo', kor: '탈취장치', sys: '일반관리' },
+  { code: 'aif', kor: '공기여과장치', sys: '일반관리' },
+  { code: 'thi', kor: '농축기', sys: '찌꺼기처리' },
 ]
+
+/** 시설 구분 표시 순서 — 처리 공정 순서, 전기·계측제어·일반관리는 뒤 */
+export const SWL_EQUIP_SYS_ORDER = ['펌프장·전처리', '수처리', '찌꺼기처리', '전기·계측제어', '일반관리'] as const
 
 export const SWL_EQUIP_TABLE_PREFIX = 'swl_eqp_'
 
@@ -76,6 +85,14 @@ export function swlEquipTypeOfTable(table: string): string | null {
   if (!t.startsWith(SWL_EQUIP_TABLE_PREFIX)) return null
   const code = t.slice(SWL_EQUIP_TABLE_PREFIX.length)
   return SWL_EQUIP_TYPES.find((e) => e.code === code)?.kor ?? null
+}
+
+/** 설비 테이블 → 시설 구분. 설비 테이블이 아니면 null */
+export function swlEquipSysOfTable(table: string): string | null {
+  const t = String(table ?? '').trim().toLowerCase().replace(/^.*\./, '')
+  if (!t.startsWith(SWL_EQUIP_TABLE_PREFIX)) return null
+  const code = t.slice(SWL_EQUIP_TABLE_PREFIX.length)
+  return SWL_EQUIP_TYPES.find((e) => e.code === code)?.sys ?? null
 }
 
 /**
@@ -106,6 +123,9 @@ export const SWL_PLANTS: {
   { name: '단촌', emd: '단촌면', kind: '소규모', cap: 700, method: '접촉산화', year: 2008, stream: '미천' },
   { name: '천동', emd: '구천면', kind: '소규모', cap: 50, method: '접촉산화', year: 2015, stream: '위천' },
 ]
+
+/** 설비 자산 자료가 있는 처리장 11곳 — 안계(기술진단표만)·단촌(폴더 이름만)은 설비 자료가 없음 */
+export const SWL_EQUIP_PLANTS = SWL_PLANTS.filter((p) => p.name !== '안계' && p.name !== '단촌')
 
 export function swlPlantFullName(name: string): string {
   const p = SWL_PLANTS.find((x) => x.name === name)

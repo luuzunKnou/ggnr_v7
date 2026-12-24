@@ -13,6 +13,8 @@ import type { RelatedChildModalPlacement } from '../layerClickDetail/relatedChil
 /** 설비 상세 플로팅 너비 — 관망조회 시설상세(LayerClickDetailFloating DETAIL_WIDTH)와 같음 */
 const EQUIP_DETAIL_WIDTH_PX = 640
 import {
+  SWL_EQUIP_SYS_ORDER,
+  SWL_EQUIP_TYPES,
   SWL_PLANTS,
   loadSwlAssets,
   swlAssetDiag,
@@ -251,6 +253,57 @@ function Chips({
       {right ? <span className="ml-auto text-[11px] text-muted-foreground">{right}</span> : null}
     </div>
   )
+}
+
+/**
+ * 처리장 상세 보고서 — '설비목록' 장. 상세 '설비' 탭과 같은 자산 자료.
+ * 순서: 시설구분(하수도설계기준 편) → 설비 종류 → 원래 순서. 내용연수는 'N년 (경과|정상)'
+ */
+export async function buildSwlPlantEquipReportSection(record: Record<string, unknown>): Promise<{
+  title: string
+  columns: string[]
+  rows: string[][]
+  emptyText: string
+}> {
+  const columns = ['시설구분', '종류', '자산명', '처리계통', '공정 위치', '설치일자', '내용연수']
+  const base = { title: '설비목록', columns, rows: [] as string[][] }
+  try {
+    await loadSwlAssets()
+  } catch {
+    return { ...base, emptyText: '설비 자료를 불러오지 못했습니다.' }
+  }
+  const plant = swlPlantOfRecord(record)
+  if (!plant) return { ...base, emptyText: '자산 자료와 연결된 처리장을 찾지 못했습니다.' }
+  const typeIdx = new Map(SWL_EQUIP_TYPES.map((e, i) => [e.kor, i]))
+  const sysOf = new Map(SWL_EQUIP_TYPES.map((e) => [e.kor, e.sys]))
+  const sysRank = (t: string) => {
+    const i = (SWL_EQUIP_SYS_ORDER as readonly string[]).indexOf(sysOf.get(t) ?? '')
+    return i < 0 ? SWL_EQUIP_SYS_ORDER.length : i
+  }
+  const list = swlEquipAssetsOfPlant(plant)
+    .map((a, i) => ({ a, i }))
+    .sort(
+      (x, y) =>
+        sysRank(x.a.type) - sysRank(y.a.type) ||
+        (typeIdx.get(x.a.type) ?? 99) - (typeIdx.get(y.a.type) ?? 99) ||
+        x.i - y.i
+    )
+    .map((x) => x.a)
+  const rows = list.map((a) => {
+    const life = swlAssetNum(a.f['내용연수'])
+    const used = swlAssetNum(a.f['실제사용연수'])
+    const state = swlAssetOverLife(a) ? '경과' : life != null && used != null ? '정상' : ''
+    return [
+      sysOf.get(a.type) ?? '-',
+      a.type,
+      txt(a.f['자산명']),
+      txt(a.f['세부시스템']),
+      txt(a.f['설비위치']),
+      txt(a.f['설치일자']),
+      life == null ? '-' : state ? `${life}년 (${state})` : `${life}년`,
+    ]
+  })
+  return { ...base, rows, emptyText: '등록된 설비가 없습니다.' }
 }
 
 function LifeBadge({ a }: { a: SwlAsset }) {
@@ -744,7 +797,7 @@ function ScoreBar({ label, value, full }: { label: string; value: number | null;
   const g = diagGrade(value == null ? null : (value / full) * 100)
   return (
     <div className="min-w-0">
-      <div className="flex items-baseline justify-between gap-1 text-[11px]">
+      <div className="flex items-baseline justify-center gap-1 text-[11px]">
         <span className="text-muted-foreground">{label}</span>
         <span className="tabular-nums text-foreground">
           {value ?? '-'}
@@ -782,7 +835,7 @@ function DiagCard({
         aria-expanded={open}
         className={cn(
           'flex w-full cursor-pointer items-center gap-2 text-left hover:bg-muted/50',
-          inset ? 'px-3 py-2' : 'px-2 py-1.5'
+          inset ? 'px-3 py-2' : 'px-3 py-1.5'
         )}
         onClick={onToggle}
       >
@@ -799,7 +852,8 @@ function DiagCard({
         <ScorePill sum={s.합계} className="ml-auto" />
       </button>
       {open ? (
-        <div className={cn('space-y-2 pb-2.5', inset ? 'px-3 pl-8' : 'px-2 pl-7')}>
+        <div className="space-y-2 px-3 pb-2.5">
+          {/* 좌우 여백을 같게 — 점수·측정표가 펼침 영역 가운데에 오도록 */}
           {s.합계 != null ? (
             <div className="grid grid-cols-3 gap-3">
               <ScoreBar label="외관" value={s.외관} full={40} />
@@ -809,12 +863,12 @@ function DiagCard({
           ) : null}
           {meas.length > 0 ? (
             <div className="overflow-hidden rounded border border-border">
-            <table className="w-full table-fixed border-collapse text-left text-[11px]">
+            <table className="w-full table-fixed border-collapse text-center text-[11px]">
               <thead className="bg-muted">
                 <tr className="text-muted-foreground">
                   <th className="px-2 py-1 font-medium">측정 항목</th>
-                  <th className="w-[26%] px-2 py-1 text-right font-medium">{isMeter ? '비교값' : '정격'}</th>
-                  <th className="w-[26%] px-2 py-1 text-right font-medium">{isMeter ? '측정값' : '실측'}</th>
+                  <th className="w-[26%] px-2 py-1 font-medium">{isMeter ? '비교값' : '정격'}</th>
+                  <th className="w-[26%] px-2 py-1 font-medium">{isMeter ? '측정값' : '실측'}</th>
                 </tr>
               </thead>
               <tbody>
@@ -823,10 +877,10 @@ function DiagCard({
                     <td className="truncate px-2 py-1 text-foreground" title={k}>
                       {k}
                     </td>
-                    <td className={cn('px-2 py-1 text-right tabular-nums', a == null || a === '' ? 'text-muted-foreground' : 'text-foreground')}>
+                    <td className={cn('px-2 py-1 tabular-nums', a == null || a === '' ? 'text-muted-foreground' : 'text-foreground')}>
                       {num(a)}
                     </td>
-                    <td className={cn('px-2 py-1 text-right tabular-nums', b == null || b === '' ? 'text-muted-foreground' : 'text-foreground')}>
+                    <td className={cn('px-2 py-1 tabular-nums', b == null || b === '' ? 'text-muted-foreground' : 'text-foreground')}>
                       {num(b)}
                     </td>
                   </tr>
@@ -948,7 +1002,7 @@ export function SwlAssetTabBody({ tab, tableName, record, equipMode = 'system' }
     )
   }
   if (tab === 'swlA:diag') {
-    const plant = swlPlantShortName(String(record['처리장'] ?? ''))
+    const plant = swlPlantShortName(String(record['소속시설'] ?? record['처리장'] ?? ''))
     const code = String(record['자산코드'] ?? '')
     return (
       <div className="h-full min-h-0 overflow-auto">

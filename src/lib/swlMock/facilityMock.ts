@@ -342,7 +342,8 @@ function equipRecord(a: SwlAsset): Record<string, unknown> {
   ]);
   const rec: Record<string, unknown> = {
     자산명: f['자산명'] ?? null,
-    처리장: swlPlantFullName(a.plant),
+    // 설비가 딸린 시설(지금은 하수처리장만). 펌프장 등 처리장 밖 설비가 들어오면 그 시설 이름
+    소속시설: swlPlantFullName(a.plant),
     처리계통: f['세부시스템'] ?? null,
     공정위치: f['설비위치'] ?? null,
     세부기능: f['세부기능'] ?? null,
