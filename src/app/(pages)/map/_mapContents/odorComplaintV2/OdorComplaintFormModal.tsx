@@ -121,7 +121,8 @@ function rowToForm(row: OdorComplaintLinkMock): FormState {
 function emptyForm(): FormState {
   return {
     receivedAt: toDatetimeLocalValue(new Date().toISOString()),
-    dueAt: toDatetimeLocalValue(new Date(Date.now() + 2 * 86400000).toISOString()),
+    /* 처리기한은 접수 시 비워 둠 — 담당자가 확인 후 입력 (저장 시 빈 값 = 미지정) */
+    dueAt: '',
     type: '악취',
     complainant: '',
     phone: '',
@@ -185,6 +186,16 @@ function toCompdUI(
   }))
 }
 
+/** 필수 항목 표시 — 필수 입력 관례인 빨강(테마 destructive 토큰) */
+function RequiredMark() {
+  /* 라벨 글자 가운데보다 2px 위 — 인라인 요소라 margin-bottom 대신 relative top 으로 올림 */
+  return (
+    <span className="relative -top-0.5 ml-1 inline-block text-destructive" aria-hidden title="필수">
+      *
+    </span>
+  )
+}
+
 function InfoItemWithInput({
   icon,
   label,
@@ -192,6 +203,7 @@ function InfoItemWithInput({
   onChange,
   type = 'text',
   readOnly = false,
+  required = false,
 }: {
   icon: ReactNode
   label: string
@@ -199,12 +211,15 @@ function InfoItemWithInput({
   onChange?: (value: string) => void
   type?: string
   readOnly?: boolean
+  /** 필수 — 라벨 옆 * */
+  required?: boolean
 }) {
   return (
     <div className="flex items-center gap-2">
       <span className="flex h-8 shrink-0 items-center text-muted-foreground/80">{icon}</span>
-      <span className="w-14 shrink-0 truncate text-[12px] text-muted-foreground/90" title={label}>
+      <span className="w-14 shrink-0 truncate text-[12px] text-muted-foreground/90" title={required ? `${label} (필수)` : label}>
         {label}
+        {required ? <RequiredMark /> : null}
       </span>
       <input
         type={type}
@@ -320,18 +335,22 @@ function InfoItemWithSelect({
   value,
   onChange,
   options,
+  required = false,
 }: {
   icon: ReactNode
   label: string
   value: string
   onChange: (value: string) => void
   options: SelectOption[]
+  /** 필수 — 라벨 옆 * */
+  required?: boolean
 }) {
   return (
     <div className="flex items-center gap-2">
       <span className="flex h-8 shrink-0 items-center text-muted-foreground/80">{icon}</span>
-      <span className="w-14 shrink-0 truncate text-[12px] text-muted-foreground/90" title={label}>
+      <span className="w-14 shrink-0 truncate text-[12px] text-muted-foreground/90" title={required ? `${label} (필수)` : label}>
         {label}
+        {required ? <RequiredMark /> : null}
       </span>
       <OdorComplaintSelect
         value={value}
@@ -570,6 +589,22 @@ export function OdorComplaintFormModal({
       setMsg('접수일을 입력하세요.')
       return
     }
+    if (!form.type.trim()) {
+      setMsgTone('err')
+      setMsg('유형을 선택하세요.')
+      return
+    }
+    /* 주소는 좌표까지 필수 — 지도 표시·측정지점 연결에 쓰인다 */
+    if (
+      form.lon == null ||
+      form.lat == null ||
+      !Number.isFinite(form.lon) ||
+      !Number.isFinite(form.lat)
+    ) {
+      setMsgTone('err')
+      setMsg('주소를 검색해 선택하거나 지도에서 위치를 지정하세요.')
+      return
+    }
     const id = editor.mode === 'edit' ? editor.id : `cp-${Date.now()}`
     const seedKey = odorComplaintNumericKey(id)
     const nextHistories = ensureOdorComplaintHistoriesForStatus(
@@ -686,12 +721,14 @@ export function OdorComplaintFormModal({
                 <InfoItemWithInput
                   icon={<FileText className="h-3.5 w-3.5" />}
                   label="제목"
+                  required
                   value={form.title}
                   onChange={(v) => patch('title', v)}
                 />
                 <InfoItemWithSelect
                   icon={<Tag className="h-3.5 w-3.5" />}
                   label="유형"
+                  required
                   value={form.type}
                   onChange={(v) => patch('type', v)}
                   options={TYPE_OPTIONS.map((t) => ({ value: t, label: t }))}
@@ -702,6 +739,7 @@ export function OdorComplaintFormModal({
                   </span>
                   <span className="w-14 shrink-0 text-[12px] text-muted-foreground/90">
                     접수일
+                    <RequiredMark />
                   </span>
                   <OdorComplaintDateTimeField
                     title="접수일"
@@ -768,6 +806,7 @@ export function OdorComplaintFormModal({
                 </span>
                 <span className="flex h-8 w-14 shrink-0 items-center text-[12px] text-muted-foreground/90">
                   주소
+                  <RequiredMark />
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-start gap-2">

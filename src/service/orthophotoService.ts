@@ -1627,6 +1627,7 @@ export async function listOrthophotoTileOutputs(): Promise<OrthophotoTileOutputs
   const tilesRoot = path.join(base, 'tiles_jpg');
   const groups: OrthophotoTileOutputsResult['groups'] = [];
   const legacyTileSetIds: string[] = [];
+  const legacySet = new Set<string>();
   let top: fs.Dirent[];
   try {
     top = await fsPromises.readdir(tilesRoot, { withFileTypes: true });
@@ -1634,13 +1635,19 @@ export async function listOrthophotoTileOutputs(): Promise<OrthophotoTileOutputs
     return { groups: [], legacyTileSetIds: [] };
   }
   for (const e of top) {
+    // tiles_jpg/{id}.pmtiles — XYZ 폴더 없이 단독 서비스
+    if (e.isFile() && /\.pmtiles$/i.test(e.name)) {
+      const id = e.name.replace(/\.pmtiles$/i, '');
+      if (isSafeOrthoSegment(id)) legacySet.add(id);
+      continue;
+    }
     if (!e.isDirectory()) continue;
     const name = e.name;
     if (name.startsWith('_') || name.startsWith('.')) continue;
     const p = path.join(tilesRoot, name);
     const isTileSetDirect = await dirLooksLikeTileRoot(p);
     if (isTileSetDirect) {
-      legacyTileSetIds.push(name);
+      legacySet.add(name);
       continue;
     }
     if (!isSafeOrthoSegment(name)) continue;
@@ -1663,6 +1670,7 @@ export async function listOrthophotoTileOutputs(): Promise<OrthophotoTileOutputs
     }
   }
   groups.sort((a, b) => a.groupName.localeCompare(b.groupName));
+  legacyTileSetIds.push(...legacySet);
   legacyTileSetIds.sort((a, b) => a.localeCompare(b));
   return { groups, legacyTileSetIds };
 }
@@ -2361,7 +2369,8 @@ async function executeMixedCrsGroupConversion(
     console.error(`[orthophoto] FAIL mixed group=${groupName} | ${note.slice(0, 800)} | 중간 보존: ${bundleDir}`);
   };
 
-  const warpParts: string[] = [];
+  /** 구역별 warp 경로 + 3857 서쪽 끝 X (이음새 합본 순서용) */
+  const warpParts: { path: string; westX: number; crs: string }[] = [];
   for (const [crs, absList] of byCrs) {
     const tag = crs.replace(/^EPSG:/, '');
     const listPath = path.join(bundleDir, `input_${tag}.txt`);
@@ -2425,12 +2434,38 @@ async function executeMixedCrsGroupConversion(
       return;
     }
     orthoJobLog(logCtx, `1/3 gdalwarp 완료 (${crs})`, `${Date.now() - warpStarted}ms -> ${partWarp}`);
-    warpParts.push(partWarp);
+
+    // 3857 서쪽 끝 X — 합본 시 동쪽 레이어를 먼저, 서쪽을 나중에 올려
+    // 동쪽 결과 bbox 서쪽 여백의 검정(0)이 서쪽 정상 영상을 덮지 않게 함
+    let westX = Number.POSITIVE_INFINITY;
+    try {
+      const gi = await runProcess(gdalToolPath('gdalinfo') || 'gdalinfo', ['-json', partWarp], base, 120_000, gdalChildEnv);
+      if (gi.code === 0 && gi.stdout.trim()) {
+        const parsed = JSON.parse(gi.stdout) as {
+          cornerCoordinates?: { upperLeft?: number[]; lowerLeft?: number[] };
+        };
+        const xs = [parsed.cornerCoordinates?.upperLeft?.[0], parsed.cornerCoordinates?.lowerLeft?.[0]].filter(
+          (n): n is number => typeof n === 'number' && Number.isFinite(n)
+        );
+        if (xs.length) westX = Math.min(...xs);
+      }
+    } catch {
+      /* 순서만 최선 노력 — 실패 시 삽입 순서로 폴백 */
+    }
+    warpParts.push({ path: partWarp, westX, crs });
   }
+
+  // 동쪽(서쪽 끝 X가 큼) → 서쪽(X가 작음) 순. 마지막이 이음새에서 우선
+  warpParts.sort((a, b) => b.westX - a.westX);
+  orthoJobLog(
+    logCtx,
+    '3857 합본 순서(동→서)',
+    warpParts.map((p) => `${p.crs} westX=${Number.isFinite(p.westX) ? p.westX.toFixed(1) : '?'}`).join(' → ')
+  );
 
   const warpListPath = path.join(bundleDir, 'input_3857.txt');
   const mosaicVrt = path.join(bundleDir, 'mosaic_3857.vrt');
-  await fsPromises.writeFile(warpListPath, `${warpParts.join('\n')}\n`, 'utf8');
+  await fsPromises.writeFile(warpListPath, `${warpParts.map((p) => p.path).join('\n')}\n`, 'utf8');
   const gbm = await runProcess(
     gdalbuildvrt,
     ['-overwrite', '-input_file_list', warpListPath, mosaicVrt],
@@ -2629,7 +2664,7 @@ async function executeSatelliteTifGroupConversion(prepared: PreparedSatelliteGro
  * - tilemapresource.xml(있으면) 의 mercator BoundingBox 우선
  * - 없으면 가장 작은 zoom 폴더의 x/y 인덱스 범위로 mercator extent 산출 후 4326 변환
  */
-export type OrthoTileSetExtentSource = 'tilemapresource' | 'pyramid' | 'none';
+export type OrthoTileSetExtentSource = 'tilemapresource' | 'pyramid' | 'pmtiles' | 'none';
 export type OrthoTileSetExtentWgs84 = {
   groupName: string;
   minLon: number | null;
@@ -2792,22 +2827,39 @@ export async function getOrthoTileSetExtentWgs84(params: { groupName: string }):
     return { ...empty, error: 'invalid groupName' };
   }
   await ensureBaseStructure();
-  const base = getBaseDir();
-  const groupDir = path.join(base, GGNR_DATA_PATHS.tilesJpg, groupName);
-  try {
-    const st = await fsPromises.stat(groupDir);
-    if (!st.isDirectory()) return { ...empty, error: 'group folder not found' };
-  } catch {
+  const { resolveOrthoTilesSource } = await import('@/lib/orthoPmtiles');
+  const src = await resolveOrthoTilesSource(groupName);
+  if (!src) {
     return { ...empty, error: 'group folder not found' };
   }
+  if (src.kind === 'xyz') {
+    const tmr = await readTilemapresourceWgs84(src.absDir);
+    if (tmr) return { ...tmr, groupName };
 
-  const tmr = await readTilemapresourceWgs84(groupDir);
-  if (tmr) return { ...tmr, groupName };
+    const pyr = await readPyramidWgs84(src.absDir);
+    if (pyr) return { ...pyr, groupName };
 
-  const pyr = await readPyramidWgs84(groupDir);
-  if (pyr) return { ...pyr, groupName };
+    return { ...empty, error: 'no extent could be derived' };
+  }
 
-  return { ...empty, error: 'no extent could be derived' };
+  const { readPmtilesInfoAtPath } = await import('@/lib/digitalMapPmtiles');
+  const info = await readPmtilesInfoAtPath(src.absFile);
+  if (!info) {
+    return { ...empty, error: 'pmtiles header unreadable' };
+  }
+  const [minLon, minLat, maxLon, maxLat] = info.bounds;
+  if (![minLon, minLat, maxLon, maxLat].every(Number.isFinite) || !(maxLon > minLon) || !(maxLat > minLat)) {
+    return { ...empty, error: 'pmtiles bounds invalid' };
+  }
+  return {
+    groupName,
+    minLon,
+    maxLon,
+    minLat,
+    maxLat,
+    source: 'pmtiles',
+    zoomUsed: info.maxZoom,
+  };
 }
 
 /**
@@ -3018,29 +3070,6 @@ export async function warpExtentToPng(params: {
 const MERC_ORIGIN = 20037508.342789244;
 const EXPORT_XYZ_TILE_PX = 512;
 
-/** tiles_jpg 하위 폴더(자체항공영상 id) 절대 경로 해석 */
-async function resolveTilesJpgAbsDir(idRaw: string): Promise<string | null> {
-  const id = String(idRaw ?? '').trim();
-  if (!isSafeOrthoSegment(id)) return null;
-  const tilesRoot = path.join(getBaseDir(), 'tiles_jpg');
-  const direct = path.join(tilesRoot, id);
-  if (await dirLooksLikeTileRoot(direct)) return direct;
-  try {
-    const subs = await fsPromises.readdir(direct, { withFileTypes: true });
-    const kids = subs
-      .filter((s) => s.isDirectory() && isSafeOrthoSegment(s.name))
-      .map((s) => s.name)
-      .sort((a, b) => a.localeCompare(b));
-    for (const kid of kids) {
-      const p = path.join(direct, kid);
-      if (await dirLooksLikeTileRoot(p)) return p;
-    }
-  } catch {
-    /* ignore */
-  }
-  return null;
-}
-
 async function readExportXyzZoomInfo(
   tilesAbsDir: string
 ): Promise<{ zooms: number[]; xsByZoom: Map<number, Set<number>> }> {
@@ -3084,8 +3113,9 @@ export async function collectCustomAerialTileFiles(
   | { ok: true; files: CustomAerialExportFile[] }
   | { ok: false; error: string }
 > {
-  const tilesAbsDir = await resolveTilesJpgAbsDir(aerialId);
-  if (!tilesAbsDir) {
+  const { resolveOrthoTilesSource } = await import('@/lib/orthoPmtiles');
+  const src = await resolveOrthoTilesSource(aerialId);
+  if (!src) {
     return {
       ok: false,
       error: `자체항공영상 타일을 찾을 수 없습니다: ${aerialId}`,
@@ -3096,6 +3126,26 @@ export async function collectCustomAerialTileFiles(
       .replace(/[\\/:*?"<>|]+/g, '_')
       .replace(/\s+/g, '_')
       .slice(0, 80) || 'aerial';
+  /** PMTiles 단독 — 타일 트리 대신 원본 파일 1건 동봉 */
+  if (src.kind === 'pmtiles') {
+    opts?.abortSignal?.throwIfAborted();
+    try {
+      await opts?.onWalkProgress?.(1, 1);
+    } catch (err) {
+      if (
+        err &&
+        typeof err === 'object' &&
+        String((err as { name?: unknown }).name ?? '') === 'AbortError'
+      ) {
+        throw err;
+      }
+    }
+    return {
+      ok: true,
+      files: [{ entryName: `배경영상/${safe}.pmtiles`, absPath: src.absFile }],
+    };
+  }
+  const tilesAbsDir = src.absDir;
   const files: CustomAerialExportFile[] = [];
   const walk = async (dir: string, relParts: string[]) => {
     opts?.abortSignal?.throwIfAborted();
@@ -3166,8 +3216,9 @@ export async function renderCustomAerialPngForBbox5181(params: {
   bbox5181: [number, number, number, number];
   width?: number;
 }): Promise<{ ok: true; buffer: Buffer; entryName: string } | { ok: false; error: string }> {
-  const tilesAbsDir = await resolveTilesJpgAbsDir(params.aerialId);
-  if (!tilesAbsDir) {
+  const { resolveOrthoTilesSource } = await import('@/lib/orthoPmtiles');
+  const src = await resolveOrthoTilesSource(params.aerialId);
+  if (!src) {
     return { ok: false, error: `자체항공영상 타일을 찾을 수 없습니다: ${params.aerialId}` };
   }
   const [minX, minY, maxX, maxY] = params.bbox5181;
@@ -3196,14 +3247,25 @@ export async function renderCustomAerialPngForBbox5181(params: {
     256,
     Math.min(2048, Math.round(width * ((te[3] - te[1]) / Math.max(1e-6, te[2] - te[0]))))
   );
-  const info = await readExportXyzZoomInfo(tilesAbsDir);
-  if (!info.zooms.length) {
+
+  let zooms: number[] = [];
+  let xsByZoom: Map<number, Set<number>> | null = null;
+  if (src.kind === 'xyz') {
+    const info = await readExportXyzZoomInfo(src.absDir);
+    zooms = info.zooms;
+    xsByZoom = info.xsByZoom;
+  } else {
+    const { readPmtilesInfoAtPath } = await import('@/lib/digitalMapPmtiles');
+    const pminfo = await readPmtilesInfoAtPath(src.absFile);
+    if (!pminfo) return { ok: false, error: 'PMTiles 헤더를 읽을 수 없습니다.' };
+    for (let z = pminfo.minZoom; z <= pminfo.maxZoom; z++) zooms.push(z);
+  }
+  if (!zooms.length) {
     return { ok: false, error: '타일 줌 폴더가 없습니다.' };
   }
   const resX = (te[2] - te[0]) / width;
   const needed = Math.ceil(Math.log2((2 * MERC_ORIGIN) / (EXPORT_XYZ_TILE_PX * resX)));
-  const z =
-    info.zooms.find((zz) => zz >= needed) ?? info.zooms[info.zooms.length - 1]!;
+  const z = zooms.find((zz) => zz >= needed) ?? zooms[zooms.length - 1]!;
 
   const { createCanvas, loadImage } = await import('@napi-rs/canvas');
   const canvas = createCanvas(width, height);
@@ -3218,30 +3280,49 @@ export async function renderCustomAerialPngForBbox5181(params: {
   const x1 = clampIdx(Math.floor((te[2] + MERC_ORIGIN) / span));
   const y0 = clampIdx(Math.floor((MERC_ORIGIN - te[3]) / span));
   const y1 = clampIdx(Math.floor((MERC_ORIGIN - te[1]) / span));
-  const xs = info.xsByZoom.get(z) ?? new Set<number>();
+  const xs = xsByZoom?.get(z) ?? null;
   const resY = (te[3] - te[1]) / height;
+
+  const { readPmtilesTileAtPath } = await import('@/lib/digitalMapPmtiles');
+  const zlib = src.kind === 'pmtiles' ? await import('node:zlib') : null;
 
   const jobs: Array<Promise<void>> = [];
   for (let x = x0; x <= x1; x++) {
-    if (!xs.has(x)) continue;
+    if (xs && !xs.has(x)) continue;
     for (let y = y0; y <= y1; y++) {
-      const base = path.join(tilesAbsDir, String(z), String(x));
-      const candidates = [
-        path.join(base, `${y}.jpg`),
-        path.join(base, `${y}.jpeg`),
-        path.join(base, `${y}.png`),
-      ];
       jobs.push(
         (async () => {
+          const draw = async (buf: Buffer) => {
+            const img = await loadImage(buf);
+            const dx0 = Math.round((x * span - MERC_ORIGIN - te[0]) / resX);
+            const dx1 = Math.round(((x + 1) * span - MERC_ORIGIN - te[0]) / resX);
+            const dy0 = Math.round((te[3] - (MERC_ORIGIN - y * span)) / resY);
+            const dy1 = Math.round((te[3] - (MERC_ORIGIN - (y + 1) * span)) / resY);
+            ctx.drawImage(img, dx0, dy0, dx1 - dx0, dy1 - dy0);
+          };
+          if (src.kind === 'pmtiles') {
+            try {
+              const tile = await readPmtilesTileAtPath(src.absFile, z, x, y);
+              if (!tile.body.length) return;
+              const buf =
+                tile.encoding === 'gzip' && zlib
+                  ? zlib.gunzipSync(tile.body)
+                  : tile.body;
+              await draw(buf);
+            } catch {
+              /* skip missing tile */
+            }
+            return;
+          }
+          const base = path.join(src.absDir, String(z), String(x));
+          const candidates = [
+            path.join(base, `${y}.jpg`),
+            path.join(base, `${y}.jpeg`),
+            path.join(base, `${y}.png`),
+          ];
           for (const file of candidates) {
             try {
-              const buf = await fsPromises.readFile(file);
-              const img = await loadImage(buf);
-              const dx0 = Math.round((x * span - MERC_ORIGIN - te[0]) / resX);
-              const dx1 = Math.round(((x + 1) * span - MERC_ORIGIN - te[0]) / resX);
-              const dy0 = Math.round((te[3] - (MERC_ORIGIN - y * span)) / resY);
-              const dy1 = Math.round((te[3] - (MERC_ORIGIN - (y + 1) * span)) / resY);
-              ctx.drawImage(img, dx0, dy0, dx1 - dx0, dy1 - dy0);
+              await draw(await fsPromises.readFile(file));
               return;
             } catch {
               /* try next ext */
@@ -3256,10 +3337,11 @@ export async function renderCustomAerialPngForBbox5181(params: {
   if (buffer.length < 800) {
     return { ok: false, error: '합성된 영상이 비어 있습니다.' };
   }
-  const safe = String(params.aerialId)
-    .replace(/[\\/:*?"<>|]+/g, '_')
-    .replace(/\s+/g, '_')
-    .slice(0, 80) || 'aerial';
+  const safe =
+    String(params.aerialId)
+      .replace(/[\\/:*?"<>|]+/g, '_')
+      .replace(/\s+/g, '_')
+      .slice(0, 80) || 'aerial';
   return {
     ok: true,
     buffer,

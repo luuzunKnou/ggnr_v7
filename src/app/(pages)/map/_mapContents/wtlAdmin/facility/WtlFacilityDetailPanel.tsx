@@ -10,10 +10,12 @@ import {
 } from 'react'
 import {
   ClipboardList,
+  Factory,
   FileText,
   History,
   Loader2,
   Paperclip,
+  Users,
   Pencil,
   Printer,
   Search,
@@ -35,6 +37,17 @@ import { cn } from '@/lib/utils'
 import { useSerWriteAccess } from '@/hooks/useSerWriteAccess'
 import { useResolvedThemeSafe } from '@/app/(pages)/(index)/theme-provider'
 import { MapFloatingPanel } from '../../../_mapComponents/MapFloatingPanel'
+import { SwlPlantInnerTab } from '../../swlAdmin/SwlPlantInnerTab'
+import { swlInnerKindOfTable } from '../../swlAdmin/swlPlantInnerSample'
+import {
+  SwlAssetTabBody,
+  SwlEquipModeToggle,
+  buildSwlPlantEquipReportSection,
+  isSwlAssetTab,
+  swlAssetTabsForTable,
+  type SwlEquipSubMode,
+} from '../../swlAdmin/SwlAssetTabs'
+import { SwlDrainageCustomerTab } from '../../swlAdmin/SwlDrainageCustomerTab'
 import { useMapContext } from '../../../_mapComponents/MapContext'
 import { COMPLAINT_DETAIL_PANEL_DEFAULT_TOP } from '../../../_mapComponents/complaint/complaintPanelLayout'
 import {
@@ -58,16 +71,68 @@ import type { WtlNetworkRow } from '../networkMap/wtlNetworkTypes'
 import { WtlFacilityDataHistoryTab } from './WtlFacilityDataHistoryTab'
 import type { WtlFacilityListRow } from './WtlFacilityListView'
 import {
+  buildFacilityInfoByFieldMatchTarget,
   buildFacilityInfoByFtrIdnTarget,
   lookupFacilityByShowTitleValue,
   shouldShowFacilityInfoSearch,
+  type FacilityInfoSearchKind,
 } from '../../layerClickDetail/layerClickFacilityInfo'
 import {
   WtlFacilityRelatedDetailFloating,
   WtlMappedFacilityFloating,
   type WtlMappedFacilityTarget,
 } from './WtlFacilityRelatedDetailFloating'
-import { facilityTabLabel } from './wtlFacilityCatalog'
+import { facilityTabLabel, listFacilityGroupOptions } from './wtlFacilityCatalog'
+import { swlEquipTypeOfTable, swlPlantOfRecord, swlPlantShortName } from '@/lib/swlMock/assetMock'
+
+/** 하수 설비의 소속시설 테이블 — 지금은 하수처리장만 (펌프장 설비가 생기면 소속시설 테이블 칸으로) */
+const SWL_PLANT_TABLE = 'swl_dran_ps'
+
+type SwlOwnerFacility = { target: WtlMappedFacilityTarget; record: Record<string, unknown>; name: string }
+/** 소속시설 이름(짧은 이름) → 조회 결과. 처리장 목록은 바뀌지 않아 화면 동안 재사용 */
+const swlOwnerCache = new Map<string, Promise<SwlOwnerFacility | null>>()
+/**
+ * 하수 설비 '소속시설' 값 → 하수처리장 레코드·상세 플로팅 대상.
+ * 처리장은 십여 곳이라 모두 받아 이름(띄어쓰기·꼬리말 무시, 이름 없는 곳은 관리번호)으로 맞춤. 없으면 null
+ */
+function resolveSwlOwnerFacility(ownerRaw: string): Promise<SwlOwnerFacility | null> {
+  const owner = swlPlantShortName(String(ownerRaw ?? '').trim())
+  const plantOpt = listFacilityGroupOptions(SWL_PLANT_TABLE)[0]
+  if (!owner || !plantOpt) return Promise.resolve(null)
+  const hit = swlOwnerCache.get(owner)
+  if (hit) return hit
+  const p = (async (): Promise<SwlOwnerFacility | null> => {
+    const res = await call('', 'POST', {
+      service: 'wtlFacilityService',
+      action: 'listFacilityRows',
+      params: { table: plantOpt.tableName, schema: plantOpt.schema, limit: 200, offset: 0 },
+    })
+    const data = (res?.data ?? res) as
+      | { rows?: Array<{ record?: Record<string, unknown>; name?: string }> }
+      | undefined
+    const found = (Array.isArray(data?.rows) ? data.rows : []).find(
+      (r) => r.record && swlPlantOfRecord(r.record) === owner
+    )
+    const record = found?.record
+    const ftr = record ? String(getRowValueByField(record, 'ftr_idn') ?? '').trim() : ''
+    if (!record || !ftr) return null
+    return {
+      record,
+      name: String(found?.name ?? '').trim() || owner,
+      target: {
+        table: plantOpt.tableName,
+        schema: plantOpt.schema,
+        title: facilityTabLabel(SWL_PLANT_TABLE) || '하수처리장',
+        fieldsTable: plantOpt.tableName,
+        ftrIdn: ftr,
+      },
+    }
+  })()
+  // 실패(네트워크 등)는 다음에 다시 시도하도록 캐시에서 뺌
+  p.catch(() => swlOwnerCache.delete(owner))
+  swlOwnerCache.set(owner, p)
+  return p
+}
 import { WtlFacilityTableLoadingRow } from './WtlFacilityTableLoadingRow'
 import { DataHistoryCardSection } from '../../../_mapComponents/dataHistoryCard/DataHistoryCardSection'
 import { isTankHistoryGubun } from '../../../_mapComponents/dataHistoryCard/dataHistoryCardExtra'
@@ -264,6 +329,29 @@ export function WtlFacilityDetailPanel({
   const [columnTypesReady, setColumnTypesReady] = useState(false)
 
   const row = localRow
+  /** 하수 설비 — 소속시설(하수처리장) 매칭 결과. 맞는 시설이 있을 때만 기본정보 '소속시설' 칸에 바로보기 */
+  const swlOwnerName = swlEquipTypeOfTable(String(row.tableName ?? ''))
+    ? String(row.record?.['소속시설'] ?? row.record?.['처리장'] ?? '').trim()
+    : ''
+  const [swlOwnerState, setSwlOwnerState] = useState<{ name: string; value: SwlOwnerFacility | null }>({
+    name: '',
+    value: null,
+  })
+  useEffect(() => {
+    if (!swlOwnerName) return
+    let alive = true
+    resolveSwlOwnerFacility(swlOwnerName)
+      .then((value) => {
+        if (alive) setSwlOwnerState({ name: swlOwnerName, value })
+      })
+      .catch(() => {
+        if (alive) setSwlOwnerState({ name: swlOwnerName, value: null })
+      })
+    return () => {
+      alive = false
+    }
+  }, [swlOwnerName])
+  const swlOwner = swlOwnerState.name === swlOwnerName ? swlOwnerState.value : null
   const schema =
     String(schemaProp ?? '')
       .trim()
@@ -484,12 +572,26 @@ export function WtlFacilityDetailPanel({
 
   const openFacilityInfoSearch = useCallback(
     async (
-      kind: 'byFtrIdn' | 'byNameLookup',
+      kind: FacilityInfoSearchKind,
       fieldKey: string,
       korName: unknown,
       rawValue: unknown
     ) => {
       setFacilityLookupError(null)
+      if (kind === 'byFieldMatch') {
+        const { target, error } = buildFacilityInfoByFieldMatchTarget(
+          sourceTableKey,
+          fieldKey,
+          rawValue,
+          schema
+        )
+        if (!target) {
+          setFacilityLookupError(error || '배수설비구역을 찾을 수 없습니다.')
+          return
+        }
+        setFacilityInfo(target)
+        return
+      }
       if (kind === 'byFtrIdn') {
         const target = buildFacilityInfoByFtrIdnTarget(
           fieldKey,
@@ -520,7 +622,7 @@ export function WtlFacilityDetailPanel({
         setFacilityLookupBusy(false)
       }
     },
-    [ftrIdn, schema]
+    [ftrIdn, schema, sourceTableKey]
   )
 
   const editTarget = useMemo(() => {
@@ -821,8 +923,29 @@ export function WtlFacilityDetailPanel({
   const historyCardEnabled =
     showHistoryCard || isTankHistoryGubun(String(row.tableName ?? ''))
 
+  /** 하수펌프장 — 내부시설(예시) 탭. 하수처리장은 자산등록양식 탭(부지·건물·구축물·공정·설비·기술진단 이력)으로 */
+  const swlInnerKind = swlInnerKindOfTable(String(row.tableName ?? '')) === 'pump' ? 'pump' : null
+  /** 하수 처리장·처리장 설비 — 의성 자산등록양식 탭 */
+  const swlAssetTabs = useMemo(() => swlAssetTabsForTable(String(row.tableName ?? '')), [row.tableName])
+  /** [임시] 처리장 설비 탭 2단 기준 비교 */
+  const [swlEquipMode, setSwlEquipMode] = useState<SwlEquipSubMode>('system')
+
+  /** 하수 배수설비 — 하단 탭 고정: 수용가정보(WIMS)·첨부파일·이력 카드·데이터 이력관리 (#4154) */
+  const isSwlDrainage = String(row.tableName ?? '').trim().toLowerCase().replace(/^.*\./, '') === 'swl_bssb_ps'
+  /** 하수(swl_*) 테이블 — 기본정보 속성명 칸 150px */
+  const isSwlTable = String(row.tableName ?? '').trim().toLowerCase().replace(/^.*\./, '').startsWith('swl_')
+
   const tabs = useMemo(() => {
     const out: { id: ActiveTab; label: string; icon: ElementType }[] = []
+    if (isSwlDrainage) {
+      out.push({ id: 'swlCustomer', label: '수용가정보', icon: Users })
+      out.push({ id: 'attach', label: '첨부파일', icon: Paperclip })
+      out.push({ id: 'historyCard', label: '이력 카드', icon: ClipboardList })
+      out.push({ id: 'dataHistory', label: '데이터 이력관리', icon: History })
+      return out
+    }
+    if (swlInnerKind) out.push({ id: 'swlInner', label: '내부시설', icon: Factory })
+    for (const t of swlAssetTabs) out.push({ id: t.id, label: t.label, icon: Factory })
     for (const t of relatedTabs) {
       out.push({ id: t.table, label: t.label, icon: FileText })
     }
@@ -832,7 +955,7 @@ export function WtlFacilityDetailPanel({
     out.push({ id: 'attach', label: '첨부파일', icon: Paperclip })
     out.push({ id: 'dataHistory', label: '데이터 이력관리', icon: History })
     return out
-  }, [relatedTabs, historyCardEnabled])
+  }, [relatedTabs, historyCardEnabled, swlInnerKind, swlAssetTabs, isSwlDrainage])
 
   useEffect(() => {
     const first = tabs[0]?.id
@@ -928,6 +1051,44 @@ export function WtlFacilityDetailPanel({
         return { label, value }
       })
 
+      /** 연관 시설 레코드 → 보고서 속성 행 (시설 테이블의 상세 칸 정의·코드값 기준) */
+      const facilityReportAttrs = async (
+        table: string,
+        fieldsTableName: string,
+        facSchema: string,
+        record: Record<string, unknown>
+      ): Promise<FacilityReportAttrRow[]> => {
+        let facBundle = peekWtlDefineDisplayBundle(fieldsTableName, null)
+        if (!facBundle) {
+          facBundle = await loadWtlDefineDisplayBundle(fieldsTableName, null)
+        }
+        const facFieldsRaw = facBundle?.fields ?? []
+        const facDetail =
+          selectDefineLayerDetailFields(facFieldsRaw).length > 0
+            ? selectDefineLayerDetailFields(facFieldsRaw)
+            : uniqueDefineLayerFields(facFieldsRaw).filter((ff) => {
+                const n = String(ff.define_field_name ?? '')
+                  .trim()
+                  .toLowerCase()
+                return n && n !== 'geom'
+              })
+        const facCodes = facBundle?.codesByField ?? {}
+        const facColTypes = await loadColumnTypes(table, facSchema)
+        return facDetail.map((ff) => {
+          const fk = String(ff.define_field_name ?? '').trim()
+          return {
+            label: getDefineFieldDisplayLabel(fk, ff.define_field_kor_name),
+            value: formatReportFieldValue(
+              getRowValueByField(record, fk),
+              ff.define_field_type,
+              facCodes[fk.toLowerCase()],
+              facColTypes,
+              fk
+            ),
+          }
+        })
+      }
+
       let relatedFacility: {
         title: string
         attrs: FacilityReportAttrRow[]
@@ -984,45 +1145,14 @@ export function WtlFacilityDetailPanel({
             if (!record) break
             const fieldsTable =
               String(target.fieldsTable ?? target.table).trim() || target.table
-            let facBundle = peekWtlDefineDisplayBundle(fieldsTable, null)
-            if (!facBundle) {
-              facBundle = await loadWtlDefineDisplayBundle(fieldsTable, null)
-            }
-            const facFieldsRaw = facBundle?.fields ?? []
-            const facDetail =
-              selectDefineLayerDetailFields(facFieldsRaw).length > 0
-                ? selectDefineLayerDetailFields(facFieldsRaw)
-                : uniqueDefineLayerFields(facFieldsRaw).filter((ff) => {
-                    const n = String(ff.define_field_name ?? '')
-                      .trim()
-                      .toLowerCase()
-                    return n && n !== 'geom'
-                  })
-            const facCodes = facBundle?.codesByField ?? {}
-            const facColTypes = await loadColumnTypes(
-              target.table,
-              target.schema || schema
-            )
             relatedFacility = {
               title: target.title,
-              attrs: facDetail.map((ff) => {
-                const fk = String(ff.define_field_name ?? '').trim()
-                const flabel = getDefineFieldDisplayLabel(
-                  fk,
-                  ff.define_field_kor_name
-                )
-                const fraw = getRowValueByField(record, fk)
-                return {
-                  label: flabel,
-                  value: formatReportFieldValue(
-                    fraw,
-                    ff.define_field_type,
-                    facCodes[fk.toLowerCase()],
-                    facColTypes,
-                    fk
-                  ),
-                }
-              }),
+              attrs: await facilityReportAttrs(
+                target.table,
+                fieldsTable,
+                target.schema || schema,
+                record
+              ),
             }
           } catch {
             relatedFacility = null
@@ -1031,7 +1161,33 @@ export function WtlFacilityDetailPanel({
         }
       }
 
+      // 하수 설비(swl_eqp_*) — 2장 '시설정보'에 소속시설(하수처리장) 상세
+      if (!relatedFacility && swlEquipTypeOfTable(sourceTableKey || row.tableName)) {
+        const ownerRaw = String(row.record['소속시설'] ?? row.record['처리장'] ?? '').trim()
+        try {
+          const owner = ownerRaw ? await resolveSwlOwnerFacility(ownerRaw) : null
+          if (owner) {
+            relatedFacility = {
+              title: `${owner.target.title} · ${ownerRaw || owner.name}`,
+              attrs: await facilityReportAttrs(
+                owner.target.table,
+                owner.target.fieldsTable || owner.target.table,
+                owner.target.schema,
+                owner.record
+              ),
+            }
+          }
+        } catch {
+          relatedFacility = null
+        }
+      }
+
       const sections: FacilityReportTableSection[] = []
+
+      // 하수처리장 — 기본정보 다음에 처리장 설비목록 (상세 '설비' 탭과 같은 자산 자료)
+      if (swlAssetTabs.some((t) => t.id === 'swlA:eq')) {
+        sections.push(await buildSwlPlantEquipReportSection(row.record))
+      }
 
       for (const tab of relatedTabs) {
         const defineTable = tab.defineTable || tab.table
@@ -1273,6 +1429,7 @@ export function WtlFacilityDetailPanel({
     schema,
     showFacilityInfoLink,
     sourceTableKey,
+    swlAssetTabs,
   ])
 
   useEffect(() => {
@@ -1333,7 +1490,13 @@ export function WtlFacilityDetailPanel({
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <section className="standard-detail-section flex min-h-0 flex-1 flex-col overflow-hidden">
+        {/* 하수: 기본정보 스크롤 영역과 하단 탭을 50:50 (하단 최소 250px) */}
+        <section
+          className={cn(
+            'standard-detail-section flex min-h-0 flex-col overflow-hidden',
+            isSwlTable ? 'flex-[3] basis-0' : 'flex-1'
+          )}
+        >
           <div className="standard-detail-section-header">
             <span className="standard-detail-section-title min-w-0 flex-1">기본정보</span>
             {canWrite ? (
@@ -1386,7 +1549,7 @@ export function WtlFacilityDetailPanel({
               </div>
             ) : null}
           </div>
-          <div className="standard-detail-section-body min-h-0 flex-1 overflow-auto scrollbar-thin">
+          <div className="standard-detail-section-body min-h-0 flex-1 overflow-auto">
             {fieldsLoading ? (
               <p className="standard-detail-loading justify-center px-3">
                 <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden />
@@ -1395,7 +1558,12 @@ export function WtlFacilityDetailPanel({
             ) : detailFields.length === 0 ? (
               <p className="standard-detail-attr-empty">표시할 상세 필드가 없습니다.</p>
             ) : (
-              <div className="standard-detail-attr-table">
+              <div
+                className={cn(
+                  'standard-detail-attr-table',
+                  isSwlTable && 'grid-cols-[160px_minmax(0,1fr)]!'
+                )}
+              >
                 {(detailFields as FieldEditMeta[]).map((f, i) => {
                   const key = String(f.define_field_name ?? '').trim()
                   const label = getDefineFieldDisplayLabel(key, f.define_field_kor_name)
@@ -1421,6 +1589,7 @@ export function WtlFacilityDetailPanel({
                         fields: allFields,
                       })
                     : null
+                  const ownerLink = swlOwner && key === '소속시설' ? swlOwner : null
                   const boolChecked = editable
                     ? parseDefineBooleanValue(draft[key])
                     : parseDefineBooleanValue(raw)
@@ -1432,7 +1601,7 @@ export function WtlFacilityDetailPanel({
                       <div
                         className={cn(
                           'standard-detail-attr-value standard-detail-attr-cell-border text-foreground',
-                          facilitySearch && 'flex items-center gap-1',
+                          (facilitySearch || ownerLink) && 'flex items-center gap-1',
                           !editable &&
                             titleFieldName != null &&
                             key.toLowerCase() === titleFieldName.toLowerCase() &&
@@ -1512,6 +1681,20 @@ export function WtlFacilityDetailPanel({
                         ) : (
                           <span className="min-w-0 flex-1 break-all">{value}</span>
                         )}
+                        {ownerLink ? (
+                          <button
+                            type="button"
+                            title="소속시설 정보 보기"
+                            aria-label="소속시설 정보 보기"
+                            className="ml-auto inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded text-primary hover:bg-primary/10"
+                            onClick={() => {
+                              setFacilityLookupError(null)
+                              setFacilityInfo(ownerLink.target)
+                            }}
+                          >
+                            <Search className="h-3.5 w-3.5" aria-hidden />
+                          </button>
+                        ) : null}
                         {facilitySearch ? (
                           <button
                             type="button"
@@ -1554,7 +1737,12 @@ export function WtlFacilityDetailPanel({
           </div>
         </section>
 
-        <div className="flex min-h-0 shrink-0 flex-col border-t border-border">
+        <div
+          className={cn(
+            'flex min-h-0 flex-col border-t border-border',
+            isSwlTable ? 'flex-[3] basis-0' : 'shrink-0'
+          )}
+        >
           <div className="flex shrink-0 flex-wrap border-b border-border">
             {tabs.map(({ id, label, icon: TabIcon }) => (
               <button
@@ -1577,10 +1765,37 @@ export function WtlFacilityDetailPanel({
                 <span className="truncate">{label}</span>
               </button>
             ))}
+            {activeTab === 'swlA:eq' ? (
+              <SwlEquipModeToggle value={swlEquipMode} onChange={setSwlEquipMode} />
+            ) : null}
           </div>
 
-          <div className="h-[250px] shrink-0 overflow-hidden">
-            {activeTab === 'attach' ? (
+          <div
+            className={cn(
+              'overflow-hidden',
+              isSwlTable ? 'min-h-[250px] flex-1' : 'h-[250px] shrink-0'
+            )}
+          >
+            {activeTab === 'swlCustomer' && isSwlDrainage ? (
+              <SwlDrainageCustomerTab record={(row.record ?? {}) as Record<string, unknown>} />
+            ) : activeTab === 'swlInner' && swlInnerKind ? (
+              <SwlPlantInnerTab
+                kind={swlInnerKind}
+                facilityKey={String(ftrIdn || row.id || row.ogcFid || '')}
+                builtYear={String(
+                  getRowValueByField(row.record ?? {}, 'ist_ymd') ??
+                    getRowValueByField(row.record ?? {}, '설치일자') ??
+                    ''
+                )}
+              />
+            ) : isSwlAssetTab(activeTab) ? (
+              <SwlAssetTabBody
+                tab={activeTab}
+                tableName={String(row.tableName ?? '')}
+                record={(row.record ?? {}) as Record<string, unknown>}
+                equipMode={swlEquipMode}
+              />
+            ) : activeTab === 'attach' ? (
               <div className="flex h-full min-h-0 flex-col overflow-hidden px-3 py-2">
                 <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card">
                   <WtlNetworkMapAttachmentSection

@@ -280,7 +280,7 @@ async function main() {
         let p = 1
         for (const r of chunk) {
           placeholders.push(
-            `($${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},CASE WHEN $${p}::text IS NULL THEN NULL ELSE ST_SetSRID(ST_GeomFromText($${p++}), 5187) END)`
+            `($${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},CASE WHEN $${p}::text IS NULL THEN NULL ELSE ST_Transform(ST_SetSRID(ST_GeomFromText($${p++}), 5187), 5181) END)`
           )
           values.push(
             r.consCode || null,

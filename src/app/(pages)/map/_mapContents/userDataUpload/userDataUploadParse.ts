@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { detectDbfEncoding as detectDbfEncodingShared } from '@/lib/dbfEncoding';
 import {
   EXCEL_EXTS,
   SHP_PART_EXTS,
@@ -37,6 +38,44 @@ function splitExt(name: string): { base: string; ext: string } {
 
 function decodeText(bytes: Uint8Array, encoding: UploadEncoding): string {
   return new TextDecoder(encoding).decode(bytes);
+}
+
+/** 엄격한 UTF-8 판정. 잘린 끝부분(멀티바이트 중간)은 허용한다 */
+function isValidUtf8(bytes: Uint8Array): boolean {
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+function hasHighBit(bytes: Uint8Array): boolean {
+  for (let i = 0; i < bytes.length; i++) if (bytes[i]! >= 0x80) return true;
+  return false;
+}
+/** BOM → 유효한 UTF-8 → 그 외는 CP949(euc-kr) 순으로 텍스트를 해석한다 */
+export function decodeTextAuto(bytes: Uint8Array): string {
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return new TextDecoder('utf-16le').decode(bytes.subarray(2));
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return new TextDecoder('utf-16be').decode(bytes.subarray(2));
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+    return new TextDecoder('utf-8').decode(bytes.subarray(3));
+  }
+  return decodeText(bytes, isValidUtf8(bytes) ? 'utf-8' : 'euc-kr');
+}
+/** .dbf 문자 인코딩 — 서버(shpUploadService)와 같은 판정(lib/dbfEncoding)을 쓴다 */
+const DBF_ENCODING_FULL_READ_LIMIT = 64 * 1024 * 1024;
+export async function detectDbfEncoding(ds: ShpDataset): Promise<UploadEncoding> {
+  const cpgText = ds.parts.cpg ? decodeText(await ds.parts.cpg.read(1024), 'utf-8') : null;
+  const dbf = ds.parts.dbf;
+  // 앞·뒤 레코드를 모두 보려면 전체가 필요하다. 매우 큰 파일은 앞부분만 본다.
+  const bytes = dbf
+    ? await dbf.read(dbf.size <= DBF_ENCODING_FULL_READ_LIMIT ? undefined : DBF_ENCODING_FULL_READ_LIMIT)
+    : null;
+  return detectDbfEncodingShared(bytes, cpgText) === 'UTF-8' ? 'utf-8' : 'euc-kr';
 }
 
 // ── zip ──────────────────────────────────────────────
@@ -451,13 +490,9 @@ export async function readDbfPreview(src: UploadSource, encoding: UploadEncoding
 export async function readExcelWorkbook(src: UploadSource): Promise<XLSX.WorkBook> {
   const bytes = await src.read();
   if (src.ext !== 'csv') return XLSX.read(bytes, { type: 'array' });
-  let text: string;
-  try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch {
-    text = decodeText(bytes, 'euc-kr');
-  }
-  return XLSX.read(text.replace(/^\uFEFF/, ''), { type: 'string' });
+  const text = decodeTextAuto(bytes);
+  // raw: CSV 값을 날짜·숫자로 해석하지 않는다 (지번 «9-1»이 날짜 9/1/01 로 바뀌는 문제 방지)
+  return XLSX.read(text.replace(/^\uFEFF/, ''), { type: 'string', raw: true });
 }
 
 export function readSheetMatrix(wb: XLSX.WorkBook, sheetName: string): string[][] {
@@ -470,7 +505,12 @@ export function readSheetMatrix(wb: XLSX.WorkBook, sheetName: string): string[][
 /** headerRow 는 1부터. 빈 머리글은 «열N», 중복은 «_2» 를 붙인다 */
 export function buildExcelTable(matrix: string[][], headerRow: number): TablePreview {
   const header = matrix[headerRow - 1] ?? [];
-  const width = Math.max(header.length, ...matrix.slice(headerRow).map((r) => r.length), 0);
+  // Math.max(...배열) 은 행이 많으면 콜 스택을 넘긴다 — 반복문으로
+  let width = header.length;
+  for (let i = headerRow; i < matrix.length; i++) {
+    const len = matrix[i]?.length ?? 0;
+    if (len > width) width = len;
+  }
   const seen = new Map<string, number>();
   const columns = Array.from({ length: width }, (_, i) => {
     const base = header[i]?.trim() || `열${i + 1}`;
@@ -644,6 +684,9 @@ export type ExcelLocationStats = {
   geomLabel: string;
   crsGuess: UploadCrsCode | null;
   swapped: boolean;
+  /** 경위도 표본 중 X·Y 순서가 바뀐 행 수 / 정상 순서 행 수 (섞여 있으면 둘 다 > 0) */
+  swappedRows: number;
+  normalRows: number;
   /** 앞쪽 표본 좌표의 원시 범위 */
   extent: RawExtent | null;
 };
@@ -689,15 +732,36 @@ export function analyzeExcelLocation(
 
   let crsGuess: UploadCrsCode | null = null;
   let swapped = false;
+  let swappedRows = 0;
+  let normalRows = 0;
   let extent: RawExtent | null = null;
   if (xs.length) {
-    const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const v of xs) {
+      if (v < minX) minX = v;
+      if (v > maxX) maxX = v;
+    }
+    for (const v of ys) {
+      if (v < minY) minY = v;
+      if (v > maxY) maxY = v;
+    }
     swapped = minX >= 30 && maxX <= 45 && minY >= 120 && maxY <= 135;
-    crsGuess = swapped ? '4326' : guessCrsFromExtent(minX, minY, maxX, maxY);
+    for (let i = 0; i < xs.length; i++) {
+      const x = xs[i]!;
+      const y = ys[i]!;
+      if (x >= 120 && x <= 135 && y >= 30 && y <= 45) normalRows++;
+      else if (y >= 120 && y <= 135 && x >= 30 && x <= 45) swappedRows++;
+    }
+    // 일부 행만 X·Y 순서가 바뀐 경위도(전 행이 두 형태 중 하나)도 경위도로 본다
+    const allGeo = normalRows + swappedRows === xs.length;
+    crsGuess = swapped || allGeo ? '4326' : guessCrsFromExtent(minX, minY, maxX, maxY);
     extent = [minX, minY, maxX, maxY];
   }
 
-  return { valid, invalid: rows.length - valid, geomLabel, crsGuess, swapped, extent };
+  return { valid, invalid: rows.length - valid, geomLabel, crsGuess, swapped, swappedRows, normalRows, extent };
 }
 
 /** 엑셀 앞쪽 행에서 지도 미리보기용 도형을 만든다. 주소 방식은 서버 조회가 필요해 제외 */

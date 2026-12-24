@@ -22,10 +22,12 @@ type Props = {
   relatedModalAnchorHostRef?: RefObject<HTMLElement | null>
   /** 데이터 이력관리 조회 서비스명 */
   serviceName?: string | null
+  /** 공사대장 설명 «조회» — 부모 상세 hit 교체 */
+  onNavigateToHit?: (hit: LayerClickHit) => void
 }
 
 /**
- * 지도 기본 모달 상세 — 첨부·연관·이력 카드·데이터이력 탭.
+ * 지도 기본 모달 상세 — 첨부·연관·이력 카드·공사대장·데이터이력 탭.
  * 관망 상세 탭 UI를 재사용한다.
  */
 export function LayerClickDetailRelatedTabs({
@@ -37,6 +39,7 @@ export function LayerClickDetailRelatedTabs({
   relatedChildAsModal = false,
   relatedModalAnchorHostRef,
   serviceName,
+  onNavigateToHit,
 }: Props) {
   const item = useMemo(() => layerClickHitToNetworkRow(hit), [hit])
   const onRelatedMapLayer = useCallback((_next: WtlNetworkDetailRelatedOverlay) => {
@@ -54,6 +57,7 @@ export function LayerClickDetailRelatedTabs({
       relatedChildAsModal={relatedChildAsModal}
       relatedModalAnchorHostRef={relatedModalAnchorHostRef}
       serviceName={serviceName}
+      onNavigateToHit={onNavigateToHit}
     />
   )
 }

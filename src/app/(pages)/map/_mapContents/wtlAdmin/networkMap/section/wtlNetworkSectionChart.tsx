@@ -43,6 +43,7 @@ import type {
   SectionSupplyBandSegment,
 } from './wtlNetworkSectionSvg'
 import {
+  dominantSymbolColor,
   pointRadiusFromMarkSize,
   strokeFillAlpha,
   styleForFeature,
@@ -75,6 +76,12 @@ const ROLE_ORDER: Array<{ role: SectionSupplyBandSegment['role']; label: string 
   { role: 'zone', label: '구역' },
   { role: 'subzone', label: '분구' },
   { role: 'block', label: '블록' },
+  { role: 'swl_aodp_as', label: '처리구역' },
+  { role: 'swl_dodp_as', label: '처리분구' },
+  { role: 'swl_aodr_as', label: '배수구역' },
+  { role: 'swl_dodr_as', label: '배수분구' },
+  { role: 'swl_pipe_as', label: '면형하수관거' },
+  { role: 'swl_bssb_as', label: '배수설비구역' },
 ]
 
 /**
@@ -108,7 +115,7 @@ function featureChartPoint(
     if (surf == null) return null
     return { x: f.distM, y: surf - (Number(f.depthM) || 0) }
   }
-  const surf = f.surfaceElevM ?? groundElevAt(ground, f.distM)
+  const surf = pointMarkElev(f, ground)
   if (surf == null) return null
   return { x: f.distM, y: surf }
 }
@@ -139,8 +146,7 @@ function selectionHaloAnnotations(
   })
   // 포인트 dataset과 동일 좌표 (surface 없으면 0) — null이면 annotation 자체가 빠지던 문제 방지
   if (selected.kind === 'point') {
-    const surf =
-      selected.surfaceElevM ?? groundElevAt(ground, selected.distM) ?? 0
+    const surf = pointMarkElev(selected, ground) ?? 0
     const radius =
       opts?.markRadiusPx != null
         ? Math.max(14, opts.markRadiusPx + 6)
@@ -261,9 +267,10 @@ function sectionChartExternalTooltip(context: {
   }
 
   if (tooltip.opacity === 0 || !tooltip.body?.length) {
-    el.style.opacity = '0'
+    if (el.dataset.faceHover !== '1' && el.dataset.pipeHover !== '1') el.style.opacity = '0'
     return
   }
+  el.dataset.faceHover = ''
 
   const dp = tooltip.dataPoints?.[0]
   const raw = (dp?.raw ?? {}) as SectionTipRaw
@@ -297,14 +304,13 @@ function sectionChartExternalTooltip(context: {
  * 거리 가로선은 단일 line dataset.
  * 끝캡(|)·구간 라벨은 플러그인으로 그려 애니메이션이 갈라지지 않게 함.
  */
-function createGapDecorPlugin(
-  pts: { distM: number }[],
-  gapY: number,
-  tickHData: number
-): Plugin {
+function createGapDecorPlugin(stateRef: {
+  current: { pts: { distM: number }[]; gapY: number; tickHData: number }
+}): Plugin {
   return {
     id: 'wtlGapDecor',
     afterDatasetsDraw(chart) {
+      const { pts, gapY, tickHData } = stateRef.current
       const gapIdx = chart.data.datasets.findIndex(
         (d) => String(d.label || '') === GAP_LEGEND_LABEL
       )
@@ -365,6 +371,342 @@ function formatLenLabelM(m: number): string {
   if (m >= 100) return String(Math.round(m))
   if (m >= 10) return m.toFixed(0)
   return m.toFixed(1).replace(/\.0$/, '')
+}
+
+function hasSewerManholeFace(f: SectionFeatureMark): boolean {
+  return (
+    f.kind === 'point' &&
+    f.manholeTopElevM != null &&
+    f.manholeBottomElevM != null &&
+    f.manholeFaceWidthM != null &&
+    Number.isFinite(f.manholeTopElevM) &&
+    Number.isFinite(f.manholeBottomElevM) &&
+    Number.isFinite(f.manholeFaceWidthM) &&
+    f.manholeTopElevM > f.manholeBottomElevM &&
+    f.manholeFaceWidthM > 0
+  )
+}
+
+/** 토구 가로·세로·표고가 없으면 심볼 대신 점만 그린다 */
+function spewPointOnly(f: SectionFeatureMark): boolean {
+  return f.kind === 'point' && f.layerKey === 'swl_spew_ps' && !hasSewerManholeFace(f)
+}
+
+const SPEW_POINT_RADIUS_PX = 3
+
+/** 하수맨홀 심볼 높이 — 면이 있으면 고도와 저고의 가운데 */
+function pointMarkElev(
+  f: SectionFeatureMark,
+  ground: SectionGroundPt[]
+): number | null {
+  if (hasSewerManholeFace(f)) {
+    return (f.manholeTopElevM! + f.manholeBottomElevM!) / 2
+  }
+  return f.surfaceElevM ?? groundElevAt(ground, f.distM)
+}
+
+/** 그래프 캔버스에 하수맨홀 면을 심볼보다 먼저 그린다 */
+function createSewerManholeFacePlugin(
+  pointsRef: { current: SectionFeatureMark[] }
+): Plugin {
+  return {
+    id: 'wtlSewerManholeFace',
+    beforeDatasetsDraw(chart) {
+      const faces = pointsRef.current.filter(hasSewerManholeFace)
+      if (!faces.length) return
+      const xScale = chart.scales.x
+      const yScale = chart.scales.y
+      if (!xScale || !yScale) return
+      const area = chart.chartArea
+      const ctx = chart.ctx
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(area.left, area.top, area.right - area.left, area.bottom - area.top)
+      ctx.clip()
+      for (const f of faces) {
+        const half = f.manholeFaceWidthM! / 2
+        const x0 = xScale.getPixelForValue(f.distM - half)
+        const x1 = xScale.getPixelForValue(f.distM + half)
+        const yTop = yScale.getPixelForValue(f.manholeTopElevM!)
+        const yBottom = yScale.getPixelForValue(f.manholeBottomElevM!)
+        if (![x0, x1, yTop, yBottom].every(Number.isFinite)) continue
+        const left = Math.min(x0, x1)
+        const top = Math.min(yTop, yBottom)
+        const width = Math.abs(x1 - x0)
+        const height = Math.abs(yBottom - yTop)
+        const color = normalizeStroke(f.color)
+        ctx.globalAlpha = 0.25
+        ctx.fillStyle = color
+        ctx.fillRect(left, top, width, height)
+        ctx.globalAlpha = 1
+        ctx.strokeStyle = color
+        ctx.lineWidth = 1.5
+        ctx.strokeRect(left, top, width, height)
+      }
+      ctx.restore()
+    },
+  }
+}
+
+/** 하수맨홀·물받이 면 안을 가리키면 점 심볼과 같은 범례 호버를 띄운다 */
+function createFaceHoverPlugin(
+  pointsRef: { current: SectionFeatureMark[] }
+): Plugin {
+  const faceAt = (chart: ChartJS, x: number, y: number): SectionFeatureMark | null => {
+    const xScale = chart.scales.x
+    const yScale = chart.scales.y
+    if (!xScale || !yScale) return null
+    const area = chart.chartArea
+    if (x < area.left || x > area.right || y < area.top || y > area.bottom) return null
+    let found: SectionFeatureMark | null = null
+    for (const f of pointsRef.current) {
+      if (!hasSewerManholeFace(f)) continue
+      const half = f.manholeFaceWidthM! / 2
+      const x0 = xScale.getPixelForValue(f.distM - half)
+      const x1 = xScale.getPixelForValue(f.distM + half)
+      const yTop = yScale.getPixelForValue(f.manholeTopElevM!)
+      const yBottom = yScale.getPixelForValue(f.manholeBottomElevM!)
+      if (![x0, x1, yTop, yBottom].every(Number.isFinite)) continue
+      if (
+        x >= Math.min(x0, x1) &&
+        x <= Math.max(x0, x1) &&
+        y >= Math.min(yTop, yBottom) &&
+        y <= Math.max(yTop, yBottom)
+      ) {
+        found = f
+      }
+    }
+    return found
+  }
+
+  const showFaceTip = (chart: ChartJS, f: SectionFeatureMark, x: number, y: number) => {
+    const parent = chart.canvas.parentNode as HTMLElement | null
+    if (!parent) return
+    if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative'
+    let el = parent.querySelector(':scope > .wtl-sec-tip') as HTMLDivElement | null
+    if (!el) {
+      sectionChartExternalTooltip({
+        chart,
+        tooltip: { opacity: 0, caretX: 0, caretY: 0 },
+      })
+      el = parent.querySelector(':scope > .wtl-sec-tip') as HTMLDivElement | null
+    }
+    if (!el) return
+    const legend = layerLegendName(f)
+    const label = String(f.label || '').trim() || '—'
+    const color = normalizeStroke(f.color)
+    const src = String(f.legendSrc ?? '').trim()
+    const swatch = src
+      ? `<img src="${escapeHtmlTip(src)}" alt="" width="16" height="16" style="display:block;width:16px;height:16px;object-fit:contain;background:#fff;border-radius:2px;flex-shrink:0" />`
+      : `<span style="display:block;width:10px;height:10px;margin:3px 0;border-radius:9999px;background:${escapeHtmlTip(color)};flex-shrink:0"></span>`
+    el.dataset.faceHover = '1'
+    el.innerHTML =
+      `<div style="display:flex;align-items:flex-start;gap:6px">` +
+      swatch +
+      `<div>범례: ${escapeHtmlTip(legend)}<br/>라벨: ${escapeHtmlTip(label)}</div>` +
+      `</div>`
+    el.style.opacity = '1'
+    el.style.left = `${x}px`
+    el.style.top = `${y}px`
+    el.style.transform = 'translate(-50%, calc(-100% - 10px))'
+  }
+
+  const hideFaceTip = (chart: ChartJS) => {
+    const parent = chart.canvas.parentNode as HTMLElement | null
+    const el = parent?.querySelector(':scope > .wtl-sec-tip') as HTMLDivElement | null
+    if (!el || el.dataset.faceHover !== '1') return
+    el.dataset.faceHover = ''
+    const active = chart.tooltip?.getActiveElements?.() ?? []
+    if (!active.length || chart.tooltip?.opacity === 0) el.style.opacity = '0'
+    else {
+      const tip = chart.tooltip
+      if (tip) {
+        sectionChartExternalTooltip({
+          chart,
+          tooltip: tip as unknown as Parameters<typeof sectionChartExternalTooltip>[0]['tooltip'],
+        })
+      }
+    }
+  }
+
+  return {
+    id: 'wtlFaceHover',
+    afterEvent(chart, args) {
+      const event = args.event
+      if (event.type === 'mouseout') {
+        hideFaceTip(chart)
+        const parent = chart.canvas.parentNode as HTMLElement | null
+        const el = parent?.querySelector(':scope > .wtl-sec-tip') as HTMLDivElement | null
+        if (el) el.style.opacity = '0'
+        return
+      }
+      if (event.type !== 'mousemove') return
+      if (event.x == null || event.y == null) return
+      const face = faceAt(chart, event.x, event.y)
+      if (face) showFaceTip(chart, face, event.x, event.y)
+      else hideFaceTip(chart)
+    },
+  }
+}
+
+function pointToSegmentDistancePx(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number
+): number {
+  const dx = bx - ax
+  const dy = by - ay
+  const len2 = dx * dx + dy * dy
+  const t =
+    len2 > 0
+      ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2))
+      : 0
+  return Math.hypot(px - (ax + dx * t), py - (ay + dy * t))
+}
+
+/** 관경대로 그려진 관로 원·띠 안에서 범례 호버를 띄운다 */
+function createPipeHoverPlugin(
+  pipesRef: { current: SectionFeatureMark[] },
+  groundRef: { current: SectionGroundPt[] },
+  lenRef: { current: number },
+  mode: 'cross' | 'long'
+): Plugin {
+  const pipeAt = (
+    chart: ChartJS,
+    x: number,
+    y: number
+  ): SectionFeatureMark | null => {
+    const xScale = chart.scales.x
+    const yScale = chart.scales.y
+    if (!xScale || !yScale) return null
+    const area = chart.chartArea
+    if (x < area.left || x > area.right || y < area.top || y > area.bottom) return null
+
+    let found: SectionFeatureMark | null = null
+    let best = Infinity
+    for (const p of pipesRef.current) {
+      const radius = pipeRadiusPx(pipeDiameterM(p)) + 1.5
+      if (mode === 'cross') {
+        const cx = xScale.getPixelForValue(p.distM)
+        const cy = yScale.getPixelForValue(pipeCenterElev(p, groundRef.current))
+        if (!Number.isFinite(cx) || !Number.isFinite(cy)) continue
+        const d = Math.hypot(x - cx, y - cy)
+        if (d <= radius && d < best) {
+          best = d
+          found = p
+        }
+        continue
+      }
+
+      const from = Math.max(0, p.spanFromM ?? p.distM - 0.5)
+      const to = Math.min(lenRef.current, p.spanToM ?? p.distM + 0.5)
+      const dep = Number(p.depthM) || 0
+      const center: { x: number; y: number }[] = []
+      for (const g of groundRef.current) {
+        if (g.distM < from - 0.01 || g.distM > to + 0.01) continue
+        center.push({ x: g.distM, y: g.elevM - dep })
+      }
+      if (center.length < 2) {
+        center.length = 0
+        center.push(
+          { x: from, y: (groundElevAt(groundRef.current, from) ?? 0) - dep },
+          { x: to, y: (groundElevAt(groundRef.current, to) ?? 0) - dep }
+        )
+      }
+      for (let i = 1; i < center.length; i++) {
+        const a = center[i - 1]!
+        const b = center[i]!
+        const d = pointToSegmentDistancePx(
+          x,
+          y,
+          xScale.getPixelForValue(a.x),
+          yScale.getPixelForValue(a.y),
+          xScale.getPixelForValue(b.x),
+          yScale.getPixelForValue(b.y)
+        )
+        if (d <= radius && d < best) {
+          best = d
+          found = p
+        }
+      }
+    }
+    return found
+  }
+
+  const tipElement = (chart: ChartJS) => {
+    const parent = chart.canvas.parentNode as HTMLElement | null
+    return parent?.querySelector(':scope > .wtl-sec-tip') as HTMLDivElement | null
+  }
+
+  const showPipeTip = (
+    chart: ChartJS,
+    p: SectionFeatureMark,
+    x: number,
+    y: number
+  ) => {
+    const parent = chart.canvas.parentNode as HTMLElement | null
+    if (!parent) return
+    if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative'
+    let el = tipElement(chart)
+    if (!el) {
+      sectionChartExternalTooltip({
+        chart,
+        tooltip: { opacity: 0, caretX: 0, caretY: 0 },
+      })
+      el = tipElement(chart)
+    }
+    if (!el) return
+    const legend = layerLegendName(p)
+    const label = String(p.label || '').trim() || '—'
+    const color = normalizeStroke(p.color)
+    el.dataset.faceHover = ''
+    el.dataset.pipeHover = '1'
+    el.innerHTML =
+      `<div style="display:flex;align-items:flex-start;gap:6px">` +
+      `<span style="display:block;width:10px;height:10px;margin:3px 0;border-radius:9999px;background:${escapeHtmlTip(color)};flex-shrink:0"></span>` +
+      `<div>범례: ${escapeHtmlTip(legend)}<br/>라벨: ${escapeHtmlTip(label)}</div>` +
+      `</div>`
+    el.style.opacity = '1'
+    el.style.left = `${x}px`
+    el.style.top = `${y}px`
+    el.style.transform = 'translate(-50%, calc(-100% - 10px))'
+  }
+
+  const hidePipeTip = (chart: ChartJS) => {
+    const el = tipElement(chart)
+    if (!el || el.dataset.pipeHover !== '1') return
+    el.dataset.pipeHover = ''
+    if (el.dataset.faceHover === '1') return
+    const active = chart.tooltip?.getActiveElements?.() ?? []
+    const tip = chart.tooltip
+    if (!active.length || !tip || tip.opacity === 0) {
+      el.style.opacity = '0'
+      return
+    }
+    sectionChartExternalTooltip({
+      chart,
+      tooltip: tip as unknown as Parameters<typeof sectionChartExternalTooltip>[0]['tooltip'],
+    })
+  }
+
+  return {
+    id: 'wtlPipeHover',
+    afterEvent(chart, args) {
+      const event = args.event
+      if (event.type === 'mouseout') {
+        hidePipeTip(chart)
+        return
+      }
+      if (event.type !== 'mousemove') return
+      if (event.x == null || event.y == null) return
+      const pipe = pipeAt(chart, event.x, event.y)
+      if (pipe) showPipeTip(chart, pipe, event.x, event.y)
+      else hidePipeTip(chart)
+    },
+  }
 }
 
 function layerLegendName(f: SectionFeatureMark): string {
@@ -523,6 +865,134 @@ function bubbleRadiusPx(diameterM: number): number {
   if (!Number.isFinite(mm) || mm <= 0) return 3
   const r = 1.5 + Math.log10(mm + 1) * 1.6
   return Math.min(8, Math.max(2, r))
+}
+
+function pipeDiameterM(p: SectionFeatureMark): number {
+  const d = Number(p.diameterM)
+  return Number.isFinite(d) && d > 0 ? d : 0.15
+}
+
+function pipeCenterElev(
+  p: SectionFeatureMark,
+  ground: SectionGroundPt[]
+): number {
+  const surf = p.surfaceElevM ?? groundElevAt(ground, p.distM) ?? 0
+  return surf - (Number(p.depthM) || 0)
+}
+
+/** 구경(m)에 비례한 관로 표시 반지름(px). 150mm 약 4px, 800mm 약 12px */
+function pipeRadiusPx(diameterM: number): number {
+  return Math.min(24, Math.max(2, 2 + diameterM * 12))
+}
+
+/** 횡단면도 관로 원 — 구경에 비례한 크기 */
+function createCrossPipeDiameterPlugin(
+  pipesRef: { current: SectionFeatureMark[] },
+  groundRef: { current: SectionGroundPt[] }
+): Plugin {
+  return {
+    id: 'wtlCrossPipeDiameter',
+    beforeDatasetsDraw(chart) {
+      const pipes = pipesRef.current
+      const ground = groundRef.current
+      const xScale = chart.scales.x
+      const yScale = chart.scales.y
+      if (!xScale || !yScale || !pipes.length) return
+      const area = chart.chartArea
+      const ctx = chart.ctx
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(area.left, area.top, area.right - area.left, area.bottom - area.top)
+      ctx.clip()
+      for (const p of pipes) {
+        const r = pipeRadiusPx(pipeDiameterM(p))
+        const x = xScale.getPixelForValue(p.distM)
+        const y = yScale.getPixelForValue(pipeCenterElev(p, ground))
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue
+        const color = normalizeStroke(p.color)
+        ctx.beginPath()
+        ctx.arc(x, y, r, 0, Math.PI * 2)
+        ctx.globalAlpha = 0.6
+        ctx.fillStyle = color
+        ctx.fill()
+        ctx.globalAlpha = 1
+        ctx.strokeStyle = color
+        ctx.lineWidth = 1.5
+        ctx.stroke()
+      }
+      ctx.restore()
+    },
+  }
+}
+
+/** 종단면도 관로 — 구경에 비례한 두께의 띠 */
+function createLongPipeDiameterPlugin(
+  pipesRef: { current: SectionFeatureMark[] },
+  groundRef: { current: SectionGroundPt[] },
+  lenRef: { current: number }
+): Plugin {
+  return {
+    id: 'wtlLongPipeDiameter',
+    beforeDatasetsDraw(chart) {
+      const pipes = pipesRef.current
+      const ground = groundRef.current
+      const len = lenRef.current
+      const xScale = chart.scales.x
+      const yScale = chart.scales.y
+      if (!xScale || !yScale || !pipes.length) return
+      const area = chart.chartArea
+      const ctx = chart.ctx
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(area.left, area.top, area.right - area.left, area.bottom - area.top)
+      ctx.clip()
+      for (const p of pipes) {
+        const from = Math.max(0, p.spanFromM ?? p.distM - 0.5)
+        const to = Math.min(len, p.spanToM ?? p.distM + 0.5)
+        const dep = Number(p.depthM) || 0
+        const pxPerM = Math.abs(
+          yScale.getPixelForValue(0) - yScale.getPixelForValue(1)
+        )
+        const half = pxPerM > 0 ? pipeRadiusPx(pipeDiameterM(p)) / pxPerM : 0
+        const center: { x: number; y: number }[] = []
+        for (const g of ground) {
+          if (g.distM < from - 0.01 || g.distM > to + 0.01) continue
+          center.push({ x: g.distM, y: g.elevM - dep })
+        }
+        if (center.length < 2) {
+          center.length = 0
+          center.push(
+            { x: from, y: (groundElevAt(ground, from) ?? 0) - dep },
+            { x: to, y: (groundElevAt(ground, to) ?? 0) - dep }
+          )
+        }
+        const color = normalizeStroke(p.color)
+        ctx.beginPath()
+        center.forEach((c, i) => {
+          const x = xScale.getPixelForValue(c.x)
+          const y = yScale.getPixelForValue(c.y + half)
+          if (i === 0) ctx.moveTo(x, y)
+          else ctx.lineTo(x, y)
+        })
+        for (let i = center.length - 1; i >= 0; i--) {
+          const c = center[i]!
+          ctx.lineTo(
+            xScale.getPixelForValue(c.x),
+            yScale.getPixelForValue(c.y - half)
+          )
+        }
+        ctx.closePath()
+        ctx.globalAlpha = 0.75
+        ctx.fillStyle = color
+        ctx.fill()
+        ctx.globalAlpha = 1
+        ctx.strokeStyle = color
+        ctx.lineWidth = 1
+        ctx.stroke()
+      }
+      ctx.restore()
+    },
+  }
 }
 
 /** 범례: 관로=원, 선·시설은 데이터셋 스타일 유지 */
@@ -744,7 +1214,8 @@ function SupplyAreaGanttChart({
   }, [bands, roles, len])
 
   const options = useMemo((): ChartOptions<'bar'> => {
-    const yLabelW = 36
+    const longestLabel = roles.reduce((n, r) => Math.max(n, r.label.length), 0)
+    const yLabelW = Math.max(36, longestLabel * 13 + 8)
     return {
       indexAxis: 'y',
       responsive: true,
@@ -799,7 +1270,7 @@ function SupplyAreaGanttChart({
         },
       },
     }
-  }, [plotInset.left, ink.ink, ink.tick])
+  }, [plotInset.left, ink.ink, ink.tick, roles])
 
   if (!roles.length) return null
 
@@ -912,6 +1383,38 @@ function CrossSectionChart({
   }, [selectedKey])
   const pipes = visibleFeatures.filter((f) => f.kind === 'pipe')
   const points = visibleFeatures.filter((f) => f.kind === 'point')
+
+  // 그래프 라이브러리는 생성 시 받은 그리기 처리를 이후 바꾸지 않으므로,
+  // 범례 체크에 따라 바뀐 시설 목록을 참조로 넘겨 다시 그릴 때 반영한다.
+  const crossPointsRef = useRef<SectionFeatureMark[]>([])
+  crossPointsRef.current = points.map((p) => {
+    if (!hasSewerManholeFace(p)) return p
+    const st = styleForFeature(stylesByKey, p)
+    const symbolColor = dominantSymbolColor(st?.symbolImg)
+    return {
+      ...p,
+      color: symbolColor ?? st?.strokeColor ?? p.color,
+      legendSrc: st?.legendSrc || '',
+    }
+  })
+  const crossPipesRef = useRef<SectionFeatureMark[]>([])
+  crossPipesRef.current = pipes.map((p) => ({
+    ...p,
+    color: styleForFeature(stylesByKey, p)?.strokeColor ?? p.color,
+  }))
+  const crossGroundRef = useRef(ground)
+  crossGroundRef.current = ground
+  const crossLenRef = useRef(totalLengthM)
+  crossLenRef.current = totalLengthM
+  const crossDrawPlugins = useMemo(
+    () => [
+      createSewerManholeFacePlugin(crossPointsRef),
+      createFaceHoverPlugin(crossPointsRef),
+      createCrossPipeDiameterPlugin(crossPipesRef, crossGroundRef),
+      createPipeHoverPlugin(crossPipesRef, crossGroundRef, crossLenRef, 'cross'),
+    ],
+    []
+  )
   /** 높이 고정용 — 전체 feature 기준 (체크 토글과 무관) */
   const allPipes = useMemo(
     () => features.filter((f) => f.kind === 'pipe'),
@@ -961,11 +1464,18 @@ function CrossSectionChart({
     const elevs = ground.map((g) => g.elevM)
     for (const p of allPipes) {
       const surf = p.surfaceElevM ?? groundElevAt(ground, p.distM)
-      if (surf != null) elevs.push(surf - (Number(p.depthM) || 0), surf)
+      if (surf != null) {
+        const center = surf - (Number(p.depthM) || 0)
+        const half = pipeDiameterM(p) / 2
+        elevs.push(center - half, center + half, surf)
+      }
     }
     for (const p of allPoints) {
-      const surf = p.surfaceElevM ?? groundElevAt(ground, p.distM)
+      const surf = pointMarkElev(p, ground)
       if (surf != null) elevs.push(surf)
+      if (hasSewerManholeFace(p)) {
+        elevs.push(p.manholeTopElevM!, p.manholeBottomElevM!)
+      }
     }
     const dataMin = elevs.length ? Math.min(...elevs) : 0
     const dataMax = elevs.length ? Math.max(...elevs) : 10
@@ -1019,9 +1529,19 @@ function CrossSectionChart({
   }, [pipes, points])
 
   const gapTickH = Math.max(0.03, elevBounds.span * 0.01)
+  const gapDecorStateRef = useRef({
+    pts: facilityGapPts,
+    gapY: elevBounds.gapY,
+    tickHData: gapTickH,
+  })
+  gapDecorStateRef.current = {
+    pts: facilityGapPts,
+    gapY: elevBounds.gapY,
+    tickHData: gapTickH,
+  }
   const gapDecorPlugin = useMemo(
-    () => createGapDecorPlugin(facilityGapPts, elevBounds.gapY, gapTickH),
-    [facilityGapPts, elevBounds.gapY, gapTickH]
+    () => createGapDecorPlugin(gapDecorStateRef),
+    []
   )
 
   const chartData = useMemo((): ChartData => {
@@ -1054,7 +1574,7 @@ function CrossSectionChart({
         return {
           x: p.distM,
           y: elev,
-          r: bubbleRadiusPx(p.diameterM),
+          r: 0,
           label: (p.label || '').trim(),
           featureId: p.id,
           color,
@@ -1068,7 +1588,7 @@ function CrossSectionChart({
         data: pipePts,
         backgroundColor: pipePts.map((p) => strokeFillAlpha(p.color)),
         borderColor: pipePts.map((p) => p.color),
-        borderWidth: 1.5,
+        borderWidth: 0,
         pointStyle: 'circle',
         order: CHART_Z.line,
       })
@@ -1077,8 +1597,9 @@ function CrossSectionChart({
     // POINT(시설) — 심볼은 fill/stroke 투명 유지. 선택은 annotation만
     for (const [layerName, group] of groupFeaturesByLayer(points)) {
       const pointPts = group.map((p) => {
-        const surf = p.surfaceElevM ?? groundElevAt(ground, p.distM) ?? 0
+        const surf = pointMarkElev(p, ground) ?? 0
         const st = styleForFeature(stylesByKey, p)
+        const pointOnly = spewPointOnly(p)
         return {
           x: p.distM,
           y: surf,
@@ -1087,9 +1608,10 @@ function CrossSectionChart({
           fill: st?.fillColor ?? normalizeStroke(p.color),
           stroke: st?.strokeColor ?? normalizeStroke(p.color),
           legendSrc: st?.legendSrc || '',
-          symbolImg: st?.symbolImg ?? null,
+          symbolImg: pointOnly ? null : (st?.symbolImg ?? null),
           markSize: st?.markSize,
           strokeWidth: st?.strokeWidth ?? 1.5,
+          pointOnly,
         }
       })
       datasets.push({
@@ -1104,10 +1626,14 @@ function CrossSectionChart({
         ),
         borderWidth: pointPts.map((p) => (p.symbolImg ? 0 : p.strokeWidth)),
         pointRadius: pointPts.map((p) =>
-          p.symbolImg ? pointRadiusFromMarkSize(p.markSize) : 5
+          p.pointOnly ? SPEW_POINT_RADIUS_PX : p.symbolImg ? pointRadiusFromMarkSize(p.markSize) : 5
         ),
         pointHoverRadius: pointPts.map((p) =>
-          p.symbolImg ? pointRadiusFromMarkSize(p.markSize) + 1 : 6
+          p.pointOnly
+            ? SPEW_POINT_RADIUS_PX + 1
+            : p.symbolImg
+              ? pointRadiusFromMarkSize(p.markSize) + 1
+              : 6
         ),
         pointHitRadius: 12,
         pointStyle: pointPts.map((p) => p.symbolImg ?? ('circle' as const)),
@@ -1162,7 +1688,7 @@ function CrossSectionChart({
       },
       interaction: {
         mode: 'nearest',
-        intersect: false,
+        intersect: true,
         axis: 'xy',
       },
       plugins: {
@@ -1187,7 +1713,7 @@ function CrossSectionChart({
           enabled: false,
           external: sectionChartExternalTooltip,
           mode: 'nearest',
-          intersect: false,
+          intersect: true,
           filter: (item) => !isGapDatasetLabel(String(item.dataset.label || '')),
           callbacks: {
             title: () => '',
@@ -1270,7 +1796,12 @@ function CrossSectionChart({
             type="scatter"
             data={chartData}
             options={options}
-            plugins={[axisFooterPlugin, gapDecorPlugin, insetSyncPlugin]}
+            plugins={[
+              ...crossDrawPlugins,
+              axisFooterPlugin,
+              gapDecorPlugin,
+              insetSyncPlugin,
+            ]}
           />
         </div>
         <div className="relative z-1 max-h-[28%] shrink-0 overflow-y-auto">
@@ -1392,6 +1923,36 @@ function LongSectionChart({
   )
   const len = Math.max(totalLengthM, ground[ground.length - 1]?.distM ?? 0, 0.01)
 
+  const longPointsRef = useRef<SectionFeatureMark[]>([])
+  longPointsRef.current = points.map((p) => {
+    if (!hasSewerManholeFace(p)) return p
+    const st = styleForFeature(stylesByKey, p)
+    const symbolColor = dominantSymbolColor(st?.symbolImg)
+    return {
+      ...p,
+      color: symbolColor ?? st?.strokeColor ?? p.color,
+      legendSrc: st?.legendSrc || '',
+    }
+  })
+  const longPipesRef = useRef<SectionFeatureMark[]>([])
+  longPipesRef.current = pipes.map((p) => ({
+    ...p,
+    color: styleForFeature(stylesByKey, p)?.strokeColor ?? p.color,
+  }))
+  const longGroundRef = useRef(ground)
+  longGroundRef.current = ground
+  const longLenRef = useRef(len)
+  longLenRef.current = len
+  const longDrawPlugins = useMemo(
+    () => [
+      createSewerManholeFacePlugin(longPointsRef),
+      createFaceHoverPlugin(longPointsRef),
+      createLongPipeDiameterPlugin(longPipesRef, longGroundRef, longLenRef),
+      createPipeHoverPlugin(longPipesRef, longGroundRef, longLenRef, 'long'),
+    ],
+    []
+  )
+
   const elevRange = useMemo(() => {
     const elevs = ground.map((g) => g.elevM)
     for (const g of groundMin) elevs.push(g.elevM)
@@ -1402,12 +1963,16 @@ function LongSectionChart({
         const from = p.spanFromM ?? p.distM
         const to = p.spanToM ?? p.distM
         if (g.distM < from - 0.01 || g.distM > to + 0.01) continue
-        elevs.push(g.elevM - dep)
+        const half = pipeDiameterM(p) / 2
+        elevs.push(g.elevM - dep - half, g.elevM - dep + half)
       }
     }
     for (const p of points) {
-      const surf = p.surfaceElevM ?? groundElevAt(ground, p.distM)
+      const surf = pointMarkElev(p, ground)
       if (surf != null) elevs.push(surf)
+      if (hasSewerManholeFace(p)) {
+        elevs.push(p.manholeTopElevM!, p.manholeBottomElevM!)
+      }
     }
     const dataMin = elevs.length ? Math.min(...elevs) : 0
     const dataMax = elevs.length ? Math.max(...elevs) : 10
@@ -1549,7 +2114,7 @@ function LongSectionChart({
         pointRadius: 0,
         pointHoverRadius: 4,
         pointHitRadius: 12,
-        borderWidth: 2.2,
+        borderWidth: 0,
         fill: false,
         order: CHART_Z.line,
       })
@@ -1558,11 +2123,16 @@ function LongSectionChart({
       const legendName = labelById.get(p.id) || layerLegendName(p)
       const layerName = layerLegendName(p)
       const st = styleForFeature(stylesByKey, p)
-      const symbolImg = st?.symbolImg ?? null
+      const pointOnly = spewPointOnly(p)
+      const symbolImg = pointOnly ? null : (st?.symbolImg ?? null)
       const fill = st?.fillColor ?? normalizeStroke(p.color)
       const stroke = st?.strokeColor ?? normalizeStroke(p.color)
-      const surf = p.surfaceElevM ?? groundElevAt(ground, p.distM) ?? 0
-      const baseR = symbolImg ? pointRadiusFromMarkSize(st?.markSize) : 5
+      const surf = pointMarkElev(p, ground) ?? 0
+      const baseR = pointOnly
+        ? SPEW_POINT_RADIUS_PX
+        : symbolImg
+          ? pointRadiusFromMarkSize(st?.markSize)
+          : 5
       datasets.push({
         type: 'scatter' as const,
         label: legendName,
@@ -1591,9 +2161,11 @@ function LongSectionChart({
         borderColor: symbolImg ? 'rgba(0,0,0,0)' : stroke,
         borderWidth: symbolImg ? 0 : st?.strokeWidth ?? 1.5,
         pointRadius: baseR,
-        pointHoverRadius: symbolImg
-          ? pointRadiusFromMarkSize(st?.markSize) + 1
-          : 6,
+        pointHoverRadius: pointOnly
+          ? SPEW_POINT_RADIUS_PX + 1
+          : symbolImg
+            ? pointRadiusFromMarkSize(st?.markSize) + 1
+            : 6,
         pointHitRadius: 12,
         pointStyle: symbolImg ?? ('circle' as const),
         order: CHART_Z.point,
@@ -1628,7 +2200,7 @@ function LongSectionChart({
       layout: { padding: { left: 8, top: 22 } },
       interaction: {
         mode: 'nearest',
-        intersect: false,
+        intersect: true,
         axis: 'xy',
       },
       plugins: {
@@ -1662,7 +2234,7 @@ function LongSectionChart({
           enabled: false,
           external: sectionChartExternalTooltip,
           mode: 'nearest',
-          intersect: false,
+          intersect: true,
           axis: 'xy',
           filter: (item) => String(item.dataset.label || '') !== '절단면',
           callbacks: {
@@ -1771,6 +2343,7 @@ function LongSectionChart({
             type="scatter"
             data={chartData}
             options={options}
+            plugins={longDrawPlugins}
           />
         </div>
         <div className="relative z-1 max-h-[40%] shrink-0 overflow-y-auto">

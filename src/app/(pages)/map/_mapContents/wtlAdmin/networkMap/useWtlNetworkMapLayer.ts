@@ -6,6 +6,10 @@ import type { Map as OLMap } from 'ol'
 import { unByKey } from 'ol/Observable'
 import ImageLayer from 'ol/layer/Image'
 import ImageWMS from 'ol/source/ImageWMS'
+import WKT from 'ol/format/WKT'
+import LinearRing from 'ol/geom/LinearRing'
+import MultiPolygon from 'ol/geom/MultiPolygon'
+import Polygon from 'ol/geom/Polygon'
 import tablesJson from '@/config/defineLayer/tables.json'
 import { getGeoServerBase } from '@/lib/geoserverUrl'
 import { geoserverWmsImageLoadFunction } from '@/lib/geoserverWmsImageLoad'
@@ -21,15 +25,19 @@ import {
 } from '@/lib/mapLayerGeometryOrder'
 import '../../../_mapComponents/config/projections'
 import { WORKSPACE } from '../../../_mapComponents/layerFactory/serviceLayerFactory'
+import { flattenThematicLeafLayers } from '../../../_mapComponents/layerFactory/thematicMapLayerFactory'
 import {
   patchUndergroundFacilityLayerSearchCql,
   setUndergroundFacilityServiceShared,
   UNDERGROUND_FACILITY_LAYERS,
 } from '../../../_mapComponents/layerFactory/undergroundFacilityLayerFactory'
 import { useMapContext } from '../../../_mapComponents/MapContext'
+import { getMapRightClickSeq } from '../../../_mapComponents/mapFloatingDetailEvent'
 import {
   buildWtlNetSearchCql,
+  isWtlSupplyZoneOrSubzoneLayerDef,
   matchWtlNetLayerDefForTable,
+  type WtlNetLayerDef,
   type WtlNetWmsSearchFilter,
 } from './wtlNetworkLayerCatalog'
 import {
@@ -38,11 +46,42 @@ import {
 } from './wtlNetworkMapSources'
 import type { WtlNetworkRow } from './wtlNetworkTypes'
 
+/** GeoServer는 약 20만 바이트를 넘는 요청을 거부 — 모든 레이어에 반복되는 위치 도형 글자 수 합의 상한 */
+const WMS_AREA_WKT_TOTAL_LEN = 150_000
+
+/** 상한을 넘는 위치 도형만 정점을 줄임 (경계 허용오차 1m부터 2배씩) */
+function compactAreaWktForWms(wkt: string, maxLen: number): string {
+  if (wkt.length <= maxLen) return wkt
+  const format = new WKT()
+  const source = format.readGeometry(wkt)
+  const polygons =
+    source instanceof MultiPolygon
+      ? source.getCoordinates()
+      : source instanceof Polygon
+        ? [source.getCoordinates()]
+        : []
+  let out = wkt
+  for (let tolerance = 1; tolerance <= 512 && out.length > maxLen; tolerance *= 2) {
+    const simplified = polygons
+      .map((polygon) => {
+        const rings = polygon.map((ring) =>
+          (new LinearRing(ring).simplify(tolerance) as LinearRing).getCoordinates()
+        )
+        // 외곽이 뭉개진 조각은 버림 — 남은 구멍이 외곽으로 읽히지 않게
+        return (rings[0]?.length ?? 0) >= 4 ? rings.filter((ring) => ring.length >= 4) : []
+      })
+      .filter((rings) => rings.length > 0)
+    if (simplified.length === 0) break
+    out = format.writeGeometry(new MultiPolygon(simplified), { decimals: 0 })
+  }
+  return out
+}
+
 /**
  * 좌·우 패널(view.padding)에 가려진 픽셀을 뺀 지도 범위.
  * calculateExtent(map size)는 캔버스 전체라 패널 뒤·화면 밖 시설까지 포함한다.
  */
-function extentOfVisibleMap(map: OLMap): [number, number, number, number] | null {
+export function extentOfVisibleMap(map: OLMap): [number, number, number, number] | null {
   const size = map.getSize()
   if (!size || size.length < 2) return null
   const padding = map.getView().padding ?? [0, 0, 0, 0]
@@ -200,6 +239,7 @@ export function useWtlNetworkMapLayer({
         source: new ImageWMS({
           url: wmsUrl,
           params: {
+            VERSION: '1.1.1',
             LAYERS: '',
             TRANSPARENT: true,
             FORMAT: 'image/png',
@@ -236,6 +276,7 @@ export function useWtlNetworkMapLayer({
       const sources = [...sourcesRef.current]
       if (keys.length === 0 || sources.length === 0) return
       const f = searchFilterRef.current
+      const rightClickSeqAtClick = getMapRightClickSeq()
       void (async () => {
         try {
           const res = await call('', 'POST', {
@@ -265,6 +306,8 @@ export function useWtlNetworkMapLayer({
               ? [data.row]
               : []
           const row = rows[0] ?? data?.row ?? null
+          // 조회 중 우클릭했으면 좌클릭 상세·레이어 선택을 다시 열지 않음
+          if (rightClickSeqAtClick !== getMapRightClickSeq()) return
           if (row) {
             const oe = evt.originalEvent
             const screenAnchor =
@@ -362,6 +405,7 @@ export function useWtlNetworkMapLayer({
         source: new ImageWMS({
           url: wmsUrl,
           params: {
+            VERSION: '1.1.1',
             LAYERS: `${WORKSPACE}:${detailRelatedTable}`,
             STYLES: detailRelatedTable,
             TRANSPARENT: true,
@@ -369,7 +413,7 @@ export function useWtlNetworkMapLayer({
             CQL_FILTER: cql,
           },
           serverType: 'geoserver',
-          ratio: 1.5,
+          ratio: 1,
           imageLoadFunction: geoserverWmsImageLoadFunction,
         }),
         visible: true,
@@ -424,13 +468,59 @@ export function useWtlNetworkMapLayer({
       for (const k of enabledLayerKeys) activeKeys.add(k)
     }
 
-    const searchByTable: Record<string, string> = {}
-    for (const opt of UNDERGROUND_FACILITY_LAYERS) {
+    const targets: { t: string; def: WtlNetLayerDef }[] = []
+    // 분할 레이어(우수관·오수맨홀 등)는 상위 폴더의 하위 항목 — 펼치지 않으면 검색 조건이 빠짐
+    for (const opt of flattenThematicLeafLayers(UNDERGROUND_FACILITY_LAYERS)) {
       const t = String(opt.tableName ?? '').trim()
       if (!t) continue
       const def = matchWtlNetLayerDefForTable(t, activeKeys)
-      if (!def) continue
-      const search = buildWtlNetSearchCql(def, searchFilter)
+      if (def) targets.push({ t, def })
+    }
+    const areas = searchFilter?.areaWkts5181 ?? []
+    const maxAreaLen = Math.floor(
+      WMS_AREA_WKT_TOTAL_LEN / Math.max(1, targets.length * areas.length)
+    )
+    const mapFilter =
+      searchFilter && areas.length > 0
+        ? {
+            ...searchFilter,
+            areaWkts5181: areas.map((wkt) => compactAreaWktForWms(wkt, maxAreaLen)),
+          }
+        : searchFilter
+    // 급수구역·분구는 «블록 도형(마지막)을 완전히 포함» 조건 — 블록을 줄이면 맞닿은 경계 때문에 탈락
+    const zoneFilter =
+      mapFilter?.areaWkts5181 && searchFilter?.supplyBlock
+        ? {
+            ...mapFilter,
+            areaWkts5181: [...mapFilter.areaWkts5181.slice(0, -1), ...areas.slice(-1)],
+          }
+        : mapFilter
+
+    const searchByTable: Record<string, string> = {}
+    for (const { t, def } of targets) {
+      // 한글명 remap 테이블(wtl_tank_ps 등)은 해당 테이블 키의 키워드 CQL을 우선
+      const kwMap = searchFilter?.keywordCqlByLayerKey
+      const prebuiltForTable =
+        kwMap?.[t] ??
+        kwMap?.[t.toLowerCase()] ??
+        kwMap?.[def.key] ??
+        (def.defineTable ? kwMap?.[String(def.defineTable)] : undefined)
+      const areaFilter = isWtlSupplyZoneOrSubzoneLayerDef(def) ? zoneFilter : mapFilter
+      const filterForTable =
+        prebuiltForTable && kwMap
+          ? {
+              ...areaFilter,
+              keywordCqlByLayerKey: {
+                ...kwMap,
+                [def.key]: prebuiltForTable,
+                ...(def.defineTable
+                  ? { [String(def.defineTable)]: prebuiltForTable }
+                  : {}),
+                [t]: prebuiltForTable,
+              },
+            }
+          : areaFilter
+      const search = buildWtlNetSearchCql(def, filterForTable)
       if (!search || search === 'INCLUDE') continue
       searchByTable[t] = search
     }

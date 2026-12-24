@@ -50,6 +50,8 @@ export { startGeoServer, stopGeoServer } from '@/service/geoserverProcessService
 import { GGNR_DATA_PATHS } from '@/lib/ggnrDataPaths';
 import { resolveGgnrDataDir, turbopackOpaquePath } from '@/lib/turbopackFsPath';
 import { KRAS_THEMATIC_DEFINE_GROUPS } from '@/integrations/krasLayerSync.config';
+import { PROJECT_LAYER_SRID, readLayerSrid } from '@/lib/layerGeomSrid';
+import { isSpfGeomRelation } from '@/lib/smallPublicTypeTables';
 
 const GGNR_DATA_DIR = resolveGgnrDataDir();
 
@@ -639,12 +641,45 @@ type GeoServerBbox = {
   crs: string;
 };
 
+/** 테이블에 저장된 좌표계. 데이터조회·지도 서버가 올린 좌표대로 읽게 한다. */
+async function resolveStoredLayerSrid(schema: string, table: string): Promise<number> {
+  const sch = String(schema).replace(/'/g, "''");
+  const tbl = String(table).replace(/'/g, "''");
+  try {
+    const gcRes = await db.execute(
+      sql.raw(
+        `SELECT f_geometry_column AS name, srid FROM geometry_columns
+         WHERE f_table_schema = '${sch}' AND lower(f_table_name) = lower('${tbl}')
+         LIMIT 1`
+      )
+    );
+    const gcRow = gcRes.rows?.[0] as { name?: string; srid?: number } | undefined;
+    const catalog = gcRow?.srid;
+    const declared = readLayerSrid(table, catalog);
+    if (Number(catalog) > 0 || isSpfGeomRelation(table)) return declared;
+    const geomCol = String(gcRow?.name ?? 'geom').replace(/"/g, '');
+    const safeSch = String(schema).replace(/"/g, '""');
+    const safeTbl = String(table).replace(/"/g, '""');
+    const probe = await db.execute(
+      sql.raw(
+        `SELECT ST_SRID("${geomCol}")::int AS s FROM "${safeSch}"."${safeTbl}"
+         WHERE "${geomCol}" IS NOT NULL LIMIT 1`
+      )
+    );
+    return readLayerSrid(table, (probe.rows?.[0] as { s?: number } | undefined)?.s);
+  } catch {
+    return readLayerSrid(table, PROJECT_LAYER_SRID);
+  }
+}
+
 async function loadLayerBboxesForPublish(
   schema: string,
-  table: string
+  table: string,
+  srid: number
 ): Promise<{ native: GeoServerBbox; latLon: GeoServerBbox } | null> {
   const sch = String(schema).replace(/"/g, '""');
   const tbl = String(table).replace(/"/g, '""');
+  const geomSql = isSpfGeomRelation(table) ? `ST_SetSRID(geom, ${srid})` : 'geom';
   try {
     const res = await db.execute(
       sql.raw(`
@@ -654,8 +689,8 @@ async function loadLayerBboxesForPublish(
           ST_XMax(llext) AS ll_xmax, ST_YMax(llext) AS ll_ymax
         FROM (
           SELECT
-            ST_Extent(geom) AS ext,
-            ST_Extent(ST_Transform(geom, 4326)) AS llext
+            ST_Extent(${geomSql}) AS ext,
+            ST_Extent(ST_Transform(${geomSql}, 4326)) AS llext
           FROM "${sch}"."${tbl}"
           WHERE geom IS NOT NULL
         ) s
@@ -673,7 +708,7 @@ async function loadLayerBboxesForPublish(
         miny: n(row.ymin),
         maxx: n(row.xmax),
         maxy: n(row.ymax),
-        crs: 'EPSG:5181',
+        crs: `EPSG:${srid}`,
       },
       latLon: {
         minx: n(row.ll_xmin),
@@ -691,16 +726,18 @@ async function loadLayerBboxesForPublish(
 function buildFeatureTypePublishBody(params: {
   name: string;
   nativeName: string;
+  srid: number;
   cqlFilter?: string;
   bboxes?: { native: GeoServerBbox; latLon: GeoServerBbox } | null;
 }) {
+  const srid = params.srid > 0 ? params.srid : PROJECT_LAYER_SRID;
   return {
     featureType: {
       name: params.name,
       nativeName: params.nativeName,
       enabled: true,
-      srs: 'EPSG:5181',
-      nativeCRS: EPSG_5181_WKT,
+      srs: `EPSG:${srid}`,
+      ...(srid === PROJECT_LAYER_SRID ? { nativeCRS: EPSG_5181_WKT } : {}),
       projectionPolicy: 'FORCE_DECLARED',
       ...(params.bboxes
         ? {
@@ -711,6 +748,94 @@ function buildFeatureTypePublishBody(params: {
       ...(params.cqlFilter ? { cqlFilter: params.cqlFilter } : {}),
     },
   };
+}
+
+/**
+ * 이미 올라간 지도 레이어의 선언 좌표계를 테이블 저장 좌표계에 맞춘다.
+ * 5181이 아닌 레이어만 고쳐, 기동 때 전체 레이어를 다시 쓰지 않는다.
+ */
+export async function syncPublishedLayerSrsFromStored(params?: {
+  url?: string;
+  workspace?: string;
+}): Promise<{ updated: string[]; skipped: number; errors: string[] }> {
+  const updated: string[] = [];
+  const errors: string[] = [];
+  let skipped = 0;
+  const baseUrl = resolveGeoServerFetchBase(params?.url);
+  const workspace = params?.workspace?.trim() || 'ggnr';
+  if (!baseUrl) return { updated, skipped, errors: ['GeoServer URL 없음'] };
+
+  let rows: Array<{ schema: string; table: string; srid: number }> = [];
+  try {
+    const res = await db.execute(
+      sql.raw(
+        `SELECT f_table_schema AS schema, f_table_name AS table, srid
+         FROM geometry_columns
+         WHERE f_table_schema IN ('layer', 'public_layer')`
+      )
+    );
+    rows = ((res.rows ?? []) as Array<{ schema?: string; table?: string; srid?: number }>).map((r) => ({
+      schema: String(r.schema ?? ''),
+      table: String(r.table ?? ''),
+      srid: readLayerSrid(String(r.table ?? ''), r.srid),
+    }));
+  } catch (e: unknown) {
+    return { updated, skipped, errors: [e instanceof Error ? e.message : String(e)] };
+  }
+
+  const targets = rows.filter((r) => r.table && (r.srid !== PROJECT_LAYER_SRID || isSpfGeomRelation(r.table)));
+  for (const row of targets) {
+    const datastore = row.schema === 'public_layer' ? 'postgres_public_layer' : 'postgres_layer';
+    const layerName = row.table.replace(/_latest$/i, '');
+    try {
+      const getRes = await geoserverFetch(
+        baseUrl,
+        `/rest/workspaces/${workspace}/datastores/${datastore}/featuretypes/${encodeURIComponent(layerName)}.json`,
+        { accept: 'application/json' }
+      );
+      if (getRes.status === 404) {
+        skipped += 1;
+        continue;
+      }
+      if (!getRes.ok) {
+        errors.push(`${layerName}: 조회 ${getRes.status}`);
+        continue;
+      }
+      const json = (await getRes.json()) as { featureType?: Record<string, unknown> };
+      const ft = json.featureType;
+      if (!ft) {
+        errors.push(`${layerName}: featureType 없음`);
+        continue;
+      }
+      const want = `EPSG:${row.srid}`;
+      if (String(ft.srs ?? '') === want) {
+        skipped += 1;
+        continue;
+      }
+      ft.srs = want;
+      ft.projectionPolicy = 'FORCE_DECLARED';
+      if (row.srid === PROJECT_LAYER_SRID) ft.nativeCRS = EPSG_5181_WKT;
+      else delete ft.nativeCRS;
+      const putRes = await geoserverFetch(
+        baseUrl,
+        `/rest/workspaces/${workspace}/datastores/${datastore}/featuretypes/${encodeURIComponent(layerName)}.json?recalculate=nativebbox,latlonbbox`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ featureType: ft }),
+          contentType: 'application/json',
+        }
+      );
+      if (!putRes.ok) {
+        const text = await putRes.text();
+        errors.push(`${layerName}: ${putRes.status} ${text.slice(0, 160)}`);
+        continue;
+      }
+      updated.push(`${layerName}:${want}`);
+    } catch (e: unknown) {
+      errors.push(`${layerName}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  return { updated, skipped, errors };
 }
 
 function featureTypeCreateErrorMessage(status: number, text: string): string {
@@ -1374,10 +1499,12 @@ export async function createGeoServerLayers(params: {
       }
 
       ensureGeoServerEpsg5181Properties();
-      const bboxes = await loadLayerBboxesForPublish(sourceTable.schema, sourceTable.table);
+      const publishSrid = await resolveStoredLayerSrid(sourceTable.schema, sourceTable.table);
+      const bboxes = await loadLayerBboxesForPublish(sourceTable.schema, sourceTable.table, publishSrid);
       const ftBody = buildFeatureTypePublishBody({
         name: publishName,
         nativeName: sourceTable.table,
+        srid: publishSrid,
         cqlFilter: divQuery || undefined,
         bboxes,
       });
@@ -1591,10 +1718,12 @@ export async function createOrUpdateGeoServerLayer(params: {
     }
 
     ensureGeoServerEpsg5181Properties();
-    const bboxes = await loadLayerBboxesForPublish(sourceTable.schema, sourceTable.table);
+    const publishSrid = await resolveStoredLayerSrid(sourceTable.schema, sourceTable.table);
+    const bboxes = await loadLayerBboxesForPublish(sourceTable.schema, sourceTable.table, publishSrid);
     const ftBody = buildFeatureTypePublishBody({
       name: layerName,
       nativeName: sourceTable.table,
+      srid: publishSrid,
       cqlFilter: divQuery || undefined,
       bboxes,
     });
@@ -3162,7 +3291,12 @@ async function fetchLayerFeatureType(
     `/rest/workspaces/${workspace}/layers/${encodeURIComponent(layerName)}.json`
   );
   if (!layerRes.ok) {
-    return { success: false, error: '레이어 조회 실패', layerMissing: layerRes.status === 404 };
+    const detail = (await layerRes.text().catch(() => '')).slice(0, 200);
+    return {
+      success: false,
+      error: `레이어 조회 실패: ${layerRes.status}${detail ? ` ${detail}` : ''}`,
+      layerMissing: layerRes.status === 404,
+    };
   }
   const layerData = await layerRes.json();
   const resourceHref: string | undefined =
@@ -3567,21 +3701,6 @@ export async function applyDefaultStyleToLayer(params: {
     /** 생성 도중 같은 이름 스타일이 생긴 경우에도 내용은 덮어쓰지 않고 연결만 */
     if (createRes.success && 'alreadyExists' in createRes && createRes.alreadyExists) {
       if (!(await geoServerStyleExists(baseUrl, layerName))) {
-        // #region agent log
-        fetch('http://127.0.0.1:7353/ingest/77cac651-6745-4e00-bb84-3f2a3e31b934', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': '1c82ab' },
-          body: JSON.stringify({
-            sessionId: '1c82ab',
-            runId: 'post-fix',
-            hypothesisId: 'B',
-            location: 'devTestService.ts:applyDefaultStyleToLayer',
-            message: 'orphan style alreadyExists without catalog',
-            data: { layerName },
-            timestamp: Date.now(),
-          }),
-        }).catch(() => {});
-        // #endregion
         removeOrphanStyleFiles(layerName);
         createRes = await createGeoServerStyle({
           url: baseUrl,

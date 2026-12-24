@@ -19,8 +19,8 @@ import {
   type LayerRowParcelItem,
 } from '../../_mapComponents/layerRowEdit';
 import { UsageDataAsAttachmentSection } from '../river/usageDataAs/UsageDataAsAttachmentSection';
-import { RoadRewardAttrTable } from '../road/roadReward/RoadRewardAttrTable';
 import { OccupationLedgerAttributeSection } from './OccupationLedgerAttributeSection';
+import { OccupationLedgerAttrTable } from './OccupationLedgerAttrTable';
 import { OccupationLedgerCollapsibleSection } from './OccupationLedgerCollapsibleSection';
 import { OccupationLedgerDetailSection } from './OccupationLedgerDetailSection';
 import { isOccupationLedgerExtraFullWidth } from './occupationLedgerAttrLayout';
@@ -1334,10 +1334,15 @@ export function OccupationLedgerDetailPanel({
   };
 
   return (
-    <div className="flex min-h-0 h-full flex-col bg-background">
+    <div className="flex min-h-0 h-full flex-col bg-muted">
       <LayerRowEditHeader
         title={`${binding?.title ?? '점용'} 상세`}
         actionsPlacement="footer"
+        className={
+          serEng === 'waterOccupationLedger'
+            ? 'min-h-[39.5px] bg-background'
+            : undefined
+        }
         onClose={() => {
           mapContext?.setOccupationLedgerMapHitOptions?.([]);
           onClose();
@@ -1351,7 +1356,7 @@ export function OccupationLedgerDetailPanel({
         onChange={(id) => onSelectDetailId?.(id)}
       />
 
-      <MapSideDetailScroll className="min-h-0 flex-1 px-3 py-2 text-xs">
+      <MapSideDetailScroll className="min-h-0 flex-1 p-2 text-xs">
         {showLoading && (
           <div className="flex items-center gap-2 py-6 text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden />
@@ -1380,13 +1385,13 @@ export function OccupationLedgerDetailPanel({
                 onDraftChange={handleOccupationDraftChange}
                 resetKey={detailId}
                 onAutoCalcArea={handleAutoCalcArea}
+                matchListRows={serEng === 'waterOccupationLedger'}
               />
             </OccupationLedgerDetailSection>
 
             {(isEditing || extraItems.length > 0) && (
               <OccupationLedgerDetailSection
                 title="추가속성"
-                className="mt-3"
                 headerActions={
                   isEditing ? (
                     <span className="whitespace-nowrap text-[10px] leading-none text-muted-foreground">
@@ -1406,8 +1411,8 @@ export function OccupationLedgerDetailPanel({
                     hideHeader
                   />
                 ) : (
-                  <RoadRewardAttrTable
-                    stringValueMaxLines={2}
+                  <OccupationLedgerAttrTable
+                    matchListRows={serEng === 'waterOccupationLedger'}
                     entries={extraItems.map((it, idx) => {
                       const text = String(it.value ?? '').trim() || '—';
                       return {
@@ -1519,13 +1524,16 @@ export function OccupationLedgerDetailPanel({
             )}
 
             {binding ? (
-              <UsageDataAsAttachmentSection
-                fileKey={isCreateMode ? '' : attachmentKey}
-                zipLabel={binding.title}
-                ready={!isCreateMode && !loading}
-                serEng={binding.serEng}
-                layer={binding.fileLayer}
-              />
+              <div className="mb-2 rounded border border-border bg-background p-2 shadow-sm">
+                <UsageDataAsAttachmentSection
+                  fileKey={isCreateMode ? '' : attachmentKey}
+                  zipLabel={binding.title}
+                  ready={!isCreateMode && !loading}
+                  serEng={binding.serEng}
+                  layer={binding.fileLayer}
+                  embedded
+                />
+              </div>
             ) : null}
           </>
         )}

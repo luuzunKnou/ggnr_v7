@@ -120,7 +120,8 @@ type SortDir = 'asc' | 'desc'
 const MAINT_COLUMNS: Array<{ key: MaintSortKey; label: string; className: string }> = [
   { key: 'date', label: '일자', className: 'w-[96px] min-w-[96px]' },
   { key: 'category', label: '구분', className: 'w-[76px] min-w-[76px]' },
-  { key: 'inspector', label: '점검자', className: 'w-[72px] min-w-[72px]' },
+  /* 유지관리는 업체가 수행 — 업체 측 작업 인원 */
+  { key: 'inspector', label: '작업자', className: 'w-[72px] min-w-[72px]' },
   { key: 'content', label: '내용', className: '' },
 ]
 
@@ -852,7 +853,10 @@ export function OdorAlertDetailPanel({
               {pagedMaint.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="standard-table-empty">
-                    이력이 없습니다.
+                    {/* 이력 자체가 없음(업체 미제공) / 검색 조건에만 안 맞음 — 구분해서 안내 */}
+                    {detail.maintenance.length === 0
+                      ? '업체에서 제공된 유지관리 이력이 없습니다.'
+                      : '검색 결과가 없습니다.'}
                   </td>
                 </tr>
               ) : (

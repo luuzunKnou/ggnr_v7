@@ -302,8 +302,11 @@ export function OccupationLedgerListPanel({
 
   /** 열 폭 — 점용코드 좁게·점용장소 넓게, 제목이 더 길면 제목 폭 */
   const columnWidths = useMemo(
-    () => listColumns.map((c) => occupationLedgerListColumnWidthPx(c.field, c.label, c.edge)),
-    [listColumns]
+    () =>
+      listColumns.map((c) =>
+        occupationLedgerListColumnWidthPx(c.field, c.label, c.edge, serEng)
+      ),
+    [listColumns, serEng]
   );
 
   const headerColumns = useMemo(
@@ -587,7 +590,7 @@ export function OccupationLedgerListPanel({
                             className={cn(
                               'px-2 py-1.5 text-foreground/90',
                               isPeriod
-                                ? 'whitespace-nowrap tabular-nums'
+                                ? 'overflow-hidden whitespace-nowrap tabular-nums'
                                 : 'max-w-0 truncate',
                               c.edge && 'tabular-nums'
                             )}

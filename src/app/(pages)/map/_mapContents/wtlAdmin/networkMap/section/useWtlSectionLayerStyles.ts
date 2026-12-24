@@ -148,6 +148,12 @@ function withAlpha(hex: string, alphaHex: string): string {
   return `${hex}${alphaHex}`
 }
 
+/** 레이어 SLD의 선 색. 읽지 못하면 null — 3D 관 색 */
+export async function fetchWtlSectionStrokeColor(layerKey: string): Promise<string | null> {
+  const { props } = await fetchStyleBundle(layerKey)
+  return normalizeHex(props.strokeColor || props.fillColor, '') || null
+}
+
 /** 관로 bubble 반투명 채움 */
 export function strokeFillAlpha(hex: string): string {
   return withAlpha(hex, '99')
@@ -212,7 +218,7 @@ export function useWtlSectionLayerStyles(
     const set = new Set<string>()
     for (const f of features) {
       const k = String(f.layerKey ?? '').trim().toLowerCase()
-      if (k && /^wtl_[a-z0-9_]+$/i.test(k)) set.add(k)
+      if (k && /^(wtl|swl)_[a-z0-9_]+$/i.test(k)) set.add(k)
     }
     return [...set].sort()
   }, [features])
@@ -303,6 +309,68 @@ export function useWtlSectionLayerStyles(
   }, [keysSig, layerKeys])
 
   return { stylesByKey, revision }
+}
+
+const symbolColorCache = new WeakMap<object, string | null>()
+
+/** 심볼 이미지에서 흰색·투명 부분을 뺀 가장 많이 쓰인 색 */
+export function dominantSymbolColor(
+  img: HTMLImageElement | HTMLCanvasElement | null | undefined
+): string | null {
+  if (!img || typeof document === 'undefined') return null
+  if (symbolColorCache.has(img)) return symbolColorCache.get(img) ?? null
+
+  let result: string | null = null
+  try {
+    const sourceW =
+      img instanceof HTMLImageElement ? img.naturalWidth || img.width : img.width
+    const sourceH =
+      img instanceof HTMLImageElement ? img.naturalHeight || img.height : img.height
+    if (sourceW > 0 && sourceH > 0) {
+      const canvas = document.createElement('canvas')
+      canvas.width = sourceW
+      canvas.height = sourceH
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })
+      if (ctx) {
+        ctx.drawImage(img, 0, 0, sourceW, sourceH)
+        const data = ctx.getImageData(0, 0, sourceW, sourceH).data
+        const buckets = new Map<
+          string,
+          { count: number; r: number; g: number; b: number }
+        >()
+        for (let i = 0; i < data.length; i += 4) {
+          const r = data[i]!
+          const g = data[i + 1]!
+          const b = data[i + 2]!
+          const a = data[i + 3]!
+          if (a < 80) continue
+          if (r > 235 && g > 235 && b > 235) continue
+          const key = `${r >> 4}-${g >> 4}-${b >> 4}`
+          const bucket = buckets.get(key) ?? { count: 0, r: 0, g: 0, b: 0 }
+          bucket.count += 1
+          bucket.r += r
+          bucket.g += g
+          bucket.b += b
+          buckets.set(key, bucket)
+        }
+        let best: { count: number; r: number; g: number; b: number } | null = null
+        for (const bucket of buckets.values()) {
+          if (!best || bucket.count > best.count) best = bucket
+        }
+        if (best && best.count > 0) {
+          const hex = (v: number) =>
+            Math.round(v / best!.count)
+              .toString(16)
+              .padStart(2, '0')
+          result = `#${hex(best.r)}${hex(best.g)}${hex(best.b)}`.toUpperCase()
+        }
+      }
+    }
+  } catch {
+    result = null
+  }
+  symbolColorCache.set(img, result)
+  return result
 }
 
 /** 레이어 기본 + styleCode(ftr_cde) 조건 심볼 반영 */

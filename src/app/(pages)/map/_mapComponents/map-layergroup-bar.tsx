@@ -31,6 +31,7 @@ import { useMapContext } from './MapContext';
 import { LayerManagementPanel } from './LayerManagementPanel';
 import { cn } from '@/lib/utils';
 import { call } from '@/lib/api';
+import { fetchDefineLayerConfig, waitForFirstServiceWms } from '@/lib/mapBootShare';
 import { getLayerGroupIconMap, defaultLayerGroupIcon } from '@/config/layerGroupIcon';
 import { isWmsCompanionLayer } from '@/lib/wmsCompanionLayers';
 import { useUserLegendUrl } from '../_mapContents/layerStyle/useUserLegendUrl';
@@ -94,8 +95,10 @@ export function MapLayergroupBar() {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    Promise.all([
-      fetch('/api/config/defineLayer').then((r) => r.json()) as Promise<{
+    void waitForFirstServiceWms().then(() => {
+    if (cancelled) return;
+    return Promise.all([
+      fetchDefineLayerConfig() as Promise<{
         success?: boolean;
         data?: DefineLayerRow[];
       }>,
@@ -152,6 +155,7 @@ export function MapLayergroupBar() {
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
+    });
     return () => {
       cancelled = true;
     };

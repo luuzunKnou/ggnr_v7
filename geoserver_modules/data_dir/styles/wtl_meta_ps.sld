@@ -232,6 +232,7 @@
             <sld:VendorOption name="spaceAround">10</sld:VendorOption>
             <sld:VendorOption name="goodnessOfFit">0</sld:VendorOption>
             <sld:VendorOption name="priority">10</sld:VendorOption>
+                      <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
         </sld:Rule>
       </sld:FeatureTypeStyle>

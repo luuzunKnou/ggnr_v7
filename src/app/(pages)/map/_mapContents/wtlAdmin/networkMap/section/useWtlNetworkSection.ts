@@ -31,6 +31,7 @@ import {
   projectDistAlongDepthM,
   projectDistAlongLineM,
   sectionCutRectRing3857,
+  sectionDepthAxes3857,
   type Pt3857,
 } from './wtlNetworkSectionGeom'
 import type {
@@ -92,6 +93,7 @@ type PipeRow = {
   diameterM: number
   depthM: number
   surfaceElevM?: number
+  fieldsTable?: string
   ogcFid?: number
 }
 
@@ -107,6 +109,22 @@ type PointRow = {
   styleCode?: string
   fieldsTable?: string
   ogcFid?: number
+  /** 하수맨홀 윗면 표고 — 하수맨홀 고도 */
+  topElevM?: number
+  /** 하수맨홀 바닥 표고 — 하수맨홀 저고 */
+  bottomElevM?: number
+  /** 단면도용 하수맨홀가로(m) */
+  sectionWidthM?: number
+  /** 단면도용 하수맨홀세로(m) */
+  sectionLengthM?: number
+  /** 단면도용 하수맨홀 방향각(도) */
+  sectionAngleDeg?: number
+  /** 물받이·토구 가로(m) — 각형 가로, 없으면 원형 내경 */
+  widthM?: number
+  /** 물받이 세로·토구 평면 폭(m) */
+  lengthM?: number
+  /** 물받이·토구 방향각(도) */
+  angleDeg?: number
 }
 
 /** 시설목록 pickRow id — `layerKey:ogcFid` */
@@ -126,7 +144,8 @@ export type SectionSupplyAreas = {
 }
 
 export type SectionSupplyBandSegment = {
-  role: 'zone' | 'subzone' | 'block'
+  role: string
+  roleLabel?: string
   name: string
   fromM: number
   toM: number
@@ -135,7 +154,8 @@ export type SectionSupplyBandSegment = {
 
 export type SectionSupplyElevRow = {
   elevM: number
-  role: 'zone' | 'subzone' | 'block'
+  role: string
+  roleLabel?: string
   segs: { name: string; color: string; pct: number }[]
 }
 
@@ -235,7 +255,15 @@ function resolveTables(enabledKeys: Iterable<string>) {
         t === 'wtl_wtssa_as' ||
         t.endsWith('_wtl_wtssa_as') ||
         t === 'wtl_wtsba_as' ||
-        t.endsWith('_wtl_wtsba_as')
+        t.endsWith('_wtl_wtsba_as') ||
+        [
+          'swl_aodp_as',
+          'swl_dodp_as',
+          'swl_aodr_as',
+          'swl_dodr_as',
+          'swl_pipe_as',
+          'swl_bssb_as',
+        ].some((base) => t === base || t.endsWith(`_${base}`))
       ) {
         supplyAreaTables.add(def.table)
       }
@@ -272,9 +300,13 @@ export function buildSupplyAreaLines(
 }
 
 function pipeTableOf(pipe: PipeRow): string {
+  const fromFields = String(pipe.fieldsTable ?? '')
+    .trim()
+    .toLowerCase()
+  if (fromFields) return fromFields
   // getWtlLineLayerInExtent: `{table}-{n}` / getWtlPipesInExtent: `pipe-{n}`
   if (pipe.id.startsWith('pipe-')) return 'wtl_pipe_lm'
-  const m = /^(wtl_[a-z0-9_]+)-\d+$/i.exec(pipe.id)
+  const m = /^(wtl_[a-z0-9_]+|swl_[a-z0-9_]+)-\d+/i.exec(pipe.id)
   return m?.[1]?.toLowerCase() ?? 'wtl_pipe_lm'
 }
 
@@ -296,6 +328,37 @@ const LAYER_KOR: Record<string, string> = {
   wtl_serv_ps: '배수지',
   wtl_rsrv_ps: '저수조',
   wtl_pipe_ps: '상수관로 심도',
+  swl_pipe_lm_sba004: '오수관',
+  swl_pipe_lm_sba903: '압송관',
+  swl_pipe_lm_sba002: '차집관',
+  swl_pipe_lm_sba001: '합류관',
+  swl_pipe_lm_sba003: '우수관',
+  swl_pipe_lm_etc: '하수관거(기타)',
+  swl_pipe_lm: '하수관거',
+  swl_conn_ls_sba004: '하수연결관(오수)',
+  swl_conn_ls_sba003: '하수연결관(우수)',
+  swl_conn_ls_etc: '하수연결관(기타)',
+  swl_conn_ls: '하수연결관',
+  swl_side_ls: '측구',
+  swl_manh_ps_smu002: '오수맨홀',
+  swl_manh_ps_smu001: '우수맨홀',
+  swl_manh_ps_smu005: '차집맨홀',
+  swl_manh_ps_smu004: '합류맨홀',
+  swl_manh_ps_smu003: '집수맨홀',
+  swl_manh_ps_etc: '하수맨홀(기타)',
+  swl_manh_ps: '하수맨홀',
+  swl_spot_ps_sbd002: '오수받이',
+  swl_spot_ps_sbd001: '우수받이',
+  swl_spot_ps_etc: '물받이(기타)',
+  swl_spot_ps: '물받이',
+  swl_spew_ps: '토구',
+  swl_rsph_ps: '역사이펀',
+  swl_vent_ps: '환기구',
+  swl_clay_ps: '우수토실',
+  swl_dran_ps: '하수처리장',
+  swl_pump_ps: '하수펌프장',
+  swl_bssb_ps: '배수설비',
+  swl_dept_ps: '하수관거심도',
 }
 
 function pointTableOf(pt: PointRow): string {
@@ -306,6 +369,52 @@ function pointTableOf(pt: PointRow): string {
   const prefix = pt.id.replace(/-\d+$/, '').toLowerCase()
   if (prefix === 'manh') return 'wtl_manh_ps'
   return prefix
+}
+
+/** 하수관거 관종(sba) → 분할 키 */
+function swlPipeLmKeyOf(sbaCde: string): string {
+  const code = String(sbaCde ?? '').toUpperCase()
+  if (code === 'SBA004' || code === 'SBA904' || code === 'SBA905') {
+    return 'swl_pipe_lm_sba004'
+  }
+  if (code === 'SBA903') return 'swl_pipe_lm_sba903'
+  if (code === 'SBA003' || code === 'SBA906') return 'swl_pipe_lm_sba003'
+  if (code === 'SBA002' || code === 'SBA907' || code === 'SBA908') {
+    return 'swl_pipe_lm_sba002'
+  }
+  if (code === 'SBA001' || code === 'SBA913') return 'swl_pipe_lm_sba001'
+  return 'swl_pipe_lm_etc'
+}
+
+function swlConnLsKeyOf(sbaCde: string): string {
+  const code = String(sbaCde ?? '').toUpperCase()
+  if (code === 'SBA004') return 'swl_conn_ls_sba004'
+  if (code === 'SBA003') return 'swl_conn_ls_sba003'
+  return 'swl_conn_ls_etc'
+}
+
+function swlManhKeyOf(styleCode: string): string {
+  const code = String(styleCode ?? '').toUpperCase()
+  if (code === 'SMU002') return 'swl_manh_ps_smu002'
+  if (code === 'SMU001') return 'swl_manh_ps_smu001'
+  if (code === 'SMU005') return 'swl_manh_ps_smu005'
+  if (code === 'SMU004') return 'swl_manh_ps_smu004'
+  if (code === 'SMU003') return 'swl_manh_ps_smu003'
+  return 'swl_manh_ps_etc'
+}
+
+function swlSpotKeyOf(styleCode: string): string {
+  const code = String(styleCode ?? '').toUpperCase()
+  if (code === 'SBD002') return 'swl_spot_ps_sbd002'
+  if (
+    code === 'SBD001' ||
+    code === 'SBD003' ||
+    code === 'SBD900' ||
+    code === 'SBD901'
+  ) {
+    return 'swl_spot_ps_sbd001'
+  }
+  return 'swl_spot_ps_etc'
 }
 
 /** 선택 레이어 키·한글명 (관망조회 켜진 키만) */
@@ -327,11 +436,53 @@ function resolvePipeLayerMeta(
     if (!enabledKeys.has('wtl_pipe_lm_etc')) return null
     return { key: 'wtl_pipe_lm_etc', kor: LAYER_KOR.wtl_pipe_lm_etc! }
   }
+  if (table === 'swl_pipe_lm') {
+    const key = swlPipeLmKeyOf(String(saaCde ?? ''))
+    if (!enabledKeys.has(key)) return null
+    return { key, kor: LAYER_KOR[key] || LAYER_KOR.swl_pipe_lm! }
+  }
+  if (table === 'swl_conn_ls') {
+    const key = swlConnLsKeyOf(String(saaCde ?? ''))
+    if (!enabledKeys.has(key)) return null
+    return { key, kor: LAYER_KOR[key] || LAYER_KOR.swl_conn_ls! }
+  }
   const keyHit = [...enabledKeys].find((k) => {
     const def = getWtlNetLayerDef(k as WtlNetLayerKey)
     return def?.table === table || k === table
   })
   if (!keyHit) return null
+  return { key: keyHit, kor: LAYER_KOR[keyHit] || LAYER_KOR[table] || keyHit }
+}
+
+/** 점 시설 — 하수 맨홀·물받이 분할 키 매칭 */
+function resolvePointLayerMeta(
+  table: string,
+  styleCode: string | undefined,
+  enabledKeys: Set<string>
+): { key: string; kor: string } | null {
+  if (table === 'swl_manh_ps') {
+    const key = swlManhKeyOf(String(styleCode ?? ''))
+    if (!enabledKeys.has(key)) return null
+    return { key, kor: LAYER_KOR[key] || LAYER_KOR.swl_manh_ps! }
+  }
+  if (table === 'swl_spot_ps') {
+    const key = swlSpotKeyOf(String(styleCode ?? ''))
+    if (!enabledKeys.has(key)) return null
+    return { key, kor: LAYER_KOR[key] || LAYER_KOR.swl_spot_ps! }
+  }
+  if (
+    !enabledKeys.has(table) &&
+    ![...enabledKeys].some(
+      (k) => getWtlNetLayerDef(k as WtlNetLayerKey)?.table === table
+    )
+  ) {
+    return null
+  }
+  const keyHit =
+    [...enabledKeys].find((k) => {
+      const def = getWtlNetLayerDef(k as WtlNetLayerKey)
+      return def?.table === table || k === table
+    }) ?? table
   return { key: keyHit, kor: LAYER_KOR[keyHit] || LAYER_KOR[table] || keyHit }
 }
 
@@ -413,14 +564,8 @@ function buildFeatures(
   for (const pt of points) {
     const table = pointTableOf(pt)
     if (table && !enabledTables.has(table)) continue
-    if (
-      !enabledKeys.has(table) &&
-      ![...enabledKeys].some(
-        (k) => getWtlNetLayerDef(k as WtlNetLayerKey)?.table === table
-      )
-    ) {
-      continue
-    }
+    const meta = resolvePointLayerMeta(table, pt.styleCode, enabledKeys)
+    if (!meta) continue
     const crossLike = mode === 'cross' || mode === 'crossChart'
     if (crossLike && distToLineM(line3857, pt.x3857, pt.y3857) > 2) {
       continue
@@ -436,21 +581,27 @@ function buildFeatures(
     }
     // 관로가 아닌 점형(변류·맨홀 등)은 단면 지표에 둔다.
     // API surfaceElevM(IDW)이 등고와 어긋나면 심도처럼 깊게 보이므로 절단선 등고만 사용.
+    // 하수관거심도는 심도값으로 배치.
+    const isDepthPoint = table === 'swl_dept_ps' || table === 'wtl_pipe_ps'
     const surface = groundAtDist(ground, distM) ?? undefined
-    const keyHit =
-      [...enabledKeys].find((k) => {
-        const def = getWtlNetLayerDef(k as WtlNetLayerKey)
-        return def?.table === table || k === table
-      }) ?? table
     const styleLayerKey =
-      getWtlNetLayerDef(keyHit as WtlNetLayerKey)?.defineTable ?? keyHit
+      getWtlNetLayerDef(meta.key as WtlNetLayerKey)?.defineTable ?? meta.key
     out.push({
       id: `pt:${pt.id}`,
       distM,
-      depthM: 0,
-      diameterM: Math.max(0.05, Math.min(0.4, pt.diameterM)),
-      label: String(pt.label ?? '').trim() || table,
-      layerKorName: LAYER_KOR[keyHit] || LAYER_KOR[table] || table,
+      depthM: isDepthPoint
+        ? Number.isFinite(pt.depthM)
+          ? pt.depthM
+          : 0
+        : 0,
+      diameterM:
+        table === 'swl_spew_ps'
+          ? Number.isFinite(pt.diameterM) && pt.diameterM > 0
+            ? pt.diameterM
+            : 0
+          : Math.max(0.05, Math.min(0.4, pt.diameterM)),
+      label: String(pt.label ?? '').trim() || meta.kor || table,
+      layerKorName: meta.kor,
       color: pt.color || '#7A7A7A',
       kind: 'point',
       surfaceElevM: surface,
@@ -459,10 +610,124 @@ function buildFeatures(
         : undefined,
       layerKey: styleLayerKey,
       networkId: networkIdOf(styleLayerKey, pt.ogcFid),
+      ...sewerManholeFace(pt, table, line3857, isLongProfileTab(mode), surface),
     })
   }
 
   return out
+}
+
+/**
+ * 관망조회 단면도 그래프의 하수맨홀 면.
+ * 위아래는 고도·저고, 폭은 가로·세로를 그래프 가로축에 투영한다.
+ * 방향각 0이면 가로는 동서, 세로는 남북.
+ */
+function sewerManholeFace(
+  pt: PointRow,
+  table: string,
+  line3857: Pt3857[],
+  longProfile: boolean,
+  surfaceElevM?: number
+): Pick<
+  SectionFeatureMark,
+  'manholeTopElevM' | 'manholeBottomElevM' | 'manholeFaceWidthM'
+> {
+  const isSpot = table === 'swl_spot_ps'
+  const isSpew = table === 'swl_spew_ps'
+  if (table !== 'swl_manh_ps' && !isSpot && !isSpew) return {}
+  let top = pt.topElevM
+  let bottom = pt.bottomElevM
+  if (isSpot) {
+    // 물받이 윗면은 지표, 바닥은 지표에서 물받이깊이만큼 아래
+    if (surfaceElevM == null || !Number.isFinite(surfaceElevM)) return {}
+    const depth = Number.isFinite(pt.depthM) && pt.depthM > 0 ? pt.depthM : 0
+    top = surfaceElevM
+    bottom = surfaceElevM - depth
+  }
+  if (
+    isSpew &&
+    (top == null || bottom == null || !Number.isFinite(top) || !Number.isFinite(bottom))
+  ) {
+    // 토구표고가 없으면 지표로 채우지 않는다
+    return {}
+  }
+  if (
+    top == null ||
+    bottom == null ||
+    !Number.isFinite(top) ||
+    !Number.isFinite(bottom) ||
+    top <= bottom ||
+    top - bottom > 20
+  ) {
+    return {}
+  }
+
+  let axisX = 1
+  let axisY = 0
+  if (longProfile) {
+    const axes = sectionDepthAxes3857(line3857, LONG_HALF_WIDTH_M)
+    if (axes) {
+      axisX = axes.perpX
+      axisY = axes.perpY
+    }
+  } else if (line3857.length >= 2) {
+    let best = Infinity
+    for (let i = 1; i < line3857.length; i++) {
+      const ax = line3857[i - 1]![0]
+      const ay = line3857[i - 1]![1]
+      const bx = line3857[i]![0]
+      const by = line3857[i]![1]
+      const dx = bx - ax
+      const dy = by - ay
+      const len2 = dx * dx + dy * dy
+      if (len2 < 1e-12) continue
+      let t = ((pt.x3857 - ax) * dx + (pt.y3857 - ay) * dy) / len2
+      t = Math.min(1, Math.max(0, t))
+      const qx = ax + dx * t
+      const qy = ay + dy * t
+      const d2 = (pt.x3857 - qx) ** 2 + (pt.y3857 - qy) ** 2
+      if (d2 < best) {
+        best = d2
+        const len = Math.sqrt(len2)
+        axisX = dx / len
+        axisY = dy / len
+      }
+    }
+  }
+
+  const spotWidth =
+    pt.widthM != null && Number.isFinite(pt.widthM) && pt.widthM > 0 ? pt.widthM : 0
+  const spotLength =
+    pt.lengthM != null && Number.isFinite(pt.lengthM) && pt.lengthM > 0
+      ? pt.lengthM
+      : isSpew
+        ? 0
+        : spotWidth
+  const sized = isSpot || isSpew
+  const w = sized
+    ? spotWidth
+    : pt.sectionWidthM != null && Number.isFinite(pt.sectionWidthM) && pt.sectionWidthM > 0
+      ? pt.sectionWidthM
+      : 0
+  const l = sized
+    ? spotLength
+    : pt.sectionLengthM != null && Number.isFinite(pt.sectionLengthM) && pt.sectionLengthM > 0
+      ? pt.sectionLengthM
+      : w
+  const a = (((sized ? pt.angleDeg : pt.sectionAngleDeg) ?? 0) * Math.PI) / 180
+  const widthDirX = Math.cos(a)
+  const widthDirY = -Math.sin(a)
+  const lengthDirX = Math.sin(a)
+  const lengthDirY = Math.cos(a)
+  const width =
+    w * Math.abs(widthDirX * axisX + widthDirY * axisY) +
+    l * Math.abs(lengthDirX * axisX + lengthDirY * axisY)
+
+  return {
+    manholeTopElevM: top,
+    manholeBottomElevM: bottom,
+    manholeFaceWidthM: Math.max(0, width),
+  }
 }
 
 export function useWtlNetworkSection(enabledLayerKeys: string[]) {
@@ -539,7 +804,8 @@ export function useWtlNetworkSection(enabledLayerKeys: string[]) {
     return supplyAreaBands.filter((s) => {
       if (s.role === 'zone') return has('wtl_wtsa_as')
       if (s.role === 'subzone') return has('wtl_wtssa_as')
-      return has('wtl_wtsba_as')
+      if (s.role === 'block') return has('wtl_wtsba_as')
+      return has(s.role)
     })
   }, [supplyAreaBands, frozenKeys])
 
@@ -552,7 +818,8 @@ export function useWtlNetworkSection(enabledLayerKeys: string[]) {
     return supplyElevComposition.filter((s) => {
       if (s.role === 'zone') return has('wtl_wtsa_as')
       if (s.role === 'subzone') return has('wtl_wtssa_as')
-      return has('wtl_wtsba_as')
+      if (s.role === 'block') return has('wtl_wtsba_as')
+      return has(s.role)
     })
   }, [supplyElevComposition, frozenKeys])
 
@@ -728,19 +995,51 @@ export function useWtlNetworkSection(enabledLayerKeys: string[]) {
       const g = mapGroundPts(data.ground)
       const pipes = data.pipes ?? []
       const points = data.points ?? []
+      const totalLengthM =
+        Number(data.totalLengthM) ||
+        g[g.length - 1]?.distM ||
+        (isLongProfileTab(tab) ? LONG_HALF_WIDTH_M * 2 : lineLengthM(coords)) ||
+        0
+      const axes = isLongProfileTab(tab)
+        ? sectionDepthAxes3857(coords, LONG_HALF_WIDTH_M)
+        : null
+      // 서버 깊이축은 원래 방향이므로, 화면 오른쪽으로 맞춘 축과 반대면 지반·구역 거리를 뒤집는다.
+      const flipDepth =
+        !!axes &&
+        coords.length >= 2 &&
+        (() => {
+          let ax = coords[0]![0]
+          let ay = coords[0]![1]
+          let bx = coords[coords.length - 1]![0]
+          let by = coords[coords.length - 1]![1]
+          if (bx < ax || (bx === ax && by < ay)) {
+            ;[ax, ay, bx, by] = [bx, by, ax, ay]
+          }
+          const serverPerpX = -(by - ay)
+          return serverPerpX < -1e-9
+        })()
+      const mirrorGround = (rows: SectionGroundPt[]) =>
+        flipDepth
+          ? rows
+              .map((p) => ({ ...p, distM: totalLengthM - p.distM }))
+              .sort((a, b) => a.distM - b.distM)
+          : rows
+      const bands = Array.isArray(data.supplyAreaBands)
+        ? data.supplyAreaBands
+        : []
       return {
-        ground: g,
-        groundMin: mapGroundPts(data.groundMin),
-        groundMax: mapGroundPts(data.groundMax),
-        totalLengthM:
-          Number(data.totalLengthM) ||
-          g[g.length - 1]?.distM ||
-          (isLongProfileTab(tab) ? LONG_HALF_WIDTH_M * 2 : lineLengthM(coords)) ||
-          0,
+        ground: mirrorGround(g),
+        groundMin: mirrorGround(mapGroundPts(data.groundMin)),
+        groundMax: mirrorGround(mapGroundPts(data.groundMax)),
+        totalLengthM,
         supplyAreasRaw: data.supplyAreas ?? EMPTY_SUPPLY_AREAS,
-        supplyAreaBands: Array.isArray(data.supplyAreaBands)
-          ? data.supplyAreaBands
-          : [],
+        supplyAreaBands: flipDepth
+          ? bands.map((b) => ({
+              ...b,
+              fromM: totalLengthM - b.toM,
+              toM: totalLengthM - b.fromM,
+            }))
+          : bands,
         supplyElevComposition: Array.isArray(data.supplyElevComposition)
           ? data.supplyElevComposition
           : [],
@@ -800,6 +1099,25 @@ export function useWtlNetworkSection(enabledLayerKeys: string[]) {
     [fetchAxisCache, applyAxisCache]
   )
 
+  /** 단면도 왼쪽이 지도 화면의 왼쪽 끝과 맞도록 절단선 순서를 맞춘다. 세로선은 그린 순서를 유지한다. */
+  const orientSectionLineLeftToRight = useCallback(
+    (coords3857: Pt3857[]): Pt3857[] => {
+      if (coords3857.length < 2) return coords3857
+      const start = coords3857[0]!
+      const end = coords3857[coords3857.length - 1]!
+      const map = mapContext?.mapInstanceRef?.current
+      const startPx = map?.getPixelFromCoordinate(start)
+      const endPx = map?.getPixelFromCoordinate(end)
+      const dx = startPx && endPx ? endPx[0] - startPx[0] : end[0] - start[0]
+      const dy = startPx && endPx ? endPx[1] - startPx[1] : end[1] - start[1]
+      if (Math.abs(dx) < 1e-6 && Math.abs(dy) > 0) return coords3857
+      if (Math.abs(dx) <= Math.abs(dy) * 0.05) return coords3857
+      if (dx >= 0) return coords3857
+      return [...coords3857].reverse()
+    },
+    [mapContext?.mapInstanceRef]
+  )
+
   const finishWithLine3857 = useCallback(
     (coords3857: Pt3857[]) => {
       stopDrawingSession()
@@ -809,11 +1127,12 @@ export function useWtlNetworkSection(enabledLayerKeys: string[]) {
         setPanelOpen(true)
         return
       }
-      setLine3857(coords3857)
+      const oriented = orientSectionLineLeftToRight(coords3857)
+      setLine3857(oriented)
       setPanelOpen(true)
-      void loadSectionBoth(coords3857, tabRef.current)
+      void loadSectionBoth(oriented, tabRef.current)
     },
-    [stopDrawingSession, loadSectionBoth]
+    [stopDrawingSession, loadSectionBoth, orientSectionLineLeftToRight]
   )
 
   /** 그리기 완료 → 초안만 보관(적용 전). 패널·조회는 적용 시 */
@@ -830,7 +1149,7 @@ export function useWtlNetworkSection(enabledLayerKeys: string[]) {
       sketchControlRef.current = null
       clearRoadPreview()
       setMapDrawInputSuspended?.(false)
-      setPendingLine3857(coords3857)
+      setPendingLine3857(orientSectionLineLeftToRight(coords3857))
       setGuideMessage('')
       const suppress = mapContext?.suppressMapIdentifyUntilRef
       if (suppress) suppress.current = Date.now() + 500
@@ -840,6 +1159,7 @@ export function useWtlNetworkSection(enabledLayerKeys: string[]) {
       clearRoadPreview,
       setMapDrawInputSuspended,
       mapContext?.suppressMapIdentifyUntilRef,
+      orientSectionLineLeftToRight,
     ]
   )
 

@@ -13,7 +13,7 @@ import { createJimokLayers } from '../layerFactory/jimokLayerFactory';
 import { createOwnershipLayers } from '../layerFactory/ownershipLayerFactory';
 import { createThematicMapLayers } from '../layerFactory/thematicMapLayerFactory';
 import { createSafetydataMapLayers } from '../layerFactory/safetydataMapLayerFactory';
-import { createServiceLayer } from '../layerFactory/serviceLayerFactory';
+import { createServiceLayers } from '../layerFactory/serviceLayerFactory';
 import { loadPersistedMapState } from './useMapStatePersist';
 import {
   bindMapGeometryStackOrder,
@@ -59,7 +59,8 @@ export function useMapInstance(
       target: mapRef.current,
       layers: [
         new TileLayer({
-          source: new OSM(),
+          preload: 1,
+          source: new OSM({ transition: 0 }),
           properties: { name: 'background' },
         }),
         ...createCadastralLayers(),
@@ -78,6 +79,7 @@ export function useMapInstance(
         minZoom: 0,
         maxZoom: VIEW_RESOLUTIONS_3857.length - 1,
         constrainResolution: true,
+        enableRotation: false,
       }),
       controls: defaults({
         zoom: false,
@@ -93,7 +95,7 @@ export function useMapInstance(
       map,
       mergeDefineLayerShpTypesIntoGeometryMap({}, tables as unknown[])
     );
-    map.getLayers().push(createServiceLayer());
+    for (const layer of createServiceLayers()) map.getLayers().push(layer);
 
     // 컴포넌트 언마운트 시 지도 정리
     return () => {

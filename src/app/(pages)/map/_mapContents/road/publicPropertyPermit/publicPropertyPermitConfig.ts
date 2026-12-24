@@ -14,7 +14,7 @@ export const PUBLIC_PROPERTY_PERMIT_DETAIL_MIN_WIDTH = 400;
 export const PUBLIC_PROPERTY_PERMIT_DETAIL_MAX_WIDTH = 640;
 
 /**
- * colorYn=Y 삭제 표시
+ * colorYn=Y 제외 표시
  * — 글자는 회색, 취소선만 빨간색 (본문 빨간 글자·해시강조도 회색으로)
  */
 export const PUBLIC_PROPERTY_STRUCK_ROW_CLASS =

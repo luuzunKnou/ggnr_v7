@@ -12,6 +12,7 @@ import { createPortal } from 'react-dom'
 import { Download, Scaling, X } from 'lucide-react'
 import { call } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { AgedCriteriaNote } from './AgedCriteriaNote'
 import { CheckboxSelectDropdown } from './CheckboxSelectDropdown'
 export type WtlNetworkStatsViewMode = 'table' | 'graph'
 import { WtlNetworkStatusCombinedChart } from './WtlNetworkStatusCombinedChart'
@@ -26,6 +27,7 @@ import type {
   WtlNetworkStatusListFilter,
   WtlNetworkStatusStats,
 } from './wtlNetworkTypes'
+import { formatAxisColumnLabel, saaWord } from './wtlNetworkTypes'
 
 /** 메뉴 이탈 등 상위 abort 시 자식 요청도 끊는다. */
 function followAbortSignal(
@@ -43,23 +45,25 @@ function followAbortSignal(
 }
 
 function useRise(duration = 1600, resetKey = '') {
-  const [progress, setProgress] = useState(0)
+  // 진행도를 resetKey와 함께 저장한다. 키가 바뀌면 effect에서 0으로 되돌리지 않아도
+  // 아래 progress 계산에서 곧바로 0으로 취급된다.
+  const [rise, setRise] = useState({ key: resetKey, value: 0 })
+  const progress = rise.key === resetKey ? rise.value : 0
   const rootRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const node = rootRef.current
     let frame = 0
     let started = false
-    setProgress(0)
 
     const play = () => {
       if (started) return
       started = true
-      setProgress(0)
+      setRise({ key: resetKey, value: 0 })
       const start = performance.now()
       const tick = (now: number) => {
         const t = Math.min(1, (now - start) / duration)
-        setProgress(1 - (1 - t) ** 3)
+        setRise({ key: resetKey, value: 1 - (1 - t) ** 3 })
         if (t < 1) frame = requestAnimationFrame(tick)
       }
       frame = requestAnimationFrame(tick)
@@ -192,7 +196,7 @@ function formatLength(meters: number) {
     const text = Number.isInteger(km) ? String(km) : km.toFixed(1)
     return `${text}㎞`
   }
-  return `${meters}m`
+  return `${Math.round(meters * 100) / 100}m`
 }
 
 function LengthTableBody({
@@ -302,10 +306,13 @@ function StatsExpandFloatingModal({
   const dragRef = useRef<{ ox: number; oy: number; px: number; py: number } | null>(null)
   const resizeRef = useRef<{ ox: number; oy: number; w: number; h: number } | null>(null)
 
-  useEffect(() => {
-    if (!open) return
-    setSize(defaultSize)
-  }, [open, defaultSize.width, defaultSize.height])
+  // 열릴 때(또는 기본 크기가 바뀔 때) 기본 크기로 되돌린다. 열려 있는 동안 사용자가 바꾼 크기는 유지.
+  const resetSig = open ? `${defaultSize.width}x${defaultSize.height}` : null
+  const [appliedResetSig, setAppliedResetSig] = useState<string | null>(resetSig)
+  if (resetSig !== appliedResetSig) {
+    setAppliedResetSig(resetSig)
+    if (resetSig !== null) setSize(defaultSize)
+  }
 
   useEffect(() => {
     if (!open) return
@@ -485,12 +492,14 @@ function filterDisplayValue(stored: string[] | null, all: string[]): string[] {
 
 function AxisMatrixTable({
   axis,
+  domain,
   matrix,
   filters,
   filterOptions,
   onFiltersChange,
 }: {
   axis: WtlNetworkAxisMode
+  domain: 'wtl' | 'swl'
   matrix: WtlNetworkDipMatrix | null
   filters: DipFilters
   filterOptions: {
@@ -502,6 +511,8 @@ function AxisMatrixTable({
   onFiltersChange: (next: DipFilters) => void
 }) {
   const isYear = axis === 'year'
+  /** 비내식성 비율은 상수 전용 */
+  const showNonCorrosion = domain === 'wtl'
   const setPipe = (pipeTables: string[] | null) => onFiltersChange({ ...filters, pipeTables })
   const setEmd = (emdCodes: string[] | null) => onFiltersChange({ ...filters, emdCodes })
   const setYears = (years: string[] | null) => onFiltersChange({ ...filters, years })
@@ -576,13 +587,13 @@ function AxisMatrixTable({
           </div>
         ) : null}
         <div className="flex max-w-[140px] flex-1 flex-col gap-0.5">
-          <span className="standard-detail-hit-label text-[11px]">관용도</span>
+          <span className="standard-detail-hit-label text-[11px]">{saaWord()}</span>
           <CheckboxSelectDropdown
             placeholder="미선택"
             options={filterOptions.saas}
             value={filterDisplayValue(filters.saaCodes, saaAll)}
             onChange={(v) => setSaa(toFilterValue(v, saaAll))}
-            title="관용도"
+            title={saaWord()}
           />
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-3 pb-0.5 text-[11px] text-muted-foreground">
@@ -595,7 +606,7 @@ function AxisMatrixTable({
             onClick={() => {
               if (!matrix || matrix.rows.length === 0) return
               void import('./exportWtlDipMatrixExcel').then(({ exportWtlDipMatrixExcel }) => {
-                exportWtlDipMatrixExcel(matrix)
+                exportWtlDipMatrixExcel(matrix, domain)
               })
             }}
             className="inline-flex cursor-pointer items-center gap-1 rounded border border-border bg-background px-1.5 py-1 text-[11px] font-medium text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
@@ -623,7 +634,7 @@ function AxisMatrixTable({
               <col style={{ width: DIP_METRIC_W }} />
               <col style={{ width: DIP_METRIC_W }} />
               {isYear ? <col style={{ width: DIP_METRIC_W }} /> : null}
-              <col style={{ width: DIP_METRIC_W }} />
+              {showNonCorrosion ? <col style={{ width: DIP_METRIC_W }} /> : null}
             </colgroup>
             <thead ref={theadRef}>
               <tr>
@@ -653,7 +664,7 @@ function AxisMatrixTable({
                       maxWidth: DIP_COL_W,
                     }}
                   >
-                    {col}
+                    {formatAxisColumnLabel(col)}
                   </th>
                 ))}
                 <th
@@ -661,6 +672,7 @@ function AxisMatrixTable({
                   style={{ top: 0, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                 >
                   경년관 연장
+                  <AgedCriteriaNote domain={domain} />
                 </th>
                 <th
                   className="sticky z-4 whitespace-nowrap border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
@@ -676,12 +688,14 @@ function AxisMatrixTable({
                     연장가중 평균연령
                   </th>
                 ) : null}
-                <th
-                  className="sticky z-4 whitespace-nowrap border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
-                  style={{ top: 0, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
-                >
-                  비내식성 관로 비율(%)
-                </th>
+                {showNonCorrosion ? (
+                  <th
+                    className="sticky z-4 whitespace-nowrap border-b border-l border-border bg-muted p-[6px] font-medium text-foreground"
+                    style={{ top: 0, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
+                  >
+                    비내식성 관로 비율(%)
+                  </th>
+                ) : null}
               </tr>
               {isYear ? (
                 <tr>
@@ -721,10 +735,12 @@ function AxisMatrixTable({
                     className="sticky z-4 border-b border-l border-border bg-muted p-[6px]"
                     style={{ top: headerRow0H, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
                   />
-                  <th
-                    className="sticky z-4 border-b border-l border-border bg-muted p-[6px]"
-                    style={{ top: headerRow0H, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
-                  />
+                  {showNonCorrosion ? (
+                    <th
+                      className="sticky z-4 border-b border-l border-border bg-muted p-[6px]"
+                      style={{ top: headerRow0H, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
+                    />
+                  ) : null}
                 </tr>
               ) : null}
             </thead>
@@ -778,14 +794,16 @@ function AxisMatrixTable({
                       {totalRow.avgAge != null ? fmtRatio(totalRow.avgAge) : ''}
                     </td>
                   ) : null}
-                  <td
-                    className="sticky z-4 border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
-                    style={{ top: theadH, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
-                  >
-                    {totalRow.nonCorrosionRatio != null
-                      ? fmtRatio(totalRow.nonCorrosionRatio)
-                      : ''}
-                  </td>
+                  {showNonCorrosion ? (
+                    <td
+                      className="sticky z-4 border-b border-l border-border bg-muted p-[6px] tabular-nums text-foreground"
+                      style={{ top: theadH, minWidth: DIP_METRIC_W, width: DIP_METRIC_W }}
+                    >
+                      {totalRow.nonCorrosionRatio != null
+                        ? fmtRatio(totalRow.nonCorrosionRatio)
+                        : ''}
+                    </td>
+                  ) : null}
                 </tr>
               ) : null}
               {bodyRows.map((row) => (
@@ -823,9 +841,11 @@ function AxisMatrixTable({
                       {row.avgAge != null ? fmtRatio(row.avgAge) : ''}
                     </td>
                   ) : null}
-                  <td className="border-b border-l border-border bg-background p-[6px] tabular-nums text-foreground">
-                    {row.nonCorrosionRatio != null ? fmtRatio(row.nonCorrosionRatio) : ''}
-                  </td>
+                  {showNonCorrosion ? (
+                    <td className="border-b border-l border-border bg-background p-[6px] tabular-nums text-foreground">
+                      {row.nonCorrosionRatio != null ? fmtRatio(row.nonCorrosionRatio) : ''}
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>
@@ -838,11 +858,13 @@ function AxisMatrixTable({
 
 /** 관용도별 확대 — mop × saa, 셀=연장 */
 function SaaMatrixTable({
+  domain,
   matrix,
   filters,
   filterOptions,
   onFiltersChange,
 }: {
+  domain: 'wtl' | 'swl'
   matrix: WtlNetworkSaaMatrix | null
   filters: SaaFilters
   filterOptions: {
@@ -959,7 +981,7 @@ function SaaMatrixTable({
             onClick={() => {
               if (!matrix || matrix.rows.length === 0) return
               void import('./exportWtlSaaMatrixExcel').then(({ exportWtlSaaMatrixExcel }) => {
-                exportWtlSaaMatrixExcel(matrix)
+                exportWtlSaaMatrixExcel(matrix, domain)
               })
             }}
             className="inline-flex cursor-pointer items-center gap-1 rounded border border-border bg-background px-1.5 py-1 text-[11px] font-medium text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
@@ -991,7 +1013,7 @@ function SaaMatrixTable({
                   className="sticky border-b border-border bg-slate-100 dark:bg-muted p-0 font-medium text-foreground"
                   style={dipStickyStyle('label', { isHead: true, top: 0 })}
                 >
-                  <DiagonalCornerLabel rowLabel="관재질" colLabel="관용도" />
+                  <DiagonalCornerLabel rowLabel="관재질" colLabel={saaWord()} />
                 </th>
                 <th
                   className="sticky border-b border-l border-border bg-slate-100 dark:bg-muted p-[6px] font-medium text-foreground"
@@ -1090,16 +1112,22 @@ const EMPTY_STATS: WtlNetworkStatusStats = {
   facilityCounts: [],
 }
 
-type ExpandKind = 'byDiameter' | 'byMaterial' | 'byYear' | 'bySaa' | null
+type WtlExpandKind = 'byDiameter' | 'byMaterial' | 'byYear' | 'bySaa'
+type ExpandKind = WtlExpandKind | null
 
 const EXPAND_META: Record<
-  Exclude<ExpandKind, null>,
+  WtlExpandKind,
   { title: string; rowsKey: 'byDiameter' | 'byMaterial' | 'byYear' | 'bySaa' }
 > = {
   byDiameter: { title: '관경별 관로 연장', rowsKey: 'byDiameter' },
   byMaterial: { title: '관재질별 관로 연장', rowsKey: 'byMaterial' },
   byYear: { title: '연도별 관로 연장', rowsKey: 'byYear' },
-  bySaa: { title: '관용도별 관로 연장', rowsKey: 'bySaa' },
+  bySaa: {
+    get title() {
+      return `${saaWord()}별 관로 연장`
+    },
+    rowsKey: 'bySaa',
+  },
 }
 
 /** null = 전체(레거시 기본) */
@@ -1202,14 +1230,18 @@ export function WtlNetworkMapStatus({
   mapSources = EMPTY_MAP_SOURCES,
   listFilter = EMPTY_LIST_FILTER,
   filterMeta = null,
+  domain = 'wtl',
   className,
   solidSectionHeader = false,
   queryEnabled = true,
   abortSignal,
+  onInitialLoaded,
 }: {
   mapSources?: string[]
   listFilter?: WtlNetworkStatusListFilter
   filterMeta?: WtlNetworkFilterMeta | null
+  /** 상수(wtl) | 하수(swl). 하수면 관로 통계는 swl_pipe_lm, 시설개수는 swlFacility + 맨홀 */
+  domain?: 'wtl' | 'swl'
   className?: string
   /** 플로팅 UI — 관경/연도/관용도/시설개수 제목을 플로팅 헤더와 동일하게 */
   solidSectionHeader?: boolean
@@ -1217,7 +1249,11 @@ export function WtlNetworkMapStatus({
   queryEnabled?: boolean
   /** 메뉴 전환·닫기 시 상위가 abort — 통계 요청 커넥션을 즉시 해제 */
   abortSignal?: AbortSignal
+  /** 통계 조회가 끝났을 때(취소된 조회는 제외) — 상위가 후순위 작업을 시작하는 신호 */
+  onInitialLoaded?: () => void
 }) {
+  const onInitialLoadedRef = useRef(onInitialLoaded)
+  onInitialLoadedRef.current = onInitialLoaded
   /** 기본 그래프 — «관로 통계» 헤더 [그래프|도표]로 전환 */
   const [viewMode, setViewMode] = useState<WtlNetworkStatsViewMode>('graph')
   const showGraph = viewMode === 'graph'
@@ -1253,6 +1289,13 @@ export function WtlNetworkMapStatus({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 관로 계열 서명으로 안정화
     [listFilterReloadSig]
   )
+  /** 교차표 — 맨홀 등 시설 레이어를 켜고 꺼도 다시 조회하지 않음 */
+  const pipeFilterReloadSig = wtlNetworkStatusListFilterReloadSig(listFilter, { pipeOnly: true })
+  const pipeListFilterParam = useMemo(
+    () => listFilter ?? EMPTY_LIST_FILTER,
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 관로 계열 서명으로 안정화
+    [pipeFilterReloadSig]
+  )
 
   useEffect(() => {
     /** 상위가 이미 abort 한 죽은 signal 이면 조회하지 않고 새 signal 을 기다린다 */
@@ -1271,7 +1314,11 @@ export function WtlNetworkMapStatus({
           {
             service: 'wtlNetworkService',
             action: 'getWtlNetworkStatusStats',
-            params: { mapSources: mapSourcesParam, listFilter: listFilterParam },
+            params: {
+              mapSources: mapSourcesParam,
+              listFilter: listFilterParam,
+              domain,
+            },
           },
           { signal: ac.signal }
         )
@@ -1287,14 +1334,17 @@ export function WtlNetworkMapStatus({
       } catch {
         if (!ac.signal.aborted) setStats(EMPTY_STATS)
       } finally {
-        if (!ac.signal.aborted) setLoading(false)
+        if (!ac.signal.aborted) {
+          setLoading(false)
+          onInitialLoadedRef.current?.()
+        }
       }
     })()
     return () => {
       unfollow()
       ac.abort()
     }
-  }, [queryEnabled, mapSourcesParam, listFilterParam, abortSignal])
+  }, [queryEnabled, mapSourcesParam, listFilterParam, domain, abortSignal])
 
   const isAxisExpand = expandKind === 'byDiameter' || expandKind === 'byYear'
   const isSaaExpand = expandKind === 'bySaa'
@@ -1315,7 +1365,11 @@ export function WtlNetworkMapStatus({
             {
               service: 'wtlNetworkService',
               action: 'getWtlNetworkStatusDipFilterOptions',
-              params: { mapSources: mapSourcesParam, listFilter: listFilterParam },
+              params: {
+                mapSources: mapSourcesParam,
+                listFilter: pipeListFilterParam,
+                domain,
+              },
             },
             { signal: ac.signal }
           ),
@@ -1349,10 +1403,10 @@ export function WtlNetworkMapStatus({
         })
         setDipFilters({
           pipeTables: null,
-          emdCodes: listEmdCodesForModal(listFilterParam),
+          emdCodes: listEmdCodesForModal(pipeListFilterParam),
           years:
             axisMode === 'dip'
-              ? listYearsForModal(listFilterParam, years, filterMeta)
+              ? listYearsForModal(pipeListFilterParam, years, filterMeta)
               : null,
           saaCodes: null,
         })
@@ -1364,7 +1418,7 @@ export function WtlNetworkMapStatus({
       unfollow()
       ac.abort()
     }
-  }, [queryEnabled, expandKind, isAxisExpand, axisMode, mapSourcesParam, listFilterParam, filterMeta, abortSignal])
+  }, [queryEnabled, expandKind, isAxisExpand, axisMode, mapSourcesParam, pipeListFilterParam, filterMeta, domain, abortSignal])
 
   useEffect(() => {
     if (!queryEnabled || !isAxisExpand || abortSignal?.aborted) return
@@ -1384,11 +1438,12 @@ export function WtlNetworkMapStatus({
                 : 'getWtlNetworkStatusDipMatrix',
             params: {
               mapSources: mapSourcesParam,
-              listFilter: listFilterParam,
+              listFilter: pipeListFilterParam,
               pipeTables: dipFilters.pipeTables,
               emdCodes: dipFilters.emdCodes,
               ...(axisMode === 'dip' ? { years: dipFilters.years } : {}),
               saaCodes: dipFilters.saaCodes,
+              domain,
             },
           },
           { signal: ac.signal }
@@ -1408,7 +1463,7 @@ export function WtlNetworkMapStatus({
       unfollow()
       ac.abort()
     }
-  }, [queryEnabled, expandKind, isAxisExpand, axisMode, dipFilters, mapSourcesParam, listFilterParam, abortSignal])
+  }, [queryEnabled, expandKind, isAxisExpand, axisMode, dipFilters, mapSourcesParam, pipeListFilterParam, domain, abortSignal])
 
   useEffect(() => {
     if (!queryEnabled || !isSaaExpand || abortSignal?.aborted) return
@@ -1425,7 +1480,11 @@ export function WtlNetworkMapStatus({
             {
               service: 'wtlNetworkService',
               action: 'getWtlNetworkStatusDipFilterOptions',
-              params: { mapSources: mapSourcesParam, listFilter: listFilterParam },
+              params: {
+                mapSources: mapSourcesParam,
+                listFilter: pipeListFilterParam,
+                domain,
+              },
             },
             { signal: ac.signal }
           ),
@@ -1457,11 +1516,11 @@ export function WtlNetworkMapStatus({
           emds,
           years,
         })
-        const dip = listDiameterForModal(listFilterParam, filterMeta)
+        const dip = listDiameterForModal(pipeListFilterParam, filterMeta)
         setSaaFilters({
           pipeTables: null,
-          emdCodes: listEmdCodesForModal(listFilterParam),
-          years: listYearsForModal(listFilterParam, years, filterMeta),
+          emdCodes: listEmdCodesForModal(pipeListFilterParam),
+          years: listYearsForModal(pipeListFilterParam, years, filterMeta),
           diameterFrom: dip.from,
           diameterTo: dip.to,
         })
@@ -1475,7 +1534,7 @@ export function WtlNetworkMapStatus({
       unfollow()
       ac.abort()
     }
-  }, [queryEnabled, expandKind, isSaaExpand, mapSourcesParam, listFilterParam, filterMeta, abortSignal])
+  }, [queryEnabled, expandKind, isSaaExpand, mapSourcesParam, pipeListFilterParam, filterMeta, domain, abortSignal])
 
   useEffect(() => {
     if (!queryEnabled || !isSaaExpand || abortSignal?.aborted) return
@@ -1492,12 +1551,13 @@ export function WtlNetworkMapStatus({
             action: 'getWtlNetworkStatusSaaMatrix',
             params: {
               mapSources: mapSourcesParam,
-              listFilter: listFilterParam,
+              listFilter: pipeListFilterParam,
               pipeTables: saaFilters.pipeTables,
               emdCodes: saaFilters.emdCodes,
               years: saaFilters.years,
               diameterFrom: saaFilters.diameterFrom,
               diameterTo: saaFilters.diameterTo,
+              domain,
             },
           },
           { signal: ac.signal }
@@ -1517,11 +1577,12 @@ export function WtlNetworkMapStatus({
       unfollow()
       ac.abort()
     }
-  }, [queryEnabled, expandKind, isSaaExpand, saaFilters, mapSourcesParam, listFilterParam, abortSignal])
+  }, [queryEnabled, expandKind, isSaaExpand, saaFilters, mapSourcesParam, pipeListFilterParam, domain, abortSignal])
 
   const expandMeta = expandKind ? EXPAND_META[expandKind] : null
   const expandRows = expandMeta ? stats[expandMeta.rowsKey] : []
   const modalOpen = expandKind != null
+  const modalTitle = expandMeta?.title ?? ''
   const waitingViewBbox = Boolean(listFilterParam.onlyInView && !listFilterParam.bbox)
   const pending = loading || waitingViewBbox
 
@@ -1566,17 +1627,14 @@ export function WtlNetworkMapStatus({
           mapSources={mapSourcesParam}
           listFilter={listFilterParam}
           filterMeta={filterMeta}
+          domain={domain}
           seriesMode="total"
           embedded
           queryEnabled={queryEnabled}
           abortSignal={abortSignal}
           onExpand={(chartKind) =>
             setExpandKind(
-              chartKind === 'year'
-                ? 'byYear'
-                : chartKind === 'saa'
-                  ? 'bySaa'
-                  : 'byDiameter'
+              chartKind === 'year' ? 'byYear' : chartKind === 'saa' ? 'bySaa' : 'byDiameter'
             )
           }
         />
@@ -1602,7 +1660,7 @@ export function WtlNetworkMapStatus({
             onExpand={() => setExpandKind('byYear')}
           />
           <LengthTable
-            title="관용도별 관로 연장"
+            title={`${saaWord()}별 관로 연장`}
             rows={stats.bySaa}
             progress={progress}
             pending={pending}
@@ -1630,11 +1688,9 @@ export function WtlNetworkMapStatus({
       <StatsExpandFloatingModal
         open={modalOpen}
         onClose={() => setExpandKind(null)}
-        title={expandMeta?.title ?? ''}
+        title={modalTitle}
         defaultSize={
-          isAxisExpand || isSaaExpand
-            ? { width: 1000, height: 640 }
-            : { width: 720, height: 320 }
+          isAxisExpand || isSaaExpand ? { width: 1000, height: 640 } : { width: 720, height: 320 }
         }
       >
         {isAxisExpand ? (
@@ -1646,6 +1702,7 @@ export function WtlNetworkMapStatus({
             ) : (
               <AxisMatrixTable
                 axis={axisMode}
+                domain={domain}
                 matrix={dipMatrix}
                 filters={dipFilters}
                 filterOptions={dipFilterOptions}
@@ -1659,9 +1716,10 @@ export function WtlNetworkMapStatus({
         ) : isSaaExpand ? (
           <div className="flex min-h-0 flex-1 flex-col">
             {saaLoading && !saaMatrix ? (
-              <p className="text-[11px] text-muted-foreground">관용도별 교차표 집계 중…</p>
+              <p className="text-[11px] text-muted-foreground">{saaWord()}별 교차표 집계 중…</p>
             ) : (
               <SaaMatrixTable
+                domain={domain}
                 matrix={saaMatrix}
                 filters={saaFilters}
                 filterOptions={saaFilterOptions}

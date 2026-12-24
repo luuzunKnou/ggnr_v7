@@ -219,6 +219,54 @@ function pipeElevOnGround(
   return { surf, elev: surf - depth };
 }
 
+/** 하수맨홀 윗면·바닥을 하수맨홀 고도·저고 표고로 둔다. 값이 없으면 null */
+function sewerManholeAbsRange(
+  m: ManholeFeature
+): { y0: number; y1: number } | null {
+  const table = String(m.fieldsTable ?? '').trim().toLowerCase();
+  if (table !== 'swl_manh_ps' && table !== 'swl_spew_ps') return null;
+  if (
+    m.topElevM == null ||
+    m.bottomElevM == null ||
+    !Number.isFinite(m.topElevM) ||
+    !Number.isFinite(m.bottomElevM) ||
+    m.topElevM <= m.bottomElevM
+  ) {
+    return null;
+  }
+  return { y0: elevToSceneY(m.bottomElevM), y1: elevToSceneY(m.topElevM) };
+}
+
+/**
+ * 단면도 가로축에 보이는 하수맨홀 폭.
+ * 가로·세로와 방향각으로 사각형을 가로축에 투영한다.
+ * 방향각 0이면 가로는 동서, 세로는 남북.
+ */
+function sewerManholeSectionHalfWidth(
+  m: ManholeFeature,
+  axisX: number,
+  axisZ: number
+): number | null {
+  const table = String(m.fieldsTable ?? '').trim().toLowerCase();
+  const spew = table === 'swl_spew_ps';
+  if (table !== 'swl_manh_ps' && !spew) return null;
+  const w = spew ? m.widthM : m.sectionWidthM;
+  const l = spew ? m.lengthM : m.sectionLengthM;
+  if (w == null || l == null || !Number.isFinite(w) || !Number.isFinite(l) || w <= 0 || l <= 0) {
+    return null;
+  }
+  const a = THREE.MathUtils.degToRad((spew ? m.angleDeg : m.sectionAngleDeg) ?? 0);
+  // 로컬 z는 남쪽이 +. 방향각은 북쪽 기준 시계 방향
+  const widthDirX = Math.cos(a);
+  const widthDirZ = Math.sin(a);
+  const lengthDirX = -Math.sin(a);
+  const lengthDirZ = Math.cos(a);
+  const span =
+    w * Math.abs(widthDirX * axisX + widthDirZ * axisZ) +
+    l * Math.abs(lengthDirX * axisX + lengthDirZ * axisZ);
+  return Math.max(0, span / 2);
+}
+
 function extentAxesFromField(field: GroundHeightField): SectionAxesLocal {
   const scale = GROUND_SCENE_M_PER_UNIT;
   const half = Math.max(1, field.radiusM) / scale;
@@ -322,7 +370,7 @@ function pipeLocalPts(pipe: PipeSegment, field: GroundHeightField): LocalPt[] {
     Number.isFinite(pipe.diameterM) && pipe.diameterM > 0 ? pipe.diameterM : 0.1
   );
   const outerR = diameterM / 2;
-  const minBurialM = outerR + 0.05;
+  const minBurialM = pipe.props?.surfaceContact === true ? outerR : outerR + 0.05;
   const fallbackDepthM = Math.max(
     minBurialM,
     Number.isFinite(pipe.depthM) && pipe.depthM > 0 ? pipe.depthM : 1.2
@@ -762,6 +810,30 @@ function drawRectElev(
   );
 }
 
+function fillRectElev(
+  ctx: CanvasRenderingContext2D,
+  plot: PlotMap,
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+  color: string
+): void {
+  const a = toPx(plot, x0, y0);
+  const b = toPx(plot, x1, y1);
+  ctx.save();
+  ctx.globalAlpha = 0.25;
+  ctx.fillStyle = color;
+  ctx.fillRect(
+    Math.min(a.px, b.px),
+    Math.min(a.py, b.py),
+    Math.abs(b.px - a.px),
+    Math.abs(b.py - a.py)
+  );
+  ctx.restore();
+  drawRectElev(ctx, plot, x0, x1, y0, y1, color);
+}
+
 function drawDimV(
   ctx: CanvasRenderingContext2D,
   plot: PlotMap,
@@ -1021,6 +1093,7 @@ function drawCrossSection(cad: CadCtx): string {
     y1?: number;
     half?: number;
     primKind?: PrimFeat['kind'];
+    sewerFace?: boolean;
   };
   const hits: Hit[] = [];
   let yMin = Infinity;
@@ -1077,11 +1150,31 @@ function drawCrossSection(cad: CadCtx): string {
           m.surfaceElevM != null && Number.isFinite(m.surfaceElevM)
             ? elevToSceneY(m.surfaceElevM)
             : elevAtLocal(field, loc.x, loc.z);
-        const h = Math.max(0.05, m.depthM);
-        const elev = surf + h / 2;
-        const r = Math.max(0.05, m.diameterM / 2);
-        yMin = Math.min(yMin, surf);
-        yMax = Math.max(yMax, surf + h);
+        const table = String(m.fieldsTable ?? '').trim().toLowerCase();
+        const sewerDown = table === 'swl_manh_ps' || table === 'swl_spew_ps';
+        const noSizeDefault = sewerDown || table === 'swl_spot_ps';
+        const h = noSizeDefault ? Math.max(0, m.depthM) : Math.max(0.05, m.depthM);
+        const abs = sewerManholeAbsRange(m);
+        const sectionHalf = sewerManholeSectionHalfWidth(m, axes.alongX, axes.alongZ);
+        if (table === 'swl_spew_ps' && (!abs || sectionHalf == null || sectionHalf <= 0)) {
+          hits.push({
+            x: u + axes.halfLenM,
+            elev: surf,
+            surf,
+            r: 0.06,
+            kindLine: m.layerLabel,
+            labelLine: m.label?.trim() || '—',
+            color: m.color || MANH_STROKE,
+            kind: 'manh',
+          });
+          continue;
+        }
+        const y0 = abs ? abs.y0 : sewerDown ? surf - h : surf;
+        const y1 = abs ? abs.y1 : sewerDown ? surf : surf + h;
+        const elev = (y0 + y1) / 2;
+        const r = sectionHalf ?? (noSizeDefault ? Math.max(0, m.diameterM / 2) : Math.max(0.05, m.diameterM / 2));
+        yMin = Math.min(yMin, y0);
+        yMax = Math.max(yMax, y1);
         hits.push({
           x: u + axes.halfLenM,
           elev,
@@ -1091,9 +1184,10 @@ function drawCrossSection(cad: CadCtx): string {
           labelLine: m.label?.trim() || '—',
           color: m.color || MANH_STROKE,
           kind: 'manh',
-          y0: surf,
-          y1: surf + h,
+          y0,
+          y1,
           half: r,
+          sewerFace: sewerDown,
         });
       }
     }
@@ -1162,11 +1256,31 @@ function drawCrossSection(cad: CadCtx): string {
           m.surfaceElevM != null && Number.isFinite(m.surfaceElevM)
             ? elevToSceneY(m.surfaceElevM)
             : elevAtLocal(field, loc.x, loc.z);
-        const h = Math.max(0.05, m.depthM);
-        const elev = surf + h / 2;
-        const r = Math.max(0.05, m.diameterM / 2);
-        yMin = Math.min(yMin, surf);
-        yMax = Math.max(yMax, surf + h);
+        const table = String(m.fieldsTable ?? '').trim().toLowerCase();
+        const sewerDown = table === 'swl_manh_ps' || table === 'swl_spew_ps';
+        const noSizeDefault = sewerDown || table === 'swl_spot_ps';
+        const h = noSizeDefault ? Math.max(0, m.depthM) : Math.max(0.05, m.depthM);
+        const abs = sewerManholeAbsRange(m);
+        const sectionHalf = sewerManholeSectionHalfWidth(m, axes.perpX, axes.perpZ);
+        if (table === 'swl_spew_ps' && (!abs || sectionHalf == null || sectionHalf <= 0)) {
+          hits.push({
+            x: v,
+            elev: surf,
+            surf,
+            r: 0.06,
+            kindLine: m.layerLabel,
+            labelLine: m.label?.trim() || '—',
+            color: m.color || MANH_STROKE,
+            kind: 'manh',
+          });
+          continue;
+        }
+        const y0 = abs ? abs.y0 : sewerDown ? surf - h : surf;
+        const y1 = abs ? abs.y1 : sewerDown ? surf : surf + h;
+        const elev = (y0 + y1) / 2;
+        const r = sectionHalf ?? (noSizeDefault ? Math.max(0, m.diameterM / 2) : Math.max(0.05, m.diameterM / 2));
+        yMin = Math.min(yMin, y0);
+        yMax = Math.max(yMax, y1);
         hits.push({
           x: v,
           elev,
@@ -1176,8 +1290,9 @@ function drawCrossSection(cad: CadCtx): string {
           labelLine: m.label?.trim() || '—',
           color: m.color || MANH_STROKE,
           kind: 'manh',
-          y0: surf,
-          y1: surf + h,
+          y0,
+          y1,
+          sewerFace: sewerDown,
         });
       }
     }
@@ -1251,13 +1366,15 @@ function drawCrossSection(cad: CadCtx): string {
   for (const h of hits) {
     if (h.kind === 'prim' && h.primKind === 'box' && h.y0 != null && h.y1 != null && h.half != null) {
       drawRectElev(ctx, plot, h.x - h.half, h.x + h.half, h.y0, h.y1, h.color);
+    } else if (h.kind === 'manh' && h.sewerFace && h.y0 != null && h.y1 != null) {
+      fillRectElev(ctx, plot, h.x - h.r, h.x + h.r, h.y0, h.y1, h.color);
     } else if (h.kind === 'manh' && h.y0 != null && h.y1 != null) {
       drawRectElev(ctx, plot, h.x - h.r, h.x + h.r, h.y0, h.y1, h.color);
       drawCircle(ctx, plot, h.x, h.elev, h.r, h.color);
     } else {
       drawCircle(ctx, plot, h.x, h.elev, h.r, h.color);
     }
-    if (h.kind === 'pipe' || h.kind === 'manh') {
+    if (h.kind === 'pipe' || (h.kind === 'manh' && h.y0 != null && h.y1 != null)) {
       drawDimV(
         ctx,
         plot,
@@ -1344,6 +1461,8 @@ function drawLongSection(cad: CadCtx): string {
     labelLine: string;
     color: string;
     isPipe: boolean;
+    /** 하수맨홀 종단: 저고~고도 범위의 사각형 */
+    rect?: { y0: number; y1: number; halfW: number };
   };
   const tubes: Tube[] = [];
 
@@ -1390,19 +1509,39 @@ function drawLongSection(cad: CadCtx): string {
         m.surfaceElevM != null && Number.isFinite(m.surfaceElevM)
           ? elevToSceneY(m.surfaceElevM)
           : elevAtLocal(field, loc.x, loc.z);
-      const h = Math.max(0.05, m.depthM);
-      const elev = surf + h / 2;
-      const r = Math.max(0.05, m.diameterM / 2);
-      yMin = Math.min(yMin, surf);
-      yMax = Math.max(yMax, surf + h);
+      const table = String(m.fieldsTable ?? '').trim().toLowerCase();
+      const sewerDown = table === 'swl_manh_ps' || table === 'swl_spew_ps';
+      const noSizeDefault = sewerDown || table === 'swl_spot_ps';
+      const h = noSizeDefault ? Math.max(0, m.depthM) : Math.max(0.05, m.depthM);
+      const abs = sewerManholeAbsRange(m);
+      const sectionHalf = sewerManholeSectionHalfWidth(m, dirX, dirZ);
+      if (table === 'swl_spew_ps' && (!abs || sectionHalf == null || sectionHalf <= 0)) {
+        tubes.push({
+          pts: [{ x: s + half, y: surf }],
+          r: 0.06,
+          surfAt: surf,
+          kindLine: m.layerLabel,
+          labelLine: m.label?.trim() || '—',
+          color: m.color || MANH_STROKE,
+          isPipe: false,
+        });
+        continue;
+      }
+      const y0 = abs ? abs.y0 : sewerDown ? surf - h : surf;
+      const y1 = abs ? abs.y1 : sewerDown ? surf : surf + h;
+      const elev = (y0 + y1) / 2;
+      const r = sectionHalf ?? (noSizeDefault ? Math.max(0, m.diameterM / 2) : Math.max(0.05, m.diameterM / 2));
+      yMin = Math.min(yMin, y0);
+      yMax = Math.max(yMax, y1);
       tubes.push({
         pts: [{ x: s + half, y: elev }],
         r,
-        surfAt: surf + h,
+        surfAt: y1,
         kindLine: m.layerLabel,
         labelLine: m.label?.trim() || '—',
         color: m.color || MANH_STROKE,
         isPipe: false,
+        ...(sewerDown ? { rect: { y0, y1, halfW: r } } : {}),
       });
     }
   }
@@ -1462,22 +1601,32 @@ function drawLongSection(cad: CadCtx): string {
       ctx.setLineDash([4, 4]);
       strokePoly(ctx, plot, t.pts, t.color, 1);
       ctx.setLineDash([]);
+    } else if (t.pts.length === 1 && t.rect) {
+      fillRectElev(
+        ctx,
+        plot,
+        t.pts[0]!.x - t.rect.halfW,
+        t.pts[0]!.x + t.rect.halfW,
+        t.rect.y0,
+        t.rect.y1,
+        t.color
+      );
     } else if (t.pts.length === 1) {
       drawCircle(ctx, plot, t.pts[0]!.x, t.pts[0]!.y, t.r, t.color);
     }
     const mid = t.pts[Math.floor(t.pts.length / 2)];
-    if (mid) {
+    if (mid && (t.pts.length >= 2 || t.rect)) {
       drawDimV(
         ctx,
         plot,
         mid.x,
         t.surfAt,
-        mid.y + t.r,
-        `토피 ${Math.round(Math.max(0, t.surfAt - (mid.y + t.r)) * 100) / 100}`
+        t.rect ? t.rect.y1 : mid.y + t.r,
+        `토피 ${Math.round(Math.max(0, t.surfAt - (t.rect ? t.rect.y1 : mid.y + t.r)) * 100) / 100}`
       );
       labelItems.push({
         dataX: mid.x,
-        dataY: mid.y + t.r,
+        dataY: t.rect ? t.rect.y1 : mid.y + t.r,
         kindLine: t.kindLine,
         labelLine: t.labelLine,
         color: t.color,

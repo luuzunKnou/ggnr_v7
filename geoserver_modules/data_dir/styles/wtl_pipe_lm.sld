@@ -1,5 +1,4 @@
-<?xml version='1.0' encoding='UTF-8'?>
-<sld:StyledLayerDescriptor xmlns="http://www.opengis.net/sld" xmlns:sld="http://www.opengis.net/sld" xmlns:gml="http://www.opengis.net/gml" xmlns:ogc="http://www.opengis.net/ogc" version="1.0.0">
+<?xml version="1.0" encoding="UTF-8"?><sld:StyledLayerDescriptor xmlns="http://www.opengis.net/sld" xmlns:sld="http://www.opengis.net/sld" xmlns:gml="http://www.opengis.net/gml" xmlns:ogc="http://www.opengis.net/ogc" version="1.0.0">
   <sld:NamedLayer>
     <sld:Name>Default Styler</sld:Name>
     <sld:UserStyle>
@@ -61,6 +60,27 @@
               </sld:CssParameter>
             </sld:Stroke>
           </sld:LineSymbolizer>
+          <sld:PointSymbolizer>
+            <sld:Geometry>
+              <ogc:Function name="endPoint">
+                <ogc:PropertyName>geom</ogc:PropertyName>
+              </ogc:Function>
+            </sld:Geometry>
+            <sld:Graphic>
+              <sld:Mark>
+                <sld:WellKnownName>shape://oarrow</sld:WellKnownName>
+                <sld:Fill>
+                  <sld:CssParameter name="fill">#E98D44</sld:CssParameter>
+                </sld:Fill>
+              </sld:Mark>
+              <sld:Size>16</sld:Size>
+              <sld:Rotation>
+                <ogc:Function name="endAngle">
+                  <ogc:PropertyName>geom</ogc:PropertyName>
+                </ogc:Function>
+              </sld:Rotation>
+            </sld:Graphic>
+          </sld:PointSymbolizer>
         </sld:Rule>
         <sld:Rule>
           <sld:Name>Name</sld:Name>
@@ -138,7 +158,7 @@
                     <ogc:Literal>#</ogc:Literal>
                     <ogc:Function name="env">
                       <ogc:Literal>wtl_pipe_lm_label_halo_color</ogc:Literal>
-                      <ogc:Literal>E98D44</ogc:Literal>
+                      <ogc:Literal>FFFFFF</ogc:Literal>
                     </ogc:Function>
                   </ogc:Function>
                 </sld:CssParameter>
@@ -404,7 +424,7 @@
                     <ogc:Literal>#</ogc:Literal>
                     <ogc:Function name="env">
                       <ogc:Literal>wtl_pipe_lm_label_halo_color</ogc:Literal>
-                      <ogc:Literal>E98D44</ogc:Literal>
+                      <ogc:Literal>FFFFFF</ogc:Literal>
                     </ogc:Function>
                   </ogc:Function>
                 </sld:CssParameter>
@@ -555,7 +575,7 @@
                     <ogc:Literal>#</ogc:Literal>
                     <ogc:Function name="env">
                       <ogc:Literal>wtl_pipe_lm_label_halo_color</ogc:Literal>
-                      <ogc:Literal>E98D44</ogc:Literal>
+                      <ogc:Literal>FFFFFF</ogc:Literal>
                     </ogc:Function>
                   </ogc:Function>
                 </sld:CssParameter>
@@ -821,7 +841,7 @@
                     <ogc:Literal>#</ogc:Literal>
                     <ogc:Function name="env">
                       <ogc:Literal>wtl_pipe_lm_label_halo_color</ogc:Literal>
-                      <ogc:Literal>E98D44</ogc:Literal>
+                      <ogc:Literal>FFFFFF</ogc:Literal>
                     </ogc:Function>
                   </ogc:Function>
                 </sld:CssParameter>

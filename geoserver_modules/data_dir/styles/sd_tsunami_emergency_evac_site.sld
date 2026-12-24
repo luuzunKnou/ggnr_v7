@@ -35,10 +35,6 @@
                 <sld:AnchorPointX>0.5</sld:AnchorPointX>
                 <sld:AnchorPointY>0.5</sld:AnchorPointY>
               </sld:AnchorPoint>
-              <sld:Displacement>
-                <sld:DisplacementX>0</sld:DisplacementX>
-                <sld:DisplacementY>0</sld:DisplacementY>
-              </sld:Displacement>
             </sld:Graphic>
           </sld:PointSymbolizer>
           <sld:TextSymbolizer>
@@ -72,6 +68,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#673AB7</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
             <sld:Label>
@@ -104,6 +101,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#673AB7</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
             <sld:Label>
@@ -136,6 +134,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#673AB7</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
         </sld:Rule>
         <sld:VendorOption name="ruleEvaluation">first</sld:VendorOption>
@@ -143,3 +142,4 @@
     </sld:UserStyle>
   </sld:NamedLayer>
 </sld:StyledLayerDescriptor>
+

@@ -25,7 +25,7 @@ export const llq = pgTable(
     llqIp: varchar('llq_ip'),
     /** parcelInfo | parcelModal | parcelAnalysis | privateLandAnalysis | cadastralResurvey | smallPublicPlan | officialPrice 등 */
     llqChannel: varchar('llq_channel'),
-    /** kras | koreps | vworld */
+    /** kras | koreps | klip | vworld */
     llqSystem: varchar('llq_system'),
     /** 업무 시스템 sys_key (road|river|build|wtl 등). 지도 ?system= */
     llqAppSys: varchar('llq_app_sys'),

@@ -7,7 +7,10 @@ setlocal EnableExtensions DisableDelayedExpansion
 :: - GeoServer   = root\geoserver_modules\data_dir\logs\geoserver.log
 :: - root = folder of this bat
 :: - Reconnects if file is missing / recreated
-:: - Skip start if window title GGNR_LOG / GEOSERVER_LOG already open
+:: - Skip start if window title already has GGNR_LOG / GEOSERVER_LOG
+:: - NOTE: start "GGNR_LOG" cmd /k powershell... becomes title
+::         "GGNR_LOG - powershell ...", not exact "GGNR_LOG"
+::         (admin: "관리자: GGNR_LOG - ..."). Exact -contains always misses.
 :: =============================================================================
 
 set "ROOT=%~dp0"
@@ -19,10 +22,10 @@ set "GEO_LOG=%ROOT%\geoserver_modules\data_dir\logs\geoserver.log"
 
 if not exist "%LOG_DIR%" mkdir "%LOG_DIR%"
 
-:: Detect existing log windows by MainWindowTitle (exact title from start "...")
+:: Detect by substring: start "TITLE" cmd /k <cmd> keeps "TITLE - <cmd>" as MainWindowTitle
 set "HAVE_GGNR=0"
 set "HAVE_GEO=0"
-for /f "usebackq delims=" %%A in (`powershell -NoProfile -ExecutionPolicy Bypass -Command "$t=@((Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle }).MainWindowTitle); if ($t -contains 'GGNR_LOG') { 'GGNR' }; if ($t -contains 'GEOSERVER_LOG') { 'GEO' }"`) do (
+for /f "usebackq delims=" %%A in (`powershell -NoProfile -ExecutionPolicy Bypass -Command "$t=@((Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle }).MainWindowTitle); if ($t | Where-Object { $_ -like '*GGNR_LOG*' }) { 'GGNR' }; if ($t | Where-Object { $_ -like '*GEOSERVER_LOG*' }) { 'GEO' }"`) do (
   if /i "%%A"=="GGNR" set "HAVE_GGNR=1"
   if /i "%%A"=="GEO" set "HAVE_GEO=1"
 )

@@ -13,15 +13,16 @@ import {
   type WorksRegisterRecord,
   type WorksRegisterStageStatus,
 } from './worksRegisterMock'
+import { collectProjectAlerts } from './worksRegisterChecklist'
 
 export const WORKS_REGISTER_OPENED_KEY = 'worksRegister'
 
-export const WORKS_REGISTER_PANEL_DEFAULT_WIDTH = 560
-export const WORKS_REGISTER_PANEL_MIN_WIDTH = 440
-export const WORKS_REGISTER_PANEL_MAX_WIDTH = 800
-export const WORKS_REGISTER_FORM_DEFAULT_WIDTH = 560
-export const WORKS_REGISTER_FORM_MIN_WIDTH = 420
-export const WORKS_REGISTER_FORM_MAX_WIDTH = 760
+export const WORKS_REGISTER_PANEL_DEFAULT_WIDTH = 600
+export const WORKS_REGISTER_PANEL_MIN_WIDTH = 480
+export const WORKS_REGISTER_PANEL_MAX_WIDTH = 840
+export const WORKS_REGISTER_FORM_DEFAULT_WIDTH = 720
+export const WORKS_REGISTER_FORM_MIN_WIDTH = 560
+export const WORKS_REGISTER_FORM_MAX_WIDTH = 920
 
 type SortKey = 'status' | 'office' | 'contractName' | 'contractAmount' | 'contractDate'
 type SortDir = 'asc' | 'desc'
@@ -50,18 +51,31 @@ type Props = {
 
 function StatusBadge({ record }: { record: WorksRegisterRecord }) {
   const { label, status } = resolveWorksRegisterListStatus(record)
+  const alerts = collectProjectAlerts(record, '')
+  const overdue = alerts.filter((a) => a.kind === 'overdue').length
+  const soon = alerts.filter((a) => a.kind === 'soon').length
+  const locked = alerts.some((a) => a.kind === 'lock')
   return (
-    <span
-      className={cn(
-        'inline-flex max-w-full truncate rounded px-1.5 py-0.5 text-[10px] font-semibold leading-none',
-        status === 'done' && 'bg-emerald-50 text-emerald-700',
-        status === 'active' && 'bg-amber-50 text-amber-700',
-        status === 'pending' && 'bg-slate-100 text-slate-500'
-      )}
-      title={label}
-    >
-      {label}
-    </span>
+    <div className="flex flex-col items-start gap-1">
+      <span
+        className={cn(
+          'inline-flex max-w-full truncate rounded px-1.5 py-0.5 text-[10px] font-semibold leading-none',
+          status === 'done' && 'bg-emerald-50 text-emerald-700',
+          status === 'active' && 'bg-amber-50 text-amber-700',
+          status === 'pending' && 'bg-slate-100 text-slate-500'
+        )}
+        title={label}
+      >
+        {label}
+      </span>
+      {overdue > 0 ? (
+        <span className="text-[10px] font-semibold leading-none text-rose-600">경과 {overdue}</span>
+      ) : soon > 0 ? (
+        <span className="text-[10px] font-semibold leading-none text-amber-700">임박 {soon}</span>
+      ) : locked ? (
+        <span className="text-[10px] font-medium leading-none text-slate-500">잠금</span>
+      ) : null}
+    </div>
   )
 }
 
@@ -148,7 +162,7 @@ export function WorksRegisterPanel({ records, onClose, selectedId, onSelectId, o
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto scrollbar-thin">
-        <table className="w-full min-w-[500px] border-collapse text-left text-xs">
+        <table className="w-full table-fixed border-collapse text-left text-xs">
           <thead className="sticky top-0 z-[1] bg-slate-50 shadow-[0_1px_0_0_rgb(226_232_240)]">
             <tr>
               {COLUMNS.map((col) => (
@@ -213,8 +227,8 @@ export function WorksRegisterPanel({ records, onClose, selectedId, onSelectId, o
                       {record ? <StatusBadge record={record} /> : null}
                     </td>
                     <td className="whitespace-nowrap px-1.5 py-2 text-slate-700">{row.office}</td>
-                    <td className="px-1.5 py-2 font-medium text-slate-800" title={row.contractName}>
-                      <span className="line-clamp-2">{row.contractName}</span>
+                    <td className="truncate px-1.5 py-2 font-medium text-slate-800" title={row.contractName}>
+                      {row.contractName}
                     </td>
                     <td className="whitespace-nowrap px-1.5 py-2 text-right tabular-nums text-slate-700">
                       {formatWonList(row.contractAmount)}

@@ -138,6 +138,8 @@ export type WtlNetworkDipMatrixParams = {
   saaCodes?: string[] | null
   /** 리스트 패널 검색·화면 범위 */
   listFilter?: WtlNetworkStatusListFilter | null
+  /** 상수(wtl) | 하수(swl). 하수 관로 통계는 swl_pipe_lm */
+  domain?: 'wtl' | 'swl'
 }
 
 /** 연도별 확대 모달 — years 필터는 무시(축이 연도). 그 외는 관경과 동일 */
@@ -171,4 +173,62 @@ export type WtlNetworkSaaMatrixParams = {
   diameterTo?: number | null
   /** 리스트 패널 검색·화면 범위 */
   listFilter?: WtlNetworkStatusListFilter | null
+  /** 상수(wtl) | 하수(swl). 하수 관로 통계는 swl_pipe_lm */
+  domain?: 'wtl' | 'swl'
+}
+
+/** 현황 통계의 관용도 칸 이름 — 하수(swl)는 관종(오수·우수·합류·차집·압송) */
+let NET_SAA_WORD = '관용도'
+export function setNetSaaWord(word: string) {
+  NET_SAA_WORD = word
+}
+export function saaWord(): string {
+  return NET_SAA_WORD
+}
+
+/** 경년관 판정 기준 [내용년수, 관종류] — 서버(wtlNetworkService)의 내용년수 판정과 같게 유지 */
+export const AGED_CRITERIA: Record<
+  'wtl' | 'swl',
+  { title: string; rows: readonly (readonly [number, string])[] }
+> = {
+  wtl: {
+    title: '경년관 판정 기준 (상수)',
+    rows: [
+      [20, 'PVC관'],
+      [20, 'PE관'],
+      [20, '내충격수도관'],
+      [30, '강관'],
+      [30, '주철관·덕타일주철관'],
+      [30, '흄관'],
+      [30, '기타'],
+    ],
+  },
+  swl: {
+    title: '경년관 판정 기준 (하수)',
+    rows: [
+      [20, '콘크리트 원형관 (흄관 등)'],
+      [20, '합성수지관 (PVC·PE·GRP 등)'],
+      [30, '주철관·강관'],
+      [30, '콘크리트 박스'],
+      [30, '분류할 수 없는 재질'],
+    ],
+  },
+}
+
+export const AGED_CRITERIA_FOOTNOTES: readonly string[] = [
+  '사용연수(올해 - 매설연도 + 1)가',
+  '위 기간을 넘으면 경년관',
+  '매설연도를 모르는 관로는 제외',
+]
+
+/** Excel 셀 메모 본문 */
+export function agedCriteriaMemoLines(domain: 'wtl' | 'swl'): string[] {
+  const { title, rows } = AGED_CRITERIA[domain]
+  return [title, ...rows.map(([years, kind]) => `${years}년  ${kind}`), '', ...AGED_CRITERIA_FOOTNOTES]
+}
+
+/** 교차표·그래프 축 제목 — 숫자(관경)는 소수점 2자리까지, 그 외(관경미상 등)는 그대로 */
+export function formatAxisColumnLabel(col: string): string {
+  const n = Number(col)
+  return col.trim() !== '' && Number.isFinite(n) ? String(Math.round(n * 100) / 100) : col
 }

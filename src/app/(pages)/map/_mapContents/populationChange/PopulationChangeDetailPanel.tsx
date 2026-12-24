@@ -1,14 +1,15 @@
 'use client';
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { withBasePath } from '@/lib/basePath';
 import { MapSideDetailScroll } from '../../_mapComponents/MapSideDetailScroll';
 import {
-  POPULATION_CHANGE_TYPE_CANDIDATES_URL,
+  populationChangeMetricColumns,
+  populationChangeYearLabel,
   whoMeta,
   type PopulationGridView,
+  type PopulationMetricColumn,
   type PopulationWhoId,
 } from './populationChangeConfig';
 import { usePopulationChange } from './populationChangeContext';
@@ -16,43 +17,35 @@ import {
   formatNum,
   formatRate,
   formatSigned,
+  settleListValueCols,
   SPATIAL_TYPES,
   type SpatialTypeCandidate,
 } from './populationChangeMockData';
 import {
+  metricOf,
   queryBreakdown,
   queryGridMetrics,
   queryScopeTotals,
+  type PlaceMetric,
 } from './populationChangeQuery';
+import { PopulationGridDetailModal } from './PopulationGridDetailModal';
+import { popChangeCall } from './populationChangeApi';
 
-const LABEL = 'bg-muted px-2 py-1.5 text-[11px] text-muted-foreground break-keep';
-const VALUE = 'min-w-0 px-2.5 py-1.5 text-[11px] text-foreground break-all tabular-nums';
+const GRID_ROW_ATTR = 'data-popchg-grid-row';
+
+function scrollSelectedGridRowIntoView(gridCd: string) {
+  const escaped =
+    typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+      ? CSS.escape(gridCd)
+      : gridCd.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  const el = document.querySelector<HTMLElement>(`[${GRID_ROW_ATTR}="${escaped}"]`);
+  el?.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'smooth' });
+}
 
 function tone(n: number) {
   if (n < 0) return 'text-sky-700';
   if (n > 0) return 'text-rose-700';
   return 'text-muted-foreground';
-}
-
-function AttrTable({ rows }: { rows: { label: string; value: ReactNode; className?: string }[] }) {
-  return (
-    <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] overflow-hidden rounded border border-border">
-      {rows.map((row, idx) => (
-        <div key={row.label} className="contents">
-          <div className={cn(LABEL, idx !== rows.length - 1 && 'border-b border-border')}>{row.label}</div>
-          <div
-            className={cn(
-              VALUE,
-              idx !== rows.length - 1 && 'border-b border-border',
-              row.className
-            )}
-          >
-            {row.value}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
 }
 
 function BreakdownBars({
@@ -62,23 +55,27 @@ function BreakdownBars({
   rows: { id: string; label: string; v2023: number; v2025: number; delta: number }[];
   view: PopulationGridView;
 }) {
-  const values = rows.map((r) =>
-    view === 'y2023' ? r.v2023 : view === 'y2025' ? r.v2025 : view === 'delta' ? r.delta : r.v2025
-  );
+  const values = rows.map((r) => {
+    if (view === 'y2023') return r.v2023;
+    if (view === 'y2025') return r.v2025;
+    if (view === 'delta') return r.delta;
+    if (view === 'rate') return r.v2023 === 0 ? 0 : (r.delta / r.v2023) * 100;
+    return r.v2025;
+  });
   const max = Math.max(...values.map((v) => Math.abs(v)), 1);
+  const signed = view === 'delta' || view === 'rate';
   return (
     <div className="space-y-1">
       {rows.map((row, i) => {
         const value = values[i]!;
         const widthPct = Math.max(3, (Math.abs(value) / max) * 100);
-        const bar =
-          view === 'delta'
-            ? value < 0
-              ? 'bg-sky-500/80'
-              : value > 0
-                ? 'bg-rose-500/80'
-                : 'bg-muted-foreground/40'
-            : 'bg-teal-600/85';
+        const bar = signed
+          ? value < 0
+            ? 'bg-sky-500/80'
+            : value > 0
+              ? 'bg-rose-500/80'
+              : 'bg-muted-foreground/40'
+          : 'bg-teal-600/85';
         return (
           <div key={row.id} className="flex items-center gap-2 text-[11px]">
             <span className="w-14 shrink-0 truncate text-muted-foreground">{row.label}</span>
@@ -91,16 +88,36 @@ function BreakdownBars({
             <span
               className={cn(
                 'w-12 shrink-0 text-right tabular-nums',
-                view === 'delta' ? tone(value) : undefined
+                signed ? tone(value) : undefined
               )}
             >
-              {view === 'delta' ? formatSigned(value) : formatNum(value)}
+              {view === 'rate'
+                ? formatRate(value)
+                : view === 'delta'
+                  ? formatSigned(value)
+                  : formatNum(value)}
             </span>
           </div>
         );
       })}
     </div>
   );
+}
+
+function formatMetricCol(
+  row: PlaceMetric,
+  col: PopulationMetricColumn
+): { text: string; n: number | null } {
+  if (col.key === 'year' || col.key === 'from' || col.key === 'to') {
+    const n = metricOf(row, col.view);
+    return { text: formatNum(n), n };
+  }
+  if (col.key === 'month') return { text: formatNum(row.v2025), n: row.v2025 };
+  if (col.key === 'delta') return { text: formatSigned(row.delta), n: row.delta };
+  return {
+    text: row.rate == null ? '—' : formatRate(row.rate),
+    n: row.rate,
+  };
 }
 
 export function PopulationChangeDetailPanel() {
@@ -112,26 +129,39 @@ export function PopulationChangeDetailPanel() {
     selectedDong,
     selectedGridCd,
     selectGrid,
+    gridListScrollKey,
     setSelectedDong,
     settleType,
     setSettleType,
   } = usePopulationChange();
 
   const [typeCandidates, setTypeCandidates] = useState<SpatialTypeCandidate[]>([]);
+
   const [gridAddrQuery, setGridAddrQuery] = useState('');
+  const [gridModalOpen, setGridModalOpen] = useState(false);
+
+  /** 지도에서 격자 선택 시 — 목록 스크롤(+ 인구 주제만 상세 모달) */
+  useEffect(() => {
+    if (!selectedGridCd || gridListScrollKey <= 0) return;
+    if (topic !== 'settleType') setGridModalOpen(true);
+    const id = window.setTimeout(() => scrollSelectedGridRowIntoView(selectedGridCd), 0);
+    return () => window.clearTimeout(id);
+  }, [gridListScrollKey, selectedGridCd, topic]);
 
   useEffect(() => {
     setGridAddrQuery('');
   }, [selectedDong]);
 
   useEffect(() => {
+    if (!selectedGridCd) setGridModalOpen(false);
+  }, [selectedGridCd]);
+
+  useEffect(() => {
     if (topic !== 'settleType') return;
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetch(withBasePath(POPULATION_CHANGE_TYPE_CANDIDATES_URL));
-        if (!res.ok) throw new Error(String(res.status));
-        const json = (await res.json()) as SpatialTypeCandidate[];
+        const json = await popChangeCall<SpatialTypeCandidate[]>('loadTypeCandidates');
         if (!cancelled) setTypeCandidates(json);
       } catch {
         if (!cancelled) setTypeCandidates([]);
@@ -156,13 +186,12 @@ export function PopulationChangeDetailPanel() {
         topic,
         who,
         dongFilter: selectedDong,
-        skipEmpty: true,
       }).find((r) => r.id === selectedGridCd) ?? null
     );
   }, [richData, topic, who, selectedGridCd, selectedDong]);
 
   /** 상세 제목은 행정동 기준 (격자 클릭은 지도 이동·강조용) */
-  const placeName = selectedDong || selectedGrid?.name || null;
+  const placeName = selectedDong || selectedGrid?.addr1 || selectedGrid?.name || null;
 
   const totals = useMemo(() => {
     if (!richData || topic === 'settleType') return null;
@@ -189,19 +218,30 @@ export function PopulationChangeDetailPanel() {
 
   const scopedGrids = useMemo(() => {
     if (!richData || topic === 'settleType' || !selectedDong) return [];
-    return queryGridMetrics({
+    const rows = queryGridMetrics({
       data: richData,
       topic,
       who,
       dongFilter: selectedDong,
-      skipEmpty: true,
-    }).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
-  }, [richData, topic, who, selectedDong]);
+    });
+    rows.sort((a, b) => {
+      const aHas = a.v2023 !== 0 || a.v2025 !== 0;
+      const bHas = b.v2023 !== 0 || b.v2025 !== 0;
+      if (aHas !== bHas) return aHas ? -1 : 1;
+      const av = Math.abs(metricOf(a, gridView));
+      const bv = Math.abs(metricOf(b, gridView));
+      if (av !== bv) return bv - av;
+      return a.id.localeCompare(b.id, 'ko');
+    });
+    return rows;
+  }, [richData, topic, who, selectedDong, gridView]);
 
   const filteredGrids = useMemo(() => {
     const q = gridAddrQuery.trim().toLowerCase();
     if (!q) return scopedGrids;
-    return scopedGrids.filter((r) => r.name.toLowerCase().includes(q));
+    return scopedGrids.filter(
+      (r) => r.id.toLowerCase().includes(q) || r.name.toLowerCase().includes(q)
+    );
   }, [scopedGrids, gridAddrQuery]);
 
   const settleRows = useMemo(() => {
@@ -251,7 +291,10 @@ export function PopulationChangeDetailPanel() {
             <div className="truncate text-[11px] text-muted-foreground">
               대표 {mainCount}곳 · 후보 {settleRows.length}곳 · 행정동 {settleByDong.length}개
               {selectedSettle ? (
-                <span className="ml-1.5 text-foreground">· {selectedSettle.addr}</span>
+                <span className="ml-1.5 text-foreground">
+                  · {selectedSettle.gridCd}
+                  {selectedSettle.addr ? ` · ${selectedSettle.addr}` : ''}
+                </span>
               ) : null}
             </div>
           </div>
@@ -270,6 +313,10 @@ export function PopulationChangeDetailPanel() {
             <p className="text-xs font-semibold">행정동별 목록</p>
             {settleByDong.map(([dong, rows]) => {
               const mains = rows.filter((r) => r.mainYn).length;
+              const cols = settleListValueCols(
+                settleType || rows[0]?.typeCd || 'SETTLE',
+                gridView
+              );
               return (
                 <div key={dong} className="overflow-hidden rounded border border-border">
                   <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/40 px-2.5 py-1.5">
@@ -279,11 +326,15 @@ export function PopulationChangeDetailPanel() {
                     </span>
                   </div>
                   <table className="w-full text-[11px]">
-                    <thead className="bg-muted/30 text-muted-foreground">
+                    <thead className="sticky top-0 z-[1] bg-muted/80 text-muted-foreground backdrop-blur-sm">
                       <tr>
-                        <th className="px-2 py-1 text-left font-medium">구분</th>
+                        <th className="px-2 py-1 text-left font-medium">격자번호</th>
                         <th className="px-2 py-1 text-left font-medium">주소</th>
-                        <th className="px-2 py-1 text-right font-medium">순위</th>
+                        {cols.map((col) => (
+                          <th key={col.key} className="px-2 py-1 text-right font-medium">
+                            {col.label}
+                          </th>
+                        ))}
                       </tr>
                     </thead>
                     <tbody>
@@ -292,21 +343,48 @@ export function PopulationChangeDetailPanel() {
                         return (
                           <tr
                             key={`${row.typeCd}-${row.gridCd}`}
+                            data-popchg-grid-row={row.gridCd}
                             className={cn(
-                              'cursor-pointer border-t border-border/60 hover:bg-muted/40',
+                              'scroll-mt-8 cursor-pointer border-t border-border/60 hover:bg-muted/40',
                               active && 'bg-primary/10'
                             )}
                             onClick={() => selectGrid(row.gridCd, row.dong)}
+                            title={`${row.mainYn ? '대표' : '후보'} · ${row.rank}위`}
                           >
-                            <td className="whitespace-nowrap px-2 py-1.5 text-muted-foreground">
-                              {row.mainYn ? '대표' : '후보'}
+                            <td
+                              className={cn(
+                                'max-w-[5.5rem] truncate px-2 py-1.5 tabular-nums',
+                                active
+                                  ? 'font-semibold text-primary'
+                                  : 'font-medium text-foreground'
+                              )}
+                              title={row.gridCd}
+                            >
+                              {row.gridCd}
                             </td>
-                            <td className="truncate px-2 py-1.5" title={row.addr}>
-                              {row.addr}
+                            <td
+                              className="max-w-[5.5rem] truncate px-2 py-1.5 text-muted-foreground"
+                              title={row.addr}
+                            >
+                              {row.addr || '—'}
                             </td>
-                            <td className="px-2 py-1.5 text-right tabular-nums text-muted-foreground">
-                              {row.rank}
-                            </td>
+                            {cols.map((col) => {
+                              const cell = col.of(row);
+                              const signed = col.key === 'delta' || col.key === 'rate';
+                              return (
+                                <td
+                                  key={col.key}
+                                  className={cn(
+                                    'px-2 py-1.5 text-right tabular-nums',
+                                    signed && cell.n != null
+                                      ? tone(cell.n)
+                                      : 'text-muted-foreground'
+                                  )}
+                                >
+                                  {cell.text}
+                                </td>
+                              );
+                            })}
                           </tr>
                         );
                       })}
@@ -325,6 +403,45 @@ export function PopulationChangeDetailPanel() {
 
   const whoLabel = whoMeta(who)?.label ?? '전체';
   const showBreakdown = breakdown.length > 0 && (who === 'all' || who.startsWith('month_') === false);
+  const monthMode = who.startsWith('month_');
+  const metricCols = populationChangeMetricColumns(gridView, { monthMode });
+
+  const summaryNode = (() => {
+    if (monthMode) {
+      return (
+        <span className="ml-1.5 tabular-nums text-foreground">{formatNum(totals.v2025)}</span>
+      );
+    }
+    if (gridView === 'y2023' || gridView === 'y2025') {
+      const n = metricOf(totals, gridView);
+      return (
+        <span className="ml-1.5 tabular-nums text-foreground">
+          {populationChangeYearLabel(gridView)} {formatNum(n)}
+        </span>
+      );
+    }
+    if (gridView === 'rate') {
+      return (
+        <span className="ml-1.5 tabular-nums text-foreground">
+          {formatNum(totals.v2023)}→{formatNum(totals.v2025)}
+          <span className={cn('ml-1', totals.rate == null ? 'text-muted-foreground' : tone(totals.rate))}>
+            {totals.rate == null ? '—' : formatRate(totals.rate)}
+          </span>
+        </span>
+      );
+    }
+    return (
+      <span className="ml-1.5 tabular-nums text-foreground">
+        {formatNum(totals.v2023)}→{formatNum(totals.v2025)}
+        <span className={cn('ml-1', tone(totals.delta))}>{formatSigned(totals.delta)}</span>
+      </span>
+    );
+  })();
+
+  const openGridDetail = (rowId: string) => {
+    selectGrid(rowId, selectedDong);
+    setGridModalOpen(true);
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
@@ -335,16 +452,12 @@ export function PopulationChangeDetailPanel() {
           </div>
           <div className="truncate text-[11px] text-muted-foreground">
             {whoLabel}
-            {!who.startsWith('month_') ? (
-              <span className="ml-1.5 tabular-nums text-foreground">
-                {formatNum(totals.v2023)}→{formatNum(totals.v2025)}
-                <span className={cn('ml-1', tone(totals.delta))}>{formatSigned(totals.delta)}</span>
-              </span>
-            ) : (
-              <span className="ml-1.5 tabular-nums text-foreground">{formatNum(totals.v2025)}</span>
-            )}
+            {summaryNode}
             {selectedGrid ? (
-              <span className="ml-1.5 text-primary">· {selectedGrid.name}</span>
+              <span className="ml-1.5 text-primary">
+                · {selectedGrid.id}
+                {selectedGrid.addr1 ? ` · ${selectedGrid.addr1}` : ''}
+              </span>
             ) : null}
           </div>
         </div>
@@ -368,10 +481,7 @@ export function PopulationChangeDetailPanel() {
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-2 scrollbar-thin">
               {showBreakdown && who === 'all' && !who.startsWith('month_') ? (
-                <BreakdownBars
-                  rows={breakdown}
-                  view={gridView === 'rate' ? 'delta' : gridView}
-                />
+                <BreakdownBars rows={breakdown} view={gridView} />
               ) : null}
               {topic === 'floating' && who.startsWith('month_') ? (
                 <BreakdownBars rows={breakdown} view="y2025" />
@@ -389,7 +499,7 @@ export function PopulationChangeDetailPanel() {
                   ? `${filteredGrids.length}/${scopedGrids.length}곳`
                   : `${scopedGrids.length}곳`}
               </span>
-              <span className="text-[11px] text-muted-foreground">클릭 → 지도 이동</span>
+              <span className="text-[11px] text-muted-foreground">클릭 → 상세</span>
             </div>
             {scopedGrids.length === 0 ? (
               <p className="px-3 text-[11px] text-muted-foreground">표시할 격자가 없습니다.</p>
@@ -405,7 +515,7 @@ export function PopulationChangeDetailPanel() {
                       type="search"
                       value={gridAddrQuery}
                       onChange={(e) => setGridAddrQuery(e.target.value)}
-                      placeholder="주소 검색"
+                      placeholder="격자번호·주소 검색"
                       className="h-7 w-full rounded border border-border bg-background pl-7 pr-2 text-[12px] outline-none placeholder:text-muted-foreground focus:border-primary/50 focus:ring-1 focus:ring-primary/25"
                     />
                   </div>
@@ -416,55 +526,25 @@ export function PopulationChangeDetailPanel() {
                       검색 결과가 없습니다.
                     </p>
                   ) : (
-                    <div className="overflow-hidden rounded border border-border">
-                      <table className="w-full text-[11px]">
-                        <thead className="sticky top-0 z-[1] bg-slate-100 text-muted-foreground dark:bg-slate-900">
-                          <tr>
-                            <th className="px-2 py-1.5 text-left font-semibold">주소</th>
-                            {!who.startsWith('month_') ? (
-                              <>
-                                <th
-                                  className={cn(
-                                    'px-2 py-1.5 text-right font-semibold',
-                                    gridView === 'y2023' &&
-                                      'bg-amber-100 text-foreground dark:bg-amber-950/50'
-                                  )}
-                                >
-                                  2023
-                                </th>
-                                <th
-                                  className={cn(
-                                    'px-2 py-1.5 text-right font-semibold',
-                                    gridView === 'y2025' &&
-                                      'bg-amber-100 text-foreground dark:bg-amber-950/50'
-                                  )}
-                                >
-                                  2025
-                                </th>
-                                <th
-                                  className={cn(
-                                    'px-2 py-1.5 text-right font-semibold',
-                                    gridView === 'delta' &&
-                                      'bg-amber-100 text-foreground dark:bg-amber-950/50'
-                                  )}
-                                >
-                                  증감
-                                </th>
-                                <th
-                                  className={cn(
-                                    'px-2 py-1.5 text-right font-semibold',
-                                    gridView === 'rate' &&
-                                      'bg-amber-100 text-foreground dark:bg-amber-950/50'
-                                  )}
-                                >
-                                  증감율
-                                </th>
-                              </>
-                            ) : (
-                              <th className="bg-amber-100 px-2 py-1.5 text-right font-semibold text-foreground dark:bg-amber-950/50">
-                                인구
+                    <div className="rounded border border-border">
+                      <table className="w-full border-collapse text-[11px]">
+                        <thead className="sticky top-0 z-[1]">
+                          <tr className="border-b border-border bg-slate-100 text-muted-foreground shadow-sm dark:bg-slate-900">
+                            <th className="bg-slate-100 px-2 py-1.5 text-left font-semibold dark:bg-slate-900">
+                              격자번호
+                            </th>
+                            {metricCols.map((col) => (
+                              <th
+                                key={
+                                  col.key === 'year' || col.key === 'from' || col.key === 'to'
+                                    ? `${col.key}-${col.view}`
+                                    : col.key
+                                }
+                                className="bg-slate-100 px-2 py-1.5 text-right font-semibold dark:bg-slate-900"
+                              >
+                                {col.label}
                               </th>
-                            )}
+                            ))}
                           </tr>
                         </thead>
                         <tbody>
@@ -473,70 +553,58 @@ export function PopulationChangeDetailPanel() {
                             return (
                               <tr
                                 key={row.id}
+                                data-popchg-grid-row={row.id}
                                 className={cn(
-                                  'cursor-pointer border-t border-border/60 hover:bg-muted/40',
+                                  'scroll-mt-8 cursor-pointer border-t border-border/60 hover:bg-muted/40',
                                   active && 'bg-primary/10'
                                 )}
-                                onClick={() =>
-                                  active
-                                    ? selectGrid(null)
-                                    : selectGrid(row.id, selectedDong)
-                                }
+                                onClick={() => {
+                                  if (active && gridModalOpen) {
+                                    selectGrid(null);
+                                    setGridModalOpen(false);
+                                    return;
+                                  }
+                                  openGridDetail(row.id);
+                                }}
                               >
                                 <td
-                                  className="max-w-[9rem] truncate px-2 py-1.5"
-                                  title={row.name}
+                                  className={cn(
+                                    'truncate px-2 py-1.5 tabular-nums',
+                                    active
+                                      ? 'font-semibold text-primary'
+                                      : 'font-medium text-foreground'
+                                  )}
+                                  title={row.name ? `${row.id} · ${row.name}` : row.id}
                                 >
-                                  {row.name}
+                                  {row.id}
                                 </td>
-                                {!who.startsWith('month_') ? (
-                                  <>
+                                {metricCols.map((col) => {
+                                  const cell = formatMetricCol(row, col);
+                                  const signed = col.key === 'delta' || col.key === 'rate';
+                                  return (
                                     <td
+                                      key={
+                                        col.key === 'year' ||
+                                        col.key === 'from' ||
+                                        col.key === 'to'
+                                          ? `${col.key}-${col.view}`
+                                          : col.key
+                                      }
                                       className={cn(
                                         'px-2 py-1.5 text-right tabular-nums',
-                                        gridView === 'y2023' &&
-                                          'bg-amber-50 dark:bg-amber-950/30'
+                                        cell.n === 0
+                                          ? 'text-muted-foreground/45'
+                                          : signed && cell.n != null
+                                            ? tone(cell.n)
+                                            : signed
+                                              ? 'text-muted-foreground'
+                                              : undefined
                                       )}
                                     >
-                                      {formatNum(row.v2023)}
+                                      {cell.text}
                                     </td>
-                                    <td
-                                      className={cn(
-                                        'px-2 py-1.5 text-right tabular-nums',
-                                        gridView === 'y2025' &&
-                                          'bg-amber-50 dark:bg-amber-950/30'
-                                      )}
-                                    >
-                                      {formatNum(row.v2025)}
-                                    </td>
-                                    <td
-                                      className={cn(
-                                        'px-2 py-1.5 text-right tabular-nums',
-                                        tone(row.delta),
-                                        gridView === 'delta' &&
-                                          'bg-amber-50 dark:bg-amber-950/30'
-                                      )}
-                                    >
-                                      {formatSigned(row.delta)}
-                                    </td>
-                                    <td
-                                      className={cn(
-                                        'px-2 py-1.5 text-right tabular-nums',
-                                        row.rate == null
-                                          ? 'text-muted-foreground'
-                                          : tone(row.rate),
-                                        gridView === 'rate' &&
-                                          'bg-amber-50 dark:bg-amber-950/30'
-                                      )}
-                                    >
-                                      {row.rate == null ? '—' : formatRate(row.rate)}
-                                    </td>
-                                  </>
-                                ) : (
-                                  <td className="bg-amber-50 px-2 py-1.5 text-right tabular-nums dark:bg-amber-950/30">
-                                    {formatNum(row.v2025)}
-                                  </td>
-                                )}
+                                  );
+                                })}
                               </tr>
                             );
                           })}
@@ -550,6 +618,19 @@ export function PopulationChangeDetailPanel() {
           </section>
         ) : null}
       </div>
+
+      {gridModalOpen && selectedGrid ? (
+        <PopulationGridDetailModal
+          grid={selectedGrid}
+          dong={selectedDong}
+          whoLabel={whoLabel}
+          gridView={gridView}
+          onClose={() => {
+            setGridModalOpen(false);
+            selectGrid(null);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

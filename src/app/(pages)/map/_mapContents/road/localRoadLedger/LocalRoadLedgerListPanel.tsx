@@ -195,6 +195,11 @@ export function LocalRoadLedgerListPanel({ onClose }: Props) {
     return () => clearTimeout(t);
   }, [keyword]);
 
+  /** 연월일이 한 건도 없으면 일자 열을 빼 앞(이름) 열 너비를 확보 */
+  const showDsgCol = items.some((item) =>
+    Boolean(formatLocalRoadLedgerDsgdayDisplay(item.dsgDay ?? ""))
+  );
+
   return (
     <div className="flex min-h-0 h-full flex-col bg-background">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
@@ -233,7 +238,7 @@ export function LocalRoadLedgerListPanel({ onClose }: Props) {
           <table className="w-full table-fixed border-collapse text-xs">
             <colgroup>
               <col />
-              <col className="w-[5.75rem]" />
+              {showDsgCol ? <col className="w-[5.75rem]" /> : null}
               <col className="w-[5.25rem]" />
             </colgroup>
             <tbody>
@@ -250,9 +255,9 @@ export function LocalRoadLedgerListPanel({ onClose }: Props) {
                 });
                 const rankLabel = formatRoadLedgerRoadRankForTitle(item.rType);
                 const titleLine = [baseLine, parenNums].filter(Boolean).join(" ");
-                const dsg = item.dsgDay?.trim() ?? "";
+                const dsgDisplay = formatLocalRoadLedgerDsgdayDisplay(item.dsgDay ?? "");
                 const lenM = formatLocalRoadLedgerLengthM(item.mroadLen ?? "");
-                const hasMeta = Boolean(dsg || lenM);
+                const hasMeta = Boolean(dsgDisplay || lenM);
                 const isSelected = selectedGid != null && selectedGid === item.gid;
                 const isBusy = loadingGid === item.gid;
 
@@ -276,7 +281,7 @@ export function LocalRoadLedgerListPanel({ onClose }: Props) {
                       isBusy && "opacity-70"
                     )}
                   >
-                    <td className="min-w-0 overflow-hidden px-3 py-1.5">
+                    <td className="min-w-0 overflow-hidden px-3 py-2.5">
                       <div className="flex min-w-0 items-center gap-1.5">
                         {rankLabel ? (
                           <span
@@ -297,10 +302,12 @@ export function LocalRoadLedgerListPanel({ onClose }: Props) {
                         </p>
                       </div>
                     </td>
-                    <td className="px-1 py-2.5 text-right text-[11px] tabular-nums text-muted-foreground whitespace-nowrap">
-                      {hasMeta ? formatLocalRoadLedgerDsgdayDisplay(dsg) : ""}
-                    </td>
-                    <td className="px-3 py-1.5 pl-1.5 text-right text-[11px] tabular-nums text-muted-foreground whitespace-nowrap">
+                    {showDsgCol ? (
+                      <td className="px-1 py-2.5 text-right text-[11px] tabular-nums text-muted-foreground whitespace-nowrap">
+                        {dsgDisplay}
+                      </td>
+                    ) : null}
+                    <td className="px-3 py-2.5 pl-1.5 text-right text-[11px] tabular-nums text-muted-foreground whitespace-nowrap">
                       {hasMeta ? lenM || "—" : ""}
                     </td>
                   </tr>

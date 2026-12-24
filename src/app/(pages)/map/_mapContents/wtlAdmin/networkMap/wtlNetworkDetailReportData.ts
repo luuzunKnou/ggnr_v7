@@ -266,7 +266,14 @@ async function buildWimsSection(
   const columns = WIMS_COLUMNS.map((c) => c.label)
   try {
     const status = await loadWimsStatus()
-    if (!status.enabled) return null
+    if (!status.enabled) {
+      return {
+        title: 'WIMS 검침 이력',
+        columns,
+        rows: [],
+        emptyText: 'WIMS 연계가 필요합니다',
+      }
+    }
     const record = item.record ?? {}
     const customerNo =
       trimId(getRowValueByField(record, 'HOM_NUM')) ||

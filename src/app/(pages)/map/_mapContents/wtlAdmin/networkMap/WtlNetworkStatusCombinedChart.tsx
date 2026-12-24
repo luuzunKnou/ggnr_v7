@@ -25,6 +25,7 @@ import type {
   WtlNetworkStatusListFilter,
 } from './wtlNetworkTypes'
 import { wtlNetworkStatusListFilterReloadSig } from './wtlNetworkMapSources'
+import { formatAxisColumnLabel, saaWord } from './wtlNetworkTypes'
 
 ChartJS.register(
   CategoryScale,
@@ -55,7 +56,12 @@ export type WtlNetworkStatusChartKind = 'diameter' | 'year' | 'saa'
 const CHART_KIND_OPTIONS: { id: WtlNetworkStatusChartKind; label: string }[] = [
   { id: 'diameter', label: '관경별' },
   { id: 'year', label: '연도별' },
-  { id: 'saa', label: '관용도별' },
+  {
+    id: 'saa',
+    get label() {
+      return `${saaWord()}별`
+    },
+  },
 ]
 
 const SERIES_COLORS = [
@@ -114,6 +120,8 @@ type Props = {
   mapSources: string[]
   listFilter: WtlNetworkStatusListFilter
   filterMeta?: WtlNetworkFilterMeta | null
+  /** 상수(wtl) | 하수(swl) — 교차표 조회 대상 */
+  domain?: 'wtl' | 'swl'
   className?: string
   /** LengthTable SectionTitle 과 동일 톤 */
   solidHeader?: boolean
@@ -141,6 +149,7 @@ type Props = {
 export function WtlNetworkStatusCombinedChart({
   mapSources,
   listFilter,
+  domain = 'wtl',
   className,
   solidHeader = false,
   seriesMode = 'material',
@@ -168,7 +177,7 @@ export function WtlNetworkStatusCombinedChart({
     [mapSourcesSig]
   )
   /** 상수·급수관로(%wtl_pipe_lm%·%wtl_sply_ls%) 계열 키·검색조건만 — 타 레이어 토글은 차트 리로드하지 않음 */
-  const listFilterReloadSig = wtlNetworkStatusListFilterReloadSig(listFilter)
+  const listFilterReloadSig = wtlNetworkStatusListFilterReloadSig(listFilter, { pipeOnly: true })
   const listFilterParam = useMemo(
     () => listFilter,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 관로 계열 서명으로 안정화
@@ -191,6 +200,7 @@ export function WtlNetworkStatusCombinedChart({
     const baseParams = {
       mapSources: mapSourcesParam,
       listFilter: listFilterParam,
+      domain,
     }
     ;(async () => {
       try {
@@ -247,7 +257,7 @@ export function WtlNetworkStatusCombinedChart({
       unfollow()
       ac.abort()
     }
-  }, [queryEnabled, mapSourcesParam, listFilterParam, abortSignal])
+  }, [queryEnabled, mapSourcesParam, listFilterParam, domain, abortSignal])
 
   const useTotalOnly = seriesMode === 'total'
 
@@ -269,7 +279,7 @@ export function WtlNetworkStatusCombinedChart({
               data: activeCols.map((c) => Number(totalRow.lengths[c] ?? 0)),
             },
           ],
-          xAxisTitle: '관용도',
+          xAxisTitle: saaWord(),
         }
       }
       /** 연장(Y)이 있는 관재질만 범례 시리즈로 */
@@ -290,7 +300,7 @@ export function WtlNetworkStatusCombinedChart({
           label: r.label,
           data: activeCols.map((c) => Number(r.lengths[c] ?? 0)),
         })),
-        xAxisTitle: '관용도',
+        xAxisTitle: saaWord(),
       }
     }
     const matrix = kind === 'year' ? yearMatrix : dipMatrix
@@ -303,7 +313,7 @@ export function WtlNetworkStatusCombinedChart({
         (c) => Number(totalRow.lengths[c] ?? 0) > 0
       )
       return {
-        labels: activeCols,
+        labels: activeCols.map(formatAxisColumnLabel),
         series: [
           {
             label: totalRow.label || '총계',
@@ -323,7 +333,7 @@ export function WtlNetworkStatusCombinedChart({
     )
     return {
       /** X = 관경/연도 */
-      labels: activeCols,
+      labels: activeCols.map(formatAxisColumnLabel),
       /** 시리즈 = 관재질 */
       series: rows.map((r) => ({
         label: r.label,
@@ -355,13 +365,6 @@ export function WtlNetworkStatusCombinedChart({
 
   const tickColor = isDark ? 'rgba(255,255,255,0.7)' : 'rgba(15,23,42,0.65)'
   const gridColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'
-  const xAxisTitle = useTotalOnly
-    ? kind === 'year'
-      ? '연도별 총계'
-      : kind === 'saa'
-        ? '관용도별 총계'
-        : '관경별 총계'
-    : (chartPayload?.xAxisTitle ?? '관경')
   const yAxisTitle = '연장'
 
   const chartOptions = useMemo<ChartOptions<'bar'>>(
@@ -399,12 +402,7 @@ export function WtlNetworkStatusCombinedChart({
             minRotation: 0,
           },
           grid: { color: gridColor },
-          title: {
-            display: true,
-            text: xAxisTitle,
-            color: tickColor,
-            font: { size: 11 },
-          },
+          title: { display: false },
         },
         y: {
           stacked: false,
@@ -425,7 +423,7 @@ export function WtlNetworkStatusCombinedChart({
         },
       },
     }),
-    [tickColor, gridColor, xAxisTitle, yAxisTitle, useTotalOnly]
+    [tickColor, gridColor, yAxisTitle, useTotalOnly]
   )
 
   const toggleMaterial = (label: string) => {

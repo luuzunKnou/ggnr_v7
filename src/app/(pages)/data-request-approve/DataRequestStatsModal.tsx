@@ -456,7 +456,7 @@ export function DataRequestStatsModal({ open, onOpenChange }: Props) {
                   className={cn(
                     'h-7 rounded-md border px-2.5 text-[12px]',
                     range === o.id
-                      ? 'border-primary bg-primary/10 font-semibold text-foreground'
+                      ? 'border-primary bg-primary/10 font-semibold text-foreground dark_v2:border-sky-400/70 dark_v2:bg-sky-400/15 dark_v2:text-sky-200'
                       : 'border-border text-muted-foreground hover:bg-muted'
                   )}
                 >
@@ -479,7 +479,7 @@ export function DataRequestStatsModal({ open, onOpenChange }: Props) {
                   className={cn(
                     'h-7 rounded-md border px-2.5 text-[12px]',
                     accept === o.id
-                      ? 'border-primary bg-primary/10 font-semibold text-foreground'
+                      ? 'border-primary bg-primary/10 font-semibold text-foreground dark_v2:border-sky-400/70 dark_v2:bg-sky-400/15 dark_v2:text-sky-200'
                       : 'border-border text-muted-foreground hover:bg-muted'
                   )}
                 >
@@ -497,7 +497,7 @@ export function DataRequestStatsModal({ open, onOpenChange }: Props) {
                 className={cn(
                   'h-7 rounded-md border px-2.5 text-[12px]',
                   kind === o.id
-                    ? 'border-primary bg-primary/10 font-semibold text-foreground'
+                    ? 'border-primary bg-primary/10 font-semibold text-foreground dark_v2:border-sky-400/70 dark_v2:bg-sky-400/15 dark_v2:text-sky-200'
                     : 'border-border text-muted-foreground hover:bg-muted'
                 )}
               >

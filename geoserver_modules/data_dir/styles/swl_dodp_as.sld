@@ -115,7 +115,7 @@
                     <ogc:Literal>#</ogc:Literal>
                     <ogc:Function name="env">
                       <ogc:Literal>swl_dodp_as_label_halo_color</ogc:Literal>
-                      <ogc:Literal>FFFFFF</ogc:Literal>
+                      <ogc:Literal>D84315</ogc:Literal>
                     </ogc:Function>
                   </ogc:Function>
                 </sld:CssParameter>
@@ -142,4 +142,3 @@
     </sld:UserStyle>
   </sld:NamedLayer>
 </sld:StyledLayerDescriptor>
-

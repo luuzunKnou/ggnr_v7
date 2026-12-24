@@ -22,17 +22,39 @@ function propString(layer: BaseLayer, key: string): string | undefined {
   return typeof v === 'string' && v.length > 0 ? v : undefined;
 }
 
-/** define_table_name 우선, 급수구역 묶음 GetMap, 없으면 한글 name */
+/** define_table_name 우선, 급수구역·지적도·주제도 묶음 GetMap, 없으면 한글 name */
 function layerMatchKey(layer: BaseLayer): string | undefined {
   if (layer.get('undergroundFacilityMergedLayer')) {
     const gid = propString(layer, 'ufMergedGroupId');
     if (gid) return `ufMerged:${gid}`;
+  }
+  if (layer.get('cadastralMergedLayer')) {
+    return 'cadastralMerged';
+  }
+  if (layer.get('thematicMergedLayer')) {
+    const gid = propString(layer, 'thematicMergedGroupId');
+    if (gid) return `thematicMerged:${gid}`;
   }
   const table = propString(layer, 'layerTableName');
   if (table) return `table:${table}`;
   const name = propString(layer, 'name');
   if (name && name !== 'background') return `name:${name}`;
   return undefined;
+}
+
+function wmsParamText(value: unknown): string {
+  return value == null ? '' : String(value);
+}
+
+function sameWmsParams(
+  current: Record<string, unknown>,
+  next: Record<string, unknown>,
+): boolean {
+  const keys = new Set([...Object.keys(current), ...Object.keys(next)]);
+  for (const key of keys) {
+    if (wmsParamText(current[key]) !== wmsParamText(next[key])) return false;
+  }
+  return true;
 }
 
 function copySourceParams(from: BaseLayer, to: BaseLayer): void {
@@ -46,7 +68,12 @@ function copySourceParams(from: BaseLayer, to: BaseLayer): void {
     typeof pSource.getParams === 'function' &&
     typeof sSource.updateParams === 'function'
   ) {
-    sSource.updateParams({ ...pSource.getParams() });
+    const next = { ...pSource.getParams() };
+    const current =
+      typeof sSource.getParams === 'function' ? sSource.getParams() : {};
+    // 값이 같아도 updateParams는 그림을 버리고 GetMap을 다시 보낸다.
+    if (sameWmsParams(current, next)) return;
+    sSource.updateParams(next);
   }
 }
 
@@ -67,11 +94,11 @@ export function syncSecondaryLayersFromPrimary(
   mirrorRegistry?: DynamicMirrorRegistry
 ): void {
   const secondaryByKey = new globalThis.Map<string, BaseLayer>();
-  let secondaryService: BaseLayer | undefined;
+  const secondaryServiceByGeom = new globalThis.Map<string, BaseLayer>();
   for (const layer of secondary.getLayers().getArray()) {
     if (layer.get(MAP_SPLIT_MIRROR_TWIN)) continue;
     if (layer.get('serviceLayer')) {
-      secondaryService = layer;
+      secondaryServiceByGeom.set(String(layer.get('serviceLayerGeom') ?? 'POLYGON'), layer);
       continue;
     }
     const key = layerMatchKey(layer);
@@ -81,6 +108,9 @@ export function syncSecondaryLayersFromPrimary(
 
   for (const pLayer of primary.getLayers().getArray()) {
     if (pLayer.get('serviceLayer')) {
+      const secondaryService = secondaryServiceByGeom.get(
+        String(pLayer.get('serviceLayerGeom') ?? 'POLYGON'),
+      );
       if (secondaryService) {
         copyVisibility(pLayer, secondaryService);
         copySourceParams(pLayer, secondaryService);
@@ -127,6 +157,30 @@ export function syncSecondaryLayersFromPrimary(
       if (!sLayer) continue;
       copyVisibility(pLayer, sLayer);
       copySourceParams(pLayer, sLayer);
+      continue;
+    }
+
+    if (pLayer.get('cadastralMergedLayer')) {
+      const key = 'cadastralMerged';
+      const sLayer = secondaryByKey.get(key);
+      if (!sLayer) continue;
+      copyVisibility(pLayer, sLayer);
+      copySourceParams(pLayer, sLayer);
+      const names = pLayer.get('layerTableNames');
+      if (Array.isArray(names)) sLayer.set('layerTableNames', [...names]);
+      continue;
+    }
+
+    if (pLayer.get('thematicMergedLayer')) {
+      const gid = propString(pLayer, 'thematicMergedGroupId');
+      if (!gid) continue;
+      const key = `thematicMerged:${gid}`;
+      const sLayer = secondaryByKey.get(key);
+      if (!sLayer) continue;
+      copyVisibility(pLayer, sLayer);
+      copySourceParams(pLayer, sLayer);
+      const names = pLayer.get('layerTableNames');
+      if (Array.isArray(names)) sLayer.set('layerTableNames', [...names]);
       continue;
     }
 

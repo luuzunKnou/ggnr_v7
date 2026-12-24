@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<sld:StyledLayerDescriptor xmlns="http://www.opengis.net/sld" xmlns:sld="http://www.opengis.net/sld" xmlns:gml="http://www.opengis.net/gml" xmlns:ogc="http://www.opengis.net/ogc" version="1.0.0">
+<?xml version="1.0" encoding="UTF-8"?><sld:StyledLayerDescriptor xmlns:sld="http://www.opengis.net/sld" xmlns="http://www.opengis.net/sld" xmlns:gml="http://www.opengis.net/gml" xmlns:ogc="http://www.opengis.net/ogc" version="1.0.0">
   <sld:NamedLayer>
     <sld:Name>Default Styler</sld:Name>
     <sld:UserStyle>
@@ -13,15 +12,27 @@
           <sld:Title>swl_pipe_lm_sba003</sld:Title>
           <sld:Abstract>Abstract</sld:Abstract>
           <ogc:Filter>
-            <ogc:Or>
-              <ogc:PropertyIsNull>
-                <ogc:PropertyName>std_dip</ogc:PropertyName>
-              </ogc:PropertyIsNull>
-              <ogc:PropertyIsLessThanOrEqualTo>
-                <ogc:PropertyName>std_dip</ogc:PropertyName>
-                <ogc:Literal>100</ogc:Literal>
-              </ogc:PropertyIsLessThanOrEqualTo>
-            </ogc:Or>
+            <ogc:And>
+              <ogc:Or>
+                <ogc:PropertyIsNull>
+                  <ogc:PropertyName>std_dip</ogc:PropertyName>
+                </ogc:PropertyIsNull>
+                <ogc:PropertyIsLessThanOrEqualTo>
+                  <ogc:PropertyName>std_dip</ogc:PropertyName>
+                  <ogc:Literal>100</ogc:Literal>
+                </ogc:PropertyIsLessThanOrEqualTo>
+              </ogc:Or>
+              <ogc:Or>
+                <ogc:PropertyIsEqualTo>
+                  <ogc:PropertyName>sba_cde</ogc:PropertyName>
+                  <ogc:Literal>SBA003</ogc:Literal>
+                </ogc:PropertyIsEqualTo>
+                <ogc:PropertyIsEqualTo>
+                  <ogc:PropertyName>sba_cde</ogc:PropertyName>
+                  <ogc:Literal>sba003</ogc:Literal>
+                </ogc:PropertyIsEqualTo>
+              </ogc:Or>
+            </ogc:And>
           </ogc:Filter>
           <sld:LineSymbolizer>
             <sld:Stroke>
@@ -46,6 +57,7 @@
                   </ogc:Function>
                   <ogc:Function name="env">
                     <ogc:Literal>swl_pipe_lm_sba003_stroke_width</ogc:Literal>
+                    <ogc:Literal>0</ogc:Literal>
                   </ogc:Function>
                   <ogc:Function name="Categorize">
                     <ogc:Function name="env">
@@ -58,6 +70,61 @@
                   </ogc:Function>
                 </ogc:Function>
               </sld:CssParameter>
+            </sld:Stroke>
+          </sld:LineSymbolizer>
+        </sld:Rule>
+        <sld:Rule>
+          <sld:Name>Name</sld:Name>
+          <sld:Title>swl_pipe_lm_sba003_sba906</sld:Title>
+          <sld:Abstract>?????? ?? - std_dip ??? ?? ??(?? ??)</sld:Abstract>
+          <ogc:Filter>
+            <ogc:Or>
+              <ogc:PropertyIsEqualTo>
+                <ogc:PropertyName>sba_cde</ogc:PropertyName>
+                <ogc:Literal>SBA906</ogc:Literal>
+              </ogc:PropertyIsEqualTo>
+              <ogc:PropertyIsEqualTo>
+                <ogc:PropertyName>sba_cde</ogc:PropertyName>
+                <ogc:Literal>sba906</ogc:Literal>
+              </ogc:PropertyIsEqualTo>
+            </ogc:Or>
+          </ogc:Filter>
+          <sld:LineSymbolizer>
+            <sld:Stroke>
+              <sld:CssParameter name="stroke">
+                <ogc:Function name="strConcat">
+                  <ogc:Literal>#</ogc:Literal>
+                  <ogc:Function name="env">
+                    <ogc:Literal>swl_pipe_lm_sba003_stroke</ogc:Literal>
+                    <ogc:Literal>0033FF</ogc:Literal>
+                  </ogc:Function>
+                </ogc:Function>
+              </sld:CssParameter>
+              <sld:CssParameter name="stroke-width">
+                <ogc:Function name="if_then_else">
+                  <ogc:Function name="greaterThan">
+                    <ogc:Function name="env">
+                      <ogc:Literal>swl_pipe_lm_sba003_stroke_width</ogc:Literal>
+                      <ogc:Literal>0</ogc:Literal>
+                    </ogc:Function>
+                    <ogc:Literal>0</ogc:Literal>
+                  </ogc:Function>
+                  <ogc:Function name="env">
+                    <ogc:Literal>swl_pipe_lm_sba003_stroke_width</ogc:Literal>
+                    <ogc:Literal>0</ogc:Literal>
+                  </ogc:Function>
+                  <ogc:Function name="Categorize">
+                    <ogc:Function name="env">
+                      <ogc:Literal>wms_scale_denominator</ogc:Literal>
+                      <ogc:Literal>0</ogc:Literal>
+                    </ogc:Function>
+                    <ogc:Literal>3</ogc:Literal>
+                    <ogc:Literal>5000</ogc:Literal>
+                    <ogc:Literal>2</ogc:Literal>
+                  </ogc:Function>
+                </ogc:Function>
+              </sld:CssParameter>
+              <sld:CssParameter name="stroke-dasharray">8.0 4.0</sld:CssParameter>
             </sld:Stroke>
           </sld:LineSymbolizer>
         </sld:Rule>
@@ -166,7 +233,7 @@
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Fill>
-            <sld:VendorOption name="conflictResolution">false</sld:VendorOption>
+            <sld:VendorOption name="allowOverlaps">true</sld:VendorOption>
             <sld:VendorOption name="followLine">true</sld:VendorOption>
             <sld:VendorOption name="maxAngleDelta">90</sld:VendorOption>
             <sld:VendorOption name="goodnessOfFit">0</sld:VendorOption>
@@ -186,7 +253,7 @@
               </ogc:PropertyIsLessThanOrEqualTo>
             </ogc:Or>
           </ogc:Filter>
-          <sld:MaxScaleDenominator>10000</sld:MaxScaleDenominator>
+          <sld:MaxScaleDenominator>10000.0</sld:MaxScaleDenominator>
           <sld:PointSymbolizer>
             <sld:Geometry>
               <ogc:Function name="endPoint">
@@ -300,10 +367,22 @@
           <sld:Title>swl_pipe_lm_sba003_stddip</sld:Title>
           <sld:Abstract>Abstract</sld:Abstract>
           <ogc:Filter>
-            <ogc:PropertyIsGreaterThan>
-              <ogc:PropertyName>std_dip</ogc:PropertyName>
-              <ogc:Literal>100</ogc:Literal>
-            </ogc:PropertyIsGreaterThan>
+            <ogc:And>
+              <ogc:PropertyIsGreaterThan>
+                <ogc:PropertyName>std_dip</ogc:PropertyName>
+                <ogc:Literal>100</ogc:Literal>
+              </ogc:PropertyIsGreaterThan>
+              <ogc:Or>
+                <ogc:PropertyIsEqualTo>
+                  <ogc:PropertyName>sba_cde</ogc:PropertyName>
+                  <ogc:Literal>SBA003</ogc:Literal>
+                </ogc:PropertyIsEqualTo>
+                <ogc:PropertyIsEqualTo>
+                  <ogc:PropertyName>sba_cde</ogc:PropertyName>
+                  <ogc:Literal>sba003</ogc:Literal>
+                </ogc:PropertyIsEqualTo>
+              </ogc:Or>
+            </ogc:And>
           </ogc:Filter>
           <sld:LineSymbolizer>
             <sld:Stroke>
@@ -328,6 +407,7 @@
                   </ogc:Function>
                   <ogc:Function name="env">
                     <ogc:Literal>swl_pipe_lm_sba003_stroke_width</ogc:Literal>
+                    <ogc:Literal>0</ogc:Literal>
                   </ogc:Function>
                   <ogc:Function name="Categorize">
                     <ogc:Function name="env">
@@ -443,7 +523,7 @@
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Fill>
-            <sld:VendorOption name="conflictResolution">false</sld:VendorOption>
+            <sld:VendorOption name="allowOverlaps">true</sld:VendorOption>
             <sld:VendorOption name="followLine">true</sld:VendorOption>
             <sld:VendorOption name="maxAngleDelta">90</sld:VendorOption>
             <sld:VendorOption name="goodnessOfFit">0</sld:VendorOption>
@@ -458,7 +538,7 @@
               <ogc:Literal>100</ogc:Literal>
             </ogc:PropertyIsGreaterThan>
           </ogc:Filter>
-          <sld:MaxScaleDenominator>10000</sld:MaxScaleDenominator>
+          <sld:MaxScaleDenominator>10000.0</sld:MaxScaleDenominator>
           <sld:PointSymbolizer>
             <sld:Geometry>
               <ogc:Function name="endPoint">

@@ -99,24 +99,47 @@ export function isWtlPipeLmRelatedLayerKey(key: string): boolean {
     .toLowerCase()
   if (!n) return false
   if (n.includes('wtl_pipe_lm') || n.includes('wtl_sply_ls')) return true
+  if (n.startsWith('swl_pipe_lm') || n.startsWith('swl_conn_ls') || n === 'swl_side_ls') return true
   return mapWtlPipeChildToLogicalKey(n) != null
 }
 
-/** 통계 effect 의존 서명 — layerKeys 중 상수·급수관로 계열만 반영 */
+/**
+ * «시설 개수» 리로드 대상 — 상수맨홀, 하수 맨홀·물받이·우수토실.
+ * 관로 키가 없어도 이 레이어만 켜고 끄면 개수를 다시 조회해야 한다.
+ */
+export function isStatusFacilityReloadLayerKey(key: string): boolean {
+  const n = String(key ?? '')
+    .trim()
+    .toLowerCase()
+  if (!n) return false
+  return (
+    n === 'wtl_manh_ps' ||
+    n.startsWith('swl_manh_ps') ||
+    n.startsWith('swl_spot_ps') ||
+    n.startsWith('swl_clay_ps')
+  )
+}
+
+/** 통계 effect 의존 서명 — 관로 계열 + 맨홀·물받이·토실. pipeOnly는 관로 계열만(그래프·교차표) */
 export function wtlNetworkStatusListFilterReloadSig(
-  listFilter: { layerKeys?: string[] | null } | null | undefined
+  listFilter: { layerKeys?: string[] | null } | null | undefined,
+  opts: { pipeOnly?: boolean } = {}
 ): string {
   const f =
     listFilter && typeof listFilter === 'object' ? listFilter : ({} as { layerKeys?: string[] | null })
   const keys = Array.isArray(f.layerKeys) ? f.layerKeys : null
-  const pipeKeys =
+  const statusKeys =
     keys == null
       ? null
       : keys
           .map((k) => String(k ?? '').trim())
-          .filter((k) => isWtlPipeLmRelatedLayerKey(k))
+          .filter(
+            (k) =>
+              isWtlPipeLmRelatedLayerKey(k) ||
+              (!opts.pipeOnly && isStatusFacilityReloadLayerKey(k))
+          )
           .sort((a, b) => a.localeCompare(b))
-  return JSON.stringify({ ...f, layerKeys: pipeKeys })
+  return JSON.stringify({ ...f, layerKeys: statusKeys })
 }
 
 /**

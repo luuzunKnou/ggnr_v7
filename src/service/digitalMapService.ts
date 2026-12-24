@@ -647,7 +647,7 @@ export async function collectDigitalMapFilesIntersectingBbox5181Detailed(
   return { files: out, unresolvedFolders, emptyFolders };
 }
 
-/** 수치지형도 DXF 등고 점 고도 — 폴더명 숫자 최소 폴더 */
+/** 수치지형도 점 고도. 관망 내보내기 기본 폴더는 pickSmallestNumberFolder 유지 */
 export {
   getDigitalMapElevationAtPoint,
   hasDigitalMapFolders,

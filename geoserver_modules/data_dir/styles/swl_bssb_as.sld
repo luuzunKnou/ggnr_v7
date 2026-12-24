@@ -50,7 +50,72 @@
             </sld:Stroke>
           </sld:PolygonSymbolizer>
         </sld:Rule>
-        <sld:Rule>
+        <sld:Rule><sld:TextSymbolizer>
+            <sld:Label>
+              <ogc:Function name="property">
+                <ogc:Function name="env">
+                  <ogc:Literal>swl_bssb_as_label_property_name</ogc:Literal>
+                  <ogc:Literal>cons_name</ogc:Literal>
+                </ogc:Function>
+              </ogc:Function>
+            </sld:Label>
+            <sld:Font>
+              <sld:CssParameter name="font-family">Gulim</sld:CssParameter>
+              <sld:CssParameter name="font-size">
+                <ogc:Function name="env">
+                  <ogc:Literal>swl_bssb_as_label_size</ogc:Literal>
+                  <ogc:Literal>15</ogc:Literal>
+                </ogc:Function>
+              </sld:CssParameter>
+              <sld:CssParameter name="font-style">normal</sld:CssParameter>
+              <sld:CssParameter name="font-weight">
+                <ogc:Function name="env">
+                  <ogc:Literal>swl_bssb_as_label_font_weight</ogc:Literal>
+                  <ogc:Literal>bold</ogc:Literal>
+                </ogc:Function>
+              </sld:CssParameter>
+            </sld:Font>
+            <sld:LabelPlacement>
+              <sld:PointPlacement>
+                <sld:AnchorPoint>
+                  <sld:AnchorPointX>0.5</sld:AnchorPointX>
+                  <sld:AnchorPointY>0.5</sld:AnchorPointY>
+                </sld:AnchorPoint>
+              </sld:PointPlacement>
+            </sld:LabelPlacement>
+            <sld:Halo>
+              <sld:Radius>
+                <ogc:Function name="env">
+                  <ogc:Literal>swl_bssb_as_label_halo_radius</ogc:Literal>
+                  <ogc:Literal>2</ogc:Literal>
+                </ogc:Function>
+              </sld:Radius>
+              <sld:Fill>
+                <sld:CssParameter name="fill">
+                  <ogc:Function name="strConcat">
+                    <ogc:Literal>#</ogc:Literal>
+                    <ogc:Function name="env">
+                      <ogc:Literal>swl_bssb_as_label_halo_color</ogc:Literal>
+                      <ogc:Literal>917703</ogc:Literal>
+                    </ogc:Function>
+                  </ogc:Function>
+                </sld:CssParameter>
+              </sld:Fill>
+            </sld:Halo>
+            <sld:Fill>
+              <sld:CssParameter name="fill">
+                <ogc:Function name="strConcat">
+                  <ogc:Literal>#</ogc:Literal>
+                  <ogc:Function name="env">
+                    <ogc:Literal>swl_bssb_as_label_color</ogc:Literal>
+                    <ogc:Literal>ffffff</ogc:Literal>
+                  </ogc:Function>
+                </ogc:Function>
+              </sld:CssParameter>
+            </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
+
+          </sld:TextSymbolizer>
           <sld:Name>Label_120_480</sld:Name>
           <ogc:Filter>
             <ogc:PropertyIsGreaterThan>
@@ -65,7 +130,9 @@
           </ogc:Filter>
           <sld:MinScaleDenominator>4261.0</sld:MinScaleDenominator>
           <sld:MaxScaleDenominator>17044.0</sld:MaxScaleDenominator>
-          <sld:TextSymbolizer>
+          
+        </sld:Rule>
+        <sld:Rule><sld:TextSymbolizer>
             <sld:Label>
               <ogc:Function name="property">
                 <ogc:Function name="env">
@@ -128,9 +195,9 @@
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
+
           </sld:TextSymbolizer>
-        </sld:Rule>
-        <sld:Rule>
           <sld:Name>Label_Under_120</sld:Name>
           <ogc:Filter>
             <ogc:PropertyIsGreaterThan>
@@ -144,70 +211,7 @@
             </ogc:PropertyIsGreaterThan>
           </ogc:Filter>
           <sld:MaxScaleDenominator>4261.0</sld:MaxScaleDenominator>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:Function name="property">
-                <ogc:Function name="env">
-                  <ogc:Literal>swl_bssb_as_label_property_name</ogc:Literal>
-                  <ogc:Literal>cons_name</ogc:Literal>
-                </ogc:Function>
-              </ogc:Function>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">Gulim</sld:CssParameter>
-              <sld:CssParameter name="font-size">
-                <ogc:Function name="env">
-                  <ogc:Literal>swl_bssb_as_label_size</ogc:Literal>
-                  <ogc:Literal>15</ogc:Literal>
-                </ogc:Function>
-              </sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">
-                <ogc:Function name="env">
-                  <ogc:Literal>swl_bssb_as_label_font_weight</ogc:Literal>
-                  <ogc:Literal>bold</ogc:Literal>
-                </ogc:Function>
-              </sld:CssParameter>
-            </sld:Font>
-            <sld:LabelPlacement>
-              <sld:PointPlacement>
-                <sld:AnchorPoint>
-                  <sld:AnchorPointX>0.5</sld:AnchorPointX>
-                  <sld:AnchorPointY>0.5</sld:AnchorPointY>
-                </sld:AnchorPoint>
-              </sld:PointPlacement>
-            </sld:LabelPlacement>
-            <sld:Halo>
-              <sld:Radius>
-                <ogc:Function name="env">
-                  <ogc:Literal>swl_bssb_as_label_halo_radius</ogc:Literal>
-                  <ogc:Literal>2</ogc:Literal>
-                </ogc:Function>
-              </sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">
-                  <ogc:Function name="strConcat">
-                    <ogc:Literal>#</ogc:Literal>
-                    <ogc:Function name="env">
-                      <ogc:Literal>swl_bssb_as_label_halo_color</ogc:Literal>
-                      <ogc:Literal>917703</ogc:Literal>
-                    </ogc:Function>
-                  </ogc:Function>
-                </sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">
-                <ogc:Function name="strConcat">
-                  <ogc:Literal>#</ogc:Literal>
-                  <ogc:Function name="env">
-                    <ogc:Literal>swl_bssb_as_label_color</ogc:Literal>
-                    <ogc:Literal>ffffff</ogc:Literal>
-                  </ogc:Function>
-                </ogc:Function>
-              </sld:CssParameter>
-            </sld:Fill>
-          </sld:TextSymbolizer>
+          
         </sld:Rule>
       </sld:FeatureTypeStyle>
     </sld:UserStyle>

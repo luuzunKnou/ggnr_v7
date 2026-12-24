@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -28,7 +28,7 @@ import { transformCoordinate } from '../../_mapComponents/services/coordinateSer
 import type { IdentifyLayerResult } from '../../_mapComponents/hooks/useFeatureIdentify';
 import { MyMapFieldsModal } from './MyMapFieldsModal';
 import { MyMapStyleModal } from './MyMapStyleModal';
-import { matchMyMapDropFiles } from './myMapConfig';
+import { setMyMapTableNames } from './myMapTableRegistry';
 
 const ROW_ICON_BTN =
   'rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-primary';
@@ -45,13 +45,15 @@ export type MyMapLayerRow = {
 
 type Props = {
   onClose: () => void;
-  /** 패널에 Excel/SHP 묶음 드롭 시 생성 마법사 오픈 */
-  onDropFiles?: (files: File[]) => void;
+  /** 상단 추가 버튼 클릭 시 생성 마법사 오픈 */
+  onAdd?: () => void;
   selectedTableName: string | null;
   onSelectTableName: (tableName: string | null) => void;
   refreshKey?: number;
   /** 검색 결과 → 우측 데이터 패널 */
   onOpenDataPanel?: (tableName: string) => void;
+  /** 필드 설정(목록·key·한글명) 저장 후 — 열려 있는 상세 패널을 다시 불러오게 한다 */
+  onLayerFieldsChanged?: (tableName: string) => void;
 };
 
 type SearchTab = 'keyword' | 'shape' | 'boundary';
@@ -81,11 +83,12 @@ function firstDefineTableFromResults(results: IdentifyLayerResult[]): string | n
 
 export function MyMapListPanel({
   onClose,
-  onDropFiles,
+  onAdd,
   selectedTableName,
   onSelectTableName,
   refreshKey = 0,
   onOpenDataPanel,
+  onLayerFieldsChanged,
 }: Props) {
   const mapContext = useMapContext();
   const visibleLayerNames = mapContext?.visibleLayerNames ?? new Set<string>();
@@ -118,8 +121,6 @@ export function MyMapListPanel({
   const [styleModalTable, setStyleModalTable] = useState<string | null>(null);
   /** 스타일 저장 후 범례·WMS 캐시 갱신 */
   const [legendBust, setLegendBust] = useState(0);
-  const [fileDragOver, setFileDragOver] = useState(false);
-  const fileDragDepthRef = useRef(0);
 
   const isSpatialSearchActive = !!(spatialFilterWkt || spatialDrawRequest);
   const fieldsModalLayer = fieldsModalTable
@@ -141,7 +142,9 @@ export function MyMapListPanel({
         params: { q: '' },
       });
       const data = res?.data ?? res;
-      setLayers(Array.isArray(data?.layers) ? data.layers : []);
+      const nextLayers: MyMapLayerRow[] = Array.isArray(data?.layers) ? data.layers : [];
+      setLayers(nextLayers);
+      setMyMapTableNames(nextLayers.map((l) => l.tableName));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setLayers([]);
@@ -594,74 +597,25 @@ export function MyMapListPanel({
     });
   }, []);
 
-  const handlePanelDragEnter = useCallback((e: DragEvent) => {
-    if (![...e.dataTransfer.types].includes('Files')) return;
-    e.preventDefault();
-    e.stopPropagation();
-    fileDragDepthRef.current += 1;
-    setFileDragOver(true);
-  }, []);
-
-  const handlePanelDragLeave = useCallback((e: DragEvent) => {
-    if (![...e.dataTransfer.types].includes('Files')) return;
-    e.preventDefault();
-    e.stopPropagation();
-    fileDragDepthRef.current = Math.max(0, fileDragDepthRef.current - 1);
-    if (fileDragDepthRef.current === 0) setFileDragOver(false);
-  }, []);
-
-  const handlePanelDragOver = useCallback((e: DragEvent) => {
-    if (![...e.dataTransfer.types].includes('Files')) return;
-    e.preventDefault();
-    e.stopPropagation();
-    e.dataTransfer.dropEffect = 'copy';
-  }, []);
-
-  const handlePanelDrop = useCallback(
-    (e: DragEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      fileDragDepthRef.current = 0;
-      setFileDragOver(false);
-      const matched = matchMyMapDropFiles(e.dataTransfer.files);
-      if (!matched) {
-        const n = e.dataTransfer.files?.length ?? 0;
-        if (n > 0) {
-          window.alert('shp·shx·dbf 파일 혹은 Excel 파일 업로드를 지원합니다.');
-        }
-        return;
-      }
-      onDropFiles?.(matched);
-    },
-    [onDropFiles]
-  );
 
   return (
-    <div
-      className={cn(
-        'relative flex h-full min-h-0 flex-col bg-background opacity-[0.95]',
-        fileDragOver && 'ring-2 ring-inset ring-primary'
-      )}
-      onDragEnter={handlePanelDragEnter}
-      onDragLeave={handlePanelDragLeave}
-      onDragOver={handlePanelDragOver}
-      onDrop={handlePanelDrop}
-    >
-      {fileDragOver && (
-        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-primary/10">
-          <p className="rounded-md border border-primary/40 bg-background px-3 py-2 text-[12px] font-medium text-primary">
-            Excel 또는 SHP 묶음을 놓으면 업로드
-          </p>
-        </div>
-      )}
+    // 파일 끌어놓기는 지도 화면 전체(map-layout-client)에서 한 곳으로 받는다 — 패널 따로 강조하지 않음
+    <div className="relative flex h-full min-h-0 flex-col bg-background opacity-[0.95]">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
           <MapPinned className="h-4 w-4 shrink-0 text-primary" aria-hidden />
           <h2 className="truncate text-sm font-semibold">나의지도</h2>
         </div>
-        <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={onClose} aria-label="닫기">
-          <X className="h-4 w-4" />
-        </Button>
+        <div className="flex shrink-0 items-center gap-1">
+          {onAdd && (
+            <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={onAdd} title="나의지도 추가" aria-label="추가">
+              <Plus className="h-4 w-4" />
+            </Button>
+          )}
+          <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={onClose} aria-label="닫기">
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
       </div>
 
       <div className="shrink-0 border-b border-border bg-background px-4 py-3">
@@ -1065,7 +1019,10 @@ export function MyMapListPanel({
         onOpenChange={(next) => {
           if (!next) setFieldsModalTable(null);
         }}
-        onChanged={() => void load()}
+        onChanged={() => {
+          void load();
+          if (fieldsModalTable) onLayerFieldsChanged?.(fieldsModalTable);
+        }}
       />
       <MyMapStyleModal
         open={Boolean(styleModalTable)}

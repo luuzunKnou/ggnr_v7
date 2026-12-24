@@ -244,6 +244,15 @@ export function useLayerClickDetail(opts?: {
     )
   }, [])
 
+  /** 공사대장 «조회» 등 — 현재 상세를 다른 시설/공사 hit 로 교체 */
+  const replaceWithHit = useCallback((hit: LayerClickHit) => {
+    if (forceClosedRef.current) return
+    setHits([hit])
+    setSelectedKey(hit.key)
+    setMinimized(false)
+    setFocusToken((t) => t + 1)
+  }, [])
+
   /** 고정창(kept) hit 속성 — 재조회 결과 반영 */
   const patchKeepHit = useCallback((modalKey: string, hit: LayerClickHit) => {
     setKeptModals((prev) =>
@@ -256,6 +265,22 @@ export function useLayerClickDetail(opts?: {
           ),
         }
       })
+    )
+  }, [])
+
+  /** 고정창에서 «조회» — 해당 고정창 내용만 교체 */
+  const replaceKeepWithHit = useCallback((modalKey: string, hit: LayerClickHit) => {
+    setKeptModals((prev) =>
+      prev.map((m) =>
+        m.key !== modalKey
+          ? m
+          : {
+              ...m,
+              hits: [hit],
+              selectedKey: hit.key,
+              focusToken: m.focusToken + 1,
+            }
+      )
     )
   }, [])
 
@@ -437,7 +462,9 @@ export function useLayerClickDetail(opts?: {
     selectHit,
     backToList,
     patchSelectedHit,
+    replaceWithHit,
     patchKeepHit,
+    replaceKeepWithHit,
     detachKeep,
     closeKeep,
     setKeepMinimized,

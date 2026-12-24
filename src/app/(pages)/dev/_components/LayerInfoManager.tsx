@@ -311,8 +311,8 @@ export function LayerInfoManager({
   const [authMap, setAuthMap] = useState<
     Record<string, { authType: LayerDownloadAuthValue; authDetail: string[] | null }>
   >({})
-  const loadFullList = useCallback(async () => {
-    setLoading(true)
+  const loadFullList = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true)
     setError(null)
     try {
       const body = await fetchDefineLayerTables()
@@ -322,7 +322,7 @@ export function LayerInfoManager({
           (body.data as Record<string, unknown>[]).map((t) => [String(t.define_table_name ?? ""), t])
         )
         setTotal(Array.isArray(body.data) ? body.data.length : 0)
-        setDisplayCount(PAGE_SIZE)
+        if (!silent) setDisplayCount(PAGE_SIZE)
       } else {
         setError(body.error ?? "설정을 불러올 수 없습니다.")
       }
@@ -384,7 +384,7 @@ export function LayerInfoManager({
 
   useEffect(() => {
     return registerLayerManagerDefineRefresh(() => {
-      void loadFullList()
+      void loadFullList(true)
       void loadDbTableKeySet()
       void loadStyleInfo()
     })

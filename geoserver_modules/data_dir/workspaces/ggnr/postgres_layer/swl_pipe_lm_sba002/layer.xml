@@ -1,0 +1,19 @@
+<layer>
+  <name>swl_pipe_lm_sba002</name>
+  <id>LayerInfoImpl--b4f6736:1a271fcce93:-7ef9</id>
+  <type>VECTOR</type>
+  <defaultStyle>
+    <id>StyleInfoImpl--47611843:1a264130eb5:-7fab</id>
+  </defaultStyle>
+  <resource class="featureType">
+    <id>FeatureTypeInfoImpl--b4f6736:1a271fcce93:-7efa</id>
+  </resource>
+  <queryable>true</queryable>
+  <opaque>false</opaque>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-12-14 01:07:41.661 UTC</dateCreated>
+  <dateModified>2026-12-14 01:07:41.829 UTC</dateModified>
+</layer>

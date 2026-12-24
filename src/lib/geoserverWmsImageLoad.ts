@@ -21,7 +21,15 @@ function isRasterImageBytes(bytes: Uint8Array): boolean {
 async function readWmsImageBytes(res: Response): Promise<{ buffer: ArrayBuffer; mime: string }> {
   const ct = (res.headers.get('content-type') ?? '').toLowerCase();
   if (!res.ok || ct.includes('xml') || ct.includes('text/')) {
-    throw new Error(res.statusText || `HTTP ${res.status}`);
+    // 오류 원인(ServiceException 등)을 진단할 수 있게 응답 앞부분을 메시지에 포함
+    let detail = '';
+    try {
+      detail = (await res.text()).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+    } catch {
+      /* 본문을 못 읽어도 상태 메시지로 진행 */
+    }
+    const base = res.statusText || `HTTP ${res.status}`;
+    throw new Error(detail ? `${base} — ${detail}` : base);
   }
   const buffer = await res.arrayBuffer();
   const bytes = new Uint8Array(buffer);
@@ -30,6 +38,21 @@ async function readWmsImageBytes(res: Response): Promise<{ buffer: ArrayBuffer; 
   }
   const mime = ct.startsWith('image/') ? ct.split(';')[0]!.trim() : 'image/png';
   return { buffer, mime };
+}
+
+/** 여러 LAYERS를 묶은 요청이 실패하면 어떤 요청이 왜 실패했는지 개발 모드 콘솔에 남긴다(묶음 전체가 비므로). */
+function warnMultiLayerFailure(src: string, err: unknown): void {
+  if (process.env.NODE_ENV === 'production') return;
+  try {
+    const layers = new URL(src, window.location.href).searchParams.get('LAYERS') ?? '';
+    if (!layers.includes(',')) return;
+    console.warn(
+      `[WMS 묶음 요청 실패] 레이어 ${layers.split(',').length}개: ${layers}`,
+      err instanceof Error ? err.message : err
+    );
+  } catch {
+    /* 진단 실패는 무시 */
+  }
 }
 
 /**
@@ -83,7 +106,10 @@ export function geoserverWmsImageLoadFunction(image: ImageWrapper, src: string):
         };
         img.src = blobUrl;
       })
-      .catch(() => fail());
+      .catch((err) => {
+        warnMultiLayerFailure(src, err);
+        fail();
+      });
   } catch {
     fail();
   }

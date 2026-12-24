@@ -23,6 +23,7 @@ import {
   type LongPipeLegendItem,
 } from './wtlNetworkSectionLegend'
 import { networkIdOf } from './useWtlNetworkSection'
+import { fetchWtlSectionStrokeColor } from './useWtlSectionLayerStyles'
 
 /**
  * ThreeJs 뷰·씬 배경색 (조절 지점)
@@ -60,7 +61,7 @@ type Props = {
 
 /**
  * 켜진 레이어 키 → Three.js «지형에서 파생» 가능한 도형 kind.
- * (분할 saa003/saa004/etc 는 wtl_pipe_lm 하나로 묶음)
+ * (분할 saa/sba 는 물리 테이블 하나로 묶음)
  */
 function resolveGroundLayerKinds(enabledKeys: string[]): string[] {
   const tables = new Set<string>()
@@ -71,14 +72,44 @@ function resolveGroundLayerKinds(enabledKeys: string[]): string[] {
       tables.add('wtl_pipe_lm')
       continue
     }
+    if (table.startsWith('swl_pipe_lm')) {
+      tables.add('swl_pipe_lm')
+      continue
+    }
     tables.add(table)
   }
+  // 상수관로 심도·하수관거심도는 관로 깊이 계산에만 쓰고 3D 도형으로는 그리지 않는다.
   return WTL_LAYER_SHAPE_DEFS.filter(
-    (d) => d.fromGround && tables.has(d.table.toLowerCase())
+    (d) =>
+      d.fromGround &&
+      tables.has(d.table.toLowerCase()) &&
+      d.table !== 'wtl_pipe_ps' &&
+      d.table !== 'swl_dept_ps'
   ).map((d) => d.kind)
 }
 
-/** 횡·종단과 동일 — 관로를 define_table(송수·배수·기타)로 나눔 */
+function swlPipeLmSplitKey(sbaCde: string): string {
+  const code = String(sbaCde ?? '').toUpperCase()
+  if (code === 'SBA004' || code === 'SBA904' || code === 'SBA905') {
+    return 'swl_pipe_lm_sba004'
+  }
+  if (code === 'SBA903') return 'swl_pipe_lm_sba903'
+  if (code === 'SBA003' || code === 'SBA906') return 'swl_pipe_lm_sba003'
+  if (code === 'SBA002' || code === 'SBA907' || code === 'SBA908') {
+    return 'swl_pipe_lm_sba002'
+  }
+  if (code === 'SBA001' || code === 'SBA913') return 'swl_pipe_lm_sba001'
+  return 'swl_pipe_lm_etc'
+}
+
+function swlConnLsSplitKey(sbaCde: string): string {
+  const code = String(sbaCde ?? '').toUpperCase()
+  if (code === 'SBA004') return 'swl_conn_ls_sba004'
+  if (code === 'SBA003') return 'swl_conn_ls_sba003'
+  return 'swl_conn_ls_etc'
+}
+
+/** 횡·종단과 동일 — 관로를 define_table(송수·배수·오수 등)로 나눔 */
 function resolvePipeLayerMeta(
   table: string,
   saaCde: string | undefined,
@@ -111,6 +142,24 @@ function resolvePipeLayerMeta(
       kor: wtlNetKorNameForTable('wtl_pipe_lm_etc') || '상수관로(기타)',
     }
   }
+  if (table === 'swl_pipe_lm') {
+    const key = swlPipeLmSplitKey(String(saaCde ?? ''))
+    if (!enabledKeys.has(key)) return null
+    return {
+      key,
+      defineTable: key,
+      kor: wtlNetKorNameForTable(key) || '하수관거',
+    }
+  }
+  if (table === 'swl_conn_ls') {
+    const key = swlConnLsSplitKey(String(saaCde ?? ''))
+    if (!enabledKeys.has(key)) return null
+    return {
+      key,
+      defineTable: key,
+      kor: wtlNetKorNameForTable(key) || '하수연결관',
+    }
+  }
   const keyHit = [...enabledKeys].find((k) => {
     const def = getWtlNetLayerDef(k as WtlNetLayerKey)
     return def?.table === table || k === table
@@ -130,8 +179,48 @@ function resolvePipeLayerMeta(
 
 function resolvePointLayerMeta(
   table: string,
-  enabledKeys: Set<string>
+  enabledKeys: Set<string>,
+  styleCode?: string
 ): { key: string; kor: string; defineTable: string } | null {
+  if (table === 'swl_manh_ps') {
+    const code = String(styleCode ?? '').toUpperCase()
+    const key =
+      code === 'SMU002'
+        ? 'swl_manh_ps_smu002'
+        : code === 'SMU001'
+          ? 'swl_manh_ps_smu001'
+          : code === 'SMU005'
+            ? 'swl_manh_ps_smu005'
+            : code === 'SMU004'
+              ? 'swl_manh_ps_smu004'
+              : code === 'SMU003'
+                ? 'swl_manh_ps_smu003'
+                : 'swl_manh_ps_etc'
+    if (!enabledKeys.has(key)) return null
+    return {
+      key,
+      defineTable: key,
+      kor: wtlNetKorNameForTable(key) || '하수맨홀',
+    }
+  }
+  if (table === 'swl_spot_ps') {
+    const code = String(styleCode ?? '').toUpperCase()
+    const key =
+      code === 'SBD002'
+        ? 'swl_spot_ps_sbd002'
+        : code === 'SBD001' ||
+            code === 'SBD003' ||
+            code === 'SBD900' ||
+            code === 'SBD901'
+          ? 'swl_spot_ps_sbd001'
+          : 'swl_spot_ps_etc'
+    if (!enabledKeys.has(key)) return null
+    return {
+      key,
+      defineTable: key,
+      kor: wtlNetKorNameForTable(key) || '물받이',
+    }
+  }
   const keyHit =
     [...enabledKeys].find((k) => {
       const def = getWtlNetLayerDef(k as WtlNetLayerKey)
@@ -603,6 +692,7 @@ export function WtlNetworkSectionThreeJsTab({
             srid: 3857,
             radiusM,
             stepM: SECTION_STEP_M,
+            blendDigitalMap: true,
           },
         })
         const elevData = (elevRes?.data ?? elevRes) as {
@@ -667,6 +757,7 @@ export function WtlNetworkSectionThreeJsTab({
           srid: 3857,
           radiusM: field.radiusM,
           polygon3857,
+          blendDigitalMap: true,
         }
         const collected: SectionFeatureMark[] = [
           {
@@ -709,8 +800,12 @@ export function WtlNetworkSectionThreeJsTab({
             for (const pipe of pipesRaw) {
               const meta = resolvePipeLayerMeta(kind, pipe.saaCde, enabledSet)
               if (!meta) continue
+              // 횡·종단과 같이 SLD 선 색 우선, 못 읽으면 조회 결과 색
+              const color =
+                (await fetchWtlSectionStrokeColor(meta.defineTable)) || pipe.color || layerColor
               pipes.push({
                 ...pipe,
+                color,
                 layerKorName: meta.kor,
                 fieldsTable: pipe.fieldsTable || meta.defineTable,
               })
@@ -722,7 +817,7 @@ export function WtlNetworkSectionThreeJsTab({
                 label: (pipe.label && pipe.label.trim()) || pipe.id,
                 layerKorName: meta.kor,
                 layerKey: meta.defineTable,
-                color: pipe.color || layerColor,
+                color,
                 kind: 'pipe',
                 styleCode: pipe.saaCde,
                 networkId: networkIdOf(meta.defineTable, pipe.ogcFid),
@@ -745,13 +840,7 @@ export function WtlNetworkSectionThreeJsTab({
             g.userData[SHAPE_NAME_KEY] = kind
             root.add(g)
           } else if (isPointLayerShape(sk)) {
-            const pointMeta = resolvePointLayerMeta(kind, enabledSet)
-            const pointKor =
-              pointMeta?.kor ||
-              wtlNetKorNameForTable(kind) ||
-              layerKorFallback
-            const pointLayerKey = pointMeta?.defineTable || kind
-            setStatus(`${pointKor} 점시설 조회 중…`)
+            setStatus(`${layerKorFallback} 점시설 조회 중…`)
             const manhRes = await call('', 'POST', {
               service: 'elevationService',
               action: 'getWtlPointLayerInExtent',
@@ -763,11 +852,34 @@ export function WtlNetworkSectionThreeJsTab({
               error?: string
             }
             if (!manhData?.success) continue
-            const manholes = Array.isArray(manhData.manholes)
+            const manholesRaw = Array.isArray(manhData.manholes)
               ? manhData.manholes
               : []
+            if (!manholesRaw.length) continue
+            const manholes: ManholeFeature[] = []
+            for (const m of manholesRaw) {
+              const pointMeta = resolvePointLayerMeta(
+                kind,
+                enabledSet,
+                m.styleCode
+              )
+              if (!pointMeta) continue
+              manholes.push(m)
+              collected.push({
+                id: m.id,
+                distM: 0,
+                depthM: m.depthM,
+                diameterM: m.diameterM,
+                label: String(m.label ?? '').trim() || m.id,
+                layerKorName: pointMeta.kor,
+                layerKey: pointMeta.defineTable,
+                color: m.color || layerColor,
+                kind: 'point',
+                styleCode: m.styleCode,
+                networkId: networkIdOf(pointMeta.defineTable, m.ogcFid),
+              })
+            }
             if (!manholes.length) continue
-            if (!pointMeta) continue
             const props = cloneDefaults(sk)
             props.manhCenterX = field.centerX
             props.manhCenterY = field.centerY
@@ -782,20 +894,6 @@ export function WtlNetworkSectionThreeJsTab({
             const g = createShapeObject(`wtl-section-${kind}`, props)
             g.userData[SHAPE_NAME_KEY] = kind
             root.add(g)
-            for (const m of manholes) {
-              collected.push({
-                id: m.id,
-                distM: 0,
-                depthM: m.depthM,
-                diameterM: m.diameterM,
-                label: String(m.label ?? '').trim() || m.id,
-                layerKorName: pointKor,
-                layerKey: pointLayerKey,
-                color: m.color || layerColor,
-                kind: 'point',
-                networkId: networkIdOf(pointLayerKey, m.ogcFid),
-              })
-            }
           }
         }
 

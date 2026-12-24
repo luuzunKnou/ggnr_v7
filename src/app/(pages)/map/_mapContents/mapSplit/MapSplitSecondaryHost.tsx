@@ -15,7 +15,7 @@ import { createJimokLayers } from '../../_mapComponents/layerFactory/jimokLayerF
 import { createOwnershipLayers } from '../../_mapComponents/layerFactory/ownershipLayerFactory';
 import { createThematicMapLayers } from '../../_mapComponents/layerFactory/thematicMapLayerFactory';
 import { createSafetydataMapLayers } from '../../_mapComponents/layerFactory/safetydataMapLayerFactory';
-import { createServiceLayer } from '../../_mapComponents/layerFactory/serviceLayerFactory';
+import { createServiceLayers } from '../../_mapComponents/layerFactory/serviceLayerFactory';
 import { bindMapGeometryStackOrder, mergeDefineLayerShpTypesIntoGeometryMap } from '@/lib/mapLayerGeometryOrder';
 import tables from '@/config/defineLayer/tables.json';
 import { useBackgroundLayer } from '../../_mapComponents/hooks/useBackgroundLayer';
@@ -69,7 +69,8 @@ export function MapSplitSecondaryHost({ active }: MapSplitSecondaryHostProps) {
       target: containerRef.current,
       layers: [
         new TileLayer({
-          source: new OSM(),
+          preload: 1,
+          source: new OSM({ transition: 0 }),
           properties: { name: 'background' },
         }),
         ...createCadastralLayers(),
@@ -87,6 +88,7 @@ export function MapSplitSecondaryHost({ active }: MapSplitSecondaryHostProps) {
         minZoom: 0,
         maxZoom: VIEW_RESOLUTIONS_3857.length - 1,
         constrainResolution: true,
+        enableRotation: false,
       }),
       controls: defaults({
         zoom: false,
@@ -98,7 +100,7 @@ export function MapSplitSecondaryHost({ active }: MapSplitSecondaryHostProps) {
       map,
       mergeDefineLayerShpTypesIntoGeometryMap({}, tables as unknown[])
     );
-    map.getLayers().push(createServiceLayer());
+    for (const layer of createServiceLayers()) map.getLayers().push(layer);
 
     localMapRef.current = map;
     if (mapContext?.mapSplitSecondaryMapRef) {
@@ -191,11 +193,11 @@ export function MapSplitSecondaryHost({ active }: MapSplitSecondaryHostProps) {
 
   return (
     <div
-      className="relative h-full w-full bg-black"
+      className="relative h-full w-full bg-slate-100"
       data-map-split-secondary
     >
       <MapSplitSecondaryMapInputs map={secondaryMap} active={active && secondaryReady} />
-      <div ref={containerRef} className="h-full w-full [&_.ol-viewport]:bg-black" />
+      <div ref={containerRef} className="h-full w-full [&_.ol-viewport]:bg-slate-100" />
       {/* 우측 분할지도 중앙 마크 — 좌측과 동일 (주황 크로스헤어) */}
       <div
         className="pointer-events-none absolute left-1/2 top-1/2 z-[1] flex -translate-x-1/2 -translate-y-1/2 items-center justify-center"

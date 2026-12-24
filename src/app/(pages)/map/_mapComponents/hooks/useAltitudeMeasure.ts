@@ -34,7 +34,6 @@ type ElevationApiResult = {
   code?: string;
   message?: string;
   elevation?: number;
-  digitalMapElevation?: number;
 };
 
 function createOverlayShell(withInstruction: boolean): {
@@ -72,22 +71,6 @@ function setValueHtml(valueLine: HTMLDivElement, text: string, isError: boolean)
     return;
   }
 
-  const lines = text
-    .split(/\r?\n/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-  if (lines.length >= 2 || lines.some((l) => l.includes('수치지형도'))) {
-    const parts: string[] = [];
-    for (const line of lines) {
-      const m = line.match(/^(.+?)\s*:\s*(.+)$/);
-      if (m) parts.push(formatValueLine(m[1].trim(), m[2].trim()));
-      else parts.push(`<span style="color: #3388ff; font-weight: 600;">${escapeHtml(line)}</span>`);
-    }
-    valueLine.innerHTML = parts.join('<br/>');
-    return;
-  }
-
   if (text.startsWith('고도')) {
     const m = text.match(/^고도\s*:\s*(.+)$/);
     const num = m?.[1]?.trim() ?? text;
@@ -109,11 +92,7 @@ function buildElevationMessage(data: ElevationApiResult | null | undefined, ok: 
   const fromApi = data?.message?.trim();
   if (fromApi) return fromApi;
   if (ok && data?.elevation != null) {
-    let msg = `고도 : ${data.elevation} m`;
-    if (data.digitalMapElevation != null && Number.isFinite(data.digitalMapElevation)) {
-      msg += `\n수치지형도 고도 : ${data.digitalMapElevation} m`;
-    }
-    return msg;
+    return `고도 : ${data.elevation} m`;
   }
   return '고도 관련 데이터가 없습니다';
 }

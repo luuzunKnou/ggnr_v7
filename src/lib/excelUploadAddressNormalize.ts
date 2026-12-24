@@ -90,6 +90,8 @@ export function parseAddressForPnu(address: string): ExcelUploadParsedPnuParts |
   let s = String(address ?? '').trim();
   if (!s) return null;
   s = s.replace(/(\d+)\s*번지\s*\d+\s*호/gi, '$1번지');
+  // «산 12»처럼 산과 본번이 띄어 쓰인 경우 «산12»로 붙여 산 지번(대장구분 2)으로 인식
+  s = s.replace(/(^|\s)산\s+(?=\d)/gu, '$1산');
   s = s.replace(/번지/g, '').trim();
   const parts = s.split(/\s+/).filter(Boolean);
   if (parts.length < 2) return null;
@@ -174,7 +176,8 @@ export function expandExcelSidoAbbreviation(s: string): string {
 
 /** 새골길13 → 새골길 13 */
 export function spaceExcelRoadNameNumber(s: string): string {
-  return String(s ?? '').replace(/([가-힣]+(?:대로|로|길))(\d+(?:-\d+)?)/g, '$1 $2');
+  // «창길3리»·«청로2리» 처럼 리 이름이 로·길로 끝나는 행정리는 도로명이 아니므로 띄우지 않는다
+  return String(s ?? '').replace(/([가-힣]+(?:대로|로|길))(\d+(?:-\d+)?)(?![\d-]*리)/g, '$1 $2');
 }
 
 export function polishExcelGeocodeAddress(s: string): string {
@@ -198,7 +201,7 @@ export function splitExcelJibunThenFollowingAddress(raw: string): string[] | nul
   const re = new RegExp(`^(.+?번지)\\s+(${SIDO_HEAD}\\s+.+)$`);
   const m = t.match(re);
   if (!m) return null;
-  let head = (m[1] ?? '').trim();
+  let head = polishExcelGeocodeAddress((m[1] ?? '').trim());
   const tail = polishExcelGeocodeAddress(m[2] ?? '');
   if (!head || !tail) return null;
   if (!/(?:시|군|구)/.test(tail) && !/(?:대로|로|길)\s*\d+/.test(tail)) return null;

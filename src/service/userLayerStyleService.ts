@@ -177,6 +177,42 @@ async function geoServerFetch(
   return fetch(url, { method: init.method, headers, body: init.body });
 }
 
+async function geoServerUserStyleExists(styleName: string): Promise<boolean> {
+  try {
+    const res = await geoServerFetch(`/rest/styles/${encodeURIComponent(styleName)}.json`, {
+      method: 'GET',
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** GeoServer 재기동·프로젝트 전환 뒤 빠진 개인 스타일을 저장 설정으로 다시 올린다 */
+async function ensureGeoServerUserStyle(
+  layerName: string,
+  styleName: string,
+  settings: UserLayerStyleSettings
+): Promise<boolean> {
+  if (await geoServerUserStyleExists(styleName)) return true;
+  const geo = await detectLayerGeometry(layerName);
+  if (!geo.geometryType) return false;
+  const symbolFile =
+    settings.symbolFile &&
+    ownsSymbolFile(styleName, settings.symbolFile) &&
+    fs.existsSync(path.join(symbolDir(), settings.symbolFile))
+      ? settings.symbolFile
+      : null;
+  const sld = buildUserLayerSld(
+    geo.geometryType,
+    { ...settings, symbolFile },
+    styleName,
+    symbolFile ? geoserverWwwSymbolHref(SYMBOL_FOLDER, symbolFile) : undefined
+  );
+  const put = await putGeoServerUserStyle(styleName, sld);
+  return put.ok;
+}
+
 /** 사용자 스타일을 GeoServer 에 만들거나 갱신 */
 async function putGeoServerUserStyle(styleName: string, sld: string): Promise<{ ok: boolean; error?: string }> {
   const sldType = 'application/vnd.ogc.sld+xml';
@@ -220,14 +256,15 @@ export async function listMyLayerStyles(): Promise<{
       .select({ layerName: userLayerStyle.layerName, settings: userLayerStyle.settings })
       .from(userLayerStyle)
       .where(eq(userLayerStyle.usrId, usrId));
-    return {
-      success: true,
-      items: rows.map((r) => ({
-        layerName: r.layerName,
-        styleName: userLayerStyleName(usrId, r.layerName),
-        settings: normalizeUserLayerStyle(r.settings),
-      })),
-    };
+    const items: { layerName: string; styleName: string; settings: UserLayerStyleSettings }[] = [];
+    for (const r of rows) {
+      const styleName = userLayerStyleName(usrId, r.layerName);
+      const settings = normalizeUserLayerStyle(r.settings);
+      // 복구에 실패한 항목은 목록에서 빼, 지도가 기본 스타일로 그리게 한다
+      if (!(await ensureGeoServerUserStyle(r.layerName, styleName, settings))) continue;
+      items.push({ layerName: r.layerName, styleName, settings });
+    }
+    return { success: true, items };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     return { success: false, items: [], error: msg };

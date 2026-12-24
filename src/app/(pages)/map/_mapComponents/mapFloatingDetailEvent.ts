@@ -8,3 +8,18 @@ export function requestCloseMapFloatingDetail(): void {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new Event(MAP_FLOATING_DETAIL_CLOSE_EVENT));
 }
+
+/** 지도 우클릭 — 관망조회 등 자체 좌클릭 상세를 닫기 위한 알림 */
+export const MAP_RIGHT_CLICK_EVENT = 'ggnr-map-right-click';
+
+let mapRightClickSeq = 0;
+
+export function getMapRightClickSeq(): number {
+  return mapRightClickSeq;
+}
+
+export function notifyMapRightClick(): void {
+  mapRightClickSeq += 1;
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new Event(MAP_RIGHT_CLICK_EVENT));
+}

@@ -9,6 +9,7 @@ import { finished } from 'node:stream/promises';
 import archiver from 'archiver';
 import { sql } from 'drizzle-orm';
 import db from '@/database/db';
+import { getEmdGeometry, getRiGeometry } from './devTestService';
 import {
   RELATED_CHILD_BY_PARENT,
   RELATED_CHILD_BIZ_NAME_FIELD_BY_TABLE,
@@ -18,6 +19,7 @@ import {
   getWtlNetLayerDef,
   isWtlNetZoneLayerKey,
   isWtlSupplyZoneOrSubzoneLayerDef,
+  keywordColsFromNameExpr,
   wtlNetSaaSql,
   type WtlNetGeomKind,
   type WtlNetLayerDef,
@@ -25,6 +27,7 @@ import {
 import {
   buildWtlNetMapSourcesFromRows,
   isWtlNetMapGroup,
+  toWtlNetMapSourceDef,
   listWtlNetSameKorTables,
   listWtlNetSameKorTablesInGroup,
   wtlNetKorNameForTable,
@@ -50,7 +53,10 @@ import type {
 import adminTabsJson from '@/config/wtlAdmin/adminTabs.json';
 import { COORDINATE_SYSTEM_OPTIONS } from '@/app/(pages)/map/_mapComponents/landInfo/shared';
 import { exportLayerTableToShp } from '@/service/shpUploadService';
-import { buildCodeKeywordInClauses } from '@/lib/defineLayerCodeKeyword';
+import {
+  buildCodeKeywordCqlInClauses,
+  buildCodeKeywordInClauses,
+} from '@/lib/defineLayerCodeKeyword';
 import { isDefineFieldFlagTrue } from '@/app/(pages)/map/_mapComponents/standard/defineLayerRowUtils';
 
 const WTL_SHP_ALLOWED_SRS = new Set(
@@ -83,15 +89,89 @@ export type {
   WtlNetworkYearMatrixParams,
 };
 
-/** 현황 «상수시설» 개수 — 시설관리 adminTabs.wtlFacility + tables.json 한글명 */
-const STATUS_FACILITY_LAYERS: readonly { key: string; label: string }[] = (
-  Array.isArray(adminTabsJson.wtlFacility) ? adminTabsJson.wtlFacility : []
-).map((raw) => {
-  const key = String(raw ?? '')
+/** 관망조회 시스템 — 상수(wtl) / 하수(swl). 관로 통계 물리 테이블·용도코드 분기 */
+type NetworkDomain = 'wtl' | 'swl';
+
+function parseNetworkDomain(raw: unknown): NetworkDomain {
+  return String(raw ?? '')
     .trim()
-    .toLowerCase();
-  return { key, label: wtlNetKorNameForTable(key) || key };
-});
+    .toLowerCase() === 'swl'
+    ? 'swl'
+    : 'wtl';
+}
+
+/**
+ * «시설 개수»에만 더하는 레이어 — adminTabs.json은 시설관리 탭이 함께 써서 그대로 둔다.
+ * 합류맨홀은 tables.json에 없어 한글명을 여기서 지정(관망조회 레이어 버튼과 동일).
+ */
+const WTL_STATUS_EXTRA_LAYERS = [{ key: 'wtl_manh_ps', label: '상수맨홀' }] as const;
+
+const SWL_STATUS_EXTRA_LAYERS = [
+  { key: 'swl_manh_ps_smu002', label: '오수맨홀' },
+  { key: 'swl_manh_ps_smu005', label: '차집맨홀' },
+  { key: 'swl_manh_ps_smu004', label: '합류맨홀' },
+  { key: 'swl_manh_ps_smu001', label: '우수맨홀' },
+  { key: 'swl_manh_ps_smu003', label: '집수맨홀' },
+  { key: 'swl_manh_ps_etc', label: '하수맨홀(기타)' },
+  { key: 'swl_spot_ps_sbd002', label: '오수받이' },
+  { key: 'swl_spot_ps_sbd001', label: '우수받이' },
+  { key: 'swl_spot_ps_etc', label: '물받이(기타)' },
+] as const;
+
+function statusFacilityLayers(
+  domain: NetworkDomain
+): readonly { key: string; label: string }[] {
+  const rawList =
+    domain === 'swl'
+      ? Array.isArray(adminTabsJson.swlFacility)
+        ? adminTabsJson.swlFacility
+        : []
+      : Array.isArray(adminTabsJson.wtlFacility)
+        ? adminTabsJson.wtlFacility
+        : [];
+  const facilities = rawList.map((raw) => {
+    const key = String(raw ?? '')
+      .trim()
+      .toLowerCase();
+    return { key, label: wtlNetKorNameForTable(key) || key };
+  });
+  return [
+    ...facilities,
+    ...(domain === 'swl' ? SWL_STATUS_EXTRA_LAYERS : WTL_STATUS_EXTRA_LAYERS),
+  ];
+}
+
+/** 하수 관로 통계 — mapSources(상수 그룹) remap 없이 논리 테이블명 그대로 */
+const SWL_IDENTITY_MAP_SOURCE: WtlNetMapSourceDef = {
+  id: '하수',
+  label: '하수',
+  tables: [],
+  remapTable: (baseTable: string) =>
+    String(baseTable ?? '')
+      .trim()
+      .toLowerCase(),
+};
+
+const FALLBACK_PIPE_KEYS_WTL = [
+  'wtl_pipe_lm_etc',
+  'wtl_pipe_lm_saa004',
+  'wtl_pipe_lm_saa003',
+  'wtl_sply_ls',
+] as const;
+
+const FALLBACK_PIPE_KEYS_SWL = [
+  'swl_pipe_lm_sba004',
+  'swl_pipe_lm_sba903',
+  'swl_pipe_lm_sba003',
+  'swl_pipe_lm_sba002',
+  'swl_pipe_lm_sba001',
+  'swl_pipe_lm_etc',
+] as const;
+
+/** 용도/관종 물리 컬럼 — 상수 saa_cde, 하수 sba_cde (UNION 별칭은 saa_cde 유지) */
+function purposeColName(domain: NetworkDomain): 'saa_cde' | 'sba_cde' {
+  return domain === 'swl' ? 'sba_cde' : 'saa_cde';
+}
 
 const TABLES_JSON_PATH = path.join(
   process.cwd(),
@@ -118,15 +198,44 @@ function loadWtlNetMapSourcesFromTablesJson(): WtlNetMapSourceDef[] {
   return mapSourcesCache;
 }
 
+/** 공사대장 관련시설용 하수 출처. 상수 관망 출처 목록(listWtlNetMapSources)에는 넣지 않는다 */
+let sewerMapSourceCache: WtlNetMapSourceDef | null | undefined;
+function loadSwlNetMapSource(): WtlNetMapSourceDef | null {
+  if (sewerMapSourceCache !== undefined) return sewerMapSourceCache;
+  try {
+    const raw = fs.readFileSync(TABLES_JSON_PATH, 'utf8');
+    const rows = JSON.parse(raw) as Array<{
+      define_table_group?: string;
+      define_table_name?: string;
+    }>;
+    const names: string[] = [];
+    for (const row of rows) {
+      if (String(row.define_table_group ?? '').trim() !== '하수') continue;
+      const name = String(row.define_table_name ?? '').trim();
+      if (name && !names.includes(name)) names.push(name);
+    }
+    sewerMapSourceCache =
+      names.length > 0 ? toWtlNetMapSourceDef({ id: '하수', label: '하수', tables: names }) : null;
+  } catch {
+    sewerMapSourceCache = null;
+  }
+  return sewerMapSourceCache;
+}
+
 function resolveWtlNetMapSource(id: string): WtlNetMapSourceDef | undefined {
   const key = String(id ?? '').trim();
   if (!key) return undefined;
-  return loadWtlNetMapSourcesFromTablesJson().find((s) => s.id === key);
+  const water = loadWtlNetMapSourcesFromTablesJson().find((s) => s.id === key);
+  if (water) return water;
+  const sewer = loadSwlNetMapSource();
+  return sewer && sewer.id === key ? sewer : undefined;
 }
 
 function parseMapSourceIds(raw: unknown): WtlNetMapSourceId[] {
   const all = loadWtlNetMapSourcesFromTablesJson();
+  const sewer = loadSwlNetMapSource();
   const byId = new Map(all.map((s) => [s.id, s]));
+  if (sewer) byId.set(sewer.id, sewer);
   const fallback = byId.has('상수')
     ? (['상수'] as WtlNetMapSourceId[])
     : all[0]
@@ -367,8 +476,10 @@ function lengthLabel(v: unknown): string {
 }
 
 let mopLabelCache: Map<string, string> | null = null;
+let mopLabelSwlCache: Map<string, string> | null = null;
 let mofLabelCache: Map<string, string> | null = null;
 let saaLabelCache: Map<string, string> | null = null;
+let sbaLabelCache: Map<string, string> | null = null;
 
 function loadCodeMap(fileName: string): Map<string, string> {
   const map = new Map<string, string>();
@@ -395,6 +506,17 @@ function mopLabel(code: string): string {
   return mopLabelCache.get(code) ?? code;
 }
 
+function mopLabelForDomain(domain: NetworkDomain, code: string): string {
+  if (domain === 'swl') {
+    if (!mopLabelSwlCache) {
+      mopLabelSwlCache = loadCodeMap('field_swl_pipe_lm__MOP_CDE.json');
+    }
+    if (!code) return '—';
+    return mopLabelSwlCache.get(code) ?? code;
+  }
+  return mopLabel(code);
+}
+
 function mofLabel(code: string): string {
   if (!mofLabelCache) {
     mofLabelCache = loadCodeMap('field_wtl_fire_ps__MOF_CDE.json');
@@ -407,6 +529,16 @@ function saaLabel(code: string): string {
   if (!saaLabelCache) saaLabelCache = loadCodeMap('field_wtl_pipe_lm__saa_cde.json');
   if (!code) return '—';
   return saaLabelCache.get(code) ?? code;
+}
+
+function sbaLabel(code: string): string {
+  if (!sbaLabelCache) sbaLabelCache = loadCodeMap('field_swl_pipe_lm__SBA_CDE.json');
+  if (!code) return '—';
+  return sbaLabelCache.get(code) ?? code;
+}
+
+function purposeLabel(domain: NetworkDomain, code: string): string {
+  return domain === 'swl' ? sbaLabel(code) : saaLabel(code);
 }
 
 const MATERIAL_OTHER = '기타';
@@ -500,7 +632,79 @@ async function ensureMaterialTopBundle(): Promise<MaterialTopBundle> {
   return materialTopBundle;
 }
 
-/** 재질 필터 선택 → SQL용 (상위 코드 IN / 기타 = 상위 제외) */
+/** 관로 재질 버튼 — 관로 테이블의 관재질을 값별로 묶은 상위 5개 + «기타» */
+const materialFilterBundles = new Map<NetworkDomain, MaterialTopBundle>();
+/** 관재질이 비어 있는 행을 매핑에 담는 표시 */
+const MATERIAL_BLANK_CODE = '\u0000blank';
+
+function materialDomainOfTable(table: string | null | undefined): NetworkDomain {
+  return String(table ?? '')
+    .trim()
+    .toLowerCase()
+    .startsWith('swl_')
+    ? 'swl'
+    : 'wtl';
+}
+
+async function ensureMaterialFilterBundle(
+  domain: NetworkDomain
+): Promise<MaterialTopBundle> {
+  const cached = materialFilterBundles.get(domain);
+  if (cached) return cached;
+
+  const table = domain === 'swl' ? 'swl_pipe_lm' : 'wtl_pipe_lm';
+  const countByCode = new Map<string, number>();
+  if ((await tableExists(table)) && (await tableHasColumn(table, 'mop_cde'))) {
+    const res = await db.execute(
+      sql.raw(
+        `SELECT CASE
+                  WHEN mop_cde IS NULL OR trim(mop_cde::text) = '' THEN ''
+                  ELSE trim(mop_cde::text)
+                END AS code,
+                COUNT(*)::int AS n
+         FROM layer."${table}"
+         GROUP BY 1
+         ORDER BY n DESC`
+      )
+    );
+    for (const row of res.rows ?? []) {
+      const code = asStr((row as { code?: string }).code);
+      const n = Number((row as { n?: number }).n) || 0;
+      countByCode.set(code, (countByCode.get(code) ?? 0) + n);
+    }
+  }
+
+  const byLabel = new Map<string, { n: number; codes: string[] }>();
+  for (const [code, n] of countByCode) {
+    let label = code === '' ? '미분류' : mopLabelForDomain(domain, code);
+    // 하수 코드표에 없는 코드는 상수 관재질 코드표의 한글명을 사용
+    if (domain === 'swl' && code !== '' && label === code) label = mopLabel(code);
+    const display = !label || label === '—' ? code || '미분류' : label;
+    const cur = byLabel.get(display) ?? { n: 0, codes: [] };
+    cur.n += n;
+    cur.codes.push(code === '' ? MATERIAL_BLANK_CODE : code);
+    byLabel.set(display, cur);
+  }
+
+  const ranked = [...byLabel.entries()]
+    .sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0], 'ko'))
+    .slice(0, MATERIAL_TOP_N);
+  const labelToCodes = new Map<string, string[]>();
+  const topCodes = new Set<string>();
+  const labels: string[] = [];
+  for (const [label, row] of ranked) {
+    labels.push(label);
+    labelToCodes.set(label, row.codes);
+    for (const c of row.codes) topCodes.add(c);
+  }
+  if (!labels.includes(MATERIAL_OTHER)) labels.push(MATERIAL_OTHER);
+
+  const bundle: MaterialTopBundle = { labels, labelToCodes, topCodes };
+  materialFilterBundles.set(domain, bundle);
+  return bundle;
+}
+
+/** 재질 필터 선택 → SQL용 (버튼 한글 라벨 → 관재질 코드) */
 function buildMaterialWhere(
   mopCol: string,
   selected: string[] | undefined,
@@ -509,18 +713,22 @@ function buildMaterialWhere(
   if (!selected?.length) return null;
   const parts: string[] = [];
   let wantOther = false;
+  let wantBlank = false;
   const codes = new Set<string>();
 
   for (const raw of selected) {
     const m = raw.trim();
     if (!m) continue;
-    if (m === MATERIAL_OTHER) {
+    const mapped = bundle.labelToCodes.get(m);
+    if (m === MATERIAL_OTHER && !mapped?.length) {
       wantOther = true;
       continue;
     }
-    const mapped = bundle.labelToCodes.get(m);
     if (mapped?.length) {
-      for (const c of mapped) codes.add(c);
+      for (const c of mapped) {
+        if (c === MATERIAL_BLANK_CODE) wantBlank = true;
+        else codes.add(c);
+      }
     } else {
       codes.add(m);
       for (const [label, cs] of bundle.labelToCodes) {
@@ -533,12 +741,26 @@ function buildMaterialWhere(
     const inList = [...codes].map((c) => `'${esc(c)}'`).join(',');
     parts.push(`COALESCE(t."${mopCol}"::text,'') IN (${inList})`);
   }
+  if (wantBlank) {
+    parts.push(
+      `(t."${mopCol}" IS NULL OR trim(COALESCE(t."${mopCol}"::text,'')) = '')`
+    );
+  }
   if (wantOther) {
-    if (bundle.topCodes.size > 0) {
-      const topList = [...bundle.topCodes].map((c) => `'${esc(c)}'`).join(',');
+    const topList = [...bundle.topCodes]
+      .filter((c) => c !== MATERIAL_BLANK_CODE)
+      .map((c) => `'${esc(c)}'`)
+      .join(',');
+    const blankIsTop = bundle.topCodes.has(MATERIAL_BLANK_CODE);
+    const blankPart = blankIsTop
+      ? `t."${mopCol}" IS NOT NULL AND trim(COALESCE(t."${mopCol}"::text,'')) <> ''`
+      : 'TRUE';
+    if (topList) {
       parts.push(
-        `(t."${mopCol}" IS NULL OR trim(COALESCE(t."${mopCol}"::text,'')) = '' OR COALESCE(t."${mopCol}"::text,'') NOT IN (${topList}))`
+        `(${blankPart} AND (t."${mopCol}" IS NULL OR trim(COALESCE(t."${mopCol}"::text,'')) = '' OR COALESCE(t."${mopCol}"::text,'') NOT IN (${topList})))`
       );
+    } else if (blankIsTop) {
+      parts.push(`(${blankPart})`);
     } else {
       parts.push(`TRUE`);
     }
@@ -820,8 +1042,9 @@ async function collectListWheres(
     );
   }
 
-  if (mopCol && opts.materials && opts.materials.length > 0 && opts.materialBundle) {
-    const mw = buildMaterialWhere(mopCol, opts.materials, opts.materialBundle);
+  if (mopCol && opts.materials && opts.materials.length > 0) {
+    const bundle = await ensureMaterialFilterBundle(materialDomainOfTable(def.table));
+    const mw = buildMaterialWhere(mopCol, opts.materials, bundle);
     if (mw) wheres.push(mw);
   }
 
@@ -839,13 +1062,19 @@ async function collectListWheres(
     String(def.key ?? '')
       .trim()
       .toLowerCase() === 'wtl_wtsba_as';
-  if (supplyBlockName && isSupplyBlockTable) {
-    // 급수블록 레이어: 이름·부호 속성필터 (옵션 목록·도형조회와 동일)
+  const isDrainageZoneTable = [def.table, def.defineTable, def.key].some(
+    (v) => String(v ?? '').trim().toLowerCase() === LOCATION_BLOCK_SOURCE.swl.table
+  );
+  if (supplyBlockName && (isSupplyBlockTable || isDrainageZoneTable)) {
+    // 급수블록·처리분구 레이어: 이름·부호 속성필터 (옵션 목록·도형조회와 동일)
+    const blockSource = LOCATION_BLOCK_SOURCE[isDrainageZoneTable ? 'swl' : 'wtl'];
     const physCols = physicalTable
       ? await listLayerPhysicalColumns(physicalTable)
       : [];
-    const namCol = resolvePhysicalColumn(physCols, 'wbb_nam');
-    const cdeCol = resolvePhysicalColumn(physCols, 'wbb_cde');
+    const namCol = resolvePhysicalColumn(physCols, blockSource.namCol);
+    const cdeCol = blockSource.cdeCol
+      ? resolvePhysicalColumn(physCols, blockSource.cdeCol)
+      : null;
     const nameParts: string[] = [];
     if (namCol) {
       nameParts.push(`NULLIF(trim(t."${namCol}"::text),'') = '${esc(supplyBlockName)}'`);
@@ -856,7 +1085,7 @@ async function collectListWheres(
     if (nameParts.length > 0) {
       wheres.push(`(${nameParts.join(' OR ')})`);
     } else {
-      wheres.push(`NULLIF(trim(t.wbb_nam::text),'') = '${esc(supplyBlockName)}'`);
+      wheres.push(`NULLIF(trim(t.${blockSource.namCol}::text),'') = '${esc(supplyBlockName)}'`);
     }
   } else if (areaWkts.length > 0 && isWtlSupplyZoneOrSubzoneLayerDef(def)) {
     // 급수구역·분구: 블록보다 큼 → ST_Within(구역, 블록) 불가.
@@ -1419,10 +1648,6 @@ export async function getWtlNetworkListBatch(
   return { boxes };
 }
 
-function materialChoicesFromBundle(bundle: MaterialTopBundle): string[] {
-  return [...bundle.labels, MATERIAL_OTHER];
-}
-
 /**
  * 1건 상세 (+ geom WGS84)
  */
@@ -1640,7 +1865,8 @@ export async function getWtlNetworkAtPoint(params: {
           );
         }
         if (mopCol && params.materials && params.materials.length > 0) {
-          const mw = buildMaterialWhere(mopCol, params.materials, materialBundle);
+          const bundle = await ensureMaterialFilterBundle(materialDomainOfTable(def.table));
+          const mw = buildMaterialWhere(mopCol, params.materials, bundle);
           if (mw) attrParts.push(mw);
         }
         const kw = String(params.keyword ?? '').trim();
@@ -1724,14 +1950,20 @@ export async function getWtlNetworkAtPoint(params: {
   return { row: rows[0] ?? null, rows };
 }
 
-/** layer 스키마에서 wtl_wtsba_as 계열 테이블명 */
-async function discoverWtlWtsbaTables(): Promise<string[]> {
+/** 위치 검색 블록 원천 — 상수=급수블록, 하수=처리분구 */
+const LOCATION_BLOCK_SOURCE = {
+  wtl: { table: 'wtl_wtsba_as', namCol: 'wbb_nam', cdeCol: 'wbb_cde' },
+  swl: { table: 'swl_dodp_as', namCol: 'ddp_nam', cdeCol: null },
+} as const;
+
+/** layer 스키마에서 해당 이름 계열 테이블명 */
+async function discoverLocationBlockTables(table: string): Promise<string[]> {
   const disco = await db.execute(
     sql.raw(
       `SELECT lower(table_name) AS t
        FROM information_schema.tables
        WHERE table_schema = 'layer'
-         AND lower(table_name) LIKE '%wtl_wtsba_as'`
+         AND lower(table_name) LIKE '%${esc(table)}'`
     )
   );
   return [
@@ -1744,24 +1976,26 @@ async function discoverWtlWtsbaTables(): Promise<string[]> {
 }
 
 /**
- * 급수블록 도형 WKT(EPSG:5181) — 동일 이름/부호 면 합침
+ * 급수블록(domain=swl: 처리분구) 도형 WKT(EPSG:5181) — 동일 이름/부호 면 합침
  */
 export async function getWtlSupplyBlockGeometry(params: {
   block?: string;
+  domain?: string;
 } = {}): Promise<{ wkt: string | null; error?: string }> {
   const block = String(params.block ?? '').trim();
   if (!block) return { wkt: null, error: 'block required' };
-  const tables = await discoverWtlWtsbaTables();
-  if (tables.length === 0) return { wkt: null, error: 'wtl_wtsba_as not found' };
+  const { table, namCol, cdeCol } = LOCATION_BLOCK_SOURCE[parseNetworkDomain(params.domain)];
+  const tables = await discoverLocationBlockTables(table);
+  if (tables.length === 0) return { wkt: null, error: `${table} not found` };
 
   const safeBlock = esc(block);
   for (const tbl of tables) {
-    const hasNam = await tableHasColumn(tbl, 'wbb_nam');
-    const hasCde = await tableHasColumn(tbl, 'wbb_cde');
+    const hasNam = await tableHasColumn(tbl, namCol);
+    const hasCde = cdeCol ? await tableHasColumn(tbl, cdeCol) : false;
     if (!hasNam && !hasCde) continue;
     const whereParts: string[] = [];
-    if (hasNam) whereParts.push(`NULLIF(trim(wbb_nam::text),'') = '${safeBlock}'`);
-    if (hasCde) whereParts.push(`NULLIF(trim(wbb_cde::text),'') = '${safeBlock}'`);
+    if (hasNam) whereParts.push(`NULLIF(trim(${namCol}::text),'') = '${safeBlock}'`);
+    if (hasCde) whereParts.push(`NULLIF(trim(${cdeCol}::text),'') = '${safeBlock}'`);
     const safe = tbl.replace(/"/g, '""');
     try {
       const res = await db.execute(
@@ -1780,37 +2014,67 @@ export async function getWtlSupplyBlockGeometry(params: {
   return { wkt: null, error: 'supply block geometry not found' };
 }
 
+/** 행정경계와 겹친 면적이 작은 쪽의 이 비율 이하면 경계만 맞닿은 옆 블록으로 보고 목록에서 뺌 */
+const LOCATION_BLOCK_MIN_OVERLAP = 0.01;
+
 /**
- * 급수블록 검색 옵션 — layer.wtl_wtsba_as(및 *_wtl_wtsba_as) 블록명 목록
+ * 급수블록 검색 옵션 — layer.wtl_wtsba_as(및 *_wtl_wtsba_as) 블록명 목록.
+ * domain=swl 이면 layer.swl_dodp_as 처리분구명 목록.
+ * 읍면동·리 코드가 오면 그 행정경계 안에 걸친 것만 (리 우선)
  */
-export async function listWtlSupplyBlockOptions(): Promise<{
+export async function listWtlSupplyBlockOptions(params: {
+  domain?: string;
+  emdCode?: string;
+  riCode?: string;
+} = {}): Promise<{
   options: { value: string; label: string }[];
 }> {
-  const tables = await discoverWtlWtsbaTables();
+  const { table, namCol, cdeCol } = LOCATION_BLOCK_SOURCE[parseNetworkDomain(params.domain)];
+  const tables = await discoverLocationBlockTables(table);
   if (tables.length === 0) return { options: [] };
+
+  const riCode = String(params.riCode ?? '').trim();
+  const emdCode = String(params.emdCode ?? '').trim();
+  let areaWkt: string | null = null;
+  if (riCode || emdCode) {
+    const area = riCode ? await getRiGeometry({ riCode }) : await getEmdGeometry({ emdCode });
+    areaWkt = area.wkt;
+    if (!areaWkt) return { options: [] };
+  }
 
   const unions: string[] = [];
   for (const tbl of tables) {
-    const hasNam = await tableHasColumn(tbl, 'wbb_nam');
-    const hasCde = await tableHasColumn(tbl, 'wbb_cde');
+    const hasNam = await tableHasColumn(tbl, namCol);
+    const hasCde = cdeCol ? await tableHasColumn(tbl, cdeCol) : false;
     if (!hasNam && !hasCde) continue;
     const labelExpr = hasNam
       ? hasCde
-        ? `COALESCE(NULLIF(trim(wbb_nam::text),''), NULLIF(trim(wbb_cde::text),''))`
-        : `NULLIF(trim(wbb_nam::text),'')`
-      : `NULLIF(trim(wbb_cde::text),'')`;
+        ? `COALESCE(NULLIF(trim(${namCol}::text),''), NULLIF(trim(${cdeCol}::text),''))`
+        : `NULLIF(trim(${namCol}::text),'')`
+      : `NULLIF(trim(${cdeCol}::text),'')`;
     const safe = tbl.replace(/"/g, '""');
+    const geomSelect = areaWkt ? ', ST_MakeValid(ST_Transform(geom, 5181)) AS geom' : '';
     unions.push(
-      `SELECT ${labelExpr} AS label FROM layer."${safe}" WHERE ${labelExpr} IS NOT NULL`
+      `SELECT ${labelExpr} AS label${geomSelect} FROM layer."${safe}" WHERE ${labelExpr} IS NOT NULL`
     );
   }
   if (unions.length === 0) return { options: [] };
 
+  const source = `(${unions.join(' UNION ALL ')}) u`;
   const res = await db.execute(
     sql.raw(
-      `SELECT DISTINCT label FROM (${unions.join(' UNION ALL ')}) u
-       WHERE label IS NOT NULL AND trim(label) <> ''
-       ORDER BY label`
+      areaWkt
+        ? `WITH area AS (SELECT ST_MakeValid(ST_GeomFromText('${esc(areaWkt)}', 5181)) AS g),
+           blk AS (SELECT label, ST_UnaryUnion(ST_Collect(geom)) AS g FROM ${source} GROUP BY label)
+           SELECT blk.label FROM blk, area
+           WHERE trim(blk.label) <> ''
+             AND ST_Intersects(blk.g, area.g)
+             AND ST_Area(ST_Intersection(blk.g, area.g))
+               > ${LOCATION_BLOCK_MIN_OVERLAP} * LEAST(ST_Area(blk.g), ST_Area(area.g))
+           ORDER BY blk.label`
+        : `SELECT DISTINCT label FROM ${source}
+           WHERE label IS NOT NULL AND trim(label) <> ''
+           ORDER BY label`
     )
   );
   const options: { value: string; label: string }[] = [];
@@ -2107,8 +2371,14 @@ export async function listWtlNetworkAvailableLayerKeys(params: {
       ((!!keyName && keyName.toLowerCase() !== baseTable.toLowerCase()) ||
         (!!defineName && defineName.toLowerCase() !== baseTable.toLowerCase()));
 
-    if (isWtlNetZoneLayerKey(key)) {
-      // 급수구역 — 출처(상수/광역) tables와 무관, layer 스키마 실존만 검사
+    const isSwlKey =
+      keyName.toLowerCase().startsWith('swl_') ||
+      baseTable.toLowerCase().startsWith('swl_') ||
+      defineName.toLowerCase().startsWith('swl_');
+
+    if (isWtlNetZoneLayerKey(key) || isSwlKey) {
+      // 급수구역·하수 — 출처(상수/광역) tables와 무관, layer 스키마 실존만 검사
+      // (하수는 상수 그룹 tables에 없어 기존 경로면 가용키가 전부 탈락함)
       add(def?.table);
       add(def?.defineTable);
       add(key);
@@ -2121,18 +2391,23 @@ export async function listWtlNetworkAvailableLayerKeys(params: {
       // 출처가 있으면 해당 그룹 테이블만 후보 — 상수 wtl_pipe_lm 이 대진 가용을 오염시키지 않음
       for (const source of sources) {
         if (isVirtualSplit) {
-          // 관로 분할: 그룹 내 parents_layer LIKE '%wtl_pipe_lm' 인 레이어만 후보.
+          // 관로 분할: 그룹 내 parents_layer가 부모 관로(wtl_pipe_lm 등)인 레이어만 후보.
           // DB에는 부모만 있는 경우가 많아 parents/부모 remap도 존재 검사에 포함.
           let splitInGroup = false;
           const keyLow = keyName.toLowerCase();
           const defineLow = defineName.toLowerCase();
+          const baseLow = baseTable.toLowerCase();
           for (const raw of source.tables) {
             const table = String(raw ?? '')
               .trim()
               .toLowerCase();
             if (!table) continue;
             const parents = metaByName.get(table)?.parentsLayer ?? '';
-            if (!parents.endsWith('wtl_pipe_lm')) continue;
+            const parentOk =
+              (!!baseLow &&
+                (parents === baseLow || parents.endsWith(baseLow))) ||
+              parents.endsWith('wtl_pipe_lm');
+            if (!parentOk) continue;
             const matchesKey =
               table === keyLow ||
               table.endsWith(`_${keyLow}`) ||
@@ -2224,6 +2499,19 @@ export async function listWtlNetworkAvailableLayerKeys(params: {
         .trim()
         .toLowerCase();
       if (!base) continue;
+      const keyLow = String(key ?? '')
+        .trim()
+        .toLowerCase();
+      // 하수 — 상수 출처 remap/그룹과 무관. 분할 논리키는 DB에 없고 부모만 있음
+      if (keyLow.startsWith('swl_') || base.startsWith('swl_')) {
+        const defineLow = String(def?.defineTable ?? '')
+          .trim()
+          .toLowerCase();
+        const ordered = [...new Set([base, defineLow, keyLow].filter(Boolean))];
+        const pick = ordered.find((n) => layerExist.has(n)) ?? null;
+        if (pick) byKey[key] = pick;
+        continue;
+      }
       const remapped = String(source.remapTable(base) ?? '')
         .trim()
         .toLowerCase();
@@ -2459,7 +2747,7 @@ function diameterStatLabel(raw: unknown): string {
   const s = asStr(raw);
   if (!s) return '미상';
   const n = Number(String(s).replace(/[^\d.]/g, ''));
-  if (Number.isFinite(n) && n > 0) return `${n}㎜`;
+  if (Number.isFinite(n) && n > 0) return `${Math.round(n * 100) / 100}㎜`;
   return s;
 }
 
@@ -2515,13 +2803,14 @@ type StatusPipeSource = {
 
 /**
  * 켜진 레이어 키 → 관로(연장) 집계 소스.
- * 상수관로(기타)·배수·송수 등은 동일 물리 테이블이라도 saa WHERE 가 다름.
- * pipeTablesModal: 모달 «관로 종류»(wtl_pipe_lm|wtl_sply_ls). null=제한 없음, []=없음.
+ * 상수: 그룹 remap + saa WHERE. 하수(domain=swl): swl_pipe_lm + sba(cond) WHERE.
+ * pipeTablesModal: 모달 «관로 종류»(wtl_pipe_lm|wtl_sply_ls 또는 swl_pipe_lm).
  */
 async function resolveStatusPipeSources(
   mapSources: string[] | undefined,
   layerKeys: string[] | null | undefined,
-  pipeTablesModal?: string[] | null
+  pipeTablesModal?: string[] | null,
+  domain: NetworkDomain = 'wtl'
 ): Promise<StatusPipeSource[]> {
   if (layerKeys !== null && layerKeys !== undefined && layerKeys.length === 0) {
     return [];
@@ -2530,10 +2819,12 @@ async function resolveStatusPipeSources(
     return [];
   }
 
-  const sourceIds = parseMapSourceIds(mapSources);
-  const sourceDefs = sourceIds
-    .map((id) => resolveWtlNetMapSource(id))
-    .filter((s): s is WtlNetMapSourceDef => Boolean(s));
+  const sourceDefs: WtlNetMapSourceDef[] =
+    domain === 'swl'
+      ? [SWL_IDENTITY_MAP_SOURCE]
+      : parseMapSourceIds(mapSources)
+          .map((id) => resolveWtlNetMapSource(id))
+          .filter((s): s is WtlNetMapSourceDef => Boolean(s));
   if (sourceDefs.length === 0) return [];
 
   const modalLogical =
@@ -2545,13 +2836,9 @@ async function resolveStatusPipeSources(
             .filter(Boolean)
         );
 
-  /** 미전달 시 관로 분할 키 전부(기타·배수·송수·급수) */
-  const fallbackPipeKeys = [
-    'wtl_pipe_lm_etc',
-    'wtl_pipe_lm_saa004',
-    'wtl_pipe_lm_saa003',
-    'wtl_sply_ls',
-  ];
+  /** 미전달 시 관로 분할 키 전부 */
+  const fallbackPipeKeys =
+    domain === 'swl' ? [...FALLBACK_PIPE_KEYS_SWL] : [...FALLBACK_PIPE_KEYS_WTL];
   const keys =
     layerKeys == null
       ? fallbackPipeKeys
@@ -2563,10 +2850,12 @@ async function resolveStatusPipeSources(
   for (const key of keys) {
     const def = getWtlNetLayerDef(key);
     if (!def?.table) continue;
-    // 연장 통계는 관로(선)만. 급수관·상수관로 분할 포함
+    // 연장 통계는 관로(선)만. 급수관·상수/하수관로 분할 포함
     if (def.geomKind !== 'line' || !def.lengthCol) continue;
 
     const logicalTable = String(def.table).trim().toLowerCase();
+    // 하수 관로 통계는 swl_pipe_lm만 (연결관·측구 제외)
+    if (domain === 'swl' && logicalTable !== 'swl_pipe_lm') continue;
     if (modalLogical && !modalLogical.has(logicalTable)) continue;
 
     for (const src of sourceDefs) {
@@ -2575,7 +2864,7 @@ async function resolveStatusPipeSources(
         .toLowerCase();
       if (!phys) continue;
       if (!(await tableExists(phys))) continue;
-      const dedupe = `${phys}\0${def.key}\0${String(def.saa ?? '')}`;
+      const dedupe = `${phys}\0${def.key}\0${String(def.saa ?? '')}\0${String(def.cond ?? '')}`;
       if (seen.has(dedupe)) continue;
       seen.add(dedupe);
       out.push({
@@ -2583,7 +2872,7 @@ async function resolveStatusPipeSources(
         def: {
           ...def,
           table: phys,
-          // 물리 컬럼명 확정(std_dip|pip_dip 등). saa 분할 조건은 def.saa 유지
+          // 물리 컬럼명 확정(std_dip|pip_dip 등). saa/sba 분할 조건은 def 유지
           diameterCol: await resolvePipeDiameterCol(phys),
           lengthCol: await resolvePipeLengthCol(phys),
           materialCol: def.materialCol
@@ -2666,16 +2955,22 @@ function emptyStatusStats(): WtlNetworkStatusStats {
 }
 
 /**
- * 현황 집계 — 켜진 레이어(상수관로 기타 등 saa 조건) + 리스트 검색·화면 범위.
+ * 현황 집계 — 켜진 레이어(상수 saa / 하수 sba·swl_pipe_lm) + 리스트 검색·화면 범위.
  */
 export async function getWtlNetworkStatusStats(params: {
   mapSources?: string[];
   listFilter?: WtlNetworkStatusListFilter | null;
+  /** 상수(wtl) | 하수(swl). 하수면 swl_pipe_lm·sba_cde·swlFacility */
+  domain?: string;
 } = {}): Promise<WtlNetworkStatusStats> {
-  const selectedSourceIds = parseMapSourceIds(params.mapSources);
-  const selectedSources = selectedSourceIds
-    .map((id) => resolveWtlNetMapSource(id))
-    .filter((s): s is WtlNetMapSourceDef => Boolean(s));
+  const domain = parseNetworkDomain(params.domain);
+  const facilityLayers = statusFacilityLayers(domain);
+  const selectedSources: WtlNetMapSourceDef[] =
+    domain === 'swl'
+      ? [SWL_IDENTITY_MAP_SOURCE]
+      : parseMapSourceIds(params.mapSources)
+          .map((id) => resolveWtlNetMapSource(id))
+          .filter((s): s is WtlNetMapSourceDef => Boolean(s));
 
   const listOpts = await resolveListFilterOpts(params.listFilter);
   /** «화면에 보이는 시설만» 인데 bbox 미수신 → 목록과 동일하게 bbox 조건 없이 두지 않고 대기(빈 결과) */
@@ -2687,21 +2982,23 @@ export async function getWtlNetworkStatusStats(params: {
         : new Set(listOpts.layerKeys.map((k) => k.toLowerCase()));
     return {
       ...emptyStatusStats(),
-      facilityCounts: STATUS_FACILITY_LAYERS.filter(
-        (fac) => !enabledKeySet || enabledKeySet.has(fac.key.toLowerCase())
-      ).map((fac) => ({ label: fac.label, count: 0 })),
+      facilityCounts: facilityLayers
+        .filter((fac) => !enabledKeySet || enabledKeySet.has(fac.key.toLowerCase()))
+        .map((fac) => ({ label: fac.label, count: 0 })),
     };
   }
 
   const pipeSources = await resolveStatusPipeSources(
     params.mapSources,
     listOpts.layerKeys,
-    null
+    null,
+    domain
   );
   const enabledKeySet =
     listOpts.layerKeys == null ? null : new Set(listOpts.layerKeys.map((k) => k.toLowerCase()));
+  const purposeCol = purposeColName(domain);
 
-  /** 관로 통계(구경·재질·연도·관경)와 시설 개수를 병렬로 — 서로 직렬 대기하지 않음 */
+  /** 관로 통계(구경·재질·연도·관용도/관종)와 시설 개수를 병렬로 — 서로 직렬 대기하지 않음 */
   const [pipeAgg, facilityCounts] = await Promise.all([
     (async () => {
       const dipMap = new Map<string, number>();
@@ -2721,19 +3018,19 @@ export async function getWtlNetworkStatusStats(params: {
           const tbl = base.replace(/"/g, '""');
           const whereParts = await collectListWheres(def, listOpts, base);
           const whereSql = whereParts.length > 0 ? whereParts.join(' AND ') : 'TRUE';
-          const [hasDip, hasMop, hasYear, hasSaa] = await Promise.all([
+          const [hasDip, hasMop, hasYear, hasPurpose] = await Promise.all([
             dipCol ? tableHasColumn(base, dipCol) : Promise.resolve(false),
             tableHasColumn(base, 'mop_cde'),
             tableHasColumn(base, 'ist_ymd'),
-            tableHasColumn(base, 'saa_cde'),
+            tableHasColumn(base, purposeCol),
           ]);
           const dipExpr = hasDip ? `t."${dipCol}"::text` : `NULL::text`;
           const mopExpr = hasMop ? `t.mop_cde::text` : `NULL::text`;
           const yearExpr = hasYear
             ? `NULLIF(SUBSTRING(TRIM(t.ist_ymd::text), 1, 4), '')`
             : `NULL::text`;
-          const saaExpr = hasSaa
-            ? `CASE WHEN t.saa_cde IS NULL OR TRIM(t.saa_cde::text) = '' THEN '미분류' ELSE TRIM(t.saa_cde::text) END`
+          const saaExpr = hasPurpose
+            ? `CASE WHEN t.${purposeCol} IS NULL OR TRIM(t.${purposeCol}::text) = '' THEN '미분류' ELSE TRIM(t.${purposeCol}::text) END`
             : `NULL::text`;
           try {
             const res = await db.execute(
@@ -2770,7 +3067,7 @@ export async function getWtlNetworkStatusStats(params: {
                 const label = diameterStatLabel(code);
                 dipMap.set(label, (dipMap.get(label) ?? 0) + meters);
               } else if (kind === 'mop') {
-                const label = mopLabel(code);
+                const label = mopLabelForDomain(domain, code);
                 const display = label === '—' ? code : label;
                 const prev = mopMap.get(code);
                 mopMap.set(code, { label: display, meters: (prev?.meters ?? 0) + meters });
@@ -2778,7 +3075,7 @@ export async function getWtlNetworkStatusStats(params: {
                 if (!/^\d{4}$/.test(code)) continue;
                 yearMap.set(code, (yearMap.get(code) ?? 0) + meters);
               } else if (kind === 'saa') {
-                const kor = code === '미분류' ? '미분류' : saaLabel(code);
+                const kor = code === '미분류' ? '미분류' : purposeLabel(domain, code);
                 const display = kor === '—' ? code : kor;
                 const prev = saaMap.get(code);
                 saaMap.set(code, { label: display, meters: (prev?.meters ?? 0) + meters });
@@ -2817,9 +3114,9 @@ export async function getWtlNetworkStatusStats(params: {
       };
     })(),
     Promise.all(
-      STATUS_FACILITY_LAYERS.filter(
-        (fac) => !enabledKeySet || enabledKeySet.has(fac.key.toLowerCase())
-      ).map(async (fac) => {
+      facilityLayers
+        .filter((fac) => !enabledKeySet || enabledKeySet.has(fac.key.toLowerCase()))
+        .map(async (fac) => {
         const def = getWtlNetLayerDef(fac.key);
         let count = 0;
         const logicalTable = def?.table ? String(def.table).trim() : ''
@@ -3005,6 +3302,30 @@ function usefulLifeForMop(mopKey: string): number {
   return MOP_USEFUL_LIFE[categoryOfMop(mopKey)] ?? 30;
 }
 
+/** 하수관거 합성수지관 (PVC·PE·GRP 등) */
+const SWL_RESIN_MOPS = new Set(
+  [
+    4, 5, 16, 26, 28, 32, 41, 800, 801, 807, 808, 809, 810, 811, 812, 816, 817, 818, 819,
+    829, 830, 850, 851, 875, 878, 880, 881, 882, 883, 884, 885, 886, 888, 889, 890, 909,
+    910, 919, 920, 928, 929, 930, 938, 940, 968,
+  ].map((n) => `MOP${String(n).padStart(3, '0')}`)
+);
+
+/** 하수관거 콘크리트관 — 원형관만 해당, 박스 형태는 콘크리트 박스 기준 */
+const SWL_CONCRETE_PIPE_MOPS = new Set(
+  [8, 12, 13, 20, 25, 823, 849, 854, 858, 859, 864, 865, 877, 887, 891, 892].map(
+    (n) => `MOP${String(n).padStart(3, '0')}`
+  )
+);
+
+/** 하수관거 내용년수 — 콘크리트 원형관·합성수지관 20년, 그 외(주철·강관, 콘크리트 박스, 분류 불가) 30년 */
+function usefulLifeForSwlMop(mopKey: string, isBox: boolean): number {
+  const m = mopKey.trim().toUpperCase();
+  if (SWL_RESIN_MOPS.has(m)) return 20;
+  if (SWL_CONCRETE_PIPE_MOPS.has(m) && !isBox) return 20;
+  return 30;
+}
+
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
@@ -3014,20 +3335,6 @@ function serviceYearOf(col: string, statYear: number): number | null {
   const y = Number(col);
   if (!Number.isFinite(y)) return null;
   return Math.max(0, statYear - y + 1);
-}
-
-function calcAgedLength(
-  byYear: Map<string, number>,
-  usefulLife: number | null,
-  statYear: number
-): number {
-  if (usefulLife == null) return 0;
-  let aged = 0;
-  for (const [col, len] of byYear) {
-    const age = serviceYearOf(col, statYear);
-    if (age != null && age > usefulLife) aged += len;
-  }
-  return aged;
 }
 
 /** 연장가중 평균연령 = Σ(연장×사용연수) / Σ(연장). 연도미상 제외 */
@@ -3090,9 +3397,10 @@ function sortMopKeys(keys: string[]): string[] {
  */
 async function listAllMopKeysForMatrix(
   mapSources?: string[],
-  pipeTables?: string[] | null
+  pipeTables?: string[] | null,
+  domain: NetworkDomain = 'wtl'
 ): Promise<string[]> {
-  const bases = await resolvePipePhysicalTables(mapSources, pipeTables);
+  const bases = await resolvePipePhysicalTables(mapSources, pipeTables, domain);
   if (bases.length === 0) return [];
   const keys = new Set<string>();
   for (const base of bases) {
@@ -3116,13 +3424,13 @@ async function listAllMopKeysForMatrix(
   return sortMopKeys([...keys]);
 }
 
-/** saa_cde 코드순 (SAA000·미분류는 뒤) */
+/** saa/sba 코드순 (000·미분류는 뒤) */
 function compareSaaCde(a: string, b: string): number {
-  const aLast = a === '미분류' || /^SAA000$/i.test(a);
-  const bLast = b === '미분류' || /^SAA000$/i.test(b);
+  const aLast = a === '미분류' || /^SAA000$/i.test(a) || /^SBA000$/i.test(a);
+  const bLast = b === '미분류' || /^SAA000$/i.test(b) || /^SBA000$/i.test(b);
   if (aLast !== bLast) return aLast ? 1 : -1;
-  const aSaa = /^SAA\d+$/i.test(a);
-  const bSaa = /^SAA\d+$/i.test(b);
+  const aSaa = /^(SAA|SBA)\d+$/i.test(a);
+  const bSaa = /^(SAA|SBA)\d+$/i.test(b);
   if (aSaa && bSaa) {
     const na = Number(a.replace(/\D/g, ''));
     const nb = Number(b.replace(/\D/g, ''));
@@ -3163,13 +3471,21 @@ const SAA_KEY_SQL = `CASE
   ELSE TRIM(saa_cde::text)
 END`;
 
-/** 관로 종류 논리 키 — UI·필터용. 물리 테이블은 mapSources remap */
-const PIPE_KIND_LOGICAL = [
+/** 관로 종류 논리 키 — UI·필터용. 물리 테이블은 mapSources remap(상수) 또는 동일명(하수) */
+const PIPE_KIND_LOGICAL_WTL = [
   { value: 'wtl_pipe_lm', label: '상수관로' },
   { value: 'wtl_sply_ls', label: '급수관로' },
 ] as const;
 
-function listPipeKindOptionsFromTablesJson(): Array<{ value: string; label: string }> {
+const PIPE_KIND_LOGICAL_SWL = [
+  { value: 'swl_pipe_lm', label: '하수관로' },
+] as const;
+
+function listPipeKindOptionsFromTablesJson(
+  domain: NetworkDomain = 'wtl'
+): Array<{ value: string; label: string }> {
+  const defaults =
+    domain === 'swl' ? [...PIPE_KIND_LOGICAL_SWL] : [...PIPE_KIND_LOGICAL_WTL];
   try {
     const raw = JSON.parse(fs.readFileSync(TABLES_JSON_PATH, 'utf8')) as Array<{
       define_table_name?: string;
@@ -3182,37 +3498,50 @@ function listPipeKindOptionsFromTablesJson(): Array<{ value: string; label: stri
       const kor = String(row.define_table_kor_name ?? '').trim();
       const group = String(row.define_table_group ?? '').trim();
       if (!name || !kor) continue;
+      if (domain === 'swl') {
+        if (name === 'swl_pipe_lm') byExact.set(name, kor);
+        continue;
+      }
       if (group && !isWtlNetMapGroup(group)) continue;
       if (name === 'wtl_pipe_lm' || name === 'wtl_sply_ls') {
         byExact.set(name, kor);
       }
     }
-    return PIPE_KIND_LOGICAL.map((d) => ({
+    return defaults.map((d) => ({
       value: d.value,
       label: byExact.get(d.value) || d.label,
     }));
   } catch {
-    return PIPE_KIND_LOGICAL.map((d) => ({ value: d.value, label: d.label }));
+    return defaults.map((d) => ({ value: d.value, label: d.label }));
   }
 }
 
 /**
  * 선택 레이어 그룹(mapSources) × 관로 종류(논리 키) → 물리 테이블.
- * 예: 상수(대진) + wtl_pipe_lm → d_wtl_pipe_lm
+ * 예: 상수(대진) + wtl_pipe_lm → d_wtl_pipe_lm / 하수 → swl_pipe_lm
  */
 async function resolvePipePhysicalTables(
   mapSources: string[] | undefined,
-  logicalKinds: string[] | null | undefined
+  logicalKinds: string[] | null | undefined,
+  domain: NetworkDomain = 'wtl'
 ): Promise<string[]> {
   if (logicalKinds !== null && logicalKinds !== undefined && logicalKinds.length === 0) {
     return [];
   }
-  const kinds = listPipeKindOptionsFromTablesJson();
+  const kinds = listPipeKindOptionsFromTablesJson(domain);
   const allowed = new Set(kinds.map((k) => k.value.toLowerCase()));
   const requested = (logicalKinds ?? kinds.map((k) => k.value))
     .map((t) => String(t).trim().toLowerCase())
     .filter((t) => t && allowed.has(t));
   if (requested.length === 0) return [];
+
+  if (domain === 'swl') {
+    const physical = new Set<string>();
+    for (const logical of requested) {
+      if (await tableExists(logical)) physical.add(logical);
+    }
+    return [...physical];
+  }
 
   const sourceIds = parseMapSourceIds(mapSources);
   const sourceDefs = sourceIds
@@ -3235,13 +3564,15 @@ async function resolvePipePhysicalTables(
 
 /**
  * 교차표용 UNION.
- * - layerKeys(listFilter): 켜진 관로 분할(기타·배수 등) + saa WHERE
- * - tableNames: 모달 관로 종류(wtl_pipe_lm|wtl_sply_ls). null=전체, []=없음
+ * - layerKeys(listFilter): 켜진 관로 분할(기타·배수 등) + saa/sba WHERE
+ * - tableNames: 모달 관로 종류. null=전체, []=없음
+ * - 하수 purpose 컬럼(sba_cde)은 UNION 별칭 saa_cde 로 맞춤
  */
 async function buildPipeUnionSql(
   tableNames?: string[] | null,
   mapSources?: string[],
-  listFilter?: WtlNetworkStatusListFilter | null
+  listFilter?: WtlNetworkStatusListFilter | null,
+  domain: NetworkDomain = 'wtl'
 ): Promise<string | null> {
   const listOpts = await resolveListFilterOpts(listFilter);
   /** 화면 범위 대기 중이면 UNION 없음(교차표 빈 결과) */
@@ -3250,10 +3581,12 @@ async function buildPipeUnionSql(
   const sources = await resolveStatusPipeSources(
     mapSources,
     listOpts.layerKeys,
-    tableNames
+    tableNames,
+    domain
   );
   if (sources.length === 0) return null;
 
+  const purposeCol = purposeColName(domain);
   const parts: string[] = [];
   for (const { physicalTable: base, def } of sources) {
     const lenCol = String(def.lengthCol ?? (await resolvePipeLengthCol(base))).replace(
@@ -3267,15 +3600,27 @@ async function buildPipeUnionSql(
     const hasMop = await tableHasColumn(base, 'mop_cde');
     const hasIst = await tableHasColumn(base, 'ist_ymd');
     const hasHjd = await tableHasColumn(base, 'hjd_cde');
-    const hasSaa = await tableHasColumn(base, 'saa_cde');
+    const hasPurpose = await tableHasColumn(base, purposeCol);
     // 테이블마다 numeric/varchar 혼재 → UNION 시 전부 text로 맞춤
     const mopSel = hasMop ? 't.mop_cde::text AS mop_cde' : 'NULL::text AS mop_cde';
     const istSel = hasIst ? 't.ist_ymd::text AS ist_ymd' : 'NULL::text AS ist_ymd';
     const hjdSel = hasHjd ? 't.hjd_cde::text AS hjd_cde' : 'NULL::text AS hjd_cde';
-    const saaSel = hasSaa ? 't.saa_cde::text AS saa_cde' : 'NULL::text AS saa_cde';
+    const saaSel = hasPurpose
+      ? `t.${purposeCol}::text AS saa_cde`
+      : 'NULL::text AS saa_cde';
+    /** 하수 내용년수 판정용 — 가로·세로 값이 있으면 박스 형태 */
+    const hasBoxSize =
+      domain === 'swl' &&
+      (await tableHasColumn(base, 'std_hol')) &&
+      (await tableHasColumn(base, 'std_vel'));
+    const positive = (col: string) =>
+      `(CASE WHEN TRIM(t.${col}::text) ~ '^[0-9]+(\\.[0-9]+)?$' THEN TRIM(t.${col}::text)::numeric ELSE 0 END) > 0`;
+    const boxSel = hasBoxSize
+      ? `(${positive('std_hol')} AND ${positive('std_vel')}) AS is_box`
+      : 'FALSE AS is_box';
     const whereSql = (await collectListWheres(def, listOpts, base)).join(' AND ');
     parts.push(
-      `SELECT ${mopSel}, ${istSel}, ${hjdSel}, ${saaSel}, t."${dipCol}"::text AS std_dip, t."${lenCol}"::text AS byc_len FROM layer."${tbl}" t WHERE ${whereSql}`
+      `SELECT ${mopSel}, ${istSel}, ${hjdSel}, ${saaSel}, ${boxSel}, t."${dipCol}"::text AS std_dip, t."${lenCol}"::text AS byc_len FROM layer."${tbl}" t WHERE ${whereSql}`
     );
   }
   if (parts.length === 0) return null;
@@ -3364,18 +3709,25 @@ function buildSaaMatrixFilterSql(params: WtlNetworkSaaMatrixParams): string {
 }
 
 /**
- * 관경별 확대 모달 — 검색 옵션 (관로종류·읍면동·매설년도·관용도)
+ * 관경별 확대 모달 — 검색 옵션 (관로종류·읍면동·매설년도·관용도/관종)
  */
 export async function getWtlNetworkStatusDipFilterOptions(params: {
   mapSources?: string[];
   listFilter?: WtlNetworkStatusListFilter | null;
+  domain?: string;
 } = {}): Promise<WtlNetworkDipFilterOptions> {
-  const pipeKinds = listPipeKindOptionsFromTablesJson();
+  const domain = parseNetworkDomain(params.domain);
+  const pipeKinds = listPipeKindOptionsFromTablesJson(domain);
   /** 읍면동은 클라이언트에서 getEmdRiOptions와 동일 소스 사용 */
   const emds: WtlNetworkDipFilterOptions['emds'] = [];
   const years: WtlNetworkDipFilterOptions['years'] = [];
   const saas: WtlNetworkDipFilterOptions['saas'] = [];
-  const union = await buildPipeUnionSql(null, params.mapSources, params.listFilter);
+  const union = await buildPipeUnionSql(
+    null,
+    params.mapSources,
+    params.listFilter,
+    domain
+  );
   if (union) {
     try {
       const yearRes = await db.execute(
@@ -3406,7 +3758,7 @@ export async function getWtlNetworkStatusDipFilterOptions(params: {
       for (const row of saaRes.rows ?? []) {
         const code = asStr((row as { code?: unknown }).code);
         if (!code) continue;
-        const kor = code === '미분류' ? '미분류' : saaLabel(code);
+        const kor = code === '미분류' ? '미분류' : purposeLabel(domain, code);
         saas.push({ value: code, label: kor === '—' ? code : kor });
       }
       saas.sort((a, b) => compareSaaCde(a.value, b.value));
@@ -3449,6 +3801,7 @@ async function buildWtlNetworkStatusAxisMatrix(
   axis: WtlNetworkAxisMode,
   params: WtlNetworkDipMatrixParams = {}
 ): Promise<WtlNetworkDipMatrix> {
+  const domain = parseNetworkDomain(params.domain);
   const statYear = new Date().getFullYear();
   const empty = emptyAxisMatrix(axis, statYear);
   const logTag =
@@ -3461,7 +3814,8 @@ async function buildWtlNetworkStatusAxisMatrix(
   const union = await buildPipeUnionSql(
     filterParams.pipeTables,
     filterParams.mapSources,
-    filterParams.listFilter
+    filterParams.listFilter,
+    domain
   );
   if (!union) return empty;
   const filterSql = buildDipFilterSql(filterParams);
@@ -3469,18 +3823,19 @@ async function buildWtlNetworkStatusAxisMatrix(
   const lenExpr = `SUM(COALESCE(NULLIF(TRIM(byc_len::text), '')::numeric, 0))`;
   const axisKeySql = axis === 'year' ? YEAR_KEY_SQL : DIP_KEY_SQL;
 
-  let axisRaw: Array<{ mop_key?: unknown; col_key?: unknown; byc_len?: number }> = [];
-  let yearRaw: Array<{ mop_key?: unknown; col_key?: unknown; byc_len?: number }> = [];
+  type AxisRawRow = { mop_key?: unknown; col_key?: unknown; is_box?: unknown; byc_len?: number };
+  let axisRaw: AxisRawRow[] = [];
+  let yearRaw: AxisRawRow[] = [];
   try {
     const axisRes = await db.execute(
       sql.raw(
-        `SELECT mop_key, col_key, ${lenExpr} AS byc_len
+        `SELECT mop_key, col_key, is_box, ${lenExpr} AS byc_len
          FROM (
-           SELECT ${MOP_KEY_SQL} AS mop_key, ${axisKeySql} AS col_key, byc_len, hjd_cde, saa_cde, ist_ymd
+           SELECT ${MOP_KEY_SQL} AS mop_key, ${axisKeySql} AS col_key, is_box, byc_len, hjd_cde, saa_cde, ist_ymd
            FROM (${union}) src
          ) t
          WHERE 1=1 ${filterSql}
-         GROUP BY mop_key, col_key`
+         GROUP BY mop_key, col_key, is_box`
       )
     );
     axisRaw = (axisRes.rows ?? []) as typeof axisRaw;
@@ -3493,13 +3848,13 @@ async function buildWtlNetworkStatusAxisMatrix(
     try {
       const yearRes = await db.execute(
         sql.raw(
-          `SELECT mop_key, col_key, ${lenExpr} AS byc_len
+          `SELECT mop_key, col_key, is_box, ${lenExpr} AS byc_len
            FROM (
-             SELECT ${MOP_KEY_SQL} AS mop_key, ${YEAR_KEY_SQL} AS col_key, byc_len, hjd_cde, saa_cde, ist_ymd
+             SELECT ${MOP_KEY_SQL} AS mop_key, ${YEAR_KEY_SQL} AS col_key, is_box, byc_len, hjd_cde, saa_cde, ist_ymd
              FROM (${union}) src
            ) t
            WHERE 1=1 ${filterSql}
-           GROUP BY mop_key, col_key`
+           GROUP BY mop_key, col_key, is_box`
         )
       );
       yearRaw = (yearRes.rows ?? []) as typeof yearRaw;
@@ -3527,11 +3882,17 @@ async function buildWtlNetworkStatusAxisMatrix(
   }
 
   const yearMatrix = new Map<string, Map<string, number>>();
+  /** 관재질별 경년관 연장 — 하수는 박스 형태에 따라 내용년수가 달라 행 단위로 판정 */
+  const agedByMop = new Map<string, number>();
   for (const row of yearRaw) {
     const mop = asStr(row.mop_key) || '미분류';
     const col = asStr(row.col_key);
     if (!col) continue;
     const len = Number(row.byc_len) || 0;
+    const life =
+      domain === 'swl' ? usefulLifeForSwlMop(mop, row.is_box === true) : usefulLifeForMop(mop);
+    const age = serviceYearOf(col, statYear);
+    if (age != null && age > life) agedByMop.set(mop, (agedByMop.get(mop) ?? 0) + len);
     if (!yearMatrix.has(mop)) yearMatrix.set(mop, new Map());
     const m = yearMatrix.get(mop)!;
     m.set(col, (m.get(col) ?? 0) + len);
@@ -3540,7 +3901,8 @@ async function buildWtlNetworkStatusAxisMatrix(
   /** 관재질 행 = 전체 관로 테이블 mop (검색 조건과 무관). 셀 값만 현재 조건 */
   const allMops = await listAllMopKeysForMatrix(
     filterParams.mapSources,
-    filterParams.pipeTables
+    filterParams.pipeTables,
+    domain
   );
   const mopOrder = sortMopKeys([
     ...new Set([...allMops, ...axisMatrix.keys(), ...yearMatrix.keys()]),
@@ -3572,10 +3934,11 @@ async function buildWtlNetworkStatusAxisMatrix(
   const bodyRows: WtlNetworkDipMatrixRow[] = mopOrder.map((mop) => {
     const lengthsMap = axisMatrix.get(mop);
     const total = sumMap(lengthsMap);
-    const life = usefulLifeForMop(mop);
+    /** 하수 콘크리트는 박스 구간만 30년 — 행 대표값은 원형 기준 */
+    const life = domain === 'swl' ? usefulLifeForSwlMop(mop, false) : usefulLifeForMop(mop);
     const byYear = yearMatrix.get(mop) ?? new Map();
-    const aged = calcAgedLength(byYear, life, statYear);
-    const kor = mop === '미분류' ? '미분류' : mopLabel(mop);
+    const aged = agedByMop.get(mop) ?? 0;
+    const kor = mop === '미분류' ? '미분류' : mopLabelForDomain(domain, mop);
     return {
       mopCode: mop,
       label: kor === '—' ? mop : kor,
@@ -3660,15 +4023,17 @@ function emptySaaMatrix(): WtlNetworkSaaMatrix {
   };
 }
 
-/** 관용도별 확대 — mop_cde × saa_cde, 셀=연장 합 */
+/** 관용도/관종별 확대 — mop_cde × saa_cde(하수: sba→saa 별칭), 셀=연장 합 */
 export async function getWtlNetworkStatusSaaMatrix(
   params: WtlNetworkSaaMatrixParams = {}
 ): Promise<WtlNetworkSaaMatrix> {
+  const domain = parseNetworkDomain(params.domain);
   const empty = emptySaaMatrix();
   const union = await buildPipeUnionSql(
     params.pipeTables,
     params.mapSources,
-    params.listFilter
+    params.listFilter,
+    domain
   );
   if (!union) return empty;
   const filterSql = buildSaaMatrixFilterSql(params);
@@ -3710,13 +4075,17 @@ export async function getWtlNetworkStatusSaaMatrix(
   for (const c of columns) {
     if (c === '미분류') columnLabels[c] = '미분류';
     else {
-      const kor = saaLabel(c);
+      const kor = purposeLabel(domain, c);
       columnLabels[c] = kor === '—' ? c : kor;
     }
   }
 
   /** 관재질 행 = 전체 관로 테이블 mop (검색 조건과 무관). 셀 값만 현재 조건 */
-  const allMops = await listAllMopKeysForMatrix(params.mapSources, params.pipeTables);
+  const allMops = await listAllMopKeysForMatrix(
+    params.mapSources,
+    params.pipeTables,
+    domain
+  );
   const mopOrder = sortMopKeys([...new Set([...allMops, ...matrix.keys()])]);
 
   const buildLengths = (src: Map<string, number> | undefined): Record<string, number> => {
@@ -3734,7 +4103,7 @@ export async function getWtlNetworkStatusSaaMatrix(
   const bodyRows: WtlNetworkSaaMatrixRow[] = mopOrder.map((mop) => {
     const lengthsMap = matrix.get(mop);
     const total = sumMap(lengthsMap);
-    const kor = mop === '미분류' ? '미분류' : mopLabel(mop);
+    const kor = mop === '미분류' ? '미분류' : mopLabelForDomain(domain, mop);
     return {
       mopCode: mop,
       label: kor === '—' ? mop : kor,
@@ -3834,7 +4203,16 @@ export async function getWtlNetworkFilterMeta(params: {
     }
   }
 
-  const bundle = await ensureMaterialTopBundle();
+  const domain: NetworkDomain = keys.some(
+    (k) =>
+      k.toLowerCase().startsWith('swl_') ||
+      String(getWtlNetLayerDef(k)?.table ?? '')
+        .toLowerCase()
+        .startsWith('swl_')
+  )
+    ? 'swl'
+    : 'wtl';
+  const bundle = await ensureMaterialFilterBundle(domain);
   const yMin = yearMin ?? 1970;
   const yMax = yearMax ?? new Date().getFullYear();
   const dMin = diameterMin ?? 0;
@@ -3850,10 +4228,167 @@ export async function getWtlNetworkFilterMeta(params: {
     yearMax: Math.max(yMin, yMax),
     diameterMin: Math.min(dMin, dMax),
     diameterMax: Math.max(dMin, dMax),
-    materials: materialChoicesFromBundle(bundle),
+    materials: [...bundle.labels],
     materialLabelToCodes,
     materialTopCodes: [...bundle.topCodes],
   };
+}
+
+function escCqlLiteral(s: string): string {
+  return String(s ?? '').replace(/'/g, "''");
+}
+
+/** ECQL LIKE — GeoServer는 concatenate 미지원. 문자/코드 컬럼에만 strToLowerCase 사용 */
+function cqlStrLowerLike(col: string, likeLiteral: string): string {
+  const safe = String(col).replace(/[^a-zA-Z0-9_]/g, '');
+  if (!safe) return '';
+  return `strToLowerCase(${safe}) LIKE ${likeLiteral}`;
+}
+
+function isWtlNetKeywordTextLikeFieldType(typeRaw: unknown): boolean {
+  const t = String(typeRaw ?? '')
+    .trim()
+    .toUpperCase();
+  if (!t) return true;
+  if (t === 'TEXT' || t === 'STRING' || t === 'VARCHAR' || t === 'DATE') return true;
+  // CODE 저장값은 LIKE로도 검색(한글명은 IN 절). NUMBER·GEOM 제외
+  if (t === 'CODE' || t.startsWith('CODE:')) return true;
+  return false;
+}
+
+/**
+ * 물리 테이블 컬럼만 참조하는 키워드 ECQL.
+ * (저수조 rsrv→tank 등 한글명 remap 시 없는 컬럼 참조로 묶음 GetMap 전체가 실패하지 않게)
+ */
+async function buildWtlNetKeywordCqlForPhysicalTable(
+  def: WtlNetLayerDef,
+  physicalTable: string,
+  kw: string,
+  like: string
+): Promise<string | null> {
+  const physical = String(physicalTable ?? '').trim();
+  if (!physical) return null;
+  const { fieldsTable } = resolveFieldsTableKeys(def, physical);
+  const defineFields = loadDefineFieldRows(fieldsTable);
+  const detailFields = defineFields.filter((f) =>
+    isDefineFieldFlagTrue(f.define_field_show_detail)
+  );
+  const physicalCols = await listLayerPhysicalColumns(physical);
+  const ors: string[] = [];
+  const seenCols = new Set<string>();
+
+  const codeParts = buildCodeKeywordCqlInClauses({
+    fieldsTable,
+    defineFields: detailFields,
+    keyword: kw,
+    esc: escCqlLiteral,
+    resolveCol: (fn) => {
+      if (def.hasHjd === false && fn.toLowerCase() === 'hjd_cde') return null;
+      return resolvePhysicalColumn(physicalCols, fn);
+    },
+    skipField: (fnLc) => GEOM_LIKE_COLS.has(fnLc),
+  });
+  ors.push(...codeParts);
+
+  for (const f of detailFields) {
+    const fn = String(f.define_field_name ?? '').trim();
+    if (!fn) continue;
+    const fnLc = fn.toLowerCase();
+    if (GEOM_LIKE_COLS.has(fnLc)) continue;
+    if (def.hasHjd === false && fnLc === 'hjd_cde') continue;
+    if (!isWtlNetKeywordTextLikeFieldType(f.define_field_type)) continue;
+    const col = resolvePhysicalColumn(physicalCols, fn);
+    if (!col) continue;
+    const colLc = col.toLowerCase();
+    if (seenCols.has(colLc)) continue;
+    seenCols.add(colLc);
+    const part = cqlStrLowerLike(col, like);
+    if (part) ors.push(part);
+  }
+
+  if (ors.length === 0) {
+    for (const col of keywordColsFromNameExpr(def.nameExpr)) {
+      // nameExpr 컬럼도 물리 테이블에 있을 때만 (rsr_nam on tank 등 방지)
+      if (!resolvePhysicalColumn(physicalCols, col)) continue;
+      const part = cqlStrLowerLike(col, like);
+      if (part) ors.push(part);
+    }
+    if (def.diameterCol && /^\d/.test(kw)) {
+      if (resolvePhysicalColumn(physicalCols, def.diameterCol)) {
+        const part = cqlStrLowerLike(def.diameterCol, like);
+        if (part) ors.push(part);
+      }
+    }
+    if (def.materialCol && resolvePhysicalColumn(physicalCols, def.materialCol)) {
+      const part = cqlStrLowerLike(def.materialCol, like);
+      if (part) ors.push(part);
+    }
+  }
+  if (ors.length === 0) return null;
+  return ors.join(' OR ');
+}
+
+/**
+ * 통합검색 키워드 → 레이어별 WMS ECQL (목록과 동일: show_detail 텍스트 + CODE 한글명→코드 IN).
+ * 논리키 + 한글명 remap 물리테이블(예: wtl_tank_ps)별로 컬럼을 다시 맞춰 키잉.
+ */
+export async function resolveWtlNetKeywordSearchCql(params: {
+  keyword?: string;
+  layerKeys?: string[];
+} = {}): Promise<{ byLayerKey: Record<string, string> }> {
+  const kw = String(params.keyword ?? '').trim();
+  const keys = (params.layerKeys ?? [])
+    .map((k) => String(k ?? '').trim())
+    .filter(Boolean);
+  const byLayerKey: Record<string, string> = {};
+  if (!kw || keys.length === 0) return { byLayerKey };
+
+  const like = `'%${escCqlLiteral(kw.toLowerCase())}%'`;
+
+  for (const key of keys) {
+    const def = getWtlNetLayerDef(key);
+    if (!def?.table) continue;
+    const base = String(def.table ?? '').trim();
+    const defineTable = String(def.defineTable ?? '').trim();
+
+    const cqlBase = await buildWtlNetKeywordCqlForPhysicalTable(
+      def,
+      base,
+      kw,
+      like
+    );
+    if (cqlBase) {
+      byLayerKey[key] = cqlBase;
+      if (base) byLayerKey[base] = cqlBase;
+    }
+
+    if (defineTable && defineTable.toLowerCase() !== base.toLowerCase()) {
+      const cqlDef =
+        (await buildWtlNetKeywordCqlForPhysicalTable(
+          def,
+          defineTable,
+          kw,
+          like
+        )) ?? cqlBase;
+      if (cqlDef) byLayerKey[defineTable] = cqlDef;
+    }
+
+    // 한글명 remap (저수조 wtl_rsrv_ps → wtl_tank_ps) — 발행 테이블 컬럼으로 따로 생성
+    for (const alias of listWtlNetSameKorTables(base)) {
+      const a = String(alias ?? '').trim();
+      if (!a || a.toLowerCase() === base.toLowerCase()) continue;
+      if (byLayerKey[a]) continue;
+      const cqlAlias = await buildWtlNetKeywordCqlForPhysicalTable(
+        def,
+        a,
+        kw,
+        like
+      );
+      if (cqlAlias) byLayerKey[a] = cqlAlias;
+    }
+  }
+
+  return { byLayerKey };
 }
 
 export type WtlNetworkExportScope = 'all' | 'filtered';
@@ -4237,13 +4772,18 @@ export async function exportWtlNetworkShpZip(
   const digitalMapFolders = (params.digitalMapFolders ?? [])
     .map((n) => String(n ?? '').trim())
     .filter(Boolean);
-  const backgroundAerialIds = (params.backgroundAerialIds ?? [])
-    .map((n) => String(n ?? '').trim())
-    .filter(Boolean);
+  /** 배경영상은 「지금 조회한 자료만」에서만 — 전체 범위 요청은 무시 */
+  const backgroundAerialIds =
+    scope === 'all'
+      ? []
+      : (params.backgroundAerialIds ?? [])
+          .map((n) => String(n ?? '').trim())
+          .filter(Boolean);
   const includeDigitalMap =
     Boolean(params.includeDigitalMap) || digitalMapFolders.length > 0;
   const includeBackgroundImage =
-    Boolean(params.includeBackgroundImage) || backgroundAerialIds.length > 0;
+    scope !== 'all' &&
+    (Boolean(params.includeBackgroundImage) || backgroundAerialIds.length > 0);
   const wantExtras = includeDigitalMap || includeBackgroundImage;
 
   /** 진행률 분모 — 레이어 + 수치지형도 폴더 + 배경영상. 실제 exportTargets는 아래에서 확정 */
@@ -4308,11 +4848,16 @@ export async function exportWtlNetworkShpZip(
     Boolean(String(params.riCode ?? '').trim()) ||
     Boolean(String(params.supplyBlock ?? '').trim());
   const areaWktsPresent = shpExtrasAreaWkts(params).length > 0;
+  /**
+   * 원본 전부 — 수치지형도용. 배경영상은 항상 검색·화면 범위만(원본 전부 금지).
+   * scope=all 이어도 배경영상은 위에서 이미 제거됨.
+   */
   const extrasFullDownload =
-    scope === 'all' ||
-    (Boolean(params.extrasFullDownload) &&
-      !hasShpExtrasExtentHint(params) &&
-      !locationCodesPresent);
+    !includeBackgroundImage &&
+    (scope === 'all' ||
+      (Boolean(params.extrasFullDownload) &&
+        !hasShpExtrasExtentHint(params) &&
+        !locationCodesPresent));
   /** 위치 코드가 있으면 화면 bbox만으로 우회하지 않음 — 경계 WKT 필수 */
   if (
     wantExtras &&
@@ -4327,10 +4872,8 @@ export async function exportWtlNetworkShpZip(
     };
   }
   const digitalMapFullFolder = includeDigitalMap && extrasFullDownload;
-  const backgroundFullFolder =
-    includeBackgroundImage &&
-    backgroundAerialIds.length > 0 &&
-    extrasFullDownload;
+  /** 배경영상은 원본 폴더 전체 동봉 없음 */
+  const backgroundFullFolder = false;
   const extrasNeedExtent =
     (includeBackgroundImage && !backgroundFullFolder) ||
     (includeDigitalMap && !digitalMapFullFolder);

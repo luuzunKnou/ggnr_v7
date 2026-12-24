@@ -24,6 +24,7 @@ import {
   type WtlDefineDisplayBundle,
 } from '../networkMap/wtlNetworkDefineDisplayCache'
 import { WtlFacilityTableLoadingRow } from './WtlFacilityTableLoadingRow'
+import { isSwlSystemValue, SwlSystemBadge } from '../../swlAdmin/swlSystemBadge'
 
 export type WtlFacilityListRow = {
   id: string
@@ -66,11 +67,27 @@ type Props = {
   excelBusy?: boolean
   /** 설비관리 — 관련 시설 레이어별 건수 (footer, 레이어 한글명) */
   relatedFacilityCounts?: Array<{ label: string; total: number }> | null
+  /** 목록에 보일 칸(속성 이름) — 정의 파일 없는 목업용, 상세에는 전부 나옴 */
+  listFieldNames?: readonly string[]
+  /** 목록에서 뺄 칸(속성 이름) — 상세에는 그대로 나옴 */
+  listHiddenFieldNames?: readonly string[]
+  /** 칸별 너비(px)·정렬 — 머리글 이름·속성 이름·테이블 이름(소문자, 스키마 뺌)으로 고름. 없으면 균등 너비·왼쪽 정렬 */
+  listColumnStyle?: (label: string, key: string, tableName: string) => WtlFacilityListColumnStyle | undefined
+  /** 머리글을 모두 이 정렬로 (칸 정렬과 별개). 없으면 칸 정렬을 따름 */
+  listHeaderAlign?: 'center'
+  /** 테이블별 목록 칸(속성 이름, 이 순서대로). 값이 있으면 show_list 대신 씀 */
+  listFieldOrder?: (tableName: string) => readonly string[] | undefined
 }
+export type WtlFacilityListColumnStyle = { width?: number; align?: 'left' | 'center' | 'right' }
+const ALIGN_CLASS = { left: 'text-left', center: 'text-center', right: 'text-right' } as const
 
-function fallbackListFields(record: Record<string, unknown> | null): DefineFieldLike[] {
+function fallbackListFields(
+  record: Record<string, unknown> | null,
+  only?: readonly string[]
+): DefineFieldLike[] {
   if (!record) return []
-  return Object.keys(record)
+  // only가 있으면 그 순서대로 (#4159)
+  return (only ? only.filter((k) => k in record) : Object.keys(record))
     .filter((k) => {
       const lower = k.toLowerCase()
       return lower !== 'geom' && lower !== 'geometry' && lower !== 'the_geom'
@@ -109,6 +126,11 @@ export function WtlFacilityListView({
   shpBusy = false,
   relatedFacilityCounts = null,
   excelBusy = false,
+  listFieldNames,
+  listHiddenFieldNames,
+  listColumnStyle,
+  listHeaderAlign,
+  listFieldOrder,
 }: Props) {
   const fieldsTableName = String(fieldsTable ?? '').trim()
   const localizeKey = `${fieldsTableName}\0${String(fieldsTableFallback ?? '').trim()}`
@@ -189,21 +211,55 @@ export function WtlFacilityListView({
 
   const listFields = useMemo(() => {
     if (waitingLocalize) return []
-    const all = bundle?.fields ?? []
-    const selectedFields = selectDefineLayerListFields(all)
-    if (selectedFields.length > 0) return selectedFields
-    if (all.length > 0) {
-      return uniqueDefineLayerFields(all)
-        .filter((f) => {
-          const name = String(f.define_field_name ?? '')
-            .trim()
-            .toLowerCase()
-          return name && name !== 'geom' && name !== 'ogc_fid'
-        })
-        .slice(0, 6)
+    const pick = (): DefineFieldLike[] => {
+      const all = bundle?.fields ?? []
+      // 테이블별 칸 지정 — 정의에 있는 칸만, 지정 순서대로 (show_list 무시)
+      const norm = (t: unknown) =>
+        String(t ?? '')
+          .trim()
+          .toLowerCase()
+          .replace(/^.*\./, '')
+      const order =
+        listFieldOrder?.(norm(fieldsTableName)) ?? listFieldOrder?.(norm(fieldsTableFallback))
+      if (order?.length && all.length > 0) {
+        const byName = new Map(
+          uniqueDefineLayerFields(all).map((f) => [String(f.define_field_name ?? '').trim().toLowerCase(), f])
+        )
+        const ordered = order
+          .map((n) => byName.get(n.toLowerCase()))
+          .filter((f): f is DefineFieldLike => f != null)
+        if (ordered.length > 0) return ordered
+      }
+      const selectedFields = selectDefineLayerListFields(all)
+      if (selectedFields.length > 0) return selectedFields
+      if (all.length > 0) {
+        return uniqueDefineLayerFields(all)
+          .filter((f) => {
+            const name = String(f.define_field_name ?? '')
+              .trim()
+              .toLowerCase()
+            return name && name !== 'geom' && name !== 'ogc_fid'
+          })
+          .slice(0, 6)
+      }
+      return fallbackListFields(rows[0]?.record ?? null, listFieldNames)
     }
-    return fallbackListFields(rows[0]?.record ?? null)
-  }, [bundle, rows, waitingLocalize])
+    const picked = pick()
+    if (!listHiddenFieldNames?.length) return picked
+    const hidden = new Set(listHiddenFieldNames.map((n) => n.toLowerCase()))
+    return picked.filter((f) => !hidden.has(String(f.define_field_name ?? '').trim().toLowerCase()))
+  }, [bundle, rows, waitingLocalize, listFieldNames, listHiddenFieldNames, listFieldOrder, fieldsTableName, fieldsTableFallback])
+  /** 칸별 너비·정렬 (listFields 순서) */
+  const colStyles = useMemo(() => {
+    const table = String(fieldsTableName || fieldsTableFallback || '')
+      .trim()
+      .toLowerCase()
+      .replace(/^.*\./, '')
+    return listFields.map((f) => {
+      const key = String(f.define_field_name ?? '').trim()
+      return listColumnStyle?.(getDefineFieldDisplayLabel(key, f.define_field_kor_name), key, table)
+    })
+  }, [listFields, listColumnStyle, fieldsTableName, fieldsTableFallback])
 
   const codesByField = bundle?.codesByField ?? {}
   const colCount = Math.max(1, listFields.length)
@@ -267,10 +323,17 @@ export function WtlFacilityListView({
                         ? ArrowUp
                         : ArrowDown
                     const initial = initialFacilityListSortDir(key)
+                    const colStyle = colStyles[i]
+                    const headAlign = listHeaderAlign ?? colStyle?.align
                     return (
                       <th
                         key={key || `h-${i}`}
-                        className="standard-table-th standard-table-th-left max-w-none"
+                        className={cn(
+                          'standard-table-th standard-table-th-left max-w-none',
+                          key === '계통' && 'w-[56px]',
+                          headAlign && ALIGN_CLASS[headAlign]
+                        )}
+                        style={colStyle?.width ? { width: colStyle.width } : undefined}
                         title={label}
                       >
                         {sortEnabled && key ? (
@@ -278,7 +341,10 @@ export function WtlFacilityListView({
                             type="button"
                             onClick={() => onToggleSort(key)}
                             className={cn(
-                              'standard-sort-button standard-sort-button-left max-w-none whitespace-nowrap',
+                              'standard-sort-button max-w-none whitespace-nowrap',
+                              listHeaderAlign === 'center'
+                                ? 'standard-sort-button-center'
+                                : 'standard-sort-button-left',
                               active && 'standard-sort-button-active'
                             )}
                             title={
@@ -347,10 +413,17 @@ export function WtlFacilityListView({
                       return (
                         <td
                           key={`${row.id}-${key || fi}`}
-                          className="standard-table-td-compact"
+                          className={cn(
+                            'standard-table-td-compact',
+                            colStyles[fi]?.align && ALIGN_CLASS[colStyles[fi]!.align!]
+                          )}
                           title={value}
                         >
-                          {value}
+                          {key === '계통' && isSwlSystemValue(raw) ? (
+                            <SwlSystemBadge value={raw} />
+                          ) : (
+                            value
+                          )}
                         </td>
                       )
                     })}

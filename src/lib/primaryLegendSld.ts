@@ -27,16 +27,20 @@ function isArrowSymbolizer(symbolizer: string): boolean {
   return /PointSymbolizer/i.test(symbolizer) && /shape:\/\/oarrow|shape:\/\/arrow/i.test(symbolizer);
 }
 
-/** 같은 규칙의 화살표 점은 건너뛰고 선·면·점만 고른다 */
+/** 흰색 고정 선(관로 테두리용 밑선). 위에 색 선이 겹쳐 지도에선 거의 안 보인다 */
+function isWhiteCasingLine(symbolizer: string): boolean {
+  if (!/LineSymbolizer/i.test(symbolizer)) return false;
+  const stroke = symbolizer.match(/<(?:sld:)?CssParameter name="stroke">\s*([^<\s]+)\s*</i)?.[1];
+  return /^#(?:fff|ffffff)$/i.test(stroke ?? '');
+}
+
+/** 같은 규칙의 화살표 점·흰 테두리 밑선은 건너뛰고 선·면·점만 고른다 */
 function firstGraphicSymbolizer(rule: string): string | null {
   const re =
     /<(?:sld:)?(?:LineSymbolizer|PolygonSymbolizer|PointSymbolizer)\b[\s\S]*?<\/(?:sld:)?(?:LineSymbolizer|PolygonSymbolizer|PointSymbolizer)>/gi;
-  for (const match of rule.matchAll(re)) {
-    const block = match[0];
-    if (isArrowSymbolizer(block)) continue;
-    return block;
-  }
-  return null;
+  const blocks = [...rule.matchAll(re)].map((m) => m[0]).filter((b) => !isArrowSymbolizer(b));
+  if (blocks.length === 0) return null;
+  return blocks.find((b) => !isWhiteCasingLine(b)) ?? blocks[0]!;
 }
 
 function resolveEnvLiterals(xml: string): string {

@@ -4,6 +4,7 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import * as tar from 'tar';
 
 import tables from '@/config/defineLayer/tables.json';
 import { pool } from '@/database/db';
@@ -17,9 +18,18 @@ import {
   shouldStopAll,
   type KrasConn,
 } from '@/integrations/krasGateway';
+import { klipBytes, klipConn, providerFor } from '@/integrations/klipGateway';
+import {
+  layerCdLeaf,
+  resolveTargetTableName,
+  shapeRequestLayerCd,
+  toLsmContSuffix,
+} from '@/integrations/klipLayerIdMap';
 import { krasSyncRelShp, krasSyncWorkDir, pruneOldKrasSyncDays } from '@/integrations/krasSyncKeepDir';
 import {
+  KRAS_CATALOG_QUERY_ID,
   KRAS_DEFAULT_SOURCE_SRS,
+  KRAS_DOWNLOAD_TIMEOUT_MS,
   KRAS_DROP_GUARD_MIN_OLD,
   KRAS_DROP_GUARD_RATIO,
   KRAS_FIXED_LAYER_MAP,
@@ -75,14 +85,16 @@ function qi(ident: string): string {
   return `"${n}"`;
 }
 
-function layerCdSuffix(layerCd: string): string {
-  const raw = layerCd.trim();
-  const dot = raw.lastIndexOf('.');
-  return (dot >= 0 ? raw.slice(dot + 1) : raw).trim();
+/** 카탈로그 LAYER_CD → 요청용 접미사 (KLIP_C_* 는 LSMD_CONT_* 로 정규화) */
+function sendLayerCd(layerCd: string): string {
+  return shapeRequestLayerCd(layerCd);
 }
 
-function sendLayerCd(layerCd: string): string {
-  return layerCdSuffix(layerCd);
+/** 고정 레이어 매칭용 접미사 (대문자 leaf, KLIP_C 주제도는 LSMD_CONT 로 맞춤) */
+function fixedMatchSuffix(layerCd: string): string {
+  const leaf = layerCdLeaf(layerCd);
+  const lsm = toLsmContSuffix(leaf);
+  return (lsm ?? leaf).toUpperCase();
 }
 
 function isThematicDefineGroup(group: string): boolean {
@@ -136,7 +148,7 @@ async function catalogRows(): Promise<{ layer_cd: string; layer_nm: string; grp_
 }
 
 function matchFixed(row: { layer_cd: string; layer_nm: string }): KrasLayerSyncTarget | null {
-  const suffix = layerCdSuffix(row.layer_cd).toUpperCase();
+  const suffix = fixedMatchSuffix(row.layer_cd);
   const hit = KRAS_FIXED_LAYER_MAP.find((m) => m.layerSuffix === suffix);
   if (!hit) return null;
   return {
@@ -162,7 +174,8 @@ export async function listKrasLayerSyncTargets(scope: KrasLayerSyncScope = 'all'
       out.push(fixed);
       continue;
     }
-    const tableName = layerCdSuffix(row.layer_cd).toLowerCase();
+    // KLIP_C_UQ121 · LSMD_CONT_UQ121 · lsmd_cont_uq121 → define 부모 lsmd_cont_uq121
+    const tableName = resolveTargetTableName(row.layer_cd);
     if (!thematicParents.has(tableName)) continue;
     if (seen.has(tableName)) continue;
     seen.add(tableName);
@@ -202,6 +215,35 @@ async function downloadPart(opts: {
 }): Promise<void> {
   const buf = await fetchKrasBytes(krasRequestUrl(opts.conn.url, opts.body));
   await fs.writeFile(opts.destFile, buf);
+}
+
+async function walkFiles(dir: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const e of await fs.readdir(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) out.push(...(await walkFiles(p)));
+    else out.push(p);
+  }
+  return out;
+}
+
+/** tar.gz 를 풀어 {base}.shp/.dbf/.shx/.prj/.cpg 로 이름 통일 */
+async function extractShapeArchive(buf: Buffer, dir: string, base: string): Promise<void> {
+  const archive = path.join(dir, '_klip.tar.gz');
+  const out = path.join(dir, '_klip_extract');
+  await fs.mkdir(out, { recursive: true });
+  await fs.writeFile(archive, buf);
+  await tar.x({ file: archive, cwd: out });
+  const files = await walkFiles(out);
+  const pick = (ext: string) => files.filter((f) => f.toLowerCase().endsWith(`.${ext}`));
+  const shp = pick('shp');
+  if (shp.length !== 1) throw new Error(`KLIP SHAPE 압축 안에 .shp 가 ${shp.length}개입니다.`);
+  for (const ext of ['shp', 'dbf', 'shx', 'prj', 'cpg']) {
+    const [src] = pick(ext);
+    if (src) await fs.rename(src, path.join(dir, `${base}.${ext}`));
+  }
+  await fs.rm(archive, { force: true });
+  await fs.rm(out, { recursive: true, force: true });
 }
 
 async function tableExists(schema: string, table: string): Promise<boolean> {
@@ -356,7 +398,7 @@ async function cleanupDir(dir: string): Promise<void> {
 
 async function syncOne(
   target: KrasLayerSyncTarget,
-  conn: KrasConn
+  conn: KrasConn | null
 ): Promise<{ status: 'ok' | 'skip'; detail: string }> {
   const schema = await resolveSchema(target.targetTable);
   const tmpName = `${target.targetTable}_krastmp`;
@@ -366,15 +408,61 @@ async function syncOne(
   await fs.mkdir(workDir, { recursive: true });
 
   try {
-    for (const part of KRAS_SHAPE_FILE_PARTS) {
-      const dest = path.join(workDir, `${baseName}.${part.ext}`);
-      await downloadPart({
-        conn,
-        body: buildShapeParam(target.sendLayerCd, part.fileType, conn.key, conn.sgg),
-        destFile: dest,
-      });
+    let shapeFrom: 'klip' | 'kras' = 'kras';
+    let gotShape = false;
+
+    const downloadKrasParts = async () => {
+      if (!conn) throw new Error('토지행정망 접속정보(키·주소·시군구 코드)가 없습니다.');
+      for (const part of KRAS_SHAPE_FILE_PARTS) {
+        const dest = path.join(workDir, `${baseName}.${part.ext}`);
+        await downloadPart({
+          conn,
+          body: buildShapeParam(target.sendLayerCd, part.fileType, conn.key, conn.sgg),
+          destFile: dest,
+        });
+      }
+      await fs.writeFile(path.join(workDir, `${baseName}.cpg`), 'CP949\n', 'utf8');
+    };
+
+    if (providerFor(KRAS_SHAPE_QUERY_ID) === 'klip' && klipConn()) {
+      try {
+        // KLIP_C_* 카탈로그여도 요청은 LSMD_CONT_* 로 맞춤. 원본 유지가 필요하면 layerCd 그대로.
+        const klipLayerCd = shapeRequestLayerCd(target.layerCd, { keepPrefixed: true });
+        const buf = await klipBytes(
+          'KRAS000038',
+          { layer_cd: klipLayerCd || target.layerCd, file_type: '1' },
+          { timeoutMs: KRAS_DOWNLOAD_TIMEOUT_MS }
+        );
+        await extractShapeArchive(buf, workDir, baseName);
+        try {
+          await fs.access(path.join(workDir, `${baseName}.cpg`));
+        } catch {
+          await fs.writeFile(path.join(workDir, `${baseName}.cpg`), 'CP949\n', 'utf8');
+        }
+        const st = await fs.stat(path.join(workDir, `${baseName}.shp`)).catch(() => null);
+        if (st && st.size > 0) {
+          shapeFrom = 'klip';
+          gotShape = true;
+        } else {
+          console.warn(`${LOG} ${target.label} KLIP 빈 도형 → KRAS 폴백`);
+          await cleanupDir(workDir);
+          await fs.mkdir(workDir, { recursive: true });
+          await downloadKrasParts();
+          gotShape = true;
+        }
+      } catch (e) {
+        const reason = e instanceof Error ? e.message : String(e);
+        console.warn(`${LOG} ${target.label} KLIP 실패 → KRAS 폴백 (${reason})`);
+        await cleanupDir(workDir);
+        await fs.mkdir(workDir, { recursive: true });
+        await downloadKrasParts();
+        gotShape = true;
+      }
     }
-    await fs.writeFile(path.join(workDir, `${baseName}.cpg`), 'CP949\n', 'utf8');
+
+    if (!gotShape) {
+      await downloadKrasParts();
+    }
 
     const shpStat = await fs.stat(path.join(workDir, `${baseName}.shp`));
     if (shpStat.size < 1) {
@@ -453,9 +541,15 @@ async function syncOne(
     } catch (e) {
       console.warn(`${LOG} geoserver ${target.targetTable}:`, e instanceof Error ? e.message : e);
     }
+    const via =
+      shapeFrom === 'klip'
+        ? ' (KLIP)'
+        : providerFor(KRAS_SHAPE_QUERY_ID) === 'klip'
+          ? ' (KRAS 폴백)'
+          : '';
     return {
       status: 'ok',
-      detail: `${target.label} 반영 ${schema}.${target.targetTable} ${newCnt}건`,
+      detail: `${target.label} 반영 ${schema}.${target.targetTable} ${newCnt}건${via}`,
     };
   } finally {
     await dropTable(schema, tmpName).catch(() => {});
@@ -471,7 +565,17 @@ export async function runKrasLayerSync(opts?: {
   const scope = opts?.scope ?? 'all';
   const throwIfAllFailed = opts?.throwIfAllFailed !== false;
   const run = async (): Promise<KrasLayerSyncResult> => {
-    const conn = requireKrasConn();
+    const preferKlip = providerFor(KRAS_SHAPE_QUERY_ID) === 'klip';
+    // KLIP 우선이어도 빈결과·실패 시 KRAS 폴백을 위해 접속을 준비한다
+    let conn: KrasConn | null = null;
+    try {
+      conn = requireKrasConn();
+    } catch (e) {
+      if (!(preferKlip && klipConn())) throw e;
+    }
+    if (preferKlip && !klipConn() && !conn) {
+      throw new Error('KLIP·토지행정망 접속정보가 모두 없습니다.');
+    }
     await pruneOldKrasSyncDays();
     const targets = await listKrasLayerSyncTargets(scope);
     if (!targets.length) {
@@ -548,5 +652,12 @@ export function isKrasLayerAutoEnabled(): boolean {
   const ggnrEnv = (process.env.GGNR_ENV ?? '').trim().toLowerCase();
   if (ggnrEnv === 'dev') return false;
   const cfg = getLandLinkageConfig();
-  return Boolean(cfg.krasKey && cfg.krasIp && cfg.krasPort && cfg.sggCode);
+  const krasReady = Boolean(cfg.krasKey && cfg.krasIp && cfg.krasPort && cfg.sggCode);
+  const klipReady = Boolean(klipConn());
+  // KLIP 우선이면 KLIP 또는 KRAS(폴백) 중 하나만 있어도 됨
+  const catalogOk =
+    providerFor(KRAS_CATALOG_QUERY_ID) === 'klip' ? klipReady || krasReady : krasReady;
+  const shapeOk =
+    providerFor(KRAS_SHAPE_QUERY_ID) === 'klip' ? klipReady || krasReady : krasReady;
+  return catalogOk && shapeOk;
 }

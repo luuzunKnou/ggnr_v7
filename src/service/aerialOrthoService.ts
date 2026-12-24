@@ -717,8 +717,30 @@ async function readXyzPyramidWgs84(groupDir: string): Promise<Wgs84Extent> {
 async function extentFromTilesRelative(tilesRelativePath: string): Promise<Wgs84Extent> {
   const tilesRel = tilesRelativePath.replace(/\\/g, '/');
   const resolved = resolveWithinBase(tilesRel);
-  if (!resolved) return EMPTY_EXTENT;
-  return readXyzPyramidWgs84(resolved.abs);
+  if (resolved) {
+    const xyz = await readXyzPyramidWgs84(resolved.abs);
+    if (xyz.minLon != null && xyz.maxLon != null && xyz.minLat != null && xyz.maxLat != null) {
+      return xyz;
+    }
+  }
+  /** XYZ 없거나 비어 있으면 동명 tiles_jpg/{id}.pmtiles 헤더 bounds */
+  const id = path.basename(tilesRel);
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) return EMPTY_EXTENT;
+  const { orthoPmtilesExists } = await import('@/lib/orthoPmtiles');
+  const { readPmtilesInfoAtPath } = await import('@/lib/digitalMapPmtiles');
+  const pm = await orthoPmtilesExists(id);
+  if (!pm) return EMPTY_EXTENT;
+  const info = await readPmtilesInfoAtPath(pm);
+  if (!info) return EMPTY_EXTENT;
+  const [minLon, minLat, maxLon, maxLat] = info.bounds;
+  if (![minLon, minLat, maxLon, maxLat].every(Number.isFinite) || !(maxLon > minLon) || !(maxLat > minLat)) {
+    return EMPTY_EXTENT;
+  }
+  const extent: Wgs84Extent = { minLon, minLat, maxLon, maxLat };
+  if (resolved) {
+    extentMemCache.set(path.resolve(resolved.abs), extent);
+  }
+  return extent;
 }
 
 /** 세션 없이 범위 산출 (WMS·내부용) */
@@ -940,10 +962,16 @@ export async function deleteTifUnit(params: { tuKey?: number } = {}): Promise<{
     }
   }
   if (row.tilesRelativePath) {
-    const tilesResolved = resolveWithinBase(row.tilesRelativePath.replace(/\\/g, '/'));
+    const tilesRel = row.tilesRelativePath.replace(/\\/g, '/');
+    const tilesResolved = resolveWithinBase(tilesRel);
     if (tilesResolved) {
       extentMemCache.delete(path.resolve(tilesResolved.abs));
       await fs.rm(tilesResolved.abs, { recursive: true, force: true }).catch(() => undefined);
+    }
+    const id = path.basename(tilesRel);
+    if (/^[a-zA-Z0-9_-]+$/.test(id)) {
+      const { removeOrthoTilesArtifacts } = await import('@/lib/orthoPmtiles');
+      await removeOrthoTilesArtifacts(id);
     }
   }
 
@@ -962,10 +990,16 @@ export async function deleteTifUnitsForWorkUnit(wuKey: number): Promise<number> 
       await fs.rm(srcResolved.abs, { force: true }).catch(() => undefined);
     }
     if (row.tilesRelativePath) {
-      const tilesResolved = resolveWithinBase(row.tilesRelativePath.replace(/\\/g, '/'));
+      const tilesRel = row.tilesRelativePath.replace(/\\/g, '/');
+      const tilesResolved = resolveWithinBase(tilesRel);
       if (tilesResolved) {
         extentMemCache.delete(path.resolve(tilesResolved.abs));
         await fs.rm(tilesResolved.abs, { recursive: true, force: true }).catch(() => undefined);
+      }
+      const id = path.basename(tilesRel);
+      if (/^[a-zA-Z0-9_-]+$/.test(id)) {
+        const { removeOrthoTilesArtifacts } = await import('@/lib/orthoPmtiles');
+        await removeOrthoTilesArtifacts(id);
       }
     }
   }

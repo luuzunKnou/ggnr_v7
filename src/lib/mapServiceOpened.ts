@@ -15,6 +15,8 @@ export const SER_ENG_TO_OPENED: Record<string, string> = {
   waterSupplyWork: 'waterSupply',
   /** 상수도 공사대장 — 하천 공사대장 패널 공용 (consLedgerVariant) */
   waterworksLedger: 'constructionLedger',
+  /** 하수도 공사대장 — opened 키 = ser_eng (consLedgerVariant.swl) */
+  sewerConstructionLedger: 'sewerConstructionLedger',
   riverBasicPlan: 'riverBasicPlan',
   fmsLinkage: 'roadFMS',
   // occupationLedger* · *NglFeeList 는 ser_eng 그대로 opened 토큰으로 사용 (접두사로 패널 분기)
