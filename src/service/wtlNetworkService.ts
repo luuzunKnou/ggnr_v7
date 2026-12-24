@@ -101,16 +101,21 @@ function parseNetworkDomain(raw: unknown): NetworkDomain {
 }
 
 /**
- * 하수 «시설 개수»에만 더하는 맨홀 분할 — adminTabs.json은 시설관리 탭이 함께 써서 그대로 둔다.
+ * «시설 개수»에만 더하는 레이어 — adminTabs.json은 시설관리 탭이 함께 써서 그대로 둔다.
  * 합류맨홀은 tables.json에 없어 한글명을 여기서 지정(관망조회 레이어 버튼과 동일).
  */
-const SWL_STATUS_MANHOLE_LAYERS = [
+const WTL_STATUS_EXTRA_LAYERS = [{ key: 'wtl_manh_ps', label: '상수맨홀' }] as const;
+
+const SWL_STATUS_EXTRA_LAYERS = [
   { key: 'swl_manh_ps_smu002', label: '오수맨홀' },
   { key: 'swl_manh_ps_smu005', label: '차집맨홀' },
   { key: 'swl_manh_ps_smu004', label: '합류맨홀' },
   { key: 'swl_manh_ps_smu001', label: '우수맨홀' },
   { key: 'swl_manh_ps_smu003', label: '집수맨홀' },
   { key: 'swl_manh_ps_etc', label: '하수맨홀(기타)' },
+  { key: 'swl_spot_ps_sbd002', label: '오수받이' },
+  { key: 'swl_spot_ps_sbd001', label: '우수받이' },
+  { key: 'swl_spot_ps_etc', label: '물받이(기타)' },
 ] as const;
 
 function statusFacilityLayers(
@@ -130,7 +135,10 @@ function statusFacilityLayers(
       .toLowerCase();
     return { key, label: wtlNetKorNameForTable(key) || key };
   });
-  return domain === 'swl' ? [...facilities, ...SWL_STATUS_MANHOLE_LAYERS] : facilities;
+  return [
+    ...facilities,
+    ...(domain === 'swl' ? SWL_STATUS_EXTRA_LAYERS : WTL_STATUS_EXTRA_LAYERS),
+  ];
 }
 
 /** 하수 관로 통계 — mapSources(상수 그룹) remap 없이 논리 테이블명 그대로 */
