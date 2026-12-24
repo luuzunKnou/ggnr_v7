@@ -33,6 +33,8 @@ const DEBUG_USED_LABELS: Array<{ key: string; label: string; valueKey?: string }
   { key: 'dep_avg', label: '평균깊이', valueKey: 'dep_avg' },
   { key: 'lay_dep', label: '매설깊이', valueKey: 'lay_dep' },
   { key: 'connectedpipe', label: '맞닿은 관로의 깊이' },
+  { key: 'nearbypipe', label: '근처 관로의 깊이' },
+  { key: 'conndefault', label: '연결관 기본 깊이' },
   { key: 'std_dip', label: '구경', valueKey: 'std_dip' },
   { key: 'std_vel', label: '세로길이', valueKey: 'std_vel' },
 ]

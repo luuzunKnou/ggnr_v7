@@ -806,6 +806,13 @@ function isWtlSupplyBlockLayerDef(def: WtlNetLayerDef): boolean {
   return names.some((n) => n === 'wtl_wtsba_as' || n.endsWith('_wtl_wtsba_as'))
 }
 
+/** 하수 처리분구 레이어 — 위치의 «처리분구» 선택 대상 */
+function isSwlDrainageZoneLayerDef(def: WtlNetLayerDef): boolean {
+  return [def.key, def.table, def.defineTable].some(
+    (v) => String(v ?? '').trim().toLowerCase() === 'swl_dodp_as'
+  )
+}
+
 /** 급수구역·급수분구 — 블록/행정경계보다 커 WITHIN(구역⊂필터)이면 탈락 → INTERSECTS·포함 관계 사용 */
 export function isWtlSupplyZoneOrSubzoneLayerDef(def: WtlNetLayerDef): boolean {
   const names = [def.key, def.table, def.defineTable]
@@ -913,10 +920,14 @@ export function buildWtlNetSearchCql(
     parts.push(
       `(wbb_nam='${escCql(supplyBlock)}' OR wbb_cde='${escCql(supplyBlock)}')`
     )
+  } else if (supplyBlock && isSwlDrainageZoneLayerDef(def)) {
+    parts.push(`ddp_nam='${escCql(supplyBlock)}'`)
   } else {
+    // 좌표계 표시가 없으면 GeoServer가 레이어 원본 좌표계로 읽어 위치 조건이 어긋남
     const areaWkts = (filter.areaWkts5181 ?? [])
       .map((raw) => String(raw ?? '').trim())
       .filter(Boolean)
+      .map((wkt) => `SRID=5181;${wkt}`)
     if (isWtlSupplyZoneOrSubzoneLayerDef(def) && areaWkts.length > 0) {
       // 구역·분구는 블록보다 큼 → WITHIN(구역⊂블록) 불가.
       // Shell 적재 순서: [행정경계?] + [급수블록?] — 블록 선택 시 마지막 WKT가 블록.
@@ -930,14 +941,10 @@ export function buildWtlNetSearchCql(
           parts.push(`INTERSECTS(geom, ${wkt})`)
         }
       }
-    } else if (isWtlSupplyBlockLayerDef(def) && areaWkts.length > 0) {
-      // 목록: PointOnSurface ∈ 행정. WMS ECQL은 centroid로 동일 의도
-      for (const wkt of areaWkts) {
-        parts.push(`CONTAINS(${wkt}, centroid(geom))`)
-      }
     } else {
       for (const wkt of areaWkts) {
-        // 목록 SQL(ST_Intersects)과 동일 — WITHIN이면 구역을 가로지르는 관로·면이 탈락
+        // 목록 SQL(ST_Intersects)과 동일 — WITHIN이면 구역을 가로지르는 관로·면이 탈락.
+        // 급수블록도 포함: GeoServer는 도형을 첫 인자로 둔 조건(CONTAINS(도형, centroid))을 거부함
         parts.push(`INTERSECTS(geom, ${wkt})`)
       }
     }

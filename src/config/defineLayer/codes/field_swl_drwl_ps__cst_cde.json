@@ -1,0 +1,176 @@
+[
+  {
+    "define_code_key": "1045",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST000",
+    "define_code_kor_name": "미분류"
+  },
+  {
+    "define_code_key": "1046",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST001",
+    "define_code_kor_name": "정상"
+  },
+  {
+    "define_code_key": "1047",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST002",
+    "define_code_kor_name": "매몰"
+  },
+  {
+    "define_code_key": "1048",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST003",
+    "define_code_kor_name": "수몰"
+  },
+  {
+    "define_code_key": "1049",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST004",
+    "define_code_kor_name": "토사"
+  },
+  {
+    "define_code_key": "1050",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST005",
+    "define_code_kor_name": "개폐불가"
+  },
+  {
+    "define_code_key": "1051",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST006",
+    "define_code_kor_name": "폐쇄"
+  },
+  {
+    "define_code_key": "1052",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST900",
+    "define_code_kor_name": "가끔운영중"
+  },
+  {
+    "define_code_key": "1053",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST901",
+    "define_code_kor_name": "건설계획중"
+  },
+  {
+    "define_code_key": "1054",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST902",
+    "define_code_kor_name": "건설중"
+  },
+  {
+    "define_code_key": "1055",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST903",
+    "define_code_kor_name": "공맨홀"
+  },
+  {
+    "define_code_key": "1056",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST904",
+    "define_code_kor_name": "꼭지망실"
+  },
+  {
+    "define_code_key": "1057",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST905",
+    "define_code_kor_name": "내부조사불가"
+  },
+  {
+    "define_code_key": "1058",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST906",
+    "define_code_kor_name": "누수"
+  },
+  {
+    "define_code_key": "1059",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST907",
+    "define_code_kor_name": "뚜껑없음"
+  },
+  {
+    "define_code_key": "1060",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST908",
+    "define_code_kor_name": "망실"
+  },
+  {
+    "define_code_key": "1061",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST909",
+    "define_code_kor_name": "매몰추정"
+  },
+  {
+    "define_code_key": "1062",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST910",
+    "define_code_kor_name": "반토몰"
+  },
+  {
+    "define_code_key": "1063",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST911",
+    "define_code_kor_name": "변실없음"
+  },
+  {
+    "define_code_key": "1064",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST912",
+    "define_code_kor_name": "비폐쇄"
+  },
+  {
+    "define_code_key": "1065",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST913",
+    "define_code_kor_name": "시험중"
+  },
+  {
+    "define_code_key": "1066",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST914",
+    "define_code_kor_name": "이단절개"
+  },
+  {
+    "define_code_key": "1067",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST915",
+    "define_code_kor_name": "이상"
+  },
+  {
+    "define_code_key": "1068",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST916",
+    "define_code_kor_name": "임시의"
+  },
+  {
+    "define_code_key": "1069",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST917",
+    "define_code_kor_name": "접합불량"
+  },
+  {
+    "define_code_key": "1070",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST918",
+    "define_code_kor_name": "토류형"
+  },
+  {
+    "define_code_key": "1071",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST919",
+    "define_code_kor_name": "토몰"
+  },
+  {
+    "define_code_key": "1072",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST920",
+    "define_code_kor_name": "함몰"
+  },
+  {
+    "define_code_key": "1073",
+    "define_code_field_key": "11466",
+    "define_code_name": "CST999",
+    "define_code_kor_name": "기타"
+  }
+]

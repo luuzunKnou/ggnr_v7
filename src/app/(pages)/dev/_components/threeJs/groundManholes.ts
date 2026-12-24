@@ -531,6 +531,183 @@ function createSewerManholeHoverDims(opts: {
   return group;
 }
 
+function facilityPropNumber(
+  props: Record<string, unknown> | null | undefined,
+  key: string
+): number | null {
+  if (!props) return null;
+  const found = Object.keys(props).find((k) => k.toLowerCase() === key);
+  const raw = found ? props[found] : undefined;
+  if (raw == null || String(raw).trim() === '') return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return null;
+  return n;
+}
+
+function sizeToMeters(n: number): number {
+  return n > 10 ? n / 1000 : n;
+}
+
+function dimMm(n: number): number {
+  return n > 10 ? n : n * 1000;
+}
+
+/** 물받이·토구 호버 치수 — 하수맨홀과 같은 형태. 기본 숨김 */
+function createSpotSpewHoverDims(opts: {
+  lx: number;
+  lz: number;
+  topY: number;
+  bottomY: number;
+  surfaceY: number;
+  radiusM: number;
+  props: Record<string, unknown> | null | undefined;
+  featureId: string;
+  kind: 'spot' | 'spew';
+  surfaceElevM?: number;
+  topElevM?: number;
+  bottomElevM?: number;
+}): THREE.Group | null {
+  const group = new THREE.Group();
+  group.name = opts.kind === 'spot' ? 'spotHoverDims' : 'spewHoverDims';
+  group.visible = false;
+  group.userData.isDepthBar = true;
+  group.userData.featureId = opts.featureId;
+  group.userData.manholeId = opts.featureId;
+  group.userData[MANHOLE_MESH_KEY] = true;
+
+  const { lx, lz } = opts;
+  const radiusM = Math.max(opts.radiusM, 0.08);
+  const sideX = lx + radiusM + 0.35;
+  const fmt = (n: number) => {
+    const v = Math.round(n * 100) / 100;
+    return Number.isInteger(v) ? String(v) : v.toFixed(2);
+  };
+  const kor = opts.kind === 'spot' ? '물받이' : '토구';
+
+  // 고도: 지표면부터 윗면까지. 물받이 윗면은 지표라 0m
+  const surfY = opts.surfaceY;
+  const shapeTopY = opts.topY;
+  const tick = 0.08;
+  const coverM = Math.abs(surfY - shapeTopY);
+  group.add(
+    manholeDimLines([
+      lx + radiusM, surfY, lz, sideX, surfY, lz,
+      lx + radiusM, shapeTopY, lz, sideX, shapeTopY, lz,
+      sideX, surfY, lz, sideX, shapeTopY, lz,
+      sideX - tick, surfY, lz, sideX + tick, surfY, lz,
+      sideX - tick, shapeTopY, lz, sideX + tick, shapeTopY, lz,
+    ])
+  );
+  const coverSprite = makeManholeDimSprite(`${kor} 고도 ${fmt(coverM)}m`);
+  coverSprite.position.set(sideX + 0.12 + coverSprite.scale.x / 2, (surfY + shapeTopY) / 2, lz);
+  group.add(coverSprite);
+
+  const surfElev =
+    opts.surfaceElevM != null && Number.isFinite(opts.surfaceElevM)
+      ? opts.surfaceElevM
+      : opts.surfaceY;
+  let bottomElev: number | null = null;
+  if (opts.bottomElevM != null && Number.isFinite(opts.bottomElevM)) {
+    bottomElev = opts.bottomElevM;
+  } else if (opts.kind === 'spot') {
+    const dep = facilityPropNumber(opts.props, 'spt_dep');
+    const depthM = dep != null && dep > 0 ? dep : 0;
+    bottomElev = surfElev - depthM;
+  } else if (opts.topElevM != null && Number.isFinite(opts.topElevM)) {
+    const vel = facilityPropNumber(opts.props, 'spw_vel');
+    const dip = facilityPropNumber(opts.props, 'spw_dip');
+    const hol = facilityPropNumber(opts.props, 'spw_hol');
+    const heightM =
+      hol != null && hol > 0 || vel != null && vel > 0
+        ? sizeToMeters(vel ?? 0)
+        : dip != null && dip > 0
+          ? sizeToMeters(dip)
+          : 0;
+    bottomElev = opts.topElevM - heightM;
+  }
+  if (bottomElev != null && Number.isFinite(bottomElev)) {
+    const leftX = lx - radiusM - 0.35;
+    group.add(
+      manholeDimLines([
+        lx - radiusM,
+        opts.bottomY,
+        lz,
+        leftX - 0.08,
+        opts.bottomY,
+        lz,
+      ])
+    );
+    const bottomSprite = makeManholeDimSprite(`${kor} 저고 ${fmt(bottomElev)} m`);
+    bottomSprite.position.set(leftX - 0.12 - bottomSprite.scale.x / 2, opts.bottomY, lz);
+    group.add(bottomSprite);
+  }
+
+  const holKey = opts.kind === 'spot' ? 'spt_hol' : 'spw_hol';
+  const velKey = opts.kind === 'spot' ? 'spt_vel' : 'spw_vel';
+  const dipKey = opts.kind === 'spot' ? 'spt_dip' : 'spw_dip';
+  const hol = facilityPropNumber(opts.props, holKey);
+  const vel = facilityPropNumber(opts.props, velKey);
+  const dip = facilityPropNumber(opts.props, dipKey);
+  const rectangular = (hol != null && hol > 0) || (vel != null && vel > 0);
+
+  if (rectangular) {
+    const holM = hol != null ? sizeToMeters(hol) : 0;
+    const velM = vel != null ? sizeToMeters(vel) : 0;
+    const y = opts.topY + 0.28;
+    const x0 = lx - radiusM;
+    const x1 = lx + radiusM;
+    group.add(
+      manholeDimLines([
+        x0, opts.topY, lz, x0, y, lz,
+        x1, opts.topY, lz, x1, y, lz,
+        x0, y, lz, x1, y, lz,
+      ])
+    );
+    const holSprite = makeManholeDimSprite(`가로 ${fmt(holM)}m`);
+    holSprite.position.set(lx, y + 0.16, lz);
+    group.add(holSprite);
+
+    if (opts.kind === 'spot') {
+      const z0 = lz - radiusM;
+      const z1 = lz + radiusM;
+      const xLine = lx + radiusM + 0.18;
+      group.add(
+        manholeDimLines([
+          xLine, opts.topY, z0, xLine + 0.12, opts.topY, z0,
+          xLine, opts.topY, z1, xLine + 0.12, opts.topY, z1,
+          xLine + 0.12, opts.topY, z0, xLine + 0.12, opts.topY, z1,
+        ])
+      );
+      const velSprite = makeManholeDimSprite(`세로 ${fmt(velM)}m`);
+      velSprite.position.set(xLine + 0.2, opts.topY + 0.12, lz);
+      group.add(velSprite);
+    } else {
+      const velSprite = makeManholeDimSprite(`세로 ${fmt(velM)}m`);
+      velSprite.position.set(lx, (opts.topY + opts.bottomY) / 2, lz + radiusM + 0.22);
+      group.add(velSprite);
+    }
+  } else if (dip != null && dip > 0) {
+    const mm = dimMm(dip);
+    const y = opts.topY + 0.28;
+    const x0 = lx - radiusM;
+    const x1 = lx + radiusM;
+    group.add(
+      manholeDimLines([
+        x0, opts.topY, lz, x0, y, lz,
+        x1, opts.topY, lz, x1, y, lz,
+        x0, y, lz, x1, y, lz,
+      ])
+    );
+    const dipSprite = makeManholeDimSprite(
+      `${opts.kind === 'spot' ? '원형물받이내경' : '원형토구내경'} ${Math.round(mm)}mm`
+    );
+    dipSprite.position.set(lx, y + 0.16, lz);
+    group.add(dipSprite);
+  }
+
+  return group;
+}
+
 /**
  * 상수 POINT(ps) 시설 → 지표에 앉힌 직육면체 + 옆면 라벨 + 윗면 SLD 심볼.
  * 물받이·배수설비·하수맨홀: 윗면=지표, 몸통은 지하.
@@ -570,50 +747,98 @@ export function createManholesOverlay(opts: {
     const surfY = resolveSurfaceY(m, lx, lz, opts.field);
     const table = String(m.fieldsTable ?? '').trim().toLowerCase();
     const isSpot = table === 'swl_spot_ps';
+    const isSpew = table === 'swl_spew_ps';
+    const sizedBox = isSpot || isSpew;
     // 점 시설 평면 크기는 배수설비 기본 크기(0.2m). 우수받이·오수받이도 동일
     const isSewerManhole = table === 'swl_manh_ps';
     const sewerDiameterM =
       isSewerManhole && Number.isFinite(m.diameterM) && m.diameterM > 0 ? m.diameterM : 0;
-    const side = isSewerManhole ? sewerDiameterM : 0.2;
     // 물받이: 각형물받이가로길이·세로길이. 없으면 원형 구경, 그것도 없으면 0
+    // 토구: 각형토구가로길이. 원형은 원형토구내경. 없으면 0
     const spotFallback =
       isSpot && Number.isFinite(m.diameterM) && m.diameterM > 0 && m.circular ? m.diameterM : 0;
     const widthM = isSewerManhole
       ? sewerDiameterM
-      : isSpot && Number.isFinite(m.widthM) && (m.widthM ?? 0) > 0
-        ? m.widthM!
-        : isSpot
-          ? spotFallback
-          : 0.2;
+      : isSpew
+        ? Number.isFinite(m.widthM) && (m.widthM ?? 0) > 0
+          ? m.widthM!
+          : 0
+        : sizedBox && Number.isFinite(m.widthM) && (m.widthM ?? 0) > 0
+          ? m.widthM!
+          : sizedBox
+            ? spotFallback
+            : 0.2;
     const lengthM = isSewerManhole
       ? sewerDiameterM
-      : isSpot && Number.isFinite(m.lengthM) && (m.lengthM ?? 0) > 0
-        ? m.lengthM!
-        : isSpot
-          ? spotFallback
-          : 0.2;
+      : isSpew
+        ? Number.isFinite(m.lengthM) && (m.lengthM ?? 0) > 0
+          ? m.lengthM!
+          : 0
+        : sizedBox && Number.isFinite(m.lengthM) && (m.lengthM ?? 0) > 0
+          ? m.lengthM!
+          : sizedBox
+            ? spotFallback
+            : 0.2;
+    const side = isSewerManhole
+      ? sewerDiameterM
+      : isSpew
+        ? Math.max(widthM, lengthM)
+        : 0.2;
     // 하수맨홀 높이 = 고도 - 저고. 값이 없거나 0이면 0
     // 물받이 높이는 물받이깊이. 0이면 0
-    const h = isSewerManhole
+    // 토구 높이는 각형토구세로길이, 원형은 원형토구내경. 0이면 0
+    const h = isSewerManhole || isSpot || isSpew
       ? Number.isFinite(m.depthM) && m.depthM > 0
         ? m.depthM
         : 0
-      : isSpot
-        ? Number.isFinite(m.depthM) && m.depthM > 0
-          ? m.depthM
-          : 0
-        : Math.max(0.2, m.depthM || 0.4);
+      : Math.max(0.2, m.depthM || 0.4);
     const topAtGrade =
       !!opts.topAtGrade || isTopAtGradePointTable(table);
     // 물받이: 윗면=지표·아래로. 그 외: 바닥=지표·위로
     // 하수맨홀: 윗면 = 하수맨홀 고도, 바닥 = 하수맨홀 저고
+    // 토구: 윗면 = 토구표고, 바닥 = 토구표고 - 개구 높이
     const sewerAbs =
-      isSewerManhole &&
+      (isSewerManhole || isSpew) &&
       m.topElevM != null &&
       m.bottomElevM != null &&
       Number.isFinite(m.topElevM) &&
       Number.isFinite(m.bottomElevM) &&
       m.topElevM > m.bottomElevM;
+    // 토구는 가로·세로·표고가 없으면 몸통 없이 점만 둔다
+    if (isSpew && (!sewerAbs || widthM <= 0 || lengthM <= 0 || h <= 0)) {
+      const dot = new THREE.Mesh(
+        new THREE.SphereGeometry(0.06, 10, 8),
+        new THREE.MeshBasicMaterial({ color: featureColor })
+      );
+      dot.position.set(lx, surfY, lz);
+      dot.userData[MANHOLE_MESH_KEY] = true;
+      dot.userData.isFill = true;
+      dot.userData.manholeId = m.id;
+      dot.userData.featureId = m.id;
+      dot.userData.tooltipLayer = layerKor || '토구';
+      dot.userData.tooltipLabel = String(m.label ?? '').trim() || m.id;
+      dot.userData.tooltipProps = m.props ?? null;
+      dot.userData.tooltipFieldsTable = m.fieldsTable || null;
+      dot.renderOrder = 3;
+      root.add(dot);
+      const pointTopElev = facilityPropNumber(m.props, 'spw_hsl');
+      const pointDims = createSpotSpewHoverDims({
+        lx,
+        lz,
+        topY: pointTopElev != null && pointTopElev > 0 ? elevToSceneY(pointTopElev) : surfY,
+        bottomY: pointTopElev != null && pointTopElev > 0 ? elevToSceneY(pointTopElev) : surfY,
+        surfaceY: surfY,
+        radiusM: 0.08,
+        props: m.props ?? null,
+        featureId: m.id,
+        kind: 'spew',
+        surfaceElevM: m.surfaceElevM,
+        topElevM: pointTopElev != null && pointTopElev > 0 ? pointTopElev : undefined,
+        bottomElevM: pointTopElev != null && pointTopElev > 0 ? pointTopElev : undefined,
+      });
+      if (pointDims) root.add(pointDims);
+      continue;
+    }
     const topY = sewerAbs
       ? elevToSceneY(m.topElevM!)
       : topAtGrade
@@ -656,7 +881,7 @@ export function createManholesOverlay(opts: {
     );
     mesh.position.set(lx, centerY, lz);
     if (
-      isSpot &&
+      sizedBox &&
       m.angleDeg != null &&
       Number.isFinite(m.angleDeg)
     ) {
@@ -690,7 +915,7 @@ export function createManholesOverlay(opts: {
           [-widthM / 2, lengthM / 2],
         ].map(([dx, dz]) => {
           const angle =
-            isSpot && m.angleDeg != null && Number.isFinite(m.angleDeg)
+            sizedBox && m.angleDeg != null && Number.isFinite(m.angleDeg)
               ? -THREE.MathUtils.degToRad(m.angleDeg)
               : 0;
           const rx = dx! * Math.cos(angle) + dz! * Math.sin(angle);
@@ -766,6 +991,25 @@ export function createManholesOverlay(opts: {
         radiusM: side / 2,
         props: m.props ?? null,
         featureId: m.id,
+      });
+      if (dims) root.add(dims);
+    } else if (isSpot || isSpew) {
+      const dims = createSpotSpewHoverDims({
+        lx,
+        lz,
+        topY,
+        bottomY: topY - h,
+        surfaceY: surfY,
+        radiusM: Math.max(widthM, lengthM) / 2,
+        props: m.props ?? null,
+        featureId: m.id,
+        kind: isSpot ? 'spot' : 'spew',
+        surfaceElevM: m.surfaceElevM,
+        topElevM: m.topElevM,
+        bottomElevM:
+          isSpot && m.surfaceElevM != null && Number.isFinite(m.surfaceElevM)
+            ? m.surfaceElevM - h
+            : m.bottomElevM,
       });
       if (dims) root.add(dims);
     }

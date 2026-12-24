@@ -148,6 +148,12 @@ function withAlpha(hex: string, alphaHex: string): string {
   return `${hex}${alphaHex}`
 }
 
+/** 레이어 SLD의 선 색. 읽지 못하면 null — 3D 관 색 */
+export async function fetchWtlSectionStrokeColor(layerKey: string): Promise<string | null> {
+  const { props } = await fetchStyleBundle(layerKey)
+  return normalizeHex(props.strokeColor || props.fillColor, '') || null
+}
+
 /** 관로 bubble 반투명 채움 */
 export function strokeFillAlpha(hex: string): string {
   return withAlpha(hex, '99')

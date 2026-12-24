@@ -478,13 +478,16 @@ export function LocalRoadLedgerDetailPanel({ row, onClose }: Props) {
               {attrOpen ? (
                 <div className="mt-2 px-0 pb-1">
                   <div className="overflow-hidden border border-border">
-                    {PRIMARY_TABLE_ROWS.map(({ field, label: fallbackLabel }, idx) => {
+                    {PRIMARY_TABLE_ROWS.flatMap(({ field, label: fallbackLabel }) => {
                       const label =
                         resolveRoadLedgerFieldLabel(detailFieldLabels, field) || fallbackLabel;
                       const raw = pickLocalRoadLedgerField(row, field);
                       let display = "—";
-                      if (field === "dsg_day") display = formatLocalRoadLedgerDsgdayDisplay(raw);
-                      else if (field === "mroad_len") {
+                      if (field === "dsg_day") {
+                        display = formatLocalRoadLedgerDsgdayDisplay(raw);
+                        /** 연월일 데이터 없으면 행 자체를 빼 둠 */
+                        if (!display) return [];
+                      } else if (field === "mroad_len") {
                         display = formatLocalRoadLedgerLengthM(raw) || "—";
                       } else if (field === "g_no") {
                         display = formatLocalRoadLedgerNumericToken(raw) || "—";
@@ -493,20 +496,20 @@ export function LocalRoadLedgerDetailPanel({ row, onClose }: Props) {
                       } else {
                         display = formatLocalRoadLedgerAttrValue(field, raw) || "—";
                       }
-                      return (
-                        <div
-                          key={field}
-                          className={`flex ${idx !== PRIMARY_TABLE_ROWS.length - 1 ? "border-b border-border" : ""}`}
-                        >
-                          <div className="w-[130px] shrink-0 bg-muted px-2.5 py-1.5 text-[11px] text-muted-foreground">
-                            {label}
-                          </div>
-                          <div className="min-w-0 flex-1 break-all px-2.5 py-1.5 text-[11px] text-muted-foreground">
-                            {display}
-                          </div>
+                      return [{ field, label, display }];
+                    }).map(({ field, label, display }, idx, rows) => (
+                      <div
+                        key={field}
+                        className={`flex ${idx !== rows.length - 1 ? "border-b border-border" : ""}`}
+                      >
+                        <div className="w-[130px] shrink-0 bg-muted px-2.5 py-1.5 text-[11px] text-muted-foreground">
+                          {label}
                         </div>
-                      );
-                    })}
+                        <div className="min-w-0 flex-1 break-all px-2.5 py-1.5 text-[11px] text-muted-foreground">
+                          {display}
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               ) : null}

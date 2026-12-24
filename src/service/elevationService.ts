@@ -1,10 +1,9 @@
 /**
- * 고도 측정 — public_layer.elevation 상·하 인접 등고 보간, 시군구(sgg) 범위 검사
+ * 고도 측정 — public_layer.elevation 상·하 인접 등고 보간, 시군구(sgg) 범위 검사.
+ * 수치지형도 근처 표고점이 있으면 등고선 고도와 거리 가중으로 섞는다.
  */
 import { db } from '@/database/db';
 import { sql } from 'drizzle-orm';
-import { getSessionUsrId } from '@/lib/auth/guard';
-import { isSuperUser } from '@/lib/auth/superUser';
 import {
   readWtlLayerLineColor,
   readGeoServerCssFillColor,
@@ -24,7 +23,7 @@ import {
 import {
   contourPolylinesFromGeoJson,
   contourSegmentsFromPolylines,
-  visibleContourCandidates,
+  nearestContourCandidates,
   type ContourPolyline,
 } from '@/service/elevationContourRays';
 
@@ -51,8 +50,6 @@ export type ElevationAtPointResult = {
   distanceM?: number;
   /** nearest=한 선만, idw=상·하 등고 거리가중 보간 */
   method?: 'nearest' | 'idw';
-  /** 슈퍼유저·digital_map 있을 때 DXF 등고 고도(m) */
-  digitalMapElevation?: number;
 };
 
 function esc(value: string): string {
@@ -251,7 +248,7 @@ export async function getElevationAtPoint(params: {
     }
     const candidates: ElevCandidate[] =
       Number.isFinite(px) && Number.isFinite(py)
-        ? visibleContourCandidates(px, py, contourSegmentsFromPolylines(polylines), SEARCH_RADIUS_M)
+        ? nearestContourCandidates(px, py, contourSegmentsFromPolylines(polylines), SEARCH_RADIUS_M)
         : [];
 
     if (!candidates.length) {
@@ -271,15 +268,15 @@ export async function getElevationAtPoint(params: {
       };
     }
 
-    const base: ElevationAtPointResult = {
+    const blended = await blendContourElevationAtPoint(elevation, x, y, inputSrid);
+    return {
       success: true,
       code: 'OK',
-      message: `고도 : ${formatElevationM(elevation)}`,
-      elevation,
+      message: `고도 : ${formatElevationM(blended)}`,
+      elevation: blended,
       distanceM: Number.isFinite(distanceM) ? distanceM : undefined,
       method,
     };
-    return appendDigitalMapElevation(base, x, y, inputSrid);
   } catch {
     return {
       success: false,
@@ -289,37 +286,101 @@ export async function getElevationAtPoint(params: {
   }
 }
 
-/** 슈퍼유저·digital_map 폴더 있을 때만 수치지형도 고도 줄 추가 */
-async function appendDigitalMapElevation(
-  base: ElevationAtPointResult,
-  x: number,
-  y: number,
-  srid: number
-): Promise<ElevationAtPointResult> {
-  try {
-    const usrId = await getSessionUsrId();
-    if (!isSuperUser(usrId)) return base;
-    const { hasDigitalMapFolders, getDigitalMapElevationAtPoint } = await import(
-      '@/service/digitalMapElevation'
-    );
-    if (!(await hasDigitalMapFolders())) return base;
-    const dm = await getDigitalMapElevationAtPoint({ x, y, srid });
-    if (!dm || !Number.isFinite(dm.elevation)) return base;
-    return {
-      ...base,
-      digitalMapElevation: dm.elevation,
-      message: `${base.message}\n수치지형도 고도 : ${formatElevationM(dm.elevation)}`,
-    };
-  } catch {
-    return base;
-  }
-}
-
 function formatElevationM(value: number): string {
   // 보간값은 소수 1자리까지 (5m 등고 간격보다 세밀하게)
   const rounded = Math.round(value * 10) / 10;
   if (Number.isInteger(rounded)) return `${rounded} m`;
   return `${rounded.toFixed(1)} m`;
+}
+
+/** 근처 표고점이 가까울수록 수치지형도 값에 가깝게 섞고, 소수 1자리로 맞춘다 */
+function blendContourAndSpot(
+  contourElev: number,
+  spot: { elevation: number; distanceM: number; radiusM: number }
+): number {
+  const radius = spot.radiusM > 0 ? spot.radiusM : 80;
+  const w = Math.max(0, Math.min(1, 1 - spot.distanceM / radius));
+  return Math.round(((1 - w) * contourElev + w * spot.elevation) * 10) / 10;
+}
+
+async function blendContourElevationAtPoint(
+  contourElev: number,
+  x: number,
+  y: number,
+  srid: number
+): Promise<number> {
+  const [blended] = await blendContourElevationsWithDigitalMapSpots(
+    [[x, y]],
+    [contourElev],
+    srid
+  );
+  return blended != null && Number.isFinite(blended) ? blended : contourElev;
+}
+
+/** 등고선 고도 배열에 근처 표고점을 거리 가중. 실패·표고점 없음이면 등고선 값 유지 */
+async function blendContourElevationsWithDigitalMapSpots(
+  points: [number, number][],
+  contourElevs: Array<number | null>,
+  srid = 3857
+): Promise<Array<number | null>> {
+  if (!points.length) return contourElevs;
+  try {
+    const { getDigitalMapSpotsAtPoints } = await import('@/service/digitalMapElevation');
+    const spots = await getDigitalMapSpotsAtPoints({ points, srid });
+    return contourElevs.map((elev, i) => {
+      if (elev == null || !Number.isFinite(elev)) return elev;
+      const spot = spots[i];
+      if (!spot || !Number.isFinite(spot.elevation)) return elev;
+      return blendContourAndSpot(elev, spot);
+    });
+  } catch {
+    return contourElevs;
+  }
+}
+
+async function blendPipeSurfaceElevations(pipes: WtlPipeInExtent[]): Promise<void> {
+  const points: [number, number][] = [];
+  const idxs: number[] = [];
+  const elevs: Array<number | null> = [];
+  for (let i = 0; i < pipes.length; i++) {
+    const pipe = pipes[i]!;
+    const elev = pipe.surfaceElevM;
+    if (elev == null || !Number.isFinite(elev)) continue;
+    const coords = pipe.coords3857;
+    if (!coords?.length) continue;
+    const mid = coords[Math.floor(coords.length / 2)];
+    if (!mid) continue;
+    points.push(mid);
+    idxs.push(i);
+    elevs.push(elev);
+  }
+  if (!points.length) return;
+  const blended = await blendContourElevationsWithDigitalMapSpots(points, elevs);
+  for (let k = 0; k < idxs.length; k++) {
+    const next = blended[k];
+    if (next != null && Number.isFinite(next)) pipes[idxs[k]!]!.surfaceElevM = next;
+  }
+}
+
+async function blendPointSurfaceElevations(pointsIn: WtlManholeInExtent[]): Promise<void> {
+  const points: [number, number][] = [];
+  const idxs: number[] = [];
+  const elevs: Array<number | null> = [];
+  for (let i = 0; i < pointsIn.length; i++) {
+    const pt = pointsIn[i]!;
+    const elev = pt.surfaceElevM;
+    if (elev == null || !Number.isFinite(elev)) continue;
+    if (!Number.isFinite(pt.x3857) || !Number.isFinite(pt.y3857)) continue;
+    points.push([pt.x3857, pt.y3857]);
+    idxs.push(i);
+    elevs.push(elev);
+  }
+  if (!points.length) return;
+  const blended = await blendContourElevationsWithDigitalMapSpots(points, elevs);
+  for (let k = 0; k < idxs.length; k++) {
+    const next = blended[k];
+    if (next != null && Number.isFinite(next)) pointsIn[idxs[k]!]!.surfaceElevM = next;
+  }
 }
 
 /** 등고 레벨 이하로 양자화(간격 사이 평지) */
@@ -457,7 +518,7 @@ async function fetchElevationGridIdwBatch(opts: {
   const segments = contourSegmentsFromPolylines(polylines);
   const candByCell = new Map<string, ElevCandidate[]>();
   for (const pt of gridPoints) {
-    const candidates = visibleContourCandidates(pt.x, pt.y, segments, searchR);
+    const candidates = nearestContourCandidates(pt.x, pt.y, segments, searchR);
     if (candidates.length) candByCell.set(pt.key, candidates);
   }
 
@@ -590,6 +651,8 @@ export async function getElevationGrid(params: {
   srid?: number;
   radiusM?: number;
   stepM?: number;
+  /** 관망조회 단면도 3D만 true. 지형 편집 격자는 등고선 그대로 */
+  blendDigitalMap?: boolean;
 }): Promise<ElevationGridResult> {
   const x = Number(params?.x);
   const y = Number(params?.y);
@@ -673,6 +736,36 @@ export async function getElevationGrid(params: {
       if (elev == null || !Number.isFinite(elev)) continue;
       heights[j * size + i] = elev;
       levelSet.add(elev);
+    }
+  }
+
+  if (params?.blendDigitalMap) {
+    const gridPts: [number, number][] = [];
+    const gridIdx: number[] = [];
+    const gridElevs: Array<number | null> = [];
+    for (let j = 0; j < size; j++) {
+      for (let i = 0; i < size; i++) {
+        const idx = j * size + i;
+        const elev = heights[idx];
+        if (elev == null || !Number.isFinite(elev)) continue;
+        gridPts.push([x + (i - mid) * stepProj, y + (j - mid) * stepProj]);
+        gridIdx.push(idx);
+        gridElevs.push(elev);
+      }
+    }
+    const blended = await blendContourElevationsWithDigitalMapSpots(
+      gridPts,
+      gridElevs,
+      inputSrid
+    );
+    levelSet.clear();
+    for (let k = 0; k < gridIdx.length; k++) {
+      const next = blended[k];
+      if (next == null || !Number.isFinite(next)) continue;
+      heights[gridIdx[k]!] = next;
+    }
+    for (const h of heights) {
+      if (h != null && Number.isFinite(h)) levelSet.add(h);
     }
   }
 
@@ -937,18 +1030,20 @@ const SWL_DEPT_PS_TABLE = 'swl_dept_ps';
 
 /** 하수관거 관종(sba_cde) 기본 색 — 관망조회 범례와 맞춤 */
 const SWL_PIPE_SBA_COLORS: Record<string, string> = {
-  SBA004: '#c2410c',
-  SBA904: '#c2410c',
+  SBA004: '#d33115',
+  SBA904: '#d33115',
+  SBA905: '#d33115',
   SBA903: '#E06500',
-  SBA002: '#9333ea',
-  SBA907: '#9333ea',
+  SBA002: '#990000',
+  SBA907: '#990000',
+  SBA908: '#990000',
   SBA001: '#7c3aed',
   SBA913: '#7c3aed',
-  SBA003: '#2563eb',
-  SBA906: '#2563eb',
-  SBA000: '#6b7280',
-  SBA900: '#6b7280',
-  SBA999: '#6b7280',
+  SBA003: '#0033FF',
+  SBA906: '#0033FF',
+  SBA000: '#45BEFF',
+  SBA900: '#45BEFF',
+  SBA999: '#45BEFF',
 };
 
 function readSwlPipeSbaColor(sbaCde: string | null | undefined, fallback = '#0d9488'): string {
@@ -1869,6 +1964,47 @@ function spotBodyShape(props: Record<string, unknown>): {
 }
 
 /**
+ * 토구 정의.
+ * 각형은 가로가 폭, 세로가 개구 높이. 가로·세로가 둘 다 없을 때만 원형 내경을 쓴다.
+ * 가로·세로·내경·토구표고가 없으면 0. 한쪽 값을 다른 쪽으로 채우지 않는다.
+ * 토구표고는 개구 윗면이고, 바닥은 윗면에서 높이만큼 아래.
+ */
+function spewBodyShape(props: Record<string, unknown>): {
+  widthM: number;
+  lengthM: number;
+  diameterM: number;
+  depthM: number;
+  circular: boolean;
+  angleDeg?: number;
+  topElevM?: number;
+  bottomElevM?: number;
+} {
+  const holRaw = propNumber(props, ['spw_hol']);
+  const velRaw = propNumber(props, ['spw_vel']);
+  const dip = parseStdDipToMetersOrNull(propValue(props, ['spw_dip']));
+  const hol = holRaw != null ? lengthToMeters(holRaw) : 0;
+  const vel = velRaw != null ? lengthToMeters(velRaw) : 0;
+  const angRaw = propValue(props, ['ang_dir']);
+  const ang = angRaw == null || String(angRaw).trim() === '' ? NaN : Number(angRaw);
+  const rectangular = hol > 0 || vel > 0;
+  const widthM = rectangular ? hol : (dip ?? 0);
+  const heightM = rectangular ? vel : (dip ?? 0);
+  const hslRaw = propValue(props, ['spw_hsl']);
+  const hsl = hslRaw == null || String(hslRaw).trim() === '' ? NaN : Number(hslRaw);
+  const hasTop = Number.isFinite(hsl) && hsl > 0 && heightM > 0;
+  return {
+    widthM,
+    // 평면 길이 자료가 없어 가로와 같은 폭으로 둔다. 가로가 없으면 0.
+    lengthM: widthM,
+    diameterM: widthM,
+    depthM: heightM,
+    circular: !rectangular && dip != null,
+    angleDeg: Number.isFinite(ang) ? ang : undefined,
+    ...(hasTop ? { topElevM: hsl, bottomElevM: hsl - heightM } : {}),
+  };
+}
+
+/**
  * 우수받이·오수받이·배수설비(오수)와 선이 겹치는 하수연결관(우수/오수).
  * 시작점·끝점만이 아니라 연결관 선 전체와 겹치면 대상.
  * 수직관 끝은 하수관로 심도.
@@ -1953,6 +2089,41 @@ function nearestTopAtGradeDist2(
  * 하수연결관 심도 — 근처 swl_pipe_lm의 심도점·beg/end.
  * 오수관 접합 높이 맞춤용.
  */
+/**
+ * 지점에 맞닿은 하수관거가 화면에 그려지는 깊이. 맞닿은 관이 없으면 null.
+ * pipes 는 getSwlPipesInExtent 결과라 관거 도형과 같은 깊이를 쓴다.
+ */
+function touchingPipeDepthM(
+  x: number,
+  y: number,
+  pipes: WtlPipeInExtent[],
+  maxDist: number
+): number | null {
+  let best = maxDist * maxDist;
+  let depth: number | null = null;
+  for (const pipe of pipes) {
+    const coords = pipe.coords3857;
+    for (let i = 1; i < coords.length; i++) {
+      const [ax, ay] = coords[i - 1]!;
+      const [bx, by] = coords[i]!;
+      const dx = bx - ax;
+      const dy = by - ay;
+      const len2 = dx * dx + dy * dy;
+      const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len2)) : 0;
+      const d2 = (x - ax - dx * t) ** 2 + (y - ay - dy * t) ** 2;
+      if (d2 > best) continue;
+      const a = pipe.depthsM?.[i - 1] ?? pipe.depthM;
+      const b = pipe.depthsM?.[i] ?? pipe.depthM;
+      best = d2;
+      depth = a * (1 - t) + b * t;
+    }
+  }
+  return depth;
+}
+
+/** 맞닿음으로 보는 거리(m) */
+const PIPE_TOUCH_TOL_M = 0.1;
+
 async function fetchNearestSwlPipeLmDepthM(
   x3857: number,
   y3857: number,
@@ -1970,9 +2141,10 @@ async function fetchNearestSwlPipeLmDepthM(
   const endCol = await resolveLayerColumnName(SWL_PIPE_LM_TABLE, ['end_dep', 'END_DEP']);
   const highCol = await resolveLayerColumnName(SWL_PIPE_LM_TABLE, ['hgh_dep', 'HGH_DEP']);
   const lowCol = await resolveLayerColumnName(SWL_PIPE_LM_TABLE, ['low_dep', 'LOW_DEP']);
-  const geomCol = `"${meta.geomCol.replace(/"/g, '""')}"`;
+  // 심도점 서브쿼리에도 같은 이름의 도형 열이 있어 별칭으로 구분한다.
+  const geomCol = `p."${meta.geomCol.replace(/"/g, '""')}"`;
   const geom = geomStamped(geomCol, meta.srid);
-  const from = `"${PIPE_LM_SCHEMA}"."${SWL_PIPE_LM_TABLE.replace(/"/g, '""')}"`;
+  const from = `"${PIPE_LM_SCHEMA}"."${SWL_PIPE_LM_TABLE.replace(/"/g, '""')}" p`;
   const in3857 = `ST_Transform(${geom}, 3857)`;
   const pt = `ST_SetSRID(ST_MakePoint(${x3857}, ${y3857}), 3857)`;
 
@@ -1988,7 +2160,7 @@ async function fetchNearestSwlPipeLmDepthM(
   const psMeta = psExists ? await getGeomMeta(PIPE_PS_SCHEMA, SWL_DEPT_PS_TABLE) : null;
   let nearestPipDepSql = 'NULL::double precision AS nearest_pip_dep';
   if (psMeta) {
-    const psGeomCol = `"${psMeta.geomCol.replace(/"/g, '""')}"`;
+    const psGeomCol = `d."${psMeta.geomCol.replace(/"/g, '""')}"`;
     const psGeom = geomStamped(psGeomCol, psMeta.srid);
     const psFrom = `"${PIPE_PS_SCHEMA}"."${SWL_DEPT_PS_TABLE.replace(/"/g, '""')}"`;
     const psIn3857 = `ST_Transform(${psGeom}, 3857)`;
@@ -2226,6 +2398,7 @@ export async function getWtlPipesInExtent(params: {
    * EPSG:3857 링(닫힘 권장). 유효하면 radius 정사각 대신 사용.
    */
   polygon3857?: [number, number][] | number[][];
+  blendDigitalMap?: boolean;
 }): Promise<{ success: boolean; pipes: WtlPipeInExtent[]; error?: string }> {
   const x = Number(params?.x);
   const y = Number(params?.y);
@@ -2472,6 +2645,7 @@ export async function getWtlPipesInExtent(params: {
     }
 
     connectPipeEndpointDepths(pipes);
+    if (params?.blendDigitalMap) await blendPipeSurfaceElevations(pipes);
     return { success: true, pipes };
   } catch (e) {
     return {
@@ -2492,6 +2666,7 @@ export async function getSwlPipesInExtent(params: {
   srid?: number;
   radiusM?: number;
   polygon3857?: [number, number][] | number[][];
+  blendDigitalMap?: boolean;
 }): Promise<{ success: boolean; pipes: WtlPipeInExtent[]; error?: string }> {
   const x = Number(params?.x);
   const y = Number(params?.y);
@@ -2825,6 +3000,7 @@ export async function getSwlPipesInExtent(params: {
     }
 
     connectPipeEndpointDepths(pipes);
+    if (params?.blendDigitalMap) await blendPipeSurfaceElevations(pipes);
     return { success: true, pipes };
   } catch (e) {
     return {
@@ -3074,6 +3250,7 @@ export async function getWtlManholesInExtent(params: {
   srid?: number;
   radiusM?: number;
   polygon3857?: [number, number][] | number[][];
+  blendDigitalMap?: boolean;
 }): Promise<{ success: boolean; manholes: WtlManholeInExtent[]; error?: string }> {
   const x = Number(params?.x);
   const y = Number(params?.y);
@@ -3199,6 +3376,7 @@ export async function getWtlManholesInExtent(params: {
       /* ignore */
     }
 
+    if (params?.blendDigitalMap) await blendPointSurfaceElevations(manholes);
     return { success: true, manholes };
   } catch (e) {
     return {
@@ -3311,7 +3489,7 @@ export async function fetchSurfaceElevIdwAtPoints3857(
   const segments = contourSegmentsFromPolylines(polylines);
   const candByIdx = new Map<number, ElevCandidate[]>();
   for (const pt of queryPoints) {
-    const candidates = visibleContourCandidates(pt.x, pt.y, segments, SEARCH_RADIUS_M);
+    const candidates = nearestContourCandidates(pt.x, pt.y, segments, SEARCH_RADIUS_M);
     if (candidates.length) candByIdx.set(pt.idx, candidates);
   }
 
@@ -3329,6 +3507,7 @@ type ExtentParams = {
   srid?: number;
   radiusM?: number;
   polygon3857?: [number, number][] | number[][];
+  blendDigitalMap?: boolean;
 };
 
 /** 채움색 없을 때 POINT 기본색 */
@@ -3579,6 +3758,8 @@ export async function getWtlLineLayerInExtent(
       : [];
     /** 물받이·배수설비 겹침 판정(투영) — 약 3m */
     const spotHitProj2 = (3 * meterToProj) ** 2;
+    const mainPipes = isConn ? (await getSwlPipesInExtent(params)).pipes : [];
+    const touchTolProj = PIPE_TOUCH_TOL_M * meterToProj;
 
     const pipes: WtlPipeInExtent[] = [];
     const midPoints: [number, number][] = [];
@@ -3638,9 +3819,34 @@ export async function getWtlLineLayerInExtent(
         let outDepthM = gradeCentered ? 0 : depthM;
         let connDepthPointApplied = false;
         let connUsedPipeDepth = false;
+        let connDebugSource: string | null = null;
+        const startTouch = isConn
+          ? touchingPipeDepthM(coords[0]![0], coords[0]![1], mainPipes, touchTolProj)
+          : null;
+        const endTouch = isConn
+          ? touchingPipeDepthM(
+              coords[coords.length - 1]![0],
+              coords[coords.length - 1]![1],
+              mainPipes,
+              touchTolProj
+            )
+          : null;
+        const touchDepth = startTouch ?? endTouch;
 
         if (gradeCentered) {
           depthsM = coords.map(() => 0);
+        } else if (touchDepth != null) {
+          // 맞닿은 관거가 그려지는 깊이를 따른다. 양끝이 닿으면 두 깊이를 잇는다.
+          const from = startTouch ?? touchDepth;
+          const to = endTouch ?? touchDepth;
+          const n = coords.length;
+          depthsM = coords.map((_, i) => {
+            const t = n <= 1 ? 0 : i / (n - 1);
+            return from * (1 - t) + to * t;
+          });
+          outDepthM = Math.max(from, to);
+          connUsedPipeDepth = true;
+          connDebugSource = 'connectedPipe';
         } else if (isConn) {
           // 끝점마다 근처 관거 심도 스냅 — 중점·기본값만 쓰면 오수관과 어긋남
           const start = coords[0]!;
@@ -3702,6 +3908,9 @@ export async function getWtlLineLayerInExtent(
             : endNearSpot
               ? startUsedDepthPoint
               : startUsedDepthPoint || endUsedDepthPoint;
+          connDebugSource = depthsM.some((d) => d === startPipeDeep || d === endPipeDeep)
+            ? 'nearbyPipe'
+            : 'connDefault';
         } else {
           depthsM = depthsAlongCoords(
             coords,
@@ -3756,7 +3965,7 @@ export async function getWtlLineLayerInExtent(
               : [
                   ...(isConn
                     ? [
-                        ...(connUsedPipeDepth ? ['connectedPipe'] : []),
+                        ...(connDebugSource ? [connDebugSource] : []),
                         ...(connDepthPointApplied ? ['depthPoint'] : []),
                       ]
                     : [
@@ -3796,6 +4005,7 @@ export async function getWtlLineLayerInExtent(
     }
 
     connectPipeEndpointDepths(pipes);
+    if (params?.blendDigitalMap) await blendPipeSurfaceElevations(pipes);
     return { success: true, pipes };
   } catch (e) {
     return {
@@ -3887,6 +4097,12 @@ export async function getWtlPointLayerInExtent(
     const manholes: WtlManholeInExtent[] = [];
     const pts: [number, number][] = [];
     const layerColor = resolveLayerColor(def);
+    // 수직관 끝을 연결관·관거 도형과 같은 깊이에 맞춘다.
+    const hasRiser = def.table === 'swl_spot_ps' || def.table === 'swl_bssb_ps';
+    const connPipes = hasRiser
+      ? (await getWtlLineLayerInExtent({ ...params, table: 'swl_conn_ls' })).pipes
+      : [];
+    const mainPipes = hasRiser ? (await getSwlPipesInExtent(params)).pipes : [];
     for (const raw of res.rows ?? []) {
       const row = raw as {
         ogc_fid?: unknown;
@@ -3901,7 +4117,8 @@ export async function getWtlPointLayerInExtent(
       if (!xy) continue;
 
       const props = parseRowProps(row.props);
-      const noSizeDefault = def.table === 'swl_manh_ps' || def.table === 'swl_spot_ps';
+      const noSizeDefault =
+        def.table === 'swl_manh_ps' || def.table === 'swl_spot_ps' || def.table === 'swl_spew_ps';
       let diameterM = dipCol
         ? noSizeDefault
           ? (parseStdDipToMetersOrNull(row.man_std) ?? 0)
@@ -3989,6 +4206,14 @@ export async function getWtlPointLayerInExtent(
         depthM = def.defaultDisplayDepthM;
       }
 
+      // 토구: 가로·세로·내경·토구표고. 수직관은 만들지 않는다.
+      let spewShape: ReturnType<typeof spewBodyShape> | null = null;
+      if (def.table === 'swl_spew_ps') {
+        spewShape = spewBodyShape(props ?? {});
+        diameterM = spewShape.diameterM;
+        depthM = spewShape.depthM;
+      }
+
       let riserToDepthM: number | undefined;
       let riserColor: string | undefined;
       let riserLayer: string | undefined;
@@ -4007,7 +4232,16 @@ export async function getWtlPointLayerInExtent(
           const latRad = 2 * Math.atan(Math.exp(xy[1] / 6378137)) - Math.PI / 2;
           const cosLat = Math.cos(latRad);
           if (Number.isFinite(cosLat) && cosLat >= 0.2) meterToProj = 1 / cosLat;
-          const hit = await fetchConnStartAtSpot(xy[0], xy[1], wantSba, 1 * meterToProj);
+          const drawnConnDepth = touchingPipeDepthM(
+            xy[0],
+            xy[1],
+            connPipes.filter((p) => p.saaCde === wantSba),
+            1 * meterToProj
+          );
+          const hit =
+            drawnConnDepth != null
+              ? { depthM: drawnConnDepth }
+              : await fetchConnStartAtSpot(xy[0], xy[1], wantSba, 1 * meterToProj);
           if (hit) {
             const target = hit.depthM;
             if (target > depthM + 0.05) {
@@ -4019,12 +4253,14 @@ export async function getWtlPointLayerInExtent(
             // 2순위: 하수연결관이 없으면 용도가 맞는 하수관거. 우수관은 우수받이, 오수관은 오수받이
             const pipeCodes =
               wantSba === 'SBA004' ? ['SBA004', 'SBA904', 'SBA905'] : ['SBA003', 'SBA906'];
-            const pipeDepth = await fetchNearestSwlPipeLmDepthM(
-              xy[0],
-              xy[1],
-              1 * meterToProj,
-              pipeCodes
-            );
+            const pipeDepth =
+              touchingPipeDepthM(
+                xy[0],
+                xy[1],
+                mainPipes.filter((p) => pipeCodes.includes(p.saaCde ?? '')),
+                1 * meterToProj
+              ) ??
+              (await fetchNearestSwlPipeLmDepthM(xy[0], xy[1], 1 * meterToProj, pipeCodes));
             if (pipeDepth != null && pipeDepth > depthM + 0.05) {
               riserToDepthM = pipeDepth;
               riserColor = wantSba === 'SBA004' ? '#F08B5A' : '#5B93F5';
@@ -4066,6 +4302,17 @@ export async function getWtlPointLayerInExtent(
         fieldsTable: def.table,
         ogcFid: ogcFidFromRow(row, props),
         ...(def.table === 'swl_spot_ps' ? spotBodyShape(props ?? {}) : {}),
+        ...(spewShape
+          ? {
+              widthM: spewShape.widthM,
+              lengthM: spewShape.lengthM,
+              circular: spewShape.circular,
+              angleDeg: spewShape.angleDeg,
+              ...(spewShape.topElevM != null && spewShape.bottomElevM != null
+                ? { topElevM: spewShape.topElevM, bottomElevM: spewShape.bottomElevM }
+                : {}),
+            }
+          : {}),
         ...sewerShape,
         ...sewerSectionSize,
         ...(riserToDepthM != null ? { riserToDepthM, riserColor, riserLayer } : {}),
@@ -4082,6 +4329,7 @@ export async function getWtlPointLayerInExtent(
       /* ignore */
     }
 
+    if (params?.blendDigitalMap) await blendPointSurfaceElevations(manholes);
     return { success: true, manholes };
   } catch (e) {
     return {
@@ -4179,9 +4427,9 @@ export async function getElevationAlongLine(params: {
   }
 
   try {
-    const elevs = await fetchSurfaceElevIdwAtPoints3857(
-      samples.map((s) => [s.x3857, s.y3857] as [number, number])
-    );
+    const samplePts = samples.map((s) => [s.x3857, s.y3857] as [number, number]);
+    const contourElevs = await fetchSurfaceElevIdwAtPoints3857(samplePts);
+    const elevs = await blendContourElevationsWithDigitalMapSpots(samplePts, contourElevs);
     const points: ElevationAlongPoint[] = [];
     for (let i = 0; i < samples.length; i++) {
       const elev = elevs[i];
@@ -4735,7 +4983,8 @@ async function sampleElevationAlongDepthAxis(params: {
   }
 
   try {
-    const elevs = await fetchSurfaceElevIdwAtPoints3857(queryPts);
+    const contourElevs = await fetchSurfaceElevIdwAtPoints3857(queryPts);
+    const elevs = await blendContourElevationsWithDigitalMapSpots(queryPts, contourElevs);
     const ground: ElevationAlongPoint[] = [];
     const groundMin: ElevationAlongPoint[] = [];
     const groundMax: ElevationAlongPoint[] = [];
@@ -4972,6 +5221,8 @@ export async function getWtlNetworkSectionData(params: {
     });
     if (res.success && res.manholes.length) points.push(...res.manholes);
   }
+  await blendPipeSurfaceElevations(pipes);
+  await blendPointSurfaceElevations(points);
 
   const supplyAreaTables = [
     ...new Set(

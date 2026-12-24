@@ -825,7 +825,12 @@ export function useServiceLayerSync(
       const stylesParam = bucket.map((n) => serviceWmsStyleByLayer?.[n]?.trim() || n).join(',');
       const cqlArr = bucket.map((n) => {
         const base = filterRowsToCql(filters?.get(n) ?? []);
-        const spatialCql = wkt ? `INTERSECTS(geom, ${spatialWktForLayer(wkt)})` : null;
+        // 검색 조건에 위치 도형이 이미 있으면 다시 붙이지 않음 — 레이어마다 겹치면 지도 서버 요청 상한 초과
+        const searchCql = searchByTable[n] ?? searchByTable[n.toLowerCase()] ?? '';
+        const spatialCql =
+          wkt && !/(?:INTERSECTS|CONTAINS)\(/.test(searchCql)
+            ? `INTERSECTS(geom, ${spatialWktForLayer(wkt)})`
+            : null;
         const excludeCql = buildExcludeFeatureKeysCql(hidden?.get(n) ?? [], n);
         const extraCql = mergedLayerCql(n, extraByLayer, searchByTable);
         return mergeCqlParts(base, spatialCql, excludeCql, extraCql);

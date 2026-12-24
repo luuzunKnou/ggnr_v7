@@ -7,9 +7,10 @@ if errorlevel 1 (
   exit /b 1
 )
 set GGNR_ORTHO_TILE_PROCESSES=2
-echo Year=2019 : CRS per block (0003=5187, 0004=5186), tile processes=2
+set GGNR_ORTHO_REUSE_WARP=
+echo Year=2019 FORCE reconvert (seam fix: east-then-west mosaic), tile processes=2
 echo.
-call npx --yes tsx scripts/ortho-batch-andong.ts --year=2019 --continue-on-error
+call npx --yes tsx scripts/ortho-batch-andong.ts --year=2019 --force --continue-on-error
 echo.
 echo EXITCODE=%ERRORLEVEL%
 echo.

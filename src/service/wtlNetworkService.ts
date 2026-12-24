@@ -9,6 +9,7 @@ import { finished } from 'node:stream/promises';
 import archiver from 'archiver';
 import { sql } from 'drizzle-orm';
 import db from '@/database/db';
+import { getEmdGeometry, getRiGeometry } from './devTestService';
 import {
   RELATED_CHILD_BY_PARENT,
   RELATED_CHILD_BIZ_NAME_FIELD_BY_TABLE,
@@ -99,6 +100,24 @@ function parseNetworkDomain(raw: unknown): NetworkDomain {
     : 'wtl';
 }
 
+/**
+ * «시설 개수»에만 더하는 레이어 — adminTabs.json은 시설관리 탭이 함께 써서 그대로 둔다.
+ * 합류맨홀은 tables.json에 없어 한글명을 여기서 지정(관망조회 레이어 버튼과 동일).
+ */
+const WTL_STATUS_EXTRA_LAYERS = [{ key: 'wtl_manh_ps', label: '상수맨홀' }] as const;
+
+const SWL_STATUS_EXTRA_LAYERS = [
+  { key: 'swl_manh_ps_smu002', label: '오수맨홀' },
+  { key: 'swl_manh_ps_smu005', label: '차집맨홀' },
+  { key: 'swl_manh_ps_smu004', label: '합류맨홀' },
+  { key: 'swl_manh_ps_smu001', label: '우수맨홀' },
+  { key: 'swl_manh_ps_smu003', label: '집수맨홀' },
+  { key: 'swl_manh_ps_etc', label: '하수맨홀(기타)' },
+  { key: 'swl_spot_ps_sbd002', label: '오수받이' },
+  { key: 'swl_spot_ps_sbd001', label: '우수받이' },
+  { key: 'swl_spot_ps_etc', label: '물받이(기타)' },
+] as const;
+
 function statusFacilityLayers(
   domain: NetworkDomain
 ): readonly { key: string; label: string }[] {
@@ -110,12 +129,16 @@ function statusFacilityLayers(
       : Array.isArray(adminTabsJson.wtlFacility)
         ? adminTabsJson.wtlFacility
         : [];
-  return rawList.map((raw) => {
+  const facilities = rawList.map((raw) => {
     const key = String(raw ?? '')
       .trim()
       .toLowerCase();
     return { key, label: wtlNetKorNameForTable(key) || key };
   });
+  return [
+    ...facilities,
+    ...(domain === 'swl' ? SWL_STATUS_EXTRA_LAYERS : WTL_STATUS_EXTRA_LAYERS),
+  ];
 }
 
 /** 하수 관로 통계 — mapSources(상수 그룹) remap 없이 논리 테이블명 그대로 */
@@ -1039,13 +1062,19 @@ async function collectListWheres(
     String(def.key ?? '')
       .trim()
       .toLowerCase() === 'wtl_wtsba_as';
-  if (supplyBlockName && isSupplyBlockTable) {
-    // 급수블록 레이어: 이름·부호 속성필터 (옵션 목록·도형조회와 동일)
+  const isDrainageZoneTable = [def.table, def.defineTable, def.key].some(
+    (v) => String(v ?? '').trim().toLowerCase() === LOCATION_BLOCK_SOURCE.swl.table
+  );
+  if (supplyBlockName && (isSupplyBlockTable || isDrainageZoneTable)) {
+    // 급수블록·처리분구 레이어: 이름·부호 속성필터 (옵션 목록·도형조회와 동일)
+    const blockSource = LOCATION_BLOCK_SOURCE[isDrainageZoneTable ? 'swl' : 'wtl'];
     const physCols = physicalTable
       ? await listLayerPhysicalColumns(physicalTable)
       : [];
-    const namCol = resolvePhysicalColumn(physCols, 'wbb_nam');
-    const cdeCol = resolvePhysicalColumn(physCols, 'wbb_cde');
+    const namCol = resolvePhysicalColumn(physCols, blockSource.namCol);
+    const cdeCol = blockSource.cdeCol
+      ? resolvePhysicalColumn(physCols, blockSource.cdeCol)
+      : null;
     const nameParts: string[] = [];
     if (namCol) {
       nameParts.push(`NULLIF(trim(t."${namCol}"::text),'') = '${esc(supplyBlockName)}'`);
@@ -1056,7 +1085,7 @@ async function collectListWheres(
     if (nameParts.length > 0) {
       wheres.push(`(${nameParts.join(' OR ')})`);
     } else {
-      wheres.push(`NULLIF(trim(t.wbb_nam::text),'') = '${esc(supplyBlockName)}'`);
+      wheres.push(`NULLIF(trim(t.${blockSource.namCol}::text),'') = '${esc(supplyBlockName)}'`);
     }
   } else if (areaWkts.length > 0 && isWtlSupplyZoneOrSubzoneLayerDef(def)) {
     // 급수구역·분구: 블록보다 큼 → ST_Within(구역, 블록) 불가.
@@ -1921,14 +1950,20 @@ export async function getWtlNetworkAtPoint(params: {
   return { row: rows[0] ?? null, rows };
 }
 
-/** layer 스키마에서 wtl_wtsba_as 계열 테이블명 */
-async function discoverWtlWtsbaTables(): Promise<string[]> {
+/** 위치 검색 블록 원천 — 상수=급수블록, 하수=처리분구 */
+const LOCATION_BLOCK_SOURCE = {
+  wtl: { table: 'wtl_wtsba_as', namCol: 'wbb_nam', cdeCol: 'wbb_cde' },
+  swl: { table: 'swl_dodp_as', namCol: 'ddp_nam', cdeCol: null },
+} as const;
+
+/** layer 스키마에서 해당 이름 계열 테이블명 */
+async function discoverLocationBlockTables(table: string): Promise<string[]> {
   const disco = await db.execute(
     sql.raw(
       `SELECT lower(table_name) AS t
        FROM information_schema.tables
        WHERE table_schema = 'layer'
-         AND lower(table_name) LIKE '%wtl_wtsba_as'`
+         AND lower(table_name) LIKE '%${esc(table)}'`
     )
   );
   return [
@@ -1941,24 +1976,26 @@ async function discoverWtlWtsbaTables(): Promise<string[]> {
 }
 
 /**
- * 급수블록 도형 WKT(EPSG:5181) — 동일 이름/부호 면 합침
+ * 급수블록(domain=swl: 처리분구) 도형 WKT(EPSG:5181) — 동일 이름/부호 면 합침
  */
 export async function getWtlSupplyBlockGeometry(params: {
   block?: string;
+  domain?: string;
 } = {}): Promise<{ wkt: string | null; error?: string }> {
   const block = String(params.block ?? '').trim();
   if (!block) return { wkt: null, error: 'block required' };
-  const tables = await discoverWtlWtsbaTables();
-  if (tables.length === 0) return { wkt: null, error: 'wtl_wtsba_as not found' };
+  const { table, namCol, cdeCol } = LOCATION_BLOCK_SOURCE[parseNetworkDomain(params.domain)];
+  const tables = await discoverLocationBlockTables(table);
+  if (tables.length === 0) return { wkt: null, error: `${table} not found` };
 
   const safeBlock = esc(block);
   for (const tbl of tables) {
-    const hasNam = await tableHasColumn(tbl, 'wbb_nam');
-    const hasCde = await tableHasColumn(tbl, 'wbb_cde');
+    const hasNam = await tableHasColumn(tbl, namCol);
+    const hasCde = cdeCol ? await tableHasColumn(tbl, cdeCol) : false;
     if (!hasNam && !hasCde) continue;
     const whereParts: string[] = [];
-    if (hasNam) whereParts.push(`NULLIF(trim(wbb_nam::text),'') = '${safeBlock}'`);
-    if (hasCde) whereParts.push(`NULLIF(trim(wbb_cde::text),'') = '${safeBlock}'`);
+    if (hasNam) whereParts.push(`NULLIF(trim(${namCol}::text),'') = '${safeBlock}'`);
+    if (hasCde) whereParts.push(`NULLIF(trim(${cdeCol}::text),'') = '${safeBlock}'`);
     const safe = tbl.replace(/"/g, '""');
     try {
       const res = await db.execute(
@@ -1977,37 +2014,67 @@ export async function getWtlSupplyBlockGeometry(params: {
   return { wkt: null, error: 'supply block geometry not found' };
 }
 
+/** 행정경계와 겹친 면적이 작은 쪽의 이 비율 이하면 경계만 맞닿은 옆 블록으로 보고 목록에서 뺌 */
+const LOCATION_BLOCK_MIN_OVERLAP = 0.01;
+
 /**
- * 급수블록 검색 옵션 — layer.wtl_wtsba_as(및 *_wtl_wtsba_as) 블록명 목록
+ * 급수블록 검색 옵션 — layer.wtl_wtsba_as(및 *_wtl_wtsba_as) 블록명 목록.
+ * domain=swl 이면 layer.swl_dodp_as 처리분구명 목록.
+ * 읍면동·리 코드가 오면 그 행정경계 안에 걸친 것만 (리 우선)
  */
-export async function listWtlSupplyBlockOptions(): Promise<{
+export async function listWtlSupplyBlockOptions(params: {
+  domain?: string;
+  emdCode?: string;
+  riCode?: string;
+} = {}): Promise<{
   options: { value: string; label: string }[];
 }> {
-  const tables = await discoverWtlWtsbaTables();
+  const { table, namCol, cdeCol } = LOCATION_BLOCK_SOURCE[parseNetworkDomain(params.domain)];
+  const tables = await discoverLocationBlockTables(table);
   if (tables.length === 0) return { options: [] };
+
+  const riCode = String(params.riCode ?? '').trim();
+  const emdCode = String(params.emdCode ?? '').trim();
+  let areaWkt: string | null = null;
+  if (riCode || emdCode) {
+    const area = riCode ? await getRiGeometry({ riCode }) : await getEmdGeometry({ emdCode });
+    areaWkt = area.wkt;
+    if (!areaWkt) return { options: [] };
+  }
 
   const unions: string[] = [];
   for (const tbl of tables) {
-    const hasNam = await tableHasColumn(tbl, 'wbb_nam');
-    const hasCde = await tableHasColumn(tbl, 'wbb_cde');
+    const hasNam = await tableHasColumn(tbl, namCol);
+    const hasCde = cdeCol ? await tableHasColumn(tbl, cdeCol) : false;
     if (!hasNam && !hasCde) continue;
     const labelExpr = hasNam
       ? hasCde
-        ? `COALESCE(NULLIF(trim(wbb_nam::text),''), NULLIF(trim(wbb_cde::text),''))`
-        : `NULLIF(trim(wbb_nam::text),'')`
-      : `NULLIF(trim(wbb_cde::text),'')`;
+        ? `COALESCE(NULLIF(trim(${namCol}::text),''), NULLIF(trim(${cdeCol}::text),''))`
+        : `NULLIF(trim(${namCol}::text),'')`
+      : `NULLIF(trim(${cdeCol}::text),'')`;
     const safe = tbl.replace(/"/g, '""');
+    const geomSelect = areaWkt ? ', ST_MakeValid(ST_Transform(geom, 5181)) AS geom' : '';
     unions.push(
-      `SELECT ${labelExpr} AS label FROM layer."${safe}" WHERE ${labelExpr} IS NOT NULL`
+      `SELECT ${labelExpr} AS label${geomSelect} FROM layer."${safe}" WHERE ${labelExpr} IS NOT NULL`
     );
   }
   if (unions.length === 0) return { options: [] };
 
+  const source = `(${unions.join(' UNION ALL ')}) u`;
   const res = await db.execute(
     sql.raw(
-      `SELECT DISTINCT label FROM (${unions.join(' UNION ALL ')}) u
-       WHERE label IS NOT NULL AND trim(label) <> ''
-       ORDER BY label`
+      areaWkt
+        ? `WITH area AS (SELECT ST_MakeValid(ST_GeomFromText('${esc(areaWkt)}', 5181)) AS g),
+           blk AS (SELECT label, ST_UnaryUnion(ST_Collect(geom)) AS g FROM ${source} GROUP BY label)
+           SELECT blk.label FROM blk, area
+           WHERE trim(blk.label) <> ''
+             AND ST_Intersects(blk.g, area.g)
+             AND ST_Area(ST_Intersection(blk.g, area.g))
+               > ${LOCATION_BLOCK_MIN_OVERLAP} * LEAST(ST_Area(blk.g), ST_Area(area.g))
+           ORDER BY blk.label`
+        : `SELECT DISTINCT label FROM ${source}
+           WHERE label IS NOT NULL AND trim(label) <> ''
+           ORDER BY label`
     )
   );
   const options: { value: string; label: string }[] = [];
@@ -2680,7 +2747,7 @@ function diameterStatLabel(raw: unknown): string {
   const s = asStr(raw);
   if (!s) return '미상';
   const n = Number(String(s).replace(/[^\d.]/g, ''));
-  if (Number.isFinite(n) && n > 0) return `${n}㎜`;
+  if (Number.isFinite(n) && n > 0) return `${Math.round(n * 100) / 100}㎜`;
   return s;
 }
 
@@ -3235,6 +3302,30 @@ function usefulLifeForMop(mopKey: string): number {
   return MOP_USEFUL_LIFE[categoryOfMop(mopKey)] ?? 30;
 }
 
+/** 하수관거 합성수지관 (PVC·PE·GRP 등) */
+const SWL_RESIN_MOPS = new Set(
+  [
+    4, 5, 16, 26, 28, 32, 41, 800, 801, 807, 808, 809, 810, 811, 812, 816, 817, 818, 819,
+    829, 830, 850, 851, 875, 878, 880, 881, 882, 883, 884, 885, 886, 888, 889, 890, 909,
+    910, 919, 920, 928, 929, 930, 938, 940, 968,
+  ].map((n) => `MOP${String(n).padStart(3, '0')}`)
+);
+
+/** 하수관거 콘크리트관 — 원형관만 해당, 박스 형태는 콘크리트 박스 기준 */
+const SWL_CONCRETE_PIPE_MOPS = new Set(
+  [8, 12, 13, 20, 25, 823, 849, 854, 858, 859, 864, 865, 877, 887, 891, 892].map(
+    (n) => `MOP${String(n).padStart(3, '0')}`
+  )
+);
+
+/** 하수관거 내용년수 — 콘크리트 원형관·합성수지관 20년, 그 외(주철·강관, 콘크리트 박스, 분류 불가) 30년 */
+function usefulLifeForSwlMop(mopKey: string, isBox: boolean): number {
+  const m = mopKey.trim().toUpperCase();
+  if (SWL_RESIN_MOPS.has(m)) return 20;
+  if (SWL_CONCRETE_PIPE_MOPS.has(m) && !isBox) return 20;
+  return 30;
+}
+
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
@@ -3244,20 +3335,6 @@ function serviceYearOf(col: string, statYear: number): number | null {
   const y = Number(col);
   if (!Number.isFinite(y)) return null;
   return Math.max(0, statYear - y + 1);
-}
-
-function calcAgedLength(
-  byYear: Map<string, number>,
-  usefulLife: number | null,
-  statYear: number
-): number {
-  if (usefulLife == null) return 0;
-  let aged = 0;
-  for (const [col, len] of byYear) {
-    const age = serviceYearOf(col, statYear);
-    if (age != null && age > usefulLife) aged += len;
-  }
-  return aged;
 }
 
 /** 연장가중 평균연령 = Σ(연장×사용연수) / Σ(연장). 연도미상 제외 */
@@ -3531,9 +3608,19 @@ async function buildPipeUnionSql(
     const saaSel = hasPurpose
       ? `t.${purposeCol}::text AS saa_cde`
       : 'NULL::text AS saa_cde';
+    /** 하수 내용년수 판정용 — 가로·세로 값이 있으면 박스 형태 */
+    const hasBoxSize =
+      domain === 'swl' &&
+      (await tableHasColumn(base, 'std_hol')) &&
+      (await tableHasColumn(base, 'std_vel'));
+    const positive = (col: string) =>
+      `(CASE WHEN TRIM(t.${col}::text) ~ '^[0-9]+(\\.[0-9]+)?$' THEN TRIM(t.${col}::text)::numeric ELSE 0 END) > 0`;
+    const boxSel = hasBoxSize
+      ? `(${positive('std_hol')} AND ${positive('std_vel')}) AS is_box`
+      : 'FALSE AS is_box';
     const whereSql = (await collectListWheres(def, listOpts, base)).join(' AND ');
     parts.push(
-      `SELECT ${mopSel}, ${istSel}, ${hjdSel}, ${saaSel}, t."${dipCol}"::text AS std_dip, t."${lenCol}"::text AS byc_len FROM layer."${tbl}" t WHERE ${whereSql}`
+      `SELECT ${mopSel}, ${istSel}, ${hjdSel}, ${saaSel}, ${boxSel}, t."${dipCol}"::text AS std_dip, t."${lenCol}"::text AS byc_len FROM layer."${tbl}" t WHERE ${whereSql}`
     );
   }
   if (parts.length === 0) return null;
@@ -3736,18 +3823,19 @@ async function buildWtlNetworkStatusAxisMatrix(
   const lenExpr = `SUM(COALESCE(NULLIF(TRIM(byc_len::text), '')::numeric, 0))`;
   const axisKeySql = axis === 'year' ? YEAR_KEY_SQL : DIP_KEY_SQL;
 
-  let axisRaw: Array<{ mop_key?: unknown; col_key?: unknown; byc_len?: number }> = [];
-  let yearRaw: Array<{ mop_key?: unknown; col_key?: unknown; byc_len?: number }> = [];
+  type AxisRawRow = { mop_key?: unknown; col_key?: unknown; is_box?: unknown; byc_len?: number };
+  let axisRaw: AxisRawRow[] = [];
+  let yearRaw: AxisRawRow[] = [];
   try {
     const axisRes = await db.execute(
       sql.raw(
-        `SELECT mop_key, col_key, ${lenExpr} AS byc_len
+        `SELECT mop_key, col_key, is_box, ${lenExpr} AS byc_len
          FROM (
-           SELECT ${MOP_KEY_SQL} AS mop_key, ${axisKeySql} AS col_key, byc_len, hjd_cde, saa_cde, ist_ymd
+           SELECT ${MOP_KEY_SQL} AS mop_key, ${axisKeySql} AS col_key, is_box, byc_len, hjd_cde, saa_cde, ist_ymd
            FROM (${union}) src
          ) t
          WHERE 1=1 ${filterSql}
-         GROUP BY mop_key, col_key`
+         GROUP BY mop_key, col_key, is_box`
       )
     );
     axisRaw = (axisRes.rows ?? []) as typeof axisRaw;
@@ -3760,13 +3848,13 @@ async function buildWtlNetworkStatusAxisMatrix(
     try {
       const yearRes = await db.execute(
         sql.raw(
-          `SELECT mop_key, col_key, ${lenExpr} AS byc_len
+          `SELECT mop_key, col_key, is_box, ${lenExpr} AS byc_len
            FROM (
-             SELECT ${MOP_KEY_SQL} AS mop_key, ${YEAR_KEY_SQL} AS col_key, byc_len, hjd_cde, saa_cde, ist_ymd
+             SELECT ${MOP_KEY_SQL} AS mop_key, ${YEAR_KEY_SQL} AS col_key, is_box, byc_len, hjd_cde, saa_cde, ist_ymd
              FROM (${union}) src
            ) t
            WHERE 1=1 ${filterSql}
-           GROUP BY mop_key, col_key`
+           GROUP BY mop_key, col_key, is_box`
         )
       );
       yearRaw = (yearRes.rows ?? []) as typeof yearRaw;
@@ -3794,11 +3882,17 @@ async function buildWtlNetworkStatusAxisMatrix(
   }
 
   const yearMatrix = new Map<string, Map<string, number>>();
+  /** 관재질별 경년관 연장 — 하수는 박스 형태에 따라 내용년수가 달라 행 단위로 판정 */
+  const agedByMop = new Map<string, number>();
   for (const row of yearRaw) {
     const mop = asStr(row.mop_key) || '미분류';
     const col = asStr(row.col_key);
     if (!col) continue;
     const len = Number(row.byc_len) || 0;
+    const life =
+      domain === 'swl' ? usefulLifeForSwlMop(mop, row.is_box === true) : usefulLifeForMop(mop);
+    const age = serviceYearOf(col, statYear);
+    if (age != null && age > life) agedByMop.set(mop, (agedByMop.get(mop) ?? 0) + len);
     if (!yearMatrix.has(mop)) yearMatrix.set(mop, new Map());
     const m = yearMatrix.get(mop)!;
     m.set(col, (m.get(col) ?? 0) + len);
@@ -3840,9 +3934,10 @@ async function buildWtlNetworkStatusAxisMatrix(
   const bodyRows: WtlNetworkDipMatrixRow[] = mopOrder.map((mop) => {
     const lengthsMap = axisMatrix.get(mop);
     const total = sumMap(lengthsMap);
-    const life = usefulLifeForMop(mop);
+    /** 하수 콘크리트는 박스 구간만 30년 — 행 대표값은 원형 기준 */
+    const life = domain === 'swl' ? usefulLifeForSwlMop(mop, false) : usefulLifeForMop(mop);
     const byYear = yearMatrix.get(mop) ?? new Map();
-    const aged = calcAgedLength(byYear, life, statYear);
+    const aged = agedByMop.get(mop) ?? 0;
     const kor = mop === '미분류' ? '미분류' : mopLabelForDomain(domain, mop);
     return {
       mopCode: mop,

@@ -100,9 +100,9 @@ export type ManholeFeature = {
   fieldsTable?: string;
   /** layer.ogc_fid — 관망 시설목록 선택 id용 */
   ogcFid?: number;
-  /** 물받이 각형 가로(m) */
+  /** 물받이·토구 가로(m) */
   widthM?: number;
-  /** 물받이 각형 세로(m) */
+  /** 물받이 세로·토구 평면 폭(m) */
   lengthM?: number;
   /** 물받이 원형이면 true */
   circular?: boolean;

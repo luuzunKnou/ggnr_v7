@@ -169,7 +169,7 @@ export default function middleware(req: NextRequest, event: NextFetchEvent) {
   if (isGeoServerMapProxyPath(req.nextUrl.pathname)) {
     return NextResponse.next();
   }
-  return authMiddleware(req, event);
+  return authMiddleware(req, { params: Promise.resolve({}) });
 }
 
 export const config = {
