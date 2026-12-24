@@ -21,7 +21,7 @@ import '../config/projections';
 
 const WORKSPACE = 'ggnr';
 
-/** 데이터조회 저장 좌표. 화면이 3857이어도 그림 요청은 이 좌표로 한다. */
+/** 데이터조회 저장 좌표. 점 기호 축척 계산에 쓴다. 그림 요청은 화면 좌표로 한다. */
 const SERVICE_WMS_DATA_PROJECTION = 'EPSG:5181';
 
 /** GeoServer SLD 축척. 0.28mm 픽셀. */
@@ -97,7 +97,7 @@ const POINT_STYLES_HIDDEN_BEYOND_3000 = new Set([
   'wtl_valv_ps_sa205',
 ]);
 
-/** 그림 요청과 같은 5181 범위로 현재 축척 분모를 구한다. */
+/** 저장 좌표(5181) 범위로 현재 축척 분모를 구한다. */
 function serviceWmsScaleDenominator(map: OLMap): number | null {
   const size = map.getSize();
   if (!size || size[0] <= 0 || size[1] <= 0) return null;
@@ -410,25 +410,6 @@ function isConsServiceWms(src: string): boolean {
   return /(?:^|,)(?:[\w]+:)?[\w]+_cons_as(?:,|$)/i.test(wmsLayersParam(src));
 }
 
-function isLineServiceWms(src: string): boolean {
-  return isHeavyServiceWms(src) && !isConsServiceWms(src);
-}
-
-function isPointServiceWms(src: string): boolean {
-  return /(?:^|,)(?:[\w]+:)?[\w]+_ps(?:_[\w]+)?(?:,|$)/i.test(wmsLayersParam(src));
-}
-
-/** 공사면·관로·점 글자 안티앨리어스를 글자에만 두어, 새로고침 때 그림 대기를 줄인다. */
-function withHeavyRenderHints(src: string): string {
-  if (
-    (!isConsServiceWms(src) && !isLineServiceWms(src) && !isPointServiceWms(src)) ||
-    /(?:^|[?&])FORMAT_OPTIONS=/i.test(src)
-  ) {
-    return src;
-  }
-  return `${src}${src.includes('?') ? '&' : '?'}FORMAT_OPTIONS=${encodeURIComponent('antialias:text')}`;
-}
-
 function startServiceWmsFetch(src: string, signal?: AbortSignal): Promise<Response> {
   if (src.length <= WMS_GET_URL_MAX_LEN) {
     return fetch(src, { method: 'GET', priority: 'high', signal } as RequestInit);
@@ -472,7 +453,7 @@ async function runServiceWmsGroup(jobs: ServiceWmsJob[]): Promise<void> {
       const ac = new AbortController();
       inflightServiceWms.set(key, ac);
       try {
-        const res = await startServiceWmsFetch(withHeavyRenderHints(job.src), ac.signal);
+        const res = await startServiceWmsFetch(job.src, ac.signal);
         if (inflightServiceWms.get(key) === ac) inflightServiceWms.delete(key);
         job.resolve(res);
       } catch (err) {
@@ -602,7 +583,6 @@ function createServiceGeomLayer(kind: ServiceGeomKind, slotKey: ServiceLayerSlot
         EXCEPTIONS: 'application/vnd.ogc.se_xml',
       },
       serverType: 'geoserver',
-      projection: SERVICE_WMS_DATA_PROJECTION,
       // 1 미만이면 요청 그림이 화면보다 작아 관로·공사면이 상하좌우에서 잘린다.
       ratio: 1,
       imageLoadFunction: createServiceWmsImageLoadFunction(),
@@ -845,7 +825,12 @@ export function useServiceLayerSync(
       const stylesParam = bucket.map((n) => serviceWmsStyleByLayer?.[n]?.trim() || n).join(',');
       const cqlArr = bucket.map((n) => {
         const base = filterRowsToCql(filters?.get(n) ?? []);
-        const spatialCql = wkt ? `INTERSECTS(geom, ${spatialWktForLayer(wkt)})` : null;
+        // 검색 조건에 위치 도형이 이미 있으면 다시 붙이지 않음 — 레이어마다 겹치면 지도 서버 요청 상한 초과
+        const searchCql = searchByTable[n] ?? searchByTable[n.toLowerCase()] ?? '';
+        const spatialCql =
+          wkt && !/(?:INTERSECTS|CONTAINS)\(/.test(searchCql)
+            ? `INTERSECTS(geom, ${spatialWktForLayer(wkt)})`
+            : null;
         const excludeCql = buildExcludeFeatureKeysCql(hidden?.get(n) ?? [], n);
         const extraCql = mergedLayerCql(n, extraByLayer, searchByTable);
         return mergeCqlParts(base, spatialCql, excludeCql, extraCql);

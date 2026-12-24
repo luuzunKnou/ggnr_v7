@@ -1,0 +1,38 @@
+[
+  {
+    "define_code_key": "982",
+    "define_code_field_key": "11464",
+    "define_code_name": "IVT000",
+    "define_code_kor_name": "미분류"
+  },
+  {
+    "define_code_key": "983",
+    "define_code_field_key": "11464",
+    "define_code_name": "IVT001",
+    "define_code_kor_name": "유"
+  },
+  {
+    "define_code_key": "984",
+    "define_code_field_key": "11464",
+    "define_code_name": "IVT002",
+    "define_code_kor_name": "무"
+  },
+  {
+    "define_code_key": "985",
+    "define_code_field_key": "11464",
+    "define_code_name": "IVT900",
+    "define_code_kor_name": "개폐불가"
+  },
+  {
+    "define_code_key": "986",
+    "define_code_field_key": "11464",
+    "define_code_name": "IVT901",
+    "define_code_kor_name": "매몰"
+  },
+  {
+    "define_code_key": "987",
+    "define_code_field_key": "11464",
+    "define_code_name": "IVT999",
+    "define_code_kor_name": "기타"
+  }
+]

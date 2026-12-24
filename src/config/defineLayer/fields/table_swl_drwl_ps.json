@@ -27,7 +27,7 @@
   {
     "define_field_name": "mng_cde",
     "define_field_kor_name": "관리기관코드",
-    "define_field_type": "TEXT",
+    "define_field_type": "CODE",
     "define_field_idx": 1,
     "define_field_is_required": false,
     "define_field_show_search": false,
@@ -52,7 +52,7 @@
   {
     "define_field_name": "bjd_cde",
     "define_field_kor_name": "법정동",
-    "define_field_type": "TEXT",
+    "define_field_type": "CODE",
     "define_field_idx": 2,
     "define_field_is_required": false,
     "define_field_show_search": false,
@@ -102,7 +102,7 @@
   {
     "define_field_name": "smu_cde",
     "define_field_kor_name": "하수맨홀용도",
-    "define_field_type": "TEXT",
+    "define_field_type": "CODE",
     "define_field_idx": 4,
     "define_field_is_required": false,
     "define_field_show_search": false,
@@ -151,7 +151,7 @@
   },
   {
     "define_field_name": "ogc_fid",
-    "define_field_kor_name": "ogc_fid",
+    "define_field_kor_name": "번호",
     "define_field_type": "NUMBER",
     "define_field_idx": 6,
     "define_field_is_required": false,
@@ -177,7 +177,7 @@
   {
     "define_field_name": "ftr_cde",
     "define_field_kor_name": "지형지물부호",
-    "define_field_type": "TEXT",
+    "define_field_type": "CODE",
     "define_field_idx": 7,
     "define_field_is_required": false,
     "define_field_show_search": false,
@@ -227,7 +227,7 @@
   {
     "define_field_name": "gbn_cde",
     "define_field_kor_name": "조사구분",
-    "define_field_type": "TEXT",
+    "define_field_type": "CODE",
     "define_field_idx": 9,
     "define_field_is_required": false,
     "define_field_show_search": false,
@@ -302,7 +302,7 @@
   {
     "define_field_name": "for_cde",
     "define_field_kor_name": "시설물형태",
-    "define_field_type": "TEXT",
+    "define_field_type": "CODE",
     "define_field_idx": 12,
     "define_field_is_required": false,
     "define_field_show_search": false,
@@ -327,7 +327,7 @@
   {
     "define_field_name": "som_cde",
     "define_field_kor_name": "맨홀종류",
-    "define_field_type": "TEXT",
+    "define_field_type": "CODE",
     "define_field_idx": 13,
     "define_field_is_required": false,
     "define_field_show_search": false,
@@ -477,7 +477,7 @@
   {
     "define_field_name": "mop_cde",
     "define_field_kor_name": "관재질",
-    "define_field_type": "TEXT",
+    "define_field_type": "CODE",
     "define_field_idx": 19,
     "define_field_is_required": false,
     "define_field_show_search": false,
@@ -602,7 +602,7 @@
   {
     "define_field_name": "cfo_cde",
     "define_field_kor_name": "집수정뚜껑형태",
-    "define_field_type": "TEXT",
+    "define_field_type": "CODE",
     "define_field_idx": 24,
     "define_field_is_required": false,
     "define_field_show_search": false,
@@ -627,7 +627,7 @@
   {
     "define_field_name": "sbc_cde",
     "define_field_kor_name": "뚜껑재질",
-    "define_field_type": "TEXT",
+    "define_field_type": "CODE",
     "define_field_idx": 25,
     "define_field_is_required": false,
     "define_field_show_search": false,
@@ -677,7 +677,7 @@
   {
     "define_field_name": "ivt_cde",
     "define_field_kor_name": "인버트유무",
-    "define_field_type": "TEXT",
+    "define_field_type": "CODE",
     "define_field_idx": 27,
     "define_field_is_required": false,
     "define_field_show_search": false,
@@ -702,7 +702,7 @@
   {
     "define_field_name": "lad_cde",
     "define_field_kor_name": "사다리설치유무",
-    "define_field_type": "TEXT",
+    "define_field_type": "CODE",
     "define_field_idx": 28,
     "define_field_is_required": false,
     "define_field_show_search": false,
@@ -727,7 +727,7 @@
   {
     "define_field_name": "cst_cde",
     "define_field_kor_name": "이상상태",
-    "define_field_type": "TEXT",
+    "define_field_type": "CODE",
     "define_field_idx": 29,
     "define_field_is_required": false,
     "define_field_show_search": false,
@@ -802,7 +802,7 @@
   {
     "define_field_name": "inv_cde",
     "define_field_kor_name": "inv_cde",
-    "define_field_type": "TEXT",
+    "define_field_type": "CODE",
     "define_field_idx": 32,
     "define_field_is_required": false,
     "define_field_show_search": false,
@@ -951,7 +951,7 @@
   },
   {
     "define_field_name": "geom",
-    "define_field_kor_name": "geom",
+    "define_field_kor_name": "도형",
     "define_field_type": "TEXT",
     "define_field_idx": 1000001,
     "define_field_is_required": false,
