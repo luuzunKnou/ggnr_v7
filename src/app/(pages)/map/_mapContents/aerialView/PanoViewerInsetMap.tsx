@@ -24,7 +24,7 @@ import { createJimokLayers } from '../../_mapComponents/layerFactory/jimokLayerF
 import { createOwnershipLayers } from '../../_mapComponents/layerFactory/ownershipLayerFactory';
 import { createThematicMapLayers } from '../../_mapComponents/layerFactory/thematicMapLayerFactory';
 import { createSafetydataMapLayers } from '../../_mapComponents/layerFactory/safetydataMapLayerFactory';
-import { createServiceLayer } from '../../_mapComponents/layerFactory/serviceLayerFactory';
+import { createServiceLayers } from '../../_mapComponents/layerFactory/serviceLayerFactory';
 import { syncSecondaryLayersFromPrimary } from '../mapSplit/syncSecondaryLayersFromPrimary';
 import {
   clearDynamicLayerMirrors,
@@ -151,7 +151,7 @@ export function PanoViewerInsetMap({
       ],
       interactions: [new DragPan(), new MouseWheelZoom(), new DoubleClickZoom(), new PinchZoom()],
     });
-    map.addLayer(createServiceLayer());
+    for (const layer of createServiceLayers()) map.addLayer(layer);
     const mirrorRegistry: DynamicMirrorRegistry = new globalThis.Map();
     const syncMainLayers = () => syncSecondaryLayersFromPrimary(main, map, mirrorRegistry);
     syncMainLayers();

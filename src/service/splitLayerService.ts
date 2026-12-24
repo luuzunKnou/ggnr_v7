@@ -179,9 +179,12 @@ export async function applySplitLayers(params: {
       const fallbackKor = item.korName ? `${parentKor}(${item.korName})` : `${parentKor}(${item.code})`
       const korName = resolveKor(name, prevByCode.get(item.code.toLowerCase())?.korName || fallbackKor)
       const group = resolveGroup(name) || prevByCode.get(item.code.toLowerCase())?.group || parentGroup
-      const prevIdx = prevByCode.get(item.code.toLowerCase())?.idx
+      const prevItem = prevByCode.get(item.code.toLowerCase())
+      const prevIdx = prevItem?.idx
+      const extraCodes = prevItem?.extraCodes
       return {
         code: item.code,
+        ...(extraCodes && extraCodes.length > 0 ? { extraCodes } : {}),
         korName,
         ...(group ? { group } : {}),
         ...(prevIdx ? { idx: prevIdx } : {}),
@@ -196,6 +199,7 @@ export async function applySplitLayers(params: {
         ? { group: resolveGroup(splitEtcLayerName(parent)) || prevEntry?.etc?.group }
         : {}),
       ...(prevEntry?.etc?.idx ? { idx: prevEntry.etc.idx } : {}),
+      ...(prevEntry?.etc?.divQuery ? { divQuery: prevEntry.etc.divQuery } : {}),
     },
   }
 

@@ -21,13 +21,13 @@ const layer = pgSchema('layer');
 
 const geomLine = customType<{ data: string | null; driverData: string | null }>({
   dataType() {
-    return 'geometry(LineString,5187)';
+    return 'geometry(LineString,5181)';
   },
 });
 
 const geomPoint = customType<{ data: string | null; driverData: string | null }>({
   dataType() {
-    return 'geometry(Point,5187)';
+    return 'geometry(Point,5181)';
   },
 });
 

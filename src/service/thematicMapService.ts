@@ -6,7 +6,7 @@ import path from 'node:path';
 import { db } from '@/database/db';
 import { sql } from 'drizzle-orm';
 import { mergeProjectSplitIntoTables } from '@/lib/projectSplitLayers';
-import { getLayerTableList } from './devTestService';
+import { getGeoServerLayerList, getLayerTableList } from './devTestService';
 import { resolveLayerPhysicalRelName, sanitizeDefineLayerRowFilter } from './standardService';
 import { readGeoServerCssFillColors } from '@/lib/geoserverStyleFillColor';
 
@@ -73,7 +73,8 @@ type LayerSchemaName = 'public_layer' | 'layer';
 function collectCandidates(
   existingTables: Set<string>,
   isGroup: (group: string) => boolean,
-  schemaName: LayerSchemaName = 'public_layer'
+  schemaName: LayerSchemaName = 'public_layer',
+  keepParents: ReadonlySet<string> = new Set()
 ): Candidate[] {
   const rows = loadDefineTables();
   const parentNames = new Set<string>();
@@ -97,7 +98,7 @@ function collectCandidates(
     const parentTableName = String(t.define_table_parents_layer ?? '').trim();
     const divQuery = String(t.define_table_div_query ?? '').trim();
 
-    if (parentNames.has(tableName.toLowerCase())) continue;
+    if (parentNames.has(tableName.toLowerCase()) && !keepParents.has(tableName.toLowerCase())) continue;
     if (!parentTableName && layerName.startsWith('(연속주제)')) continue;
 
     if (parentTableName) {
@@ -114,7 +115,8 @@ function collectCandidates(
 
 async function listAvailableLayerNames(
   isGroup: (group: string) => boolean,
-  schemaName: LayerSchemaName = 'public_layer'
+  schemaName: LayerSchemaName = 'public_layer',
+  keepParents: ReadonlySet<string> = new Set()
 ) {
   try {
     const listRes = await getLayerTableList();
@@ -129,7 +131,7 @@ async function listAvailableLayerNames(
         .filter(Boolean)
     );
 
-    const candidates = collectCandidates(existingTables, isGroup, schemaName);
+    const candidates = collectCandidates(existingTables, isGroup, schemaName, keepParents);
     if (candidates.length === 0) {
       return { success: true as const, tableNames: [] as string[] };
     }
@@ -235,9 +237,27 @@ function isUndergroundFacilityGroup(group: string): boolean {
 
 /**
  * 지하시설물 UI: tables.json 해당 그룹(layer) + 부모 존재 + 분할 조건에 데이터가 있는 테이블만.
+ * GeoServer에 미발행인 분할명은 제외 — 묶음 GetMap에 들어가면 LayerNotDefined로 전체가 실패한다.
  */
 export async function listAvailableUndergroundFacilityLayerNames() {
-  return listAvailableLayerNames(isUndergroundFacilityGroup, 'layer');
+  // 분할 자식(우수관·오수관 등)의 부모여도 하수도과 «하수관로»(swl_pipe_lm)는 남긴다
+  const res = await listAvailableLayerNames(isUndergroundFacilityGroup, 'layer', new Set(['swl_pipe_lm']));
+  if (!res.success || res.tableNames.length === 0) return res;
+
+  const gs = await getGeoServerLayerList();
+  if (!gs.success || !Array.isArray(gs.layers) || gs.layers.length === 0) {
+    // GeoServer 조회 실패 시 기존 DB 목록 유지(표시 가능 범위 축소보다 전체 공백이 더 위험)
+    return res;
+  }
+  const published = new Set(
+    gs.layers
+      .map((n) => String(n ?? '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+  const tableNames = res.tableNames.filter((n) =>
+    published.has(String(n ?? '').trim().toLowerCase())
+  );
+  return { ...res, tableNames };
 }
 
 const JIMOK_GROUP_NAME = '지목';

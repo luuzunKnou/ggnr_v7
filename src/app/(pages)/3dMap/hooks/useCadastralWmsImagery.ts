@@ -2,7 +2,10 @@
 
 import { useEffect, useRef } from 'react';
 import { getCesium } from '../cesiumLoader';
-import { CADASTRAL_LAYERS } from '../../map/_mapComponents/layerFactory/boundaryLayerFactory';
+import {
+  CADASTRAL_LAYERS,
+  CADASTRAL_MERGED_PAINT_ORDER,
+} from '../../map/_mapComponents/layerFactory/boundaryLayerFactory';
 import { WORKSPACE } from '../../map/_mapComponents/layerFactory/serviceLayerFactory';
 import { getGeoServerBase } from '@/lib/geoserverUrl';
 
@@ -73,38 +76,40 @@ export function useCadastralWmsImagery(
       const base = getGeoServerBase();
       const wmsUrl = `${base}/${WORKSPACE}/wms`;
       const showAll = visibleTableNames == null;
+      const allowedSet = new Set(
+        CADASTRAL_LAYERS.map((l) => l.tableName).filter(
+          (tableName) =>
+            showAll ||
+            (visibleTableNames != null && visibleTableNames.includes(tableName))
+        )
+      );
+      const ordered = CADASTRAL_MERGED_PAINT_ORDER.filter((t) => allowedSet.has(t));
+      if (ordered.length === 0) return;
 
-      for (const { tableName } of CADASTRAL_LAYERS) {
-        if (!alive) return;
-        const allowed =
-          showAll || (visibleTableNames != null && visibleTableNames.includes(tableName));
-        if (!allowed) continue;
-
-        try {
-          // 기본은 Geographic(4326) + SRS=EPSG:4326 — GeoServer/OL은 Web Mercator(3857)로 맞추는 경우가 많음.
-          // WebMercatorTilingScheme을 주면 WMS 1.1.1 에 SRS=EPSG:3857 및 bbox가 2D 맵과 동일 규칙으로 맞춰짐.
-          const tilingScheme = new Cesium.WebMercatorTilingScheme();
-          const provider = new Cesium.WebMapServiceImageryProvider({
-            url: wmsUrl,
-            layers: `${WORKSPACE}:${tableName}`,
-            parameters: {
-              transparent: 'true',
-              format: 'image/png',
-              styles: tableName,
-            },
-            tilingScheme,
-            enablePickFeatures: false,
-          });
-          const layer = new Cesium.ImageryLayer(provider, {
-            alpha: 1,
-            show: true,
-          });
-          viewerInst.imageryLayers.add(layer);
-          layer.alpha = 1;
-          layersRef.current.push(layer);
-        } catch (e) {
-          console.warn('[useCadastralWmsImagery] 레이어 추가 실패:', tableName, e);
-        }
+      try {
+        // 2D 지적도와 동일: 켠 테이블을 한 GetMap에 묶어 라벨 충돌을 같이 처리.
+        // WebMercatorTilingScheme → WMS SRS=EPSG:3857.
+        const tilingScheme = new Cesium.WebMercatorTilingScheme();
+        const provider = new Cesium.WebMapServiceImageryProvider({
+          url: wmsUrl,
+          layers: ordered.map((n) => `${WORKSPACE}:${n}`).join(','),
+          parameters: {
+            transparent: 'true',
+            format: 'image/png',
+            styles: ordered.join(','),
+          },
+          tilingScheme,
+          enablePickFeatures: false,
+        });
+        const layer = new Cesium.ImageryLayer(provider, {
+          alpha: 1,
+          show: true,
+        });
+        viewerInst.imageryLayers.add(layer);
+        layer.alpha = 1;
+        layersRef.current.push(layer);
+      } catch (e) {
+        console.warn('[useCadastralWmsImagery] 묶음 레이어 추가 실패:', ordered, e);
       }
 
       raiseCadastralToTop();

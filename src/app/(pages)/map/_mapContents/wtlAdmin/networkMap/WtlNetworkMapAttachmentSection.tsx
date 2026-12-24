@@ -123,17 +123,60 @@ export function resolveWtlNetworkRowKeyTarget(
   return { table, keyField, keyValue }
 }
 
-/** 데이터조회와 동일 — file_data/{물리테이블}/{키}/ */
+/**
+ * 레이어 필드 설정에서 한글명이 «관리번호»인 칸.
+ * 칸 이름은 레이어마다 다르므로 ftr_idn 으로 고정하지 않는다.
+ * 같은 한글명이 여러 개면 키 칸, 그다음 ftr_idn, 행번호(gid·ogc_fid)는 뒤로 민다.
+ */
+export function findLayerManageNoFieldName(
+  fields: readonly DefineFieldLike[] | null | undefined
+): string | null {
+  if (!fields?.length) return null
+  const labeled = fields.filter(
+    (f) => String(f.define_field_kor_name ?? '').trim() === '관리번호'
+  )
+  if (!labeled.length) return null
+  const rank = (f: DefineFieldLike) => {
+    const name = String(f.define_field_name ?? '').trim().toLowerCase()
+    if (isDefineFieldFlagTrue((f as { define_field_is_key?: unknown }).define_field_is_key)) {
+      return 0
+    }
+    if (name === 'ftr_idn') return 1
+    if (name === 'gid' || name === 'ogc_fid' || name === 'id') return 3
+    return 2
+  }
+  const hit = [...labeled].sort((a, b) => rank(a) - rank(b))[0]
+  const name = String(hit?.define_field_name ?? '').trim()
+  return name || null
+}
+
+/** 행에서 레이어 설정의 관리번호 값 */
+export function readLayerManageNo(
+  record: Record<string, unknown> | null | undefined,
+  fields: readonly DefineFieldLike[] | null | undefined
+): string {
+  if (!record) return ''
+  const field = findLayerManageNoFieldName(fields)
+  if (!field) return ''
+  const value = getRowValueByField(record, field)
+  return value != null ? String(value).trim() : ''
+}
+
+/** 데이터조회와 동일 — file_data/{물리테이블}/{관리번호}/ */
 export function resolveWtlNetworkAttachmentTarget(
   item: WtlNetworkRow,
   fields: readonly DefineFieldLike[]
 ): { layerSegment: string; keyValue: string; layerDisplayName: string } | null {
   const target = resolveWtlNetworkRowKeyTarget(item, fields)
-  if (!target) return null
+  const table = String(target?.table ?? item.fieldsTable ?? '').trim()
+  if (!table) return null
+  const manageNo = readLayerManageNo(item.record, fields)
+  const keyValue = manageNo || target?.keyValue || ''
+  if (!keyValue) return null
   return {
-    layerSegment: target.table,
-    keyValue: target.keyValue,
-    layerDisplayName: target.table,
+    layerSegment: table,
+    keyValue,
+    layerDisplayName: table,
   }
 }
 

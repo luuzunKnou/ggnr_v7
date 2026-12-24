@@ -14,6 +14,30 @@ export const SPF_TYPE_TABLES = [
 export type SpfFacTypeName = (typeof SPF_TYPE_TABLES)[number]['type']
 export type SpfTypeTableName = (typeof SPF_TYPE_TABLES)[number]['table']
 
+/** 소규모 시설 저장 좌표계. 다른 레이어와 같이 중부원점. */
+export const SPF_GEOM_SRID = 5181
+
+const SPF_GEOM_TABLES = new Set<string>(SPF_TYPE_TABLES.map((t) => t.table))
+
+/** 소규모공공시설 물리 테이블·최신 뷰 */
+export function isSpfGeomRelation(table: string): boolean {
+  const t = String(table ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/_latest$/, '')
+  return SPF_GEOM_TABLES.has(t)
+}
+
+/** 조회에 쓸 SRID. 소규모공공시설도 저장된 좌표 기준을 따른다. */
+export function spfAwareSrid(_table: string, declaredSrid: number): number {
+  return declaredSrid
+}
+
+/** 소규모공공시설 도형 SQL. 저장 좌표를 그대로 쓴다. */
+export function spfAwareGeomSql(_table: string, geomSql: string): string {
+  return geomSql
+}
+
 export function spfTypeTableByType(type: string): (typeof SPF_TYPE_TABLES)[number] | undefined {
   const t = String(type ?? '').trim()
   return SPF_TYPE_TABLES.find((x) => x.type === t)

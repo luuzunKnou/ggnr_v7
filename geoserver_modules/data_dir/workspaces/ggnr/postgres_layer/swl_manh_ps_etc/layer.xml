@@ -1,12 +1,12 @@
 <layer>
   <name>swl_manh_ps_etc</name>
-  <id>LayerInfoImpl--4d2f0c14:1a1671e8ffa:-7eaf</id>
+  <id>LayerInfoImpl--2ac3147d:1a2727e019a:-7efe</id>
   <type>VECTOR</type>
   <defaultStyle>
-    <id>StyleInfoImpl-7b45823a:1a113f17c5f:-7b58</id>
+    <id>StyleInfoImpl-4b2ae0be:1a1674410a9:-6dfe</id>
   </defaultStyle>
   <resource class="featureType">
-    <id>FeatureTypeInfoImpl--4d2f0c14:1a1671e8ffa:-7eb0</id>
+    <id>FeatureTypeInfoImpl--2ac3147d:1a2727e019a:-7eff</id>
   </resource>
   <queryable>true</queryable>
   <opaque>false</opaque>
@@ -14,6 +14,6 @@
     <logoWidth>0</logoWidth>
     <logoHeight>0</logoHeight>
   </attribution>
-  <dateCreated>2026-10-23 05:08:21.553 UTC</dateCreated>
-  <dateModified>2026-10-23 05:08:21.721 UTC</dateModified>
+  <dateCreated>2026-12-14 03:06:27.191 UTC</dateCreated>
+  <dateModified>2026-12-14 03:06:28.954 UTC</dateModified>
 </layer>

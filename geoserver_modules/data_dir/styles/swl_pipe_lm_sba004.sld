@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<sld:StyledLayerDescriptor xmlns="http://www.opengis.net/sld" xmlns:sld="http://www.opengis.net/sld" xmlns:gml="http://www.opengis.net/gml" xmlns:ogc="http://www.opengis.net/ogc" version="1.0.0">
+<?xml version="1.0" encoding="UTF-8"?><sld:StyledLayerDescriptor xmlns:sld="http://www.opengis.net/sld" xmlns="http://www.opengis.net/sld" xmlns:gml="http://www.opengis.net/gml" xmlns:ogc="http://www.opengis.net/ogc" version="1.0.0">
   <sld:NamedLayer>
     <sld:Name>Default Styler</sld:Name>
     <sld:UserStyle>
@@ -13,15 +12,27 @@
           <sld:Title>swl_pipe_lm_sba004</sld:Title>
           <sld:Abstract>Abstract</sld:Abstract>
           <ogc:Filter>
-            <ogc:Or>
-              <ogc:PropertyIsNull>
-                <ogc:PropertyName>std_dip</ogc:PropertyName>
-              </ogc:PropertyIsNull>
-              <ogc:PropertyIsLessThanOrEqualTo>
-                <ogc:PropertyName>std_dip</ogc:PropertyName>
-                <ogc:Literal>100</ogc:Literal>
-              </ogc:PropertyIsLessThanOrEqualTo>
-            </ogc:Or>
+            <ogc:And>
+              <ogc:Or>
+                <ogc:PropertyIsNull>
+                  <ogc:PropertyName>std_dip</ogc:PropertyName>
+                </ogc:PropertyIsNull>
+                <ogc:PropertyIsLessThanOrEqualTo>
+                  <ogc:PropertyName>std_dip</ogc:PropertyName>
+                  <ogc:Literal>100</ogc:Literal>
+                </ogc:PropertyIsLessThanOrEqualTo>
+              </ogc:Or>
+              <ogc:Or>
+                <ogc:PropertyIsEqualTo>
+                  <ogc:PropertyName>sba_cde</ogc:PropertyName>
+                  <ogc:Literal>SBA004</ogc:Literal>
+                </ogc:PropertyIsEqualTo>
+                <ogc:PropertyIsEqualTo>
+                  <ogc:PropertyName>sba_cde</ogc:PropertyName>
+                  <ogc:Literal>sba004</ogc:Literal>
+                </ogc:PropertyIsEqualTo>
+              </ogc:Or>
+            </ogc:And>
           </ogc:Filter>
           <sld:LineSymbolizer>
             <sld:Stroke>
@@ -46,6 +57,7 @@
                   </ogc:Function>
                   <ogc:Function name="env">
                     <ogc:Literal>swl_pipe_lm_sba004_stroke_width</ogc:Literal>
+                    <ogc:Literal>0</ogc:Literal>
                   </ogc:Function>
                   <ogc:Function name="Categorize">
                     <ogc:Function name="env">
@@ -166,7 +178,7 @@
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Fill>
-            <sld:VendorOption name="allowOverlaps">true</sld:VendorOption>
+            <sld:VendorOption name="conflictResolution">false</sld:VendorOption>
             <sld:VendorOption name="followLine">true</sld:VendorOption>
             <sld:VendorOption name="maxAngleDelta">90</sld:VendorOption>
             <sld:VendorOption name="goodnessOfFit">0</sld:VendorOption>
@@ -186,7 +198,7 @@
               </ogc:PropertyIsLessThanOrEqualTo>
             </ogc:Or>
           </ogc:Filter>
-          <sld:MaxScaleDenominator>10000</sld:MaxScaleDenominator>
+          <sld:MaxScaleDenominator>10000.0</sld:MaxScaleDenominator>
           <sld:PointSymbolizer>
             <sld:Geometry>
               <ogc:Function name="endPoint">
@@ -300,10 +312,22 @@
           <sld:Title>swl_pipe_lm_sba004_stddip</sld:Title>
           <sld:Abstract>Abstract</sld:Abstract>
           <ogc:Filter>
-            <ogc:PropertyIsGreaterThan>
-              <ogc:PropertyName>std_dip</ogc:PropertyName>
-              <ogc:Literal>100</ogc:Literal>
-            </ogc:PropertyIsGreaterThan>
+            <ogc:And>
+              <ogc:PropertyIsGreaterThan>
+                <ogc:PropertyName>std_dip</ogc:PropertyName>
+                <ogc:Literal>100</ogc:Literal>
+              </ogc:PropertyIsGreaterThan>
+              <ogc:Or>
+                <ogc:PropertyIsEqualTo>
+                  <ogc:PropertyName>sba_cde</ogc:PropertyName>
+                  <ogc:Literal>SBA004</ogc:Literal>
+                </ogc:PropertyIsEqualTo>
+                <ogc:PropertyIsEqualTo>
+                  <ogc:PropertyName>sba_cde</ogc:PropertyName>
+                  <ogc:Literal>sba004</ogc:Literal>
+                </ogc:PropertyIsEqualTo>
+              </ogc:Or>
+            </ogc:And>
           </ogc:Filter>
           <sld:LineSymbolizer>
             <sld:Stroke>
@@ -328,6 +352,7 @@
                   </ogc:Function>
                   <ogc:Function name="env">
                     <ogc:Literal>swl_pipe_lm_sba004_stroke_width</ogc:Literal>
+                    <ogc:Literal>0</ogc:Literal>
                   </ogc:Function>
                   <ogc:Function name="Categorize">
                     <ogc:Function name="env">
@@ -443,7 +468,7 @@
                 </ogc:Function>
               </sld:CssParameter>
             </sld:Fill>
-            <sld:VendorOption name="allowOverlaps">true</sld:VendorOption>
+            <sld:VendorOption name="conflictResolution">false</sld:VendorOption>
             <sld:VendorOption name="followLine">true</sld:VendorOption>
             <sld:VendorOption name="maxAngleDelta">90</sld:VendorOption>
             <sld:VendorOption name="goodnessOfFit">0</sld:VendorOption>
@@ -458,7 +483,7 @@
               <ogc:Literal>100</ogc:Literal>
             </ogc:PropertyIsGreaterThan>
           </ogc:Filter>
-          <sld:MaxScaleDenominator>10000</sld:MaxScaleDenominator>
+          <sld:MaxScaleDenominator>10000.0</sld:MaxScaleDenominator>
           <sld:PointSymbolizer>
             <sld:Geometry>
               <ogc:Function name="endPoint">
@@ -566,6 +591,54 @@
               </sld:Rotation>
             </sld:Graphic>
           </sld:PointSymbolizer>
+        </sld:Rule>
+        <sld:Rule>
+          <sld:Name>sba904_undetected</sld:Name>
+          <sld:Title>오수불탐관로</sld:Title>
+          <sld:Abstract>SBA904 dashed — no std_dip gate (varchar breaks numeric compare)</sld:Abstract>
+          <ogc:Filter>
+            <ogc:Or>
+              <ogc:PropertyIsEqualTo>
+                <ogc:PropertyName>sba_cde</ogc:PropertyName>
+                <ogc:Literal>SBA904</ogc:Literal>
+              </ogc:PropertyIsEqualTo>
+              <ogc:PropertyIsEqualTo>
+                <ogc:PropertyName>sba_cde</ogc:PropertyName>
+                <ogc:Literal>sba904</ogc:Literal>
+              </ogc:PropertyIsEqualTo>
+            </ogc:Or>
+          </ogc:Filter>
+          <sld:LineSymbolizer>
+            <sld:Stroke>
+              <sld:CssParameter name="stroke">#d33115</sld:CssParameter>
+              <sld:CssParameter name="stroke-width">3</sld:CssParameter>
+              <sld:CssParameter name="stroke-dasharray">10.0 5.0</sld:CssParameter>
+            </sld:Stroke>
+          </sld:LineSymbolizer>
+        </sld:Rule>
+        <sld:Rule>
+          <sld:Name>sba905_centerline</sld:Name>
+          <sld:Title>오수중심선</sld:Title>
+          <sld:Abstract>SBA905 dash-dot — no std_dip gate</sld:Abstract>
+          <ogc:Filter>
+            <ogc:Or>
+              <ogc:PropertyIsEqualTo>
+                <ogc:PropertyName>sba_cde</ogc:PropertyName>
+                <ogc:Literal>SBA905</ogc:Literal>
+              </ogc:PropertyIsEqualTo>
+              <ogc:PropertyIsEqualTo>
+                <ogc:PropertyName>sba_cde</ogc:PropertyName>
+                <ogc:Literal>sba905</ogc:Literal>
+              </ogc:PropertyIsEqualTo>
+            </ogc:Or>
+          </ogc:Filter>
+          <sld:LineSymbolizer>
+            <sld:Stroke>
+              <sld:CssParameter name="stroke">#d33115</sld:CssParameter>
+              <sld:CssParameter name="stroke-width">3</sld:CssParameter>
+              <sld:CssParameter name="stroke-dasharray">12.0 4.0 2.0 4.0</sld:CssParameter>
+            </sld:Stroke>
+          </sld:LineSymbolizer>
         </sld:Rule>
       </sld:FeatureTypeStyle>
     </sld:UserStyle>

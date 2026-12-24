@@ -3,9 +3,10 @@
 /**
  * 해당 행의 data_log 이력 조회 (시설관리·관망조회 등 공용)
  */
-import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { Loader2, Undo2 } from 'lucide-react'
 import { call } from '@/lib/api'
+import { MAP_UI_Z } from '@/lib/mapUiZIndex'
 import { cn } from '@/lib/utils'
 import { useSerWriteAccess } from '@/hooks/useSerWriteAccess'
 import {
@@ -37,6 +38,8 @@ type HistoryRow = {
   date: string
   userId: string
   userName: string
+  /** SHP | Excel | 지도 등 */
+  source?: string
   category: string
   groupName: string
   layerName: string
@@ -67,6 +70,11 @@ type Props = {
   onReverted?: () => void
   /** 추가 키 후보(예: 시설명|점검년도 누적키). row에서 뽑은 값과 합친다 */
   extraKeyValues?: string[]
+  /**
+   * 이력 키 필드 고정(예: cons_code).
+   * 있으면 API·키 수집에 사용해 다른 키(ogc_fid 등)와 섞이지 않게 한다.
+   */
+  historyKeyField?: string | null
   /**
    * true면 상세를 중첩 Dialog 대신 목록 아래 인라인으로 연다.
    * (이미 Dialog 안에 넣을 때 중첩 모달이 안 보이는 경우)
@@ -139,6 +147,7 @@ export function WtlFacilityDataHistoryTab({
   serEng = DEFAULT_SER_ENG,
   onReverted,
   extraKeyValues,
+  historyKeyField = null,
   detailInline = false,
   flatRows = false,
 }: Props) {
@@ -161,11 +170,48 @@ export function WtlFacilityDataHistoryTab({
     [row.tableName, row.fieldsTable]
   )
 
-  const keyValues = useMemo(() => {
+  const pinnedKeyField = String(historyKeyField ?? '')
+    .trim()
+    .toLowerCase()
+
+  /**
+   * 키 값은 문자열로 묶어 비교한다 — row·fields 가 새 객체로 와도(필드 정의 늦게 도착, 목록 새로고침)
+   * 값이 같으면 목록을 다시 부르지 않는다. (다시 부르면 열리던 상세 모달이 닫혔다 열려 오버레이가 꼬였음)
+   */
+  const keyValuesKey = useMemo(() => {
+    if (pinnedKeyField) {
+      const fromRecord = getRowValueByField(row.record, pinnedKeyField)
+      const pinned = [
+        fromRecord != null ? String(fromRecord).trim() : '',
+        ...((extraKeyValues ?? []).map((v) => String(v ?? '').trim())),
+      ].filter(Boolean)
+      return [...new Set(pinned)].join('\u0000')
+    }
     const base = collectKeyValues(row, fields)
     const extra = (extraKeyValues ?? []).map((v) => String(v ?? '').trim()).filter(Boolean)
-    return [...new Set([...base, ...extra])]
-  }, [row, fields, extraKeyValues])
+    return [...new Set([...base, ...extra])].join('\u0000')
+  }, [row, fields, extraKeyValues, pinnedKeyField])
+  const keyValues = useMemo(() => (keyValuesKey ? keyValuesKey.split('\u0000') : []), [keyValuesKey])
+  /** 상세 요청 번호 — 닫았거나 다른 행을 연 뒤 도착한 응답은 버린다 */
+  const detailReqRef = useRef(0)
+  const closeDetail = useCallback(() => {
+    detailReqRef.current += 1
+    setDetailRow(null)
+    setDetailLoading(false)
+  }, [])
+  /** 다른 시설로 바뀌면 상세 닫기 (렌더 중 이전 값 비교) */
+  const facilityKey = `${tableName}|${String(row.id ?? '')}`
+  const [prevFacilityKey, setPrevFacilityKey] = useState(facilityKey)
+  if (prevFacilityKey !== facilityKey) {
+    setPrevFacilityKey(facilityKey)
+    setDetailRow(null)
+    setDetailLoading(false)
+  }
+  /** 응답이 왔을 때 시설이 그대로인지 보는 용도 */
+  const facilityKeyRef = useRef(facilityKey)
+  useEffect(() => {
+    facilityKeyRef.current = facilityKey
+  }, [facilityKey])
 
   const loadList = useCallback(async () => {
     if (!tableName || keyValues.length === 0) {
@@ -184,6 +230,7 @@ export function WtlFacilityDataHistoryTab({
         params: {
           tableName,
           keyValue: keyValues,
+          ...(pinnedKeyField ? { keyField: pinnedKeyField } : {}),
           page: 1,
           limit: PAGE_SIZE,
           excludeWorkTypes: ['조회'],
@@ -278,15 +325,18 @@ export function WtlFacilityDataHistoryTab({
     } finally {
       setLoading(false)
     }
-  }, [tableName, keyValues, flatRows])
+  }, [tableName, keyValues, flatRows, pinnedKeyField])
 
   useEffect(() => {
-    setDetailRow(null)
     void loadList()
-  }, [loadList, row.id])
+  }, [loadList])
 
   const openDetail = async (item: HistoryRow) => {
     if (!item.canDetail) return
+    const req = ++detailReqRef.current
+    const openedFor = facilityKeyRef.current
+    /** 닫았거나 다른 행·시설로 바뀐 뒤 도착한 응답이면 true */
+    const stale = () => req !== detailReqRef.current || openedFor !== facilityKeyRef.current
     setDetailLoading(true)
     setDetailRow({ ...item, details: [] })
     try {
@@ -295,6 +345,7 @@ export function WtlFacilityDataHistoryTab({
         action: 'getDataHistoryDetail',
         params: { id: item.id },
       })
+      if (stale()) return
       const data = res?.data ?? res
       if (!data?.success || !data?.data) {
         setDetailRow({ ...item, details: [] })
@@ -307,9 +358,10 @@ export function WtlFacilityDataHistoryTab({
         details: Array.isArray(d.details) ? d.details : [],
       })
     } catch {
+      if (stale()) return
       setDetailRow({ ...item, details: [] })
     } finally {
-      setDetailLoading(false)
+      if (!stale()) setDetailLoading(false)
     }
   }
 
@@ -340,7 +392,7 @@ export function WtlFacilityDataHistoryTab({
       window.alert(
         n > 0 ? `되돌리기 완료 (${n}개 속성)` : '되돌리기를 완료했습니다.'
       )
-      setDetailRow(null)
+      closeDetail()
       void loadList()
       onReverted?.()
     } catch (err: unknown) {
@@ -663,7 +715,7 @@ export function WtlFacilityDataHistoryTab({
             <button
               type="button"
               className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground"
-              onClick={() => setDetailRow(null)}
+              onClick={closeDetail}
             >
               닫기
             </button>
@@ -673,8 +725,11 @@ export function WtlFacilityDataHistoryTab({
       ) : null}
 
       {!detailInline ? (
-        <Dialog open={!!detailRow} onOpenChange={(open) => !open && setDetailRow(null)}>
-          <DialogContent className="flex max-h-[80vh] flex-col gap-2 overflow-hidden sm:max-w-2xl">
+        <Dialog open={!!detailRow} onOpenChange={(open) => !open && closeDetail()}>
+          <DialogContent
+            layerZIndex={MAP_UI_Z.nestedDialog}
+            className="flex max-h-[80vh] flex-col gap-2 overflow-hidden sm:max-w-2xl"
+          >
             <DialogHeader className="shrink-0">
               <DialogTitle className="text-base">데이터 이력 상세</DialogTitle>
               {detailRow ? (

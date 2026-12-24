@@ -18,7 +18,10 @@ import {
   SquareArrowOutUpRight,
   X,
 } from 'lucide-react'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { useSession } from 'next-auth/react'
 import { call } from '@/lib/api'
+import { isSuperUser } from '@/lib/auth/superUser'
 import { appFetch } from '@/lib/basePath'
 import { useSerWriteAccess } from '@/hooks/useSerWriteAccess'
 import {
@@ -27,8 +30,10 @@ import {
 } from '@/lib/defineBooleanField'
 import {
   formatDefineFieldDisplayValue,
+  isDefineFieldCodeType,
   parseDefineBooleanValue,
 } from '@/lib/defineLayerCodeDisplay'
+import { formatDetailScalarValue } from '@/lib/formatDetailScalar'
 import { MapDetailFloatingPanel } from '../../_mapComponents/MapDetailFloatingPanel'
 import {
   MAP_DETAIL_FLOAT_MINIMIZED_WIDTH,
@@ -38,9 +43,13 @@ import { getLegendUrl } from '../../_mapComponents/hooks/useFeatureIdentify'
 import { cn } from '@/lib/utils'
 import {
   getDefineFieldDisplayLabel,
+  getRowValueByDefineField,
+  filterDefineFieldsByDbColumns,
   getRowValueByField,
   isDefineFieldFlagTrue,
   isGeomLikeDefineFieldName,
+  defineFieldIdxNum,
+  uniqueDefineLayerFields,
   selectDefineLayerDetailFields,
   selectDefineLayerListFields,
   type DefineFieldLike,
@@ -65,16 +74,29 @@ import {
 import { LayerClickDetailRelatedTabs } from './LayerClickDetailRelatedTabs'
 import { layerClickHitToNetworkRow } from './layerClickHitToNetworkRow'
 import {
+  buildFacilityInfoByFieldMatchTarget,
   buildFacilityInfoByFtrIdnTarget,
   lookupFacilityByShowTitleValue,
   shouldShowFacilityInfoSearch,
+  type FacilityInfoSearchKind,
 } from './layerClickFacilityInfo'
-import { resolveWtlNetworkRowEditTarget } from '../wtlAdmin/networkMap/WtlNetworkMapAttachmentSection'
+import {
+  readLayerManageNo,
+  resolveWtlNetworkRowEditTarget,
+} from '../wtlAdmin/networkMap/WtlNetworkMapAttachmentSection'
 import { openLayerClickDetailBlank } from './openLayerClickDetailBlank'
+import { resolveLayerClickDbTableName } from './resolveLayerClickDbTable'
 import { recordDataViewLog } from '@/lib/recordDataViewLog'
+import { CONS_LEDGER_KINDS, CONS_LEDGER_VARIANTS } from '@/lib/consLedgerVariant'
+import {
+  consLedgerOpenedKey,
+  consLedgerSystemKey,
+  requestConsLedgerJump,
+  requestConsLedgerRowRefresh,
+} from '../wtlAdmin/constructionLedger/wtlConsLedgerJump'
 
-const DETAIL_WIDTH = 'min(520px, calc(100vw - 2rem))'
-const DETAIL_WIDTH_FALLBACK_PX = 520
+const DETAIL_WIDTH = 'min(540px, calc(100vw - 2rem))'
+const DETAIL_WIDTH_FALLBACK_PX = 540
 /** 다중 레이어 선택 목록 — 기본·최소·최대 너비(px). 우측 드래그로 조절 */
 const PICK_LIST_DEFAULT_WIDTH_PX = 256
 const PICK_LIST_MIN_WIDTH_PX = 200
@@ -89,6 +111,37 @@ const DETAIL_UI_TIP_STORAGE_KEY = 'ggnr.mapLayerClickDetail.uiTipSeen'
 const DETAIL_UI_TIP_SESSION_KEY = 'ggnr.mapLayerClickDetail.uiTipSessionSeen'
 /** 최초 닫은 뒤 자동 닫힘(ms) */
 const DETAIL_UI_TIP_MS = 8000
+
+/** 슈퍼유저: th title에 한글명(영문 필드명) 병기. 화면 라벨은 한글만 */
+function dualFieldTitle(
+  korOrLabel: string,
+  engName: string,
+  showFieldKeys: boolean
+): string {
+  const primary = String(korOrLabel ?? '').trim()
+  const eng = String(engName ?? '').trim()
+  if (!showFieldKeys) return primary || eng
+  if (primary && eng && primary.toLowerCase() !== eng.toLowerCase()) {
+    return `${primary}(${eng})`
+  }
+  return primary || eng
+}
+
+/** 슈퍼유저 + CODE: td title에 한글화값(원본코드) 병기. 화면 값은 한글만 */
+function dualCodeValueTitle(
+  display: string,
+  raw: unknown,
+  fieldType: unknown,
+  showRaw: boolean
+): string {
+  const primary = String(display ?? '').trim()
+  if (!showRaw || !isDefineFieldCodeType(fieldType)) return primary
+  const rawLiteral = formatDetailScalarValue(raw, {
+    empty: '',
+    asLiteral: true,
+  }).trim()
+  return dualFieldTitle(primary, rawLiteral, true)
+}
 
 function readUiTipFirstClosed(): boolean {
   if (typeof window === 'undefined') return false
@@ -295,6 +348,8 @@ type Props = {
   writeSerEng?: string
   /** 속성 저장 후 선택 hit 갱신 */
   onSelectedUpdated?: (hit: LayerClickHit) => void
+  /** 공사대장 설명 «조회» — 현재 상세를 해당 공사 hit 로 교체 */
+  onNavigateToHit?: (hit: LayerClickHit) => void
 }
 
 function parseFieldMaxLength(raw: unknown): number {
@@ -362,8 +417,13 @@ export function LayerClickDetailFloating({
   undergroundFacilityTableNames = null,
   writeSerEng,
   onSelectedUpdated,
+  onNavigateToHit,
 }: Props) {
   const mapContext = useMapContext()
+  const router = useRouter()
+  const searchParams = useSearchParams()
+  const { data: session } = useSession()
+  const showFieldKeys = isSuperUser(session?.user?.id)
   useLayerClickDetailMapHighlight(open ? selected : null)
   const canWrite = useSerWriteAccess(writeSerEng)
   const panelRef = useRef<HTMLDivElement | null>(null)
@@ -475,6 +535,58 @@ export function LayerClickDetailFloating({
   }, [undergroundFacilityTableNames, tableName, fieldsTableKey])
 
   const showUfDetailExtras = !forceListOnly && detailExpanded && isUndergroundFacilityLayer
+  /** 공사대장은 지하시설 목록에 없어도 시설 모달과 같이 하단 탭을 연다 */
+  const showConsLedgerTabs = useMemo(() => {
+    const tables = new Set(
+      CONS_LEDGER_KINDS.map((kind) => CONS_LEDGER_VARIANTS[kind].mainTable.toLowerCase())
+    )
+    return [tableName, fieldsTableKey].some((name) => {
+      const t = String(name ?? '')
+        .trim()
+        .replace(/^.*\./, '')
+        .toLowerCase()
+      return t !== '' && tables.has(t)
+    })
+  }, [tableName, fieldsTableKey])
+  const consLedgerJump = useMemo(() => {
+    if (!selected) return null
+    const tables = [tableName, fieldsTableKey].map((name) =>
+      String(name ?? '')
+        .trim()
+        .replace(/^.*\./, '')
+        .toLowerCase()
+    )
+    const kind =
+      tables.includes(CONS_LEDGER_VARIANTS.wtl.mainTable.toLowerCase())
+        ? 'wtl'
+        : tables.includes(CONS_LEDGER_VARIANTS.swl.mainTable.toLowerCase())
+          ? 'swl'
+          : null
+    if (!kind) return null
+    const code = String(getRowValueByDefineField(selected.data, 'cons_code') ?? '').trim()
+    if (!code) return null
+    return { kind, consCode: code } as const
+  }, [selected, tableName, fieldsTableKey])
+  const openConsLedgerJump = useCallback(() => {
+    if (!consLedgerJump) return
+    requestConsLedgerJump(consLedgerJump.kind, consLedgerJump.consCode)
+    const openedKey = consLedgerOpenedKey(consLedgerJump.kind)
+    const current = new URLSearchParams(
+      typeof window !== 'undefined' ? window.location.search : Array.from(searchParams.entries())
+    )
+    const opened = (current.get('opened') ?? '').split(',').filter(Boolean)
+    const targetSystem = consLedgerSystemKey(consLedgerJump.kind)
+    const currentSystem = String(current.get('system') ?? '').trim()
+    const alreadyOpen = opened.includes(openedKey) && currentSystem === targetSystem
+    if (alreadyOpen) return
+    if (currentSystem === 'wtlAdmin' || currentSystem === 'swlAdmin') {
+      current.set('system', targetSystem)
+    }
+    current.set('opened', openedKey)
+    router.push(`/map?${current.toString()}`)
+  }, [consLedgerJump, router, searchParams])
+  const showRelatedDetailTabs =
+    !forceListOnly && detailExpanded && (isUndergroundFacilityLayer || showConsLedgerTabs)
 
   // 조회·선택 데이터 변경 시 상세/간소화를 바꾸지 않는다 (localStorage 유지).
   // forceListOnly만 강제 간소화.
@@ -548,10 +660,8 @@ export function LayerClickDetailFloating({
   }, [open, fieldsTableKey])
 
   useEffect(() => {
-    const physical = String(tableName || fieldsTableKey || '')
-      .trim()
-      .replace(/^.*\./, '')
-      .toLowerCase()
+    // 분할 레이어는 define_table_parents_layer(부모) 물리 테이블로 컬럼 검사
+    const physical = resolveLayerClickDbTableName(tableName, fieldsTableKey)
     if (!open || !physical) {
       setColumnTypes({})
       setColumnTypesReady(false)
@@ -688,23 +798,27 @@ export function LayerClickDetailFloating({
   /** 헤더 title-below — define show_title 필드 값 (없으면 identify titleValue) */
   const headerShowTitleValue = useMemo(() => {
     if (!selected) return ''
-    const titleField = fields.find((f) =>
-      isDefineFieldFlagTrue(f.define_field_show_title)
-    )
-    if (titleField) {
+    const titleFields = uniqueDefineLayerFields(fields)
+      .filter((f) => isDefineFieldFlagTrue(f.define_field_show_title))
+      .sort((a, b) => defineFieldIdxNum(a) - defineFieldIdxNum(b))
+    const parts: string[] = []
+    for (const titleField of titleFields) {
       const key = String(titleField.define_field_name ?? '').trim()
-      if (key) {
-        const raw = getRowValueByField(selected.data, key)
-        const formatted = formatDefineFieldDisplayValue(
-          raw,
-          titleField.define_field_type,
-          codesByField[key.toLowerCase()],
-          ''
-        )
-        if (formatted.trim()) return formatted.trim()
-        if (raw != null && String(raw).trim()) return String(raw).trim()
+      if (!key) continue
+      const raw = getRowValueByField(selected.data, key)
+      const formatted = formatDefineFieldDisplayValue(
+        raw,
+        titleField.define_field_type,
+        codesByField[key.toLowerCase()],
+        ''
+      ).trim()
+      if (formatted) {
+        parts.push(formatted)
+      } else if (raw != null && String(raw).trim()) {
+        parts.push(String(raw).trim())
       }
     }
+    if (parts.length > 0) return parts.join(' / ')
     return String(selected.titleValue ?? '').trim()
   }, [selected, fields, codesByField])
 
@@ -768,18 +882,24 @@ export function LayerClickDetailFloating({
 
   const selectedFtrIdn = useMemo(() => {
     if (!selected) return ''
+    const fromManageNo = readLayerManageNo(selected.data, fields)
+    if (fromManageNo) return fromManageNo
     const fromRecord = getRowValueByField(selected.data, 'ftr_idn')
     return fromRecord != null ? String(fromRecord).trim() : ''
-  }, [selected])
+  }, [selected, fields])
 
   type AttrRow = {
     key: string
     label: string
+    /** th title — 슈퍼유저면 한글명(영문 필드명) */
+    labelTitle: string
     value: string
+    /** td title — 슈퍼유저+CODE면 한글화값(원본코드) */
+    valueTitle: string
     rawValue: unknown
     korName: unknown
     title: boolean
-    facilitySearch: 'byFtrIdn' | 'byNameLookup' | null
+    facilitySearch: FacilityInfoSearchKind | null
     useBoolCheck: boolean
     boolChecked: boolean
     maxLength: number
@@ -792,9 +912,14 @@ export function LayerClickDetailFloating({
     }
     const record = selected.data
     if (displayFields.length > 0) {
-      return displayFields.map((f, i) => {
+      // define 표시 필드는 DB 물리 컬럼에 있을 때만 (대소문자 무시)
+      if (!columnTypesReady) return [] as AttrRow[]
+      const fieldsInDb = filterDefineFieldsByDbColumns(displayFields, columnTypes)
+      return fieldsInDb.map((f, i) => {
         const key = String(f.define_field_name ?? '').trim() || `f-${i}`
         const label = getDefineFieldDisplayLabel(key, f.define_field_kor_name)
+        const kor = String(f.define_field_kor_name ?? '').trim()
+        const labelTitle = dualFieldTitle(kor || label, key, showFieldKeys)
         const raw = getRowValueByField(record, key)
         const useBoolCheck = shouldUseBooleanCheckbox(
           f.define_field_type,
@@ -809,6 +934,9 @@ export function LayerClickDetailFloating({
               codesByField[key.toLowerCase()],
               '—'
             )
+        const valueTitle = useBoolCheck
+          ? value
+          : dualCodeValueTitle(value, raw, f.define_field_type, showFieldKeys)
         const facilitySearch =
           showUfDetailExtras
             ? shouldShowFacilityInfoSearch({
@@ -831,7 +959,9 @@ export function LayerClickDetailFloating({
         return {
           key,
           label,
+          labelTitle,
           value,
+          valueTitle,
           rawValue: raw,
           korName: f.define_field_kor_name,
           title: isDefineFieldFlagTrue(f.define_field_show_title),
@@ -846,19 +976,25 @@ export function LayerClickDetailFloating({
     if (fieldsLoading) return []
     return Object.entries(record)
       .filter(([k]) => !isGeomLikeDefineFieldName(k) && k.toLowerCase() !== 'gid')
-      .map(([k, v], i) => ({
-        key: k || `auto-${i}`,
-        label: getDefineFieldDisplayLabel(k),
-        value: formatDefineFieldDisplayValue(v, undefined, undefined, '—'),
-        rawValue: v,
-        korName: undefined as unknown,
-        title: false,
-        facilitySearch: null as 'byFtrIdn' | 'byNameLookup' | null,
-        useBoolCheck: false,
-        boolChecked: false,
-        maxLength: 0,
-        editable: false,
-      }))
+      .map(([k, v], i) => {
+        const label = getDefineFieldDisplayLabel(k)
+        const value = formatDefineFieldDisplayValue(v, undefined, undefined, '—')
+        return {
+          key: k || `auto-${i}`,
+          label,
+          labelTitle: dualFieldTitle(label, k, showFieldKeys),
+          value,
+          valueTitle: value,
+          rawValue: v,
+          korName: undefined as unknown,
+          title: false,
+          facilitySearch: null as FacilityInfoSearchKind | null,
+          useBoolCheck: false,
+          boolChecked: false,
+          maxLength: 0,
+          editable: false,
+        }
+      })
   }, [
     selected,
     displayFields,
@@ -869,6 +1005,7 @@ export function LayerClickDetailFloating({
     fields,
     columnTypes,
     columnTypesReady,
+    showFieldKeys,
   ])
 
   const packedAttrRows = useMemo(() => {
@@ -997,15 +1134,52 @@ export function LayerClickDetailFloating({
       onSelectedUpdated?.(updated)
       setEditing(false)
       setDraft({})
+      if (consLedgerJump) {
+        requestConsLedgerRowRefresh(consLedgerJump.kind, consLedgerJump.consCode)
+      }
     } catch (e: unknown) {
       setEditError(e instanceof Error ? e.message : '수정에 실패했습니다.')
     } finally {
       setSaving(false)
     }
-  }, [selected, editTarget, draft, onSelectedUpdated])
+  }, [selected, editTarget, draft, onSelectedUpdated, consLedgerJump])
+
+  /** 이력 되돌리기 직후 — DB 행을 다시 읽어 속성 표에 바로 반영 */
+  const refreshSelectedFromDb = useCallback(async () => {
+    if (!selected || fields.length === 0) return
+    const networkItem = layerClickHitToNetworkRow(selected)
+    const target = resolveWtlNetworkRowEditTarget(networkItem, fields)
+    if (!target) return
+    try {
+      const res = await call('', 'POST', {
+        service: 'layerRowService',
+        action: 'getTableRowForEdit',
+        params: {
+          table: target.table,
+          schema: target.schema,
+          keyValue: target.keyValue,
+          keyField: target.keyField,
+        },
+      })
+      const data = (res?.data ?? res) as
+        | { row?: Record<string, unknown> | null; error?: string }
+        | undefined
+      const row = data?.row
+      if (!row || typeof row !== 'object' || data?.error) return
+      onSelectedUpdated?.({
+        ...selected,
+        data: { ...selected.data, ...row },
+      })
+      if (consLedgerJump) {
+        requestConsLedgerRowRefresh(consLedgerJump.kind, consLedgerJump.consCode)
+      }
+    } catch {
+      /* 재조회 실패 시 화면 유지 — 이력 목록은 이미 갱신됨 */
+    }
+  }, [selected, fields, onSelectedUpdated, consLedgerJump])
 
   const handleFacilitySearch = async (
-    kind: 'byFtrIdn' | 'byNameLookup',
+    kind: FacilityInfoSearchKind,
     fieldKey: string,
     korName: unknown,
     rawValue: unknown,
@@ -1014,6 +1188,21 @@ export function LayerClickDetailFloating({
     if (Date.now() < facilitySearchGuardUntilRef.current) return
     setFacilityLookupError(null)
     setFacilityInfoAnchor(anchor ?? null)
+    if (kind === 'byFieldMatch') {
+      const { target, error } = buildFacilityInfoByFieldMatchTarget(
+        sourceTableKey,
+        fieldKey,
+        rawValue,
+        'layer'
+      )
+      if (!target) {
+        setFacilityLookupError(error || '배수설비구역을 찾을 수 없습니다.')
+        return
+      }
+      setFacilityInfo(target)
+      setFacilityInfoCollapsed(false)
+      return
+    }
     if (kind === 'byFtrIdn') {
       const target = buildFacilityInfoByFtrIdnTarget(
         fieldKey,
@@ -1123,6 +1312,7 @@ export function LayerClickDetailFloating({
     forceListOnly,
     isSimpleView,
     showUfDetailExtras,
+    showRelatedDetailTabs,
     attrRows.length,
     fieldsLoading,
     hits.length,
@@ -1568,7 +1758,7 @@ export function LayerClickDetailFloating({
                         <th
                           scope="row"
                           className="standard-detail-attr-label standard-detail-attr-cell-border"
-                          title={row.label}
+                          title={row.labelTitle}
                         >
                           {row.label}
                         </th>
@@ -1581,7 +1771,7 @@ export function LayerClickDetailFloating({
                               ? 'standard-detail-attr-value-title'
                               : 'text-foreground'
                           )}
-                          title={editing && row.editable ? undefined : row.value}
+                          title={editing && row.editable ? undefined : row.valueTitle}
                         >
                           {editing && row.editable ? (
                             <input
@@ -1601,7 +1791,7 @@ export function LayerClickDetailFloating({
                             <input
                               type="checkbox"
                               className="pointer-events-none h-3.5 w-3.5 accent-primary"
-                              title={row.value}
+                              title={row.valueTitle}
                               aria-label={row.label}
                               aria-readonly="true"
                               checked={row.boolChecked}
@@ -1668,16 +1858,20 @@ export function LayerClickDetailFloating({
           </p>
         ) : null}
       </div>
-      {showUfDetailExtras && selected && !editing ? (
+      {showRelatedDetailTabs && selected && !editing ? (
         <LayerClickDetailRelatedTabs
           hit={selected}
           fields={fields}
+          onHistoryReverted={() => {
+            void refreshSelectedFromDb()
+          }}
           relatedChildAsModal
           relatedModalAnchorHostRef={panelRef}
           serviceName={viewLogServiceName}
+          onNavigateToHit={onNavigateToHit}
         />
       ) : null}
-      {showOpenFullDetail || canToggleDetail || showEditButton || editing ? (
+      {showOpenFullDetail || canToggleDetail || showEditButton || editing || Boolean(consLedgerJump) ? (
         <div
           className={cn(
             'standard-detail-edit-footer gap-1',
@@ -1715,6 +1909,17 @@ export function LayerClickDetailFloating({
                 className="standard-detail-hdr-btn cursor-pointer"
               >
                 {detailExpanded ? '간략보기' : '상세보기'}
+              </button>
+            ) : null}
+            {consLedgerJump && !editing ? (
+              <button
+                type="button"
+                title="조회"
+                aria-label="조회"
+                onClick={openConsLedgerJump}
+                className="standard-detail-hdr-btn cursor-pointer"
+              >
+                조회
               </button>
             ) : null}
           </div>

@@ -15,7 +15,7 @@ import { createOwnershipLayers } from '@/app/(pages)/map/_mapComponents/layerFac
 import { createThematicMapLayers } from '@/app/(pages)/map/_mapComponents/layerFactory/thematicMapLayerFactory';
 import { createSafetydataMapLayers } from '@/app/(pages)/map/_mapComponents/layerFactory/safetydataMapLayerFactory';
 import {
-  createServiceLayer,
+  createServiceLayers,
   useServiceLayerSync,
 } from '@/app/(pages)/map/_mapComponents/layerFactory/serviceLayerFactory';
 import {
@@ -97,7 +97,7 @@ export function useMapPrintMap(
       interactions: defaultInteractions({ doubleClickZoom: false }),
     });
     const unbindGeomStack = bindMapGeometryStackOrder(olMap, PRINT_WMS_GEOM_TYPES);
-    olMap.getLayers().push(createServiceLayer());
+    for (const layer of createServiceLayers()) olMap.getLayers().push(layer);
     mapRef.current = olMap;
     setMap(olMap);
     setMapReady(true);

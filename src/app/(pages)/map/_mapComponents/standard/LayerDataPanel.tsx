@@ -2,6 +2,7 @@
 
 import React, { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo } from 'react';
 import { call } from '@/lib/api';
+import { fetchDefineLayerConfig } from '@/lib/mapBootShare';
 import {
   FileText,
   History,
@@ -365,12 +366,24 @@ type LayerDataPanelProps = {
   /** 지도 식별 «이전»으로 돌아갈 때 dataTable URL 복원 */
   onDataTableChange?: (tableName: string) => void;
   initialDataKey?: string;
+  /** 값이 바뀌면 같은 레이어의 필드 정의·목록을 다시 불러온다 (예: 나의지도 필드 설정 저장 후) */
+  reloadKey?: number;
   /** true: 도로대장 시설 목록과 동일한 컬럼·표시(코드표 기반). 시설관리에서 연 경우에만 켬 */
   useRoadLedgerFacilityListColumns?: boolean;
   /** 패널 맨 아래 추가 액션 영역 (예: 나의지도 SHP 받기) */
   panelFooterExtra?: React.ReactNode;
   /** 기본정보 수정 모드에서 편집 가능한 칸을 배경색으로 강조 (나의지도) */
   emphasizeEditableFields?: boolean;
+  /** 기본정보 아래에 붙이는 추가 영역 (예: 나의지도 필지목록) */
+  renderDetailExtra?: (ctx: {
+    tableName: string;
+    row: Record<string, unknown>;
+    /**
+     * 선택 강조(지도 선택 효과)를 이 도형(GeoJSON, EPSG:3857)에만 주고 이동한다. 행 전체 도형은 강조 없이 계속 보인다.
+     * null 이면 선택 행 전체 강조로 되돌린다 (예: 나의지도 필지목록에서 필지 하나만 강조)
+     */
+    highlightGeom3857: (geom: Record<string, unknown> | null) => void;
+  }) => React.ReactNode;
 };
 
 type IdentifyHistoryEntry =
@@ -472,6 +485,8 @@ export function LayerDataPanel({
   useRoadLedgerFacilityListColumns = false,
   panelFooterExtra,
   emphasizeEditableFields = false,
+  reloadKey = 0,
+  renderDetailExtra,
 }: LayerDataPanelProps) {
   const mapContext = useMapContext();
   const canWriteDataQuery = useSerWriteAccess('dataQuery');
@@ -503,6 +518,8 @@ export function LayerDataPanel({
     { fallbackTableName: activeLayer?.physicalTableName }
   );
   const [keyFieldName, setKeyFieldName] = useState<string | null>(null);
+  /** 첫 목록·필드 로드가 끝난 레이어(tableName). 지도 클릭 행 선택은 이 뒤에 적용한다 */
+  const [listReadyTable, setListReadyTable] = useState<string | null>(null);
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1135,7 +1152,7 @@ export function LayerDataPanel({
    * fit 기본 true(목록·URL 선택). 지도 객체 클릭은 fit:false — 강조만.
    */
   const showIdentifyFeatureOnMap = useCallback(
-    (record: Record<string, unknown>, opts?: { fit?: boolean }) => {
+    (record: Record<string, unknown>, opts?: { fit?: boolean; dataProjection?: 'EPSG:4326' | 'EPSG:3857' }) => {
       const doFit = opts?.fit !== false;
       const mapInstance = ensureListMapLayers() ?? mapContext?.mapInstanceRef?.current;
       const source = selectionSourceRef.current;
@@ -1147,7 +1164,10 @@ export function LayerDataPanel({
       const geojson = { type: 'FeatureCollection' as const, features: [{ type: 'Feature' as const, geometry: geom, properties: {} }] };
       const format = new GeoJSON();
       const viewProj = mapInstance.getView().getProjection()?.getCode() || 'EPSG:3857';
-      const features = format.readFeatures(geojson, { dataProjection: 'EPSG:4326', featureProjection: viewProj });
+      const features = format.readFeatures(geojson, {
+        dataProjection: opts?.dataProjection ?? 'EPSG:4326',
+        featureProjection: viewProj,
+      });
       source.clear();
       if (features.length === 0) return;
       const geomType = features[0].getGeometry()?.getType();
@@ -1161,6 +1181,47 @@ export function LayerDataPanel({
             applyMapViewPadding: () => mapContext?.applyMapViewPaddingRef?.current?.(),
           });
         }
+      }
+      setRadarActive(true);
+    },
+    [mapContext, ensureListMapLayers]
+  );
+
+  /**
+   * 선택 행 도형은 목록 표시 스타일로 그대로 보이게 두고, 그 안의 일부 도형(focusGeom3857)에만 선택 강조를 준다.
+   * (예: 나의지도 필지목록 — 한 행의 여러 필지 중 하나만 강조, 나머지 필지도 지도에 보임)
+   */
+  const showRowWithFocusedPartOnMap = useCallback(
+    (record: Record<string, unknown>, focusGeom3857: Record<string, unknown>) => {
+      const mapInstance = ensureListMapLayers() ?? mapContext?.mapInstanceRef?.current;
+      const source = selectionSourceRef.current;
+      if (!mapInstance || !source) return;
+      const format = new GeoJSON();
+      const viewProj = mapInstance.getView().getProjection()?.getCode() || 'EPSG:3857';
+      const toFeatures = (geom: unknown, dataProjection: 'EPSG:4326' | 'EPSG:3857') => {
+        const g = typeof geom === 'string' ? (JSON.parse(geom) as unknown) : geom;
+        if (!g || typeof g !== 'object' || !('type' in g) || !('coordinates' in g)) return [];
+        return format.readFeatures(
+          { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: g, properties: {} }] },
+          { dataProjection, featureProjection: viewProj }
+        );
+      };
+      const focus = toFeatures(focusGeom3857, 'EPSG:3857');
+      if (focus.length === 0) return;
+      // 행 전체: 강조 없이 목록 표시 스타일 (기능 단위 스타일이 레이어의 선택 강조 스타일보다 우선)
+      const rowFeatures = record?.geom != null ? toFeatures(record.geom, 'EPSG:4326') : [];
+      const plainStyle = createDataQueryBulkListHighlightStyle();
+      for (const f of rowFeatures) f.setStyle(plainStyle);
+      const focusType = focus[0].getGeometry()?.getType();
+      if (focusType === 'Point' || focusType === 'MultiPoint') focus[0].set('isRadarPoint', true);
+      source.clear();
+      source.addFeatures([...rowFeatures, ...focus]);
+      const ext = focus[0].getGeometry()?.getExtent();
+      if (ext && ext.every((v) => isFinite(v))) {
+        scheduleFitMapToExtent3857(mapInstance, ext as [number, number, number, number], {
+          maxZoom: Math.min(16, MAP_AUTO_NAV_MAX_ZOOM),
+          applyMapViewPadding: () => mapContext?.applyMapViewPaddingRef?.current?.(),
+        });
       }
       setRadarActive(true);
     },
@@ -1243,6 +1304,7 @@ export function LayerDataPanel({
       activeLayer.rowFilterSql ?? '',
       spatialFilterWkt ?? '',
       isIdentify ? 'id' : 'list',
+      reloadKey,
     ].join('|');
     if (prevListLoadKeyRef.current === loadKey) return;
 
@@ -1253,6 +1315,7 @@ export function LayerDataPanel({
     setFields([]);
     setDetailFields([]);
     setKeyFieldName(null);
+    setListReadyTable(null);
     const restoreState = restoringListFromHistoryRef.current;
     const isListRestore = !isIdentify && restoreState != null;
     const keyAtOpen =
@@ -1443,6 +1506,7 @@ export function LayerDataPanel({
             showCurrentListOnMap(dataRows);
           }
           settled = true;
+          setListReadyTable(activeLayer.tableName);
           setLoading(false);
           return;
         }
@@ -1504,6 +1568,7 @@ export function LayerDataPanel({
           setTotal(identifyResultList?.results?.reduce((s, r) => s + r.features.length, 0) ?? 0);
         }
         settled = true;
+        setListReadyTable(activeLayer.tableName);
         setLoading(false);
       })
       .catch((err) => {
@@ -1512,6 +1577,7 @@ export function LayerDataPanel({
           restoringListFromHistoryRef.current = null;
         }
         settled = true;
+        setListReadyTable(activeLayer.tableName);
         setError(err?.message ?? String(err));
         setLoading(false);
       });
@@ -1530,6 +1596,7 @@ export function LayerDataPanel({
     activeLayer,
     spatialFilterWkt,
     isIdentifyMode,
+    reloadKey,
   ]);
 
   // 지도 객체 클릭(식별) → 상세·강조만 (맵 무브 없음)
@@ -1812,7 +1879,8 @@ export function LayerDataPanel({
     if (!pickTable || pickTable !== dataTable.trim()) return;
     if (!activeLayer || activeLayer.tableName !== pickTable) return;
     if (isIdentifyMode) return;
-    if (keyFieldName == null && loading) return;
+    // 패널이 막 열린 경우: 키 필드를 모르면 행을 못 찾아 1건만 남고, 늦게 끝난 첫 목록이 선택 페이지를 덮는다
+    if (listReadyTable !== pickTable) return;
 
     const row = dataQueryMapPick.row;
     const keyVal = resolveHistoryRowKey(row, keyFieldName);
@@ -1892,6 +1960,7 @@ export function LayerDataPanel({
     setDataQueryMapPick,
     dataTable,
     activeLayer,
+    listReadyTable,
     isIdentifyMode,
     keyFieldName,
     loading,
@@ -2701,6 +2770,16 @@ export function LayerDataPanel({
                 {editingBasic && basicError && (
                   <div className="px-4 py-2 text-[11px] text-red-600">{basicError}</div>
                 )}
+                {renderDetailExtra && activeLayer && selectedRow
+                  ? renderDetailExtra({
+                      tableName: activeLayer.tableName,
+                      row: selectedRow,
+                      highlightGeom3857: (geom) => {
+                        if (geom) showRowWithFocusedPartOnMap(selectedRow, geom);
+                        else showIdentifyFeatureOnMap(selectedRow, { fit: false });
+                      },
+                    })
+                  : null}
               </div>
             )}
 

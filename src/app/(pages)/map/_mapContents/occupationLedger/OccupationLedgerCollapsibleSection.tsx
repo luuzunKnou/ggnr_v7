@@ -1,46 +1,26 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { type ReactNode } from 'react';
 
 type Props = {
   title: string;
   count: number;
-  /** 제목 줄 오른쪽 (예: 수정 중 «추가») — 접혀 있어도 보인다 */
+  /** 제목 줄 오른쪽 (예: 수정 중 «추가») */
   actions?: ReactNode;
   children: ReactNode;
 };
 
-/**
- * 필지목록·물건지목록·점사용료 이력 묶음 — «제목 (건수)» 머리, 0건이면 접힌 채 시작.
- * 건을 바꿀 때 상태가 다시 시작되도록 부모에서 key로 건 키를 준다.
- */
+/** 필지목록·물건지목록·변동·허가조건 — 사용허가 카드처럼 항상 펼친 머리 */
 export function OccupationLedgerCollapsibleSection({ title, count, actions, children }: Props) {
-  const [userOpen, setUserOpen] = useState<boolean | null>(null);
-  const open = userOpen ?? count > 0;
-
   return (
-    <section className="mt-3">
-      <div className="-mx-1 mb-1 flex min-h-7 items-center gap-1">
-        <button
-          type="button"
-          onClick={() => setUserOpen(!open)}
-          className="standard-detail-section-toggle"
-          title={open ? `${title} 접기` : `${title} 펼치기`}
-          aria-expanded={open}
-        >
-          {open ? (
-            <ChevronDown className="standard-detail-section-chevron" />
-          ) : (
-            <ChevronRight className="standard-detail-section-chevron" />
-          )}
-          <span className="standard-detail-section-toggle-label">
-            {title} ({count.toLocaleString()})
-          </span>
-        </button>
+    <section className="mb-2 rounded border border-border bg-background p-2 shadow-sm">
+      <div className="mb-1.5 flex min-h-5 items-center gap-1">
+        <h3 className="text-[11px] font-semibold text-foreground">
+          {title} ({count.toLocaleString()})
+        </h3>
         {actions ? <div className="ml-auto flex shrink-0 items-center gap-1">{actions}</div> : null}
       </div>
-      {open ? children : null}
+      {children}
     </section>
   );
 }

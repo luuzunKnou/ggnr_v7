@@ -19,7 +19,8 @@ export type SectionSupplyAreaLine = { label: string; name: string }
 
 /** X축 하단 밴드 — 구역·분구·블록 구간 */
 export type SectionSupplyBandSegment = {
-  role: 'zone' | 'subzone' | 'block'
+  role: string
+  roleLabel?: string
   name: string
   fromM: number
   toM: number
@@ -51,6 +52,14 @@ export type SectionFeatureMark = {
   surfaceElevM?: number
   /** 시설목록과 동일 — getWtlNetworkDetail id (`layerKey:ogcFid`) */
   networkId?: string
+  /** 하수맨홀 면 윗변 표고 — 하수맨홀 고도 */
+  manholeTopElevM?: number
+  /** 하수맨홀 면 아랫변 표고 — 하수맨홀 저고 */
+  manholeBottomElevM?: number
+  /** 하수맨홀 면을 그래프 가로축에 투영한 폭(m) */
+  manholeFaceWidthM?: number
+  /** 면 호버에 표시할 레이어 심볼 이미지 */
+  legendSrc?: string
 }
 
 const SECTION_LINE_COLOR = '#FF9100'
@@ -230,6 +239,12 @@ const SUPPLY_BAND_ROLE_ORDER: Array<{
   { role: 'zone', label: '구역' },
   { role: 'subzone', label: '분구' },
   { role: 'block', label: '블록' },
+  { role: 'swl_aodp_as', label: '처리구역' },
+  { role: 'swl_dodp_as', label: '처리분구' },
+  { role: 'swl_aodr_as', label: '배수구역' },
+  { role: 'swl_dodr_as', label: '배수분구' },
+  { role: 'swl_pipe_as', label: '면형하수관거' },
+  { role: 'swl_bssb_as', label: '배수설비구역' },
 ]
 
 function supplyGanttRoles(bands: SectionSupplyBandSegment[]) {

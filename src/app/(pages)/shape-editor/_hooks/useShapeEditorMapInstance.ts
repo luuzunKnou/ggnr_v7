@@ -19,7 +19,7 @@ import { createBasicSectionLayers } from '../../map/_mapComponents/layerFactory/
 import { createJimokLayers } from '../../map/_mapComponents/layerFactory/jimokLayerFactory';
 import { createOwnershipLayers } from '../../map/_mapComponents/layerFactory/ownershipLayerFactory';
 import { createThematicMapLayers } from '../../map/_mapComponents/layerFactory/thematicMapLayerFactory';
-import { createServiceLayer } from '../../map/_mapComponents/layerFactory/serviceLayerFactory';
+import { createServiceLayers } from '../../map/_mapComponents/layerFactory/serviceLayerFactory';
 import { loadPersistedMapState } from '../../map/_mapComponents/hooks/useMapStatePersist';
 import {
   bindMapGeometryStackOrder,
@@ -88,7 +88,7 @@ export function useShapeEditorMapInstance(
       map,
       mergeDefineLayerShpTypesIntoGeometryMap({}, tables as unknown[])
     );
-    map.getLayers().push(createServiceLayer());
+    for (const layer of createServiceLayers()) map.getLayers().push(layer);
     mapInstanceRef.current = map;
     setMapReady(true);
 

@@ -52,6 +52,26 @@ const BOOL_FIELD_KEYS = new Set([
   "define_field_show_detail_list",
   "define_field_show_detail",
 ])
+
+/** «보기» 분류 열 — 컬럼 헤더에서 전체 on/off */
+const SHOW_VIEW_FIELD_KEYS = new Set([
+  "define_field_show_search",
+  "define_field_show_search_detail",
+  "define_field_show_title",
+  "define_field_show_list",
+  "define_field_show_detail_list",
+  "define_field_show_detail",
+])
+
+const HIDDEN_ATTR_FIELD_NAMES = new Set(["gid", "geom"])
+
+function isAttrFieldShownInList(f: DefineField): boolean {
+  return !HIDDEN_ATTR_FIELD_NAMES.has(String(f.define_field_name ?? "").toLowerCase())
+}
+
+function isDefineBoolTrue(value: unknown): boolean {
+  return String(value ?? "").toLowerCase() === "true"
+}
 const READONLY_FIELD_KEYS = new Set(["define_field_name"])
 /** geom은 정합성 key로 불가. ogc_fid는 선택 가능하나 재업로드 시 번호가 바뀔 수 있음 */
 const KEY_INELIGIBLE_FIELD_NAMES = new Set(["geom"])
@@ -90,7 +110,7 @@ const COLUMN_WIDTHS: Record<string, string> = {
   define_field_name: "190px",
   define_field_kor_name: "190px",
   define_field_idx: "56px",
-  define_field_type: "88px",
+  define_field_type: "118px",
   define_field_is_key: "40px",
   define_field_is_required: "44px",
   define_field_read_only: "56px",
@@ -240,8 +260,8 @@ export function LayerAttrManager({
   }, [fields])
 
   // 테이블 목록 로드 (전체)
-  const loadTables = useCallback(async () => {
-    setLoadingTables(true)
+  const loadTables = useCallback(async (silent = false) => {
+    if (!silent) setLoadingTables(true)
     try {
       const body = await fetchDefineLayerTables()
       if (body.success && Array.isArray(body.data)) {
@@ -286,7 +306,7 @@ export function LayerAttrManager({
 
   useEffect(() => {
     return registerLayerManagerDefineRefresh(() => {
-      void loadTables()
+      void loadTables(true)
       void loadDbTableKeySet()
     })
   }, [loadTables, loadDbTableKeySet])
@@ -429,9 +449,7 @@ export function LayerAttrManager({
   const filteredFields = useMemo(() => {
     if (!fields.length) return []
     /** 목록에서 숨김: gid, geom */
-    let list = fields.filter(
-      (f) => !["gid", "geom"].includes(String(f.define_field_name ?? "").toLowerCase())
-    )
+    let list = fields.filter(isAttrFieldShownInList)
     if (debouncedSearchName.trim()) {
       const n = debouncedSearchName.trim().toLowerCase()
       list = list.filter(
@@ -442,6 +460,43 @@ export function LayerAttrManager({
     }
     return list
   }, [fields, debouncedSearchName])
+
+  /** «보기» 열별 전체 체크 상태 (목록에 보이는 필드 기준) */
+  const showViewColumnState = useMemo(() => {
+    const out: Record<string, { all: boolean; some: boolean }> = {}
+    for (const key of SHOW_VIEW_FIELD_KEYS) {
+      if (filteredFields.length === 0) {
+        out[key] = { all: false, some: false }
+        continue
+      }
+      let on = 0
+      for (const f of filteredFields) {
+        if (isDefineBoolTrue(f[key])) on += 1
+      }
+      out[key] = {
+        all: on === filteredFields.length,
+        some: on > 0 && on < filteredFields.length,
+      }
+    }
+    return out
+  }, [filteredFields])
+
+  const setAllShowViewField = useCallback(
+    (key: string, value: "true" | "false") => {
+      if (!SHOW_VIEW_FIELD_KEYS.has(key)) return
+      const targetNames = new Set(
+        filteredFields.map((f) => String(f.define_field_name ?? "").toLowerCase())
+      )
+      setFields((prev) =>
+        prev.map((f) => {
+          const name = String(f.define_field_name ?? "").toLowerCase()
+          if (!targetNames.has(name)) return f
+          return { ...f, [key]: value }
+        })
+      )
+    },
+    [filteredFields]
+  )
 
   const updateCell = useCallback(
     (fieldIndex: number, key: string, value: string) => {
@@ -775,15 +830,40 @@ export function LayerAttrManager({
                       {cat.label}
                     </div>
                   ))}
-                  {/* 컬럼명 행 */}
-                  {visibleFieldKeys.map((key) => (
-                    <div
-                      key={key}
-                      className="py-1 px-1 text-xs font-medium whitespace-nowrap border-r last:border-r-0 bg-muted border-b flex items-center justify-center text-center"
-                    >
-                      {COLUMN_LABELS[key] ?? key.replace(/^define_field_/, "")}
-                    </div>
-                  ))}
+                  {/* 컬럼명 행 — «보기» 열은 라벨 아래 전체 체크 */}
+                  {visibleFieldKeys.map((key) => {
+                    const label = COLUMN_LABELS[key] ?? key.replace(/^define_field_/, "")
+                    const showAll = SHOW_VIEW_FIELD_KEYS.has(key) && !keyFieldOnly
+                    const colState = showViewColumnState[key]
+                    return (
+                      <div
+                        key={key}
+                        className="py-1 px-1 text-xs font-medium whitespace-nowrap border-r last:border-r-0 bg-muted border-b flex flex-col items-center justify-center text-center gap-0.5"
+                      >
+                        <span>{label}</span>
+                        {showAll && (
+                          <input
+                            type="checkbox"
+                            className="cursor-pointer"
+                            checked={colState?.all ?? false}
+                            ref={(el) => {
+                              if (el) el.indeterminate = Boolean(colState?.some)
+                            }}
+                            disabled={filteredFields.length === 0}
+                            title={
+                              colState?.all
+                                ? `${label} 전체 해제 (저장 버튼으로 반영)`
+                                : `${label} 전체 선택 (저장 버튼으로 반영)`
+                            }
+                            aria-label={`${label} 전체 선택`}
+                            onChange={(e) =>
+                              setAllShowViewField(key, e.target.checked ? "true" : "false")
+                            }
+                          />
+                        )}
+                      </div>
+                    )
+                  })}
                 </div>
                 <div className="w-full min-w-0" style={{ width: "100%" }}>
                   {filteredFields.map((f, listIndex) => {

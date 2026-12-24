@@ -107,6 +107,30 @@ export function selectDefineLayerDetailFields(fields: DefineFieldLike[]): Define
     .sort((a, b) => defineFieldIdxNum(a) - defineFieldIdxNum(b));
 }
 
+/**
+ * DB 물리 컬럼에 존재하는 define_field만 남긴다.
+ * define_field_name ↔ 컬럼명 비교는 대소문자 무시.
+ * columnNamesLower: 소문자 컬럼명 Set, 또는 소문자 키 Record(columnTypes 등).
+ */
+export function filterDefineFieldsByDbColumns<T extends DefineFieldLike>(
+  fields: T[],
+  columnNamesLower: ReadonlySet<string> | Record<string, unknown> | null | undefined
+): T[] {
+  if (!fields.length) return fields;
+  if (columnNamesLower == null) return [];
+  const has =
+    columnNamesLower instanceof Set
+      ? (key: string) => columnNamesLower.has(key)
+      : (key: string) =>
+          Object.prototype.hasOwnProperty.call(columnNamesLower, key);
+  return fields.filter((f) => {
+    const key = String(f.define_field_name ?? '')
+      .trim()
+      .toLowerCase();
+    return key.length > 0 && has(key);
+  });
+}
+
 /** define_field_sort_type → asc|desc (없으면 null) */
 export function defineFieldInitialSortDir(
   field: DefineFieldLike,

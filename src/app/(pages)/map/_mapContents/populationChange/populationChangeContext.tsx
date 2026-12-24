@@ -47,7 +47,13 @@ type PopulationChangeContextValue = {
   selectedDong: string | null;
   selectedDongs: string[];
   setSelectedDong: (name: string | null) => void;
-  selectGrid: (gridCd: string | null, dongs?: string[] | string | null) => void;
+  selectGrid: (
+    gridCd: string | null,
+    dongs?: string[] | string | null,
+    opts?: { scrollList?: boolean }
+  ) => void;
+  /** 지도에서 격자 선택 시만 증가 — 상세 목록 스크롤 트리거 */
+  gridListScrollKey: number;
   richData: RichData | null;
   richError: boolean;
   mapChoroplethEnabled: boolean;
@@ -80,6 +86,7 @@ export function PopulationChangeProvider({
   const [settleType, setSettleType] = useState<PopulationSpatialTypeId | null>(null);
   const [selectedGridCd, setSelectedGridCdState] = useState<string | null>(null);
   const [selectedDongs, setSelectedDongs] = useState<string[]>([]);
+  const [gridListScrollKey, setGridListScrollKey] = useState(0);
   const [richData, setRichData] = useState<RichData | null>(null);
   const [richError, setRichError] = useState(false);
 
@@ -118,6 +125,11 @@ export function PopulationChangeProvider({
     setSelectedDongs([]);
     if (next === 'settleType') {
       setSettleType(null);
+      setGridViewState((prev) =>
+        (['y2023', 'y2025', 'delta', 'rate'] as PopulationGridView[]).includes(prev)
+          ? prev
+          : 'delta'
+      );
       return;
     }
     const nextWho = ensureWhoForTopic(next, who);
@@ -141,12 +153,27 @@ export function PopulationChangeProvider({
     if (name != null) setSelectedGridCdState(null);
   }, []);
 
-  const selectGrid = useCallback((gridCd: string | null, dongs?: string[] | string | null) => {
-    setSelectedGridCdState(gridCd);
-    if (gridCd == null) return;
-    const next = normalizeDongs(dongs);
-    if (next.length > 0) setSelectedDongs(next);
-  }, []);
+  const selectGrid = useCallback(
+    (
+      gridCd: string | null,
+      dongs?: string[] | string | null,
+      opts?: { scrollList?: boolean }
+    ) => {
+      setSelectedGridCdState(gridCd);
+      if (gridCd == null) return;
+      const next = normalizeDongs(dongs);
+      if (next.length > 0) setSelectedDongs(next);
+      if (opts?.scrollList) setGridListScrollKey((k) => k + 1);
+    },
+    []
+  );
+
+  const selectGridFromMap = useCallback(
+    (gridCd: string | null, dongs?: string[] | string | null) => {
+      selectGrid(gridCd, dongs, { scrollList: true });
+    },
+    [selectGrid]
+  );
 
   const valueByGridId = useMemo(() => {
     if (!richData || !metricTopic) return new Map<string, number>();
@@ -176,7 +203,6 @@ export function PopulationChangeProvider({
           topic: metricTopic,
           who,
           dongFilter: selectedDong,
-          skipEmpty: true,
         }).map((r) => r.id)
       );
     }
@@ -185,7 +211,7 @@ export function PopulationChangeProvider({
   }, [richData, metricTopic, who, selectedDong, selectedGridCd, mapUnit]);
 
   usePopulationChangeDongLayer({
-    /** 격자 모드에서도 켜 둠 — 선택 행정동 경계선 표시 (면색은 choropleth일 때만) */
+    /** 격자 모드에서도 켜 둠 — 행정동 이름 표시, 경계는 연하게 (면색은 choropleth일 때만) */
     enabled: open && topic !== 'settleType',
     choropleth: showDongChoropleth,
     topic: metricTopic,
@@ -202,7 +228,7 @@ export function PopulationChangeProvider({
     topic: metricTopic ?? 'resident',
     gridView,
     selectedGridCd,
-    onSelectGrid: selectGrid,
+    onSelectGrid: selectGridFromMap,
     valueByGridId,
     allowedGids: allowedGridGids,
   });
@@ -211,7 +237,8 @@ export function PopulationChangeProvider({
     enabled: open && topic === 'settleType',
     selectedType: settleType,
     selectedGridCd,
-    onSelectGrid: selectGrid,
+    gridView,
+    onSelectGrid: selectGridFromMap,
   });
 
   const value = useMemo<PopulationChangeContextValue>(
@@ -232,6 +259,7 @@ export function PopulationChangeProvider({
       selectedDongs,
       setSelectedDong: selectDong,
       selectGrid,
+      gridListScrollKey,
       richData,
       richError,
       mapChoroplethEnabled,
@@ -253,6 +281,7 @@ export function PopulationChangeProvider({
       selectedDongs,
       selectDong,
       selectGrid,
+      gridListScrollKey,
       richData,
       richError,
       mapChoroplethEnabled,

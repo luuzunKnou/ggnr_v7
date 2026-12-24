@@ -10,7 +10,12 @@ import proj4 from 'proj4';
 import { decodeDxfBytes } from '@/lib/dxfTextEncoding';
 import { GGNR_DATA_PATHS } from '@/lib/ggnrDataPaths';
 import { resolveGgnrDataDir } from '@/lib/turbopackFsPath';
-import { interpolateElevationFromCandidates } from '@/service/elevationInterpolate';
+import { interpolateElevationFromCandidates, type ElevCandidate } from '@/service/elevationInterpolate';
+import {
+  contourSegmentsFromPolylines,
+  visibleContourCandidates,
+  type ContourPolyline,
+} from '@/service/elevationContourRays';
 
 const SEARCH_RADIUS_M = 300;
 const CANDIDATE_DISTINCT_ELEV = 12;
@@ -194,35 +199,160 @@ function isContourLayer(layer: string | undefined): boolean {
   return CONTOUR_LAYER_RE.test(String(layer ?? '').trim());
 }
 
-function distPointToSeg(
+function closestPointOnSeg(
   px: number,
   py: number,
   x0: number,
   y0: number,
   x1: number,
   y1: number
-): number {
+): [number, number] {
   const dx = x1 - x0;
   const dy = y1 - y0;
   const len2 = dx * dx + dy * dy;
-  if (len2 < 1e-18) return Math.hypot(px - x0, py - y0);
+  if (len2 < 1e-18) return [x0, y0];
   let t = ((px - x0) * dx + (py - y0) * dy) / len2;
   if (t < 0) t = 0;
   else if (t > 1) t = 1;
-  return Math.hypot(px - (x0 + t * dx), py - (y0 + t * dy));
+  return [x0 + t * dx, y0 + t * dy];
 }
 
-function distPointToLine(px: number, py: number, coords: Array<[number, number]>): number {
-  if (coords.length < 2) {
-    if (coords.length === 1) return Math.hypot(px - coords[0][0], py - coords[0][1]);
-    return Infinity;
-  }
+function closestPointOnLine(
+  px: number,
+  py: number,
+  coords: Array<[number, number]>
+): { distanceM: number; point: [number, number] } {
   let best = Infinity;
-  for (let i = 0; i < coords.length - 1; i++) {
-    const d = distPointToSeg(px, py, coords[i][0], coords[i][1], coords[i + 1][0], coords[i + 1][1]);
-    if (d < best) best = d;
+  let point: [number, number] = [px, py];
+  if (coords.length === 1) {
+    return {
+      distanceM: Math.hypot(px - coords[0][0], py - coords[0][1]),
+      point: [coords[0][0], coords[0][1]],
+    };
   }
-  return best;
+  for (let i = 0; i < coords.length - 1; i++) {
+    const cp = closestPointOnSeg(px, py, coords[i][0], coords[i][1], coords[i + 1][0], coords[i + 1][1]);
+    const d = Math.hypot(px - cp[0], py - cp[1]);
+    if (d < best) {
+      best = d;
+      point = cp;
+    }
+  }
+  return { distanceM: best, point };
+}
+
+function orient(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number
+): number {
+  return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+}
+
+function onSegment(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number
+): boolean {
+  return (
+    Math.min(ax, bx) - 1e-9 <= cx &&
+    cx <= Math.max(ax, bx) + 1e-9 &&
+    Math.min(ay, by) - 1e-9 <= cy &&
+    cy <= Math.max(ay, by) + 1e-9
+  );
+}
+
+function segmentsIntersect(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number,
+  dx: number,
+  dy: number
+): boolean {
+  const o1 = orient(ax, ay, bx, by, cx, cy);
+  const o2 = orient(ax, ay, bx, by, dx, dy);
+  const o3 = orient(cx, cy, dx, dy, ax, ay);
+  const o4 = orient(cx, cy, dx, dy, bx, by);
+  if (o1 * o2 < 0 && o3 * o4 < 0) return true;
+  if (Math.abs(o1) <= 1e-9 && onSegment(ax, ay, bx, by, cx, cy)) return true;
+  if (Math.abs(o2) <= 1e-9 && onSegment(ax, ay, bx, by, dx, dy)) return true;
+  if (Math.abs(o3) <= 1e-9 && onSegment(cx, cy, dx, dy, ax, ay)) return true;
+  if (Math.abs(o4) <= 1e-9 && onSegment(cx, cy, dx, dy, bx, by)) return true;
+  return false;
+}
+
+function intersectionPoint(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number,
+  dx: number,
+  dy: number
+): [number, number] | null {
+  const rx = bx - ax;
+  const ry = by - ay;
+  const sx = dx - cx;
+  const sy = dy - cy;
+  const denom = rx * sy - ry * sx;
+  if (Math.abs(denom) < 1e-12) {
+    if (!segmentsIntersect(ax, ay, bx, by, cx, cy, dx, dy)) return null;
+    // 겹치는 구간은 끝점 중 선분 위에 있는 점을 교차점으로 본다.
+    const candidates: [number, number][] = [
+      [cx, cy],
+      [dx, dy],
+      [ax, ay],
+      [bx, by],
+    ];
+    for (const [x, y] of candidates) {
+      if (onSegment(ax, ay, bx, by, x, y) && onSegment(cx, cy, dx, dy, x, y)) return [x, y];
+    }
+    return null;
+  }
+  const t = ((cx - ax) * sy - (cy - ay) * sx) / denom;
+  const u = ((cx - ax) * ry - (cy - ay) * rx) / denom;
+  if (t < -1e-9 || t > 1 + 1e-9 || u < -1e-9 || u > 1 + 1e-9) return null;
+  return [ax + t * rx, ay + t * ry];
+}
+
+/** 교차 횟수가 홀수이면 가장 가까운 등고선 건너편으로 본다. 짝수이면 다시 같은 쪽이다. */
+function segmentCrossesLinesOddTimes(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  lines: ContourLine[]
+): boolean {
+  const minX = Math.min(ax, bx);
+  const maxX = Math.max(ax, bx);
+  const minY = Math.min(ay, by);
+  const maxY = Math.max(ay, by);
+  const hits = new Set<string>();
+  for (const line of lines) {
+    const coords = line.coords;
+    for (let i = 0; i < coords.length - 1; i++) {
+      const [cx, cy] = coords[i];
+      const [dx, dy] = coords[i + 1];
+      if (Math.max(cx, dx) < minX || Math.min(cx, dx) > maxX) continue;
+      if (Math.max(cy, dy) < minY || Math.min(cy, dy) > maxY) continue;
+      const hit = intersectionPoint(ax, ay, bx, by, cx, cy, dx, dy);
+      if (!hit) continue;
+      if (Math.hypot(hit[0] - ax, hit[1] - ay) <= 0.05) continue;
+      if (Math.hypot(hit[0] - bx, hit[1] - by) <= 0.05) continue;
+      hits.add(`${Math.round(hit[0] * 100)},${Math.round(hit[1] * 100)}`);
+    }
+  }
+  return hits.size % 2 === 1;
 }
 
 function entityContourLines(ent: IEntity): ContourLine[] {
@@ -253,6 +383,11 @@ function entityContourLines(ent: IEntity): ContourLine[] {
       .map((v) => [Number(v.x), Number(v.y)] as [number, number])
       .filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y));
     if (coords.length < 2) return [];
+    if (e.shape && coords.length > 2) {
+      const a = coords[0];
+      const b = coords[coords.length - 1];
+      if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 1e-6) coords.push([a[0], a[1]]);
+    }
     return [{ elevation: elev, coords }];
   }
   if (ent.type === 'LINE') {
@@ -329,6 +464,27 @@ function sheetCenterDist(sheet: SheetIndexRow, x: number, y: number): number {
   return Math.hypot(x - cx, y - cy);
 }
 
+/** 수치지형도 등고선 중 측정점에서 각 방향으로 처음 만나는 등고선을 구한다. */
+function boundaryContoursFromDigitalMap(
+  px: number,
+  py: number,
+  linesByElev: Map<number, ContourLine[]>
+): ElevCandidate[] {
+  const polylines: ContourPolyline[] = [];
+  for (const [elevation, lines] of linesByElev) {
+    for (const line of lines) {
+      polylines.push({ elevation, coords: line.coords });
+    }
+  }
+  if (!polylines.length) return [];
+  return visibleContourCandidates(
+    px,
+    py,
+    contourSegmentsFromPolylines(polylines),
+    SEARCH_RADIUS_M
+  );
+}
+
 /**
  * 클릭 좌표의 수치지형도(DXF 등고) 고도.
  * 폴더명 숫자 최소 폴더만 사용. 실패 시 null.
@@ -373,7 +529,8 @@ export async function getDigitalMapElevationAtPoint(params: {
     .slice(0, MAX_SHEETS);
   if (!near.length) return null;
 
-  const elevMinDist = new Map<number, number>();
+  const elevMinDist = new Map<number, { distanceM: number; point: [number, number] }>();
+  const linesByElev = new Map<number, ContourLine[]>();
   for (const sheet of near) {
     let lines: ContourLine[];
     try {
@@ -382,20 +539,29 @@ export async function getDigitalMapElevationAtPoint(params: {
       continue;
     }
     for (const line of lines) {
-      const d = distPointToLine(px, py, line.coords);
+      const closest = closestPointOnLine(px, py, line.coords);
+      const d = closest.distanceM;
       if (!(d <= SEARCH_RADIUS_M)) continue;
       const key = Math.round(line.elevation * 1000) / 1000;
+      const group = linesByElev.get(key) ?? [];
+      group.push(line);
+      linesByElev.set(key, group);
       const prev = elevMinDist.get(key);
-      if (prev == null || d < prev) elevMinDist.set(key, d);
+      if (prev == null || d < prev.distanceM) {
+        elevMinDist.set(key, { distanceM: d, point: closest.point });
+      }
     }
   }
 
   if (!elevMinDist.size) return null;
 
-  const candidates = [...elevMinDist.entries()]
-    .map(([elevation, distanceM]) => ({ elevation, distanceM }))
-    .sort((a, b) => a.distanceM - b.distanceM)
-    .slice(0, CANDIDATE_DISTINCT_ELEV);
+  const boundaryCandidates = boundaryContoursFromDigitalMap(px, py, linesByElev);
+  const candidates: ElevCandidate[] = boundaryCandidates.length
+    ? boundaryCandidates
+    : [...elevMinDist.entries()]
+        .map(([elevation, hit]) => ({ elevation, distanceM: hit.distanceM }))
+        .sort((a, b) => a.distanceM - b.distanceM)
+        .slice(0, CANDIDATE_DISTINCT_ELEV);
 
   const { elevation, method, distanceM } = interpolateElevationFromCandidates(candidates);
   if (!Number.isFinite(elevation)) return null;

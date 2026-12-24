@@ -68,6 +68,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#FF9800</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
             <sld:Label>
@@ -100,6 +101,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#FF9800</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
             <sld:Label>
@@ -132,6 +134,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#FF9800</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
         </sld:Rule>
         <sld:VendorOption name="ruleEvaluation">first</sld:VendorOption>

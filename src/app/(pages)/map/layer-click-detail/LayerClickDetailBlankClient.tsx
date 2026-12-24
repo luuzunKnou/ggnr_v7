@@ -1,19 +1,33 @@
 'use client'
 
-import { Fragment, useEffect, useMemo, useRef, useState, Suspense } from 'react'
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  Suspense,
+} from 'react'
 import { useSearchParams } from 'next/navigation'
+import { useSession } from 'next-auth/react'
+import { isSuperUser } from '@/lib/auth/superUser'
 import {
   formatBooleanYeobu,
   shouldUseBooleanCheckbox,
 } from '@/lib/defineBooleanField'
 import {
   formatDefineFieldDisplayValue,
+  isDefineFieldCodeType,
   parseDefineBooleanValue,
 } from '@/lib/defineLayerCodeDisplay'
+import { call } from '@/lib/api'
+import { formatDetailScalarValue } from '@/lib/formatDetailScalar'
 import { withBasePath } from '@/lib/basePath'
 import { cn } from '@/lib/utils'
 import {
   extractDefineRowKeyValue,
+  filterDefineFieldsByDbColumns,
   findDefineKeyFieldName,
   getDefineFieldDisplayLabel,
   getRowValueByField,
@@ -25,22 +39,60 @@ import {
 import { useDefineLayerCodes } from '../_mapComponents/standard/useDefineLayerCodes'
 import { LayerClickDetailBlankMapTab } from '../_mapContents/layerClickDetail/LayerClickDetailBlankMapTab'
 import { LayerClickDetailRelatedTabs } from '../_mapContents/layerClickDetail/LayerClickDetailRelatedTabs'
+import { layerClickHitToNetworkRow } from '../_mapContents/layerClickDetail/layerClickHitToNetworkRow'
 import { FALLBACK_BACKGROUND_MAP_ID } from '../_mapComponents/mapControlPanel/backgroundMapSelector'
 import {
   readLayerClickDetailBlankPayload,
   type LayerClickDetailBlankPayload,
 } from '../_mapContents/layerClickDetail/openLayerClickDetailBlank'
+import { resolveLayerClickDbTableName } from '../_mapContents/layerClickDetail/resolveLayerClickDbTable'
 import type { LayerClickHit } from '../_mapContents/layerClickDetail/useLayerClickDetail'
+import { resolveWtlNetworkRowEditTarget } from '../_mapContents/wtlAdmin/networkMap/WtlNetworkMapAttachmentSection'
 
 function parseFieldMaxLength(raw: unknown): number {
   const n = parseInt(String(raw ?? '').trim(), 10)
   return Number.isFinite(n) && n > 0 ? n : 0
 }
 
+/** 슈퍼유저: th title에 한글명(영문 필드명) 병기. 화면 라벨은 한글만 */
+function dualFieldTitle(
+  korOrLabel: string,
+  engName: string,
+  showFieldKeys: boolean
+): string {
+  const primary = String(korOrLabel ?? '').trim()
+  const eng = String(engName ?? '').trim()
+  if (!showFieldKeys) return primary || eng
+  if (primary && eng && primary.toLowerCase() !== eng.toLowerCase()) {
+    return `${primary}(${eng})`
+  }
+  return primary || eng
+}
+
+/** 슈퍼유저 + CODE: td title에 한글화값(원본코드) 병기. 화면 값은 한글만 */
+function dualCodeValueTitle(
+  display: string,
+  raw: unknown,
+  fieldType: unknown,
+  showRaw: boolean
+): string {
+  const primary = String(display ?? '').trim()
+  if (!showRaw || !isDefineFieldCodeType(fieldType)) return primary
+  const rawLiteral = formatDetailScalarValue(raw, {
+    empty: '',
+    asLiteral: true,
+  }).trim()
+  return dualFieldTitle(primary, rawLiteral, true)
+}
+
 type AttrRow = {
   key: string
   label: string
+  /** th title — 슈퍼유저면 한글명(영문 필드명) */
+  labelTitle: string
   value: string
+  /** td title — 슈퍼유저+CODE면 한글화값(원본코드) */
+  valueTitle: string
   useBoolCheck: boolean
   boolChecked: boolean
   maxLength: number
@@ -48,6 +100,8 @@ type AttrRow = {
 }
 
 function BlankBody() {
+  const { data: session } = useSession()
+  const showFieldKeys = isSuperUser(session?.user?.id)
   const searchParams = useSearchParams()
   const rootRef = useRef<HTMLDivElement | null>(null)
   const sid = String(searchParams.get('sid') ?? '').trim()
@@ -63,6 +117,9 @@ function BlankBody() {
   })
   const [fields, setFields] = useState<DefineFieldLike[]>([])
   const [fieldsLoading, setFieldsLoading] = useState(false)
+  /** 물리 컬럼명(소문자) → PG data_type — 속성 표시·BOOLEAN 판별 */
+  const [columnTypes, setColumnTypes] = useState<Record<string, string>>({})
+  const [columnTypesReady, setColumnTypesReady] = useState(false)
 
   useEffect(() => {
     if (!sid) {
@@ -80,10 +137,49 @@ function BlankBody() {
     setLoadError(null)
   }, [sid])
 
-  const hit: LayerClickHit | null = payload?.hit ?? null
+  /** 되돌리기 후 DB 재조회로 갱신 — payload 스냅샷과 분리 */
+  const [liveHit, setLiveHit] = useState<LayerClickHit | null>(
+    () => payload?.hit ?? null
+  )
+  useEffect(() => {
+    setLiveHit(payload?.hit ?? null)
+  }, [payload?.hit])
+
+  const hit: LayerClickHit | null = liveHit
   const fieldsTableKey = hit
     ? String(hit.fieldsTable ?? hit.tableName ?? '').trim()
     : ''
+  const tableName = hit ? String(hit.tableName ?? '').trim() : ''
+
+  const refreshHitFromDb = useCallback(async () => {
+    if (!liveHit || fields.length === 0) return
+    const networkItem = layerClickHitToNetworkRow(liveHit)
+    const target = resolveWtlNetworkRowEditTarget(networkItem, fields)
+    if (!target) return
+    try {
+      const res = await call('', 'POST', {
+        service: 'layerRowService',
+        action: 'getTableRowForEdit',
+        params: {
+          table: target.table,
+          schema: target.schema,
+          keyValue: target.keyValue,
+          keyField: target.keyField,
+        },
+      })
+      const data = (res?.data ?? res) as
+        | { row?: Record<string, unknown> | null; error?: string }
+        | undefined
+      const row = data?.row
+      if (!row || typeof row !== 'object' || data?.error) return
+      setLiveHit({
+        ...liveHit,
+        data: { ...liveHit.data, ...row },
+      })
+    } catch {
+      /* 재조회 실패 시 화면 유지 */
+    }
+  }, [liveHit, fields])
 
   useEffect(() => {
     if (!fieldsTableKey) {
@@ -113,6 +209,49 @@ function BlankBody() {
       cancelled = true
     }
   }, [fieldsTableKey])
+
+  useEffect(() => {
+    // 분할 레이어는 define_table_parents_layer(부모) 물리 테이블로 컬럼 검사
+    const physical = resolveLayerClickDbTableName(tableName, fieldsTableKey)
+    if (!physical) {
+      setColumnTypes({})
+      setColumnTypesReady(false)
+      return
+    }
+    let cancelled = false
+    setColumnTypesReady(false)
+    void call('', 'POST', {
+      service: 'layerRowService',
+      action: 'listTableColumnTypes',
+      params: { table: physical, schema: 'layer' },
+    })
+      .then((res) => {
+        if (cancelled) return
+        const data = (res?.data ?? res) as
+          | { columns?: Array<{ name?: string; dataType?: string }> }
+          | undefined
+        const next: Record<string, string> = {}
+        for (const c of Array.isArray(data?.columns) ? data.columns : []) {
+          const name = String(c?.name ?? '')
+            .trim()
+            .toLowerCase()
+          const dataType = String(c?.dataType ?? '')
+            .trim()
+            .toLowerCase()
+          if (name && dataType) next[name] = dataType
+        }
+        setColumnTypes(next)
+        setColumnTypesReady(true)
+      })
+      .catch(() => {
+        if (cancelled) return
+        setColumnTypes({})
+        setColumnTypesReady(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [tableName, fieldsTableKey, hit?.key])
 
   const keyField = useMemo(() => {
     const fromDefine = findDefineKeyFieldName(fields)
@@ -145,7 +284,6 @@ function BlankBody() {
           return name && !isGeomLikeDefineFieldName(name) && name !== 'gid'
         })
 
-  const tableName = hit ? String(hit.tableName ?? '').trim() : ''
   const codeFallback =
     tableName &&
     fieldsTableKey &&
@@ -182,11 +320,19 @@ function BlankBody() {
   const attrRows = useMemo((): AttrRow[] => {
     if (!hit) return []
     if (displayFields.length > 0) {
-      return displayFields.map((f, i) => {
+      if (!columnTypesReady) return []
+      const fieldsInDb = filterDefineFieldsByDbColumns(displayFields, columnTypes)
+      return fieldsInDb.map((f, i) => {
         const key = String(f.define_field_name ?? '').trim() || `f-${i}`
         const label = getDefineFieldDisplayLabel(key, f.define_field_kor_name)
+        const kor = String(f.define_field_kor_name ?? '').trim()
+        const labelTitle = dualFieldTitle(kor || label, key, showFieldKeys)
         const raw = getRowValueByField(hit.data, key)
-        const useBoolCheck = shouldUseBooleanCheckbox(f.define_field_type)
+        const useBoolCheck = shouldUseBooleanCheckbox(
+          f.define_field_type,
+          columnTypes[key.toLowerCase()],
+          columnTypesReady
+        )
         const value = useBoolCheck
           ? formatBooleanYeobu(raw, '—')
           : formatDefineFieldDisplayValue(
@@ -195,10 +341,15 @@ function BlankBody() {
               codesByField[key.toLowerCase()],
               '—'
             )
+        const valueTitle = useBoolCheck
+          ? value
+          : dualCodeValueTitle(value, raw, f.define_field_type, showFieldKeys)
         return {
           key,
           label,
+          labelTitle,
           value,
+          valueTitle,
           useBoolCheck,
           boolChecked: useBoolCheck ? parseDefineBooleanValue(raw) : false,
           maxLength: parseFieldMaxLength(f.define_field_max_length),
@@ -209,16 +360,30 @@ function BlankBody() {
     if (fieldsLoading) return []
     return Object.entries(hit.data)
       .filter(([k]) => !isGeomLikeDefineFieldName(k) && k.toLowerCase() !== 'gid')
-      .map(([k, v], i) => ({
-        key: k || `auto-${i}`,
-        label: getDefineFieldDisplayLabel(k),
-        value: formatDefineFieldDisplayValue(v, undefined, undefined, '—'),
-        useBoolCheck: false,
-        boolChecked: false,
-        maxLength: 0,
-        title: false,
-      }))
-  }, [hit, displayFields, codesByField, fieldsLoading])
+      .map(([k, v], i) => {
+        const label = getDefineFieldDisplayLabel(k)
+        const value = formatDefineFieldDisplayValue(v, undefined, undefined, '—')
+        return {
+          key: k || `auto-${i}`,
+          label,
+          labelTitle: dualFieldTitle(label, k, showFieldKeys),
+          value,
+          valueTitle: value,
+          useBoolCheck: false,
+          boolChecked: false,
+          maxLength: 0,
+          title: false,
+        }
+      })
+  }, [
+    hit,
+    displayFields,
+    codesByField,
+    fieldsLoading,
+    showFieldKeys,
+    columnTypes,
+    columnTypesReady,
+  ])
 
   /** 기본 모달과 동일 — maxLength≥100 이면 1칸(th+td), 그 외 2칸 묶음 */
   const packedAttrRows = useMemo(() => {
@@ -296,7 +461,7 @@ function BlankBody() {
                         <th
                           scope="row"
                           className="standard-detail-attr-label standard-detail-attr-cell-border"
-                          title={row.label}
+                          title={row.labelTitle}
                         >
                           {row.label}
                         </th>
@@ -308,13 +473,13 @@ function BlankBody() {
                               ? 'standard-detail-attr-value-title'
                               : 'text-foreground'
                           )}
-                          title={row.value}
+                          title={row.valueTitle}
                         >
                           {row.useBoolCheck ? (
                             <input
                               type="checkbox"
                               className="pointer-events-none h-3.5 w-3.5 accent-primary"
-                              title={row.value}
+                              title={row.valueTitle}
                               aria-label={row.label}
                               aria-readonly="true"
                               checked={row.boolChecked}
@@ -342,9 +507,18 @@ function BlankBody() {
         <LayerClickDetailRelatedTabs
           hit={hit}
           fields={fields}
+          onHistoryReverted={() => {
+            void refreshHitFromDb()
+          }}
           bodyHeightPx={300}
           relatedChildAsModal
           relatedModalAnchorHostRef={rootRef}
+          onNavigateToHit={(next) => {
+            setLiveHit(next)
+            if (typeof document !== 'undefined' && next.titleValue) {
+              document.title = String(next.titleValue)
+            }
+          }}
           mapTabContent={
             <LayerClickDetailBlankMapTab
               hit={hit}

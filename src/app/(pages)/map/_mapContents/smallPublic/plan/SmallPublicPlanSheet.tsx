@@ -47,8 +47,6 @@ type Props = {
   onSave: (entries: PlanSaveEntry[], ranks: PlanRankEntry[]) => Promise<boolean>
   onExport: () => void
   onClose: () => void
-  /** 통합행 하위 시설명 클릭 — 후보지 시설로 이동 */
-  onOpenMemberFacility?: (sisulName: string) => void
 }
 
 const qtyText = (n: number) => (n ? Math.round(n).toLocaleString('ko-KR') : '')
@@ -269,7 +267,6 @@ export function SmallPublicPlanSheet({
   onSave,
   onExport,
   onClose,
-  onOpenMemberFacility,
 }: Props) {
   const [drafts, setDrafts] = useState<Record<string, SheetDraft>>({})
   /** 우선순위 임시 입력 — 행(통합 행 포함) 구분키 → 값 */
@@ -378,27 +375,16 @@ export function SmallPublicPlanSheet({
     setFormKey((k) => k + 1)
   }
 
-  const renderMemberNameRow = (parentKey: string, name: string) => (
-    <tr key={`${parentKey}:${name}`} className="bg-muted/10">
-      <td className="truncate pl-5" title={`${name} — 클릭하면 후보지 시설로 이동`} colSpan={2}>
-        {onOpenMemberFacility ? (
-          <button
-            type="button"
-            className="max-w-full truncate text-left text-primary underline-offset-2 hover:underline"
-            onClick={() => onOpenMemberFacility(name)}
-          >
-            {name}
-          </button>
-        ) : (
-          <span className="text-muted-foreground">{name}</span>
-        )}
-      </td>
-      <td colSpan={23} className="text-[10px] text-muted-foreground">
-        관련 소교량 · 수치는 통합 행에서만 입력
-      </td>
-      <td />
-    </tr>
-  )
+  const renderMemberListRow = (parentKey: string, names: string[]) => {
+    const list = names.join(', ')
+    return (
+      <tr key={`${parentKey}:members`}>
+        <td className="pl-5" colSpan={26} title={list}>
+          {list}
+        </td>
+      </tr>
+    )
+  }
 
   const renderRow = ({ r, key, c, draft, rank, memberNames }: RowView) => {
     const mid = planSheetMid(c.years)
@@ -421,14 +407,14 @@ export function SmallPublicPlanSheet({
       >
         {open ? <ChevronDown className="h-3 w-3 shrink-0" /> : <ChevronRight className="h-3 w-3 shrink-0" />}
         <span className="truncate">{r.name}</span>
-        <span className="shrink-0 text-[10px] font-normal text-muted-foreground">({memberNames.length})</span>
+        <span className="shrink-0 text-[10px] font-normal">({memberNames.length})</span>
       </button>
     ) : (
       r.name
     )
     return (
       <Fragment key={key}>
-        <tr className={r.isBridgeGroup ? 'bg-muted/40 font-medium' : undefined}>
+        <tr className={r.isBridgeGroup ? 'bg-muted/30' : undefined}>
           <td className="truncate" title={r.isBridgeGroup ? `${r.name} — 소교량 ${memberNames.length}곳` : r.name}>
             {nameCell}
           </td>
@@ -513,7 +499,7 @@ export function SmallPublicPlanSheet({
             }}
           />
         </tr>
-        {r.isBridgeGroup && open ? memberNames.map((n) => renderMemberNameRow(key, n)) : null}
+        {r.isBridgeGroup && open && memberNames.length > 0 ? renderMemberListRow(key, memberNames) : null}
       </Fragment>
     )
   }

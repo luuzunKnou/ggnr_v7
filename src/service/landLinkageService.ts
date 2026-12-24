@@ -45,6 +45,7 @@ import {
   logKrasGatewayFault,
   redactKrasUrl,
 } from '@/integrations/krasGateway';
+import { klipConn, klipXml, klipXmlUsable, providerFor } from '@/integrations/klipGateway';
 import {
   LLQ_AUDIT_KRAS_SVC_IDS,
   llqSystemForSvc,
@@ -99,6 +100,8 @@ type LinkageProbeResult = {
   httpStatus: number;
   error?: string;
   ms?: number;
+  /** 실제 응답을 준 시스템 (KLIP 폴백 시 kras) */
+  system?: 'klip' | 'kras';
 };
 
 function newLlqGroupKey(): string {
@@ -203,7 +206,7 @@ function scheduleKrasProbeLogs(args: {
       return {
         groupKey,
         channel: args.channel,
-        system: llqSystemForSvc(p.svcId),
+        system: p.probe.system ?? llqSystemForSvc(p.svcId),
         svcId: p.svcId,
         pnu: args.pnu,
         sgg: args.sgg,
@@ -326,7 +329,80 @@ function linkageXmlIssue(xml: string): string | null {
   return '행망 XML 오류';
 }
 
-type LinkageXmlResult = { xml: string; error?: string };
+type LinkageXmlResult = { xml: string; error?: string; system?: 'klip' | 'kras' };
+
+function krasLandUseReady(cfg: ReturnType<typeof getLandLinkageConfig>): boolean {
+  return Boolean(buildKrasUrl(cfg) && cfg.krasKey && cfg.sggCode);
+}
+
+function landUseConfigured(cfg: ReturnType<typeof getLandLinkageConfig>): boolean {
+  // KLIP 우선이어도 폴백용 KRAS가 있으면 조회 가능
+  if (providerFor(KRAS_LAND_USE_QUERY_ID) === 'klip') {
+    return Boolean(klipConn()) || krasLandUseReady(cfg);
+  }
+  return krasLandUseReady(cfg);
+}
+
+async function fetchKrasLandUseXmlOnly(
+  pnu: string,
+  cfg: ReturnType<typeof getLandLinkageConfig>
+): Promise<LinkageXmlResult> {
+  const url = buildKrasUrl(cfg);
+  if (!url || !cfg.krasKey || !cfg.sggCode) {
+    return { xml: '', error: '토지행정망 접속정보(키·주소·시군구 코드)가 없습니다.', system: 'kras' };
+  }
+  const r = await fetchLinkageXmlResult(
+    url,
+    buildKrasParam(pnu, KRAS_LAND_USE_QUERY_ID, cfg),
+    undefined,
+    'GET'
+  );
+  return { ...r, system: 'kras' };
+}
+
+/** KLIP 우선 → 오류·빈결과(4018·BODY 없음)면 KRAS */
+async function fetchLandUseXml(
+  pnu: string,
+  cfg: ReturnType<typeof getLandLinkageConfig>
+): Promise<LinkageXmlResult> {
+  if (providerFor(KRAS_LAND_USE_QUERY_ID) === 'klip' && klipConn()) {
+    const klip = await klipXml('KRAS000025', parsePnuParts(pnu));
+    if (klipXmlUsable(klip)) {
+      const rows = parseKrasBodyFieldMaps(klip.xml);
+      if (rows.length) return { xml: klip.xml, system: 'klip' };
+    }
+    if (krasLandUseReady(cfg)) {
+      console.warn(
+        `[landLinkage] 이용계획 KLIP 빈결과/실패 → KRAS 폴백 pnu=${pnu}` +
+          (klip.error ? ` (${klip.error})` : '')
+      );
+      return fetchKrasLandUseXmlOnly(pnu, cfg);
+    }
+    if (klip.error) return { xml: '', error: klip.error, system: 'klip' };
+    return { xml: '', system: 'klip' };
+  }
+  return fetchKrasLandUseXmlOnly(pnu, cfg);
+}
+
+async function probeLandUseXml(
+  pnu: string,
+  cfg: ReturnType<typeof getLandLinkageConfig>
+): Promise<LinkageProbeResult> {
+  const started = Date.now();
+  const r = await fetchLandUseXml(pnu, cfg);
+  const ms = Date.now() - started;
+  if (r.error) {
+    const httpMatch = r.error.match(/^HTTP (\d+)/);
+    return {
+      xml: r.xml,
+      httpStatus: httpMatch ? Number(httpMatch[1]) : 0,
+      error: r.error,
+      ms,
+      system: r.system,
+    };
+  }
+  return { xml: r.xml, httpStatus: 200, ms, system: r.system };
+}
 
 function pickXmlTag(xml: string, tag: string): string {
   const m = xml.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'i'));
@@ -475,13 +551,14 @@ async function probeHangmangCalls(
   const krasUrl = buildKrasUrl(cfg);
   const emptyProbe: LinkageProbeResult = { xml: '', httpStatus: 0, error: undefined };
   const krasReady = Boolean(krasUrl && cfg.krasKey && cfg.sggCode);
+  const useReady = landUseConfigured(cfg);
 
   const [p002, p025] = await Promise.all([
     krasReady
       ? probeLinkageXml(krasUrl!, buildKrasParam(pnu, KRAS_LAND_QUERY_ID, cfg), undefined, 'GET')
       : Promise.resolve({ ...emptyProbe, error: '키/주소 없음' }),
-    krasReady
-      ? probeLinkageXml(krasUrl!, buildKrasParam(pnu, KRAS_LAND_USE_QUERY_ID, cfg), undefined, 'GET')
+    useReady
+      ? probeLandUseXml(pnu, cfg)
       : Promise.resolve({ ...emptyProbe, error: '키/주소 없음' }),
   ]);
 
@@ -515,7 +592,7 @@ async function fetchKrasForPnu(
         {
           groupKey: logCtx.groupKey,
           channel: logCtx.channel,
-          system: 'kras',
+          system: llqSystemForSvc(KRAS_LAND_QUERY_ID),
           svcId: KRAS_LAND_QUERY_ID,
           pnu,
           sgg: cfg.sggCode,
@@ -536,7 +613,7 @@ async function fetchKrasForPnu(
       {
         groupKey: logCtx.groupKey,
         channel: logCtx.channel,
-        system: 'kras',
+        system: llqSystemForSvc(KRAS_LAND_QUERY_ID),
         svcId: KRAS_LAND_QUERY_ID,
         pnu,
         sgg: cfg.sggCode,
@@ -750,14 +827,13 @@ async function fetchKrasLandUseZonesForPnu(
   cfg: ReturnType<typeof getLandLinkageConfig>,
   logCtx?: { channel: string; groupKey: string }
 ): Promise<string[]> {
-  const url = buildKrasUrl(cfg);
-  if (!url || !cfg.krasKey || !cfg.sggCode) {
+  if (!landUseConfigured(cfg)) {
     if (logCtx) {
       scheduleAppendQueryLogs([
         {
           groupKey: logCtx.groupKey,
           channel: logCtx.channel,
-          system: 'kras',
+          system: llqSystemForSvc(KRAS_LAND_USE_QUERY_ID),
           svcId: KRAS_LAND_USE_QUERY_ID,
           pnu,
           sgg: cfg.sggCode,
@@ -769,12 +845,7 @@ async function fetchKrasLandUseZonesForPnu(
     return [];
   }
   const started = Date.now();
-  const r = await fetchLinkageXmlResult(
-    url,
-    buildKrasParam(pnu, KRAS_LAND_USE_QUERY_ID, cfg),
-    undefined,
-    'GET'
-  );
+  const r = await fetchLandUseXml(pnu, cfg);
   const ms = Date.now() - started;
   const zones = r.error ? [] : zonesFromKrasLandUseRows(parseKrasBodyFieldMaps(r.xml));
   if (logCtx) {
@@ -782,7 +853,7 @@ async function fetchKrasLandUseZonesForPnu(
       {
         groupKey: logCtx.groupKey,
         channel: logCtx.channel,
-        system: 'kras',
+        system: r.system ?? llqSystemForSvc(KRAS_LAND_USE_QUERY_ID),
         svcId: KRAS_LAND_USE_QUERY_ID,
         pnu,
         sgg: cfg.sggCode,
@@ -810,7 +881,8 @@ export async function fetchLandUseZonesByPnus(params: {
   const groupKey = toStr(params.groupKey) || newLlqGroupKey();
 
   try {
-    if (cfg.useKras) {
+    const useKlipLandUse = providerFor(KRAS_LAND_USE_QUERY_ID) === 'klip';
+    if (cfg.useKras || useKlipLandUse) {
       const krasResults = await mapPool(unique, PARCEL_ANALYSIS_LINKAGE_CONCURRENCY, (pnu) =>
         fetchKrasLandUseZonesForPnu(pnu, cfg, { channel: 'parcelAnalysis', groupKey })
       );
@@ -856,11 +928,10 @@ async function fetchKrasLandUseRowsForPnu(
   pnu: string,
   cfg: ReturnType<typeof getLandLinkageConfig>
 ): Promise<{ rows: KrasBodyRecord[]; error?: string }> {
-  const url = buildKrasUrl(cfg);
-  if (!url || !cfg.krasKey || !cfg.sggCode) {
+  if (!landUseConfigured(cfg)) {
     return { rows: [], error: '토지행정망 접속정보(키·주소·시군구 코드)가 없습니다.' };
   }
-  const r = await fetchLinkageXmlResult(url, buildKrasParam(pnu, KRAS_LAND_USE_QUERY_ID, cfg), undefined, 'GET');
+  const r = await fetchLandUseXml(pnu, cfg);
   if (r.error) return { rows: [], error: `이용계획 ${r.error}` };
   return { rows: parseKrasBodyFieldMaps(r.xml) };
 }
@@ -890,7 +961,8 @@ export async function fetchParcelLandInfoTab(params: {
   const writeAudit = claimParcelInfoAuditSlot(sessionUsrId, pnu, channel);
 
   try {
-    if (!cfg.useKras) {
+    const useKlipLandUse = providerFor(KRAS_LAND_USE_QUERY_ID) === 'klip' && landUseConfigured(cfg);
+    if (!cfg.useKras && !useKlipLandUse) {
       // 개발·시연: 행망 미호출이어도 운영과 같이 토지대장·이용계획 묶음(ok)으로 이력 미리보기
       if (writeAudit) {
         scheduleNonProdMirrorLogs({
@@ -1284,7 +1356,7 @@ async function fetchParcelLandModalListInner(params: {
         {
           groupKey: newLlqGroupKey(),
           channel: 'parcelModal',
-          system: 'kras',
+          system: llqSystemForSvc(svcId),
           svcId,
           pnu,
           sgg: cfg.sggCode,
@@ -1301,7 +1373,7 @@ async function fetchParcelLandModalListInner(params: {
         {
           groupKey: newLlqGroupKey(),
           channel: 'parcelModal',
-          system: 'kras',
+          system: llqSystemForSvc(svcId),
           svcId,
           pnu,
           sgg: cfg.sggCode,

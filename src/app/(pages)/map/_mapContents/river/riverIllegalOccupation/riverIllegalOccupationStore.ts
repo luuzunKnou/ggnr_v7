@@ -13,6 +13,9 @@ export {
   isNewRiverIllegalOccupationId,
   emptyRiverIllegalStatus,
   emptyRiverIllegalStatusTotals,
+  emptyRiverIllegalMaintenance,
+  formatRiverIllegalMaintenanceGroup,
+  formatRiverIllegalMaintenanceSummary,
   createEmptyRiverIllegalOccupationCard,
   splitRiverIllegalLines,
   riverIllegalLinesToText,
@@ -21,12 +24,25 @@ export {
   riverIllegalStatusTotalMarked,
   riverIllegalMgmtNoRank,
 } from "./riverIllegalOccupationModel";
-export type { RiverIllegalStatusTotals } from "./riverIllegalOccupationModel";
+export type { RiverIllegalStatusTotals, RiverIllegalMaintenance } from "./riverIllegalOccupationModel";
 
 /**
  * 불법점용 관리카드 — layer.illegal_usage_as 연동 (클라이언트 구독만).
  */
+export type RiverIllegalExtraFields = {
+  focusYn: boolean;
+  selfRcv: boolean;
+  maintenance: boolean;
+};
+
+const EMPTY_EXTRA_FIELDS: RiverIllegalExtraFields = {
+  focusYn: false,
+  selfRcv: false,
+  maintenance: false,
+};
+
 let cards: RiverIllegalOccupationCard[] = [];
+let extraFields: RiverIllegalExtraFields = EMPTY_EXTRA_FIELDS;
 let loadError: string | null = null;
 let loading = false;
 let loadSeq = 0;
@@ -47,6 +63,10 @@ function getSnapshot() {
   return cards;
 }
 
+function getExtraFieldsSnapshot() {
+  return extraFields;
+}
+
 function getErrorSnapshot() {
   return loadError;
 }
@@ -63,6 +83,10 @@ export function useRiverIllegalOccupationCards(): RiverIllegalOccupationCard[] {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
+export function useRiverIllegalExtraFields(): RiverIllegalExtraFields {
+  return useSyncExternalStore(subscribe, getExtraFieldsSnapshot, getExtraFieldsSnapshot);
+}
+
 export function useRiverIllegalOccupationLoadError(): string | null {
   return useSyncExternalStore(subscribe, getErrorSnapshot, getErrorSnapshot);
 }
@@ -71,16 +95,38 @@ export function useRiverIllegalOccupationLoading(): boolean {
   return useSyncExternalStore(subscribe, getLoadingSnapshot, getLoadingSnapshot);
 }
 
-function unwrapListPayload(res: unknown): { items: RiverIllegalOccupationCard[]; warning?: string } {
-  const root = res as { data?: unknown; items?: unknown; warning?: string; success?: boolean } | null;
+function unwrapListPayload(res: unknown): {
+  items: RiverIllegalOccupationCard[];
+  extraFields: RiverIllegalExtraFields;
+  warning?: string;
+} {
+  const root = res as {
+    data?: unknown;
+    items?: unknown;
+    extraFields?: RiverIllegalExtraFields;
+    warning?: string;
+    success?: boolean;
+  } | null;
   const data = (root?.data ?? root) as {
     items?: RiverIllegalOccupationCard[];
+    extraFields?: RiverIllegalExtraFields;
     warning?: string;
   } | null;
-  if (Array.isArray(data)) return { items: data as RiverIllegalOccupationCard[] };
-  if (Array.isArray(data?.items)) return { items: data.items, warning: data.warning ?? root?.warning };
-  if (Array.isArray(root?.items)) return { items: root.items as RiverIllegalOccupationCard[], warning: root.warning };
-  return { items: [], warning: data?.warning ?? root?.warning };
+  const fields = data?.extraFields ?? root?.extraFields ?? EMPTY_EXTRA_FIELDS;
+  if (Array.isArray(data)) {
+    return { items: data as RiverIllegalOccupationCard[], extraFields: fields };
+  }
+  if (Array.isArray(data?.items)) {
+    return { items: data.items, extraFields: fields, warning: data.warning ?? root?.warning };
+  }
+  if (Array.isArray(root?.items)) {
+    return {
+      items: root.items as RiverIllegalOccupationCard[],
+      extraFields: fields,
+      warning: root.warning,
+    };
+  }
+  return { items: [], extraFields: fields, warning: data?.warning ?? root?.warning };
 }
 
 /** 레이어에서 목록 다시 읽기 */
@@ -98,15 +144,18 @@ export async function loadRiverIllegalOccupationCards(): Promise<void> {
     if (seq !== loadSeq) return;
     if (res?.success === false) {
       cards = [];
+      extraFields = EMPTY_EXTRA_FIELDS;
       loadError = String(res.error ?? "목록을 불러오지 못했습니다.");
       return;
     }
-    const { items, warning } = unwrapListPayload(res);
+    const { items, extraFields: nextExtra, warning } = unwrapListPayload(res);
     cards = items;
+    extraFields = nextExtra;
     loadError = warning?.trim() ? warning : null;
   } catch (e: unknown) {
     if (seq !== loadSeq) return;
     cards = [];
+    extraFields = EMPTY_EXTRA_FIELDS;
     loadError = e instanceof Error ? e.message : "목록을 불러오지 못했습니다.";
   } finally {
     if (seq === loadSeq) {

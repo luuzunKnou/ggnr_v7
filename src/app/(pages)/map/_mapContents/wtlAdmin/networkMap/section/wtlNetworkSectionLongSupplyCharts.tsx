@@ -8,6 +8,12 @@ const ROLE_ORDER: Array<{ role: SectionSupplyBandSegment['role']; label: string 
   { role: 'zone', label: '구역' },
   { role: 'subzone', label: '분구' },
   { role: 'block', label: '블록' },
+  { role: 'swl_aodp_as', label: '처리구역' },
+  { role: 'swl_dodp_as', label: '처리분구' },
+  { role: 'swl_aodr_as', label: '배수구역' },
+  { role: 'swl_dodr_as', label: '배수분구' },
+  { role: 'swl_pipe_as', label: '면형하수관거' },
+  { role: 'swl_bssb_as', label: '배수설비구역' },
 ]
 
 /** 비율 → colspan 합산 단위 (셀 병합 그래프) */
@@ -209,7 +215,7 @@ function ElevCompositionMergeTable({ rows }: { rows: ElevRoleRow[] }) {
             <th className="w-14 border-b border-border px-1.5 py-1.5 text-left font-semibold text-muted-foreground">
               표고
             </th>
-            <th className="w-10 border-b border-border px-1.5 py-1.5 text-left font-semibold text-muted-foreground">
+            <th className="w-20 border-b border-border px-1.5 py-1.5 text-left font-semibold text-muted-foreground">
               구분
             </th>
             <th

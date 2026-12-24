@@ -188,6 +188,7 @@ export function LandInfoPanelContent({
   const [embedKind, setEmbedKind] = useState<'eum' | 'plan' | 'wims' | null>(null);
   const [wimsEnabled, setWimsEnabled] = useState(false);
   const [wimsConnected, setWimsConnected] = useState<boolean | null>(null);
+  const [wimsStatusLoaded, setWimsStatusLoaded] = useState(false);
   const eumFrameRef = useRef<HTMLIFrameElement>(null);
   const prevEumPnuRef = useRef(eumPnu);
 
@@ -205,6 +206,7 @@ export function LandInfoPanelContent({
       if (!alive) return;
       setWimsEnabled(status.enabled);
       setWimsConnected(status.connected);
+      setWimsStatusLoaded(true);
     });
     return () => {
       alive = false;
@@ -654,27 +656,30 @@ export function LandInfoPanelContent({
           >
             도시계획도
           </button>
-          {wimsEnabled ? (
-            <button
-              type="button"
-              onClick={() => {
-                if (!eumPnu) return;
-                setEmbedKind('wims');
-              }}
-              disabled={!eumPnu}
-              title="수용가 정보"
-              className={`flex-1 min-w-0 cursor-pointer whitespace-nowrap px-1 py-2 text-[11px] border-b-2 -mb-px disabled:opacity-50 ${
-                embedKind === 'wims'
-                  ? 'border-primary text-primary'
-                  : 'border-transparent text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              수용가 정보
-            </button>
-          ) : null}
+          <button
+            type="button"
+            onClick={() => {
+              if (!eumPnu) return;
+              setEmbedKind('wims');
+            }}
+            disabled={!eumPnu}
+            title="수용가 정보"
+            className={`flex-1 min-w-0 cursor-pointer whitespace-nowrap px-1 py-2 text-[11px] border-b-2 -mb-px disabled:opacity-50 ${
+              embedKind === 'wims'
+                ? 'border-primary text-primary'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            수용가 정보
+          </button>
         </div>
         {embedKind === 'wims' && eumPnu ? (
-          <WimsInfoPanel pnu={eumPnu} connected={wimsConnected} />
+          <WimsInfoPanel
+            pnu={eumPnu}
+            connected={wimsConnected}
+            configured={wimsEnabled}
+            statusLoaded={wimsStatusLoaded}
+          />
         ) : embedKind && eumPnu ? (
           <iframe
             ref={eumFrameRef}

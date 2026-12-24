@@ -1,0 +1,20 @@
+{
+  "swl_pipe_lm": {
+    "items": [
+      {
+        "code": "SBA003",
+        "korName": "우수관",
+        "group": "하수"
+      },
+      {
+        "code": "SBA004",
+        "korName": "오수관",
+        "group": "하수"
+      }
+    ],
+    "etc": {
+      "korName": "하수관거(기타)",
+      "group": "하수"
+    }
+  }
+}

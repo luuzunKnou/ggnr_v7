@@ -27,6 +27,7 @@ import {
   UNDERGROUND_FACILITY_LAYERS,
 } from '../../../_mapComponents/layerFactory/undergroundFacilityLayerFactory'
 import { useMapContext } from '../../../_mapComponents/MapContext'
+import { getMapRightClickSeq } from '../../../_mapComponents/mapFloatingDetailEvent'
 import {
   buildWtlNetSearchCql,
   matchWtlNetLayerDefForTable,
@@ -42,7 +43,7 @@ import type { WtlNetworkRow } from './wtlNetworkTypes'
  * 좌·우 패널(view.padding)에 가려진 픽셀을 뺀 지도 범위.
  * calculateExtent(map size)는 캔버스 전체라 패널 뒤·화면 밖 시설까지 포함한다.
  */
-function extentOfVisibleMap(map: OLMap): [number, number, number, number] | null {
+export function extentOfVisibleMap(map: OLMap): [number, number, number, number] | null {
   const size = map.getSize()
   if (!size || size.length < 2) return null
   const padding = map.getView().padding ?? [0, 0, 0, 0]
@@ -200,11 +201,13 @@ export function useWtlNetworkMapLayer({
         source: new ImageWMS({
           url: wmsUrl,
           params: {
+            VERSION: '1.1.1',
             LAYERS: '',
             TRANSPARENT: true,
             FORMAT: 'image/png',
           },
           serverType: 'geoserver',
+          projection: 'EPSG:5181',
           ratio: 1,
           imageLoadFunction: geoserverWmsImageLoadFunction,
         }),
@@ -236,6 +239,7 @@ export function useWtlNetworkMapLayer({
       const sources = [...sourcesRef.current]
       if (keys.length === 0 || sources.length === 0) return
       const f = searchFilterRef.current
+      const rightClickSeqAtClick = getMapRightClickSeq()
       void (async () => {
         try {
           const res = await call('', 'POST', {
@@ -265,6 +269,8 @@ export function useWtlNetworkMapLayer({
               ? [data.row]
               : []
           const row = rows[0] ?? data?.row ?? null
+          // 조회 중 우클릭했으면 좌클릭 상세·레이어 선택을 다시 열지 않음
+          if (rightClickSeqAtClick !== getMapRightClickSeq()) return
           if (row) {
             const oe = evt.originalEvent
             const screenAnchor =
@@ -362,6 +368,7 @@ export function useWtlNetworkMapLayer({
         source: new ImageWMS({
           url: wmsUrl,
           params: {
+            VERSION: '1.1.1',
             LAYERS: `${WORKSPACE}:${detailRelatedTable}`,
             STYLES: detailRelatedTable,
             TRANSPARENT: true,
@@ -369,7 +376,8 @@ export function useWtlNetworkMapLayer({
             CQL_FILTER: cql,
           },
           serverType: 'geoserver',
-          ratio: 1.5,
+          projection: 'EPSG:5181',
+          ratio: 1,
           imageLoadFunction: geoserverWmsImageLoadFunction,
         }),
         visible: true,
@@ -430,7 +438,28 @@ export function useWtlNetworkMapLayer({
       if (!t) continue
       const def = matchWtlNetLayerDefForTable(t, activeKeys)
       if (!def) continue
-      const search = buildWtlNetSearchCql(def, searchFilter)
+      // 한글명 remap 테이블(wtl_tank_ps 등)은 해당 테이블 키의 키워드 CQL을 우선
+      const kwMap = searchFilter?.keywordCqlByLayerKey
+      const prebuiltForTable =
+        kwMap?.[t] ??
+        kwMap?.[t.toLowerCase()] ??
+        kwMap?.[def.key] ??
+        (def.defineTable ? kwMap?.[String(def.defineTable)] : undefined)
+      const filterForTable =
+        prebuiltForTable && kwMap
+          ? {
+              ...searchFilter,
+              keywordCqlByLayerKey: {
+                ...kwMap,
+                [def.key]: prebuiltForTable,
+                ...(def.defineTable
+                  ? { [String(def.defineTable)]: prebuiltForTable }
+                  : {}),
+                [t]: prebuiltForTable,
+              },
+            }
+          : searchFilter
+      const search = buildWtlNetSearchCql(def, filterForTable)
       if (!search || search === 'INCLUDE') continue
       searchByTable[t] = search
     }
