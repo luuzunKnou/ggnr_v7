@@ -169,7 +169,8 @@ export default function middleware(req: NextRequest, event: NextFetchEvent) {
   if (isGeoServerMapProxyPath(req.nextUrl.pathname)) {
     return NextResponse.next();
   }
-  return authMiddleware(req, event);
+  /** next-auth 래퍼 타입은 라우트 핸들러 컨텍스트로 잡혀 있어 미들웨어 이벤트와 타입만 맞춘다 */
+  return authMiddleware(req, event as never);
 }
 
 export const config = {

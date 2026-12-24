@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readPmtilesTileAtPath } from '@/lib/digitalMapPmtiles';
 import { orthoPmtilesExists } from '@/lib/orthoPmtiles';
+import { clearEdgeBlackToWebp } from '@/lib/orthoTileTransparency';
 import { resolveGgnrDataDir } from '@/lib/turbopackFsPath';
 
 /** 영상 범위·줌 밖 — 404 방지. JPEG는 투명이 없어 검은 칸이 되므로 PNG */
@@ -19,6 +20,35 @@ function emptyTileResponse(): NextResponse {
       'Cache-Control': 'public, max-age=86400',
     },
   });
+}
+
+/** JPEG는 영상 밖이 검정으로 저장돼 있어 테두리 검정을 투명 WebP로 바꿔 보낸다 */
+async function imageTileResponse(
+  body: Uint8Array,
+  contentType: string,
+  encoding?: string
+): Promise<NextResponse> {
+  const headers: Record<string, string> = {
+    'Content-Type': contentType,
+    'Cache-Control': 'public, max-age=86400',
+  };
+  if (encoding) {
+    headers['Content-Encoding'] = encoding;
+  } else if (contentType === 'image/jpeg') {
+    try {
+      const webp = await clearEdgeBlackToWebp(body);
+      if (webp && !webp.length) return emptyTileResponse();
+      if (webp) {
+        return new NextResponse(new Uint8Array(webp), {
+          status: 200,
+          headers: { ...headers, 'Content-Type': 'image/webp' },
+        });
+      }
+    } catch (e) {
+      console.warn('[2dtiles/transparent]', e instanceof Error ? e.message : e);
+    }
+  }
+  return new NextResponse(new Uint8Array(body), { status: 200, headers });
 }
 
 function getTilesJpgBase(): string {
@@ -80,12 +110,7 @@ async function tryServePmtiles(
   try {
     const tile = await readPmtilesTileAtPath(abs, z, x, y);
     if (!tile.body.length) return null;
-    const headers: Record<string, string> = {
-      'Content-Type': contentTypeForTileName(yFile),
-      'Cache-Control': 'public, max-age=86400',
-    };
-    if (tile.encoding) headers['Content-Encoding'] = tile.encoding;
-    return new NextResponse(new Uint8Array(tile.body), { status: 200, headers });
+    return await imageTileResponse(tile.body, contentTypeForTileName(yFile), tile.encoding ?? undefined);
   } catch (e) {
     console.error('[2dtiles/pmtiles]', e instanceof Error ? e.message : e);
     return null;
@@ -151,12 +176,7 @@ export async function GET(
     }
 
     const buf = await fs.readFile(resolved);
-    return new NextResponse(buf, {
-      headers: {
-        'Content-Type': contentTypeForTileName(resolved),
-        'Cache-Control': 'public, max-age=86400',
-      },
-    });
+    return await imageTileResponse(buf, contentTypeForTileName(resolved));
   } catch (err: unknown) {
     const code = (err as NodeJS.ErrnoException).code;
     if (code === 'ENOENT') {

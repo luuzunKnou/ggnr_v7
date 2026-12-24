@@ -230,7 +230,7 @@ function resolveConsFolderAttach(
     serEng: variant.serEng,
     layerSegment: variant.mainTable,
     keyValue: code,
-    zipLabel: String(name ?? item.titleValue ?? code).trim() || code,
+    zipLabel: String(name ?? item.name ?? code).trim() || code,
   }
 }
 

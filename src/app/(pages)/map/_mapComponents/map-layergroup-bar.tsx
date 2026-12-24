@@ -95,8 +95,10 @@ export function MapLayergroupBar() {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    Promise.all([
-      fetch('/api/config/defineLayer').then((r) => r.json()) as Promise<{
+    void waitForFirstServiceWms().then(() => {
+    if (cancelled) return;
+    return Promise.all([
+      fetchDefineLayerConfig() as Promise<{
         success?: boolean;
         data?: DefineLayerRow[];
       }>,
@@ -153,9 +155,9 @@ export function MapLayergroupBar() {
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
+    });
     return () => {
       cancelled = true;
-    });
     };
   }, []);
 
