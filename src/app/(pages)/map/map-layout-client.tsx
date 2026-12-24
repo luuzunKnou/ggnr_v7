@@ -2160,6 +2160,7 @@ function MapLayoutContent({
        * 목록 닫힘 → 기본보기 pick 훅이 다시 등록하는데, 이 effect가 뒤에서 null 하면
        * 목록 없는 클릭이 영구히 죽는다. ListPanel·기본보기 훅 cleanup/등록에 맡긴다.
        */
+      if (!setVisibleLayerNames) return
       if (roadDefaultViewActive) {
         /** ListPanel unmount·필터 잔여를 기본 묶음으로 복구 */
         if (setVisibleLayerNames) {

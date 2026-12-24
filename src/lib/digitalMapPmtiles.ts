@@ -225,9 +225,28 @@ export function digitalMapPmtilesCacheReset(): void {
   fileCache.clear();
 }
 
-/** z/x/y 타일 하나 — 타일이 없으면 body 길이 0 */
-export async function readDigitalMapPmtilesTile(
-  name: string,
+/** 절대 경로 PMTiles 헤더(줌·bounds) — 정사 extent·export 공용 */
+export async function readPmtilesInfoAtPath(
+  fileAbs: string
+): Promise<{ minZoom: number; maxZoom: number; bounds: [number, number, number, number] } | null> {
+  const file = path.normalize(fileAbs);
+  let fh: fs.promises.FileHandle | null = null;
+  try {
+    const st = await fs.promises.stat(file);
+    if (!st.isFile() || st.size <= HEADER_BYTES) return null;
+    fh = await fs.promises.open(file, 'r');
+    const pm = await loadFile(file, fh, st);
+    return { minZoom: pm.minZoom, maxZoom: pm.maxZoom, bounds: pm.bounds };
+  } catch {
+    return null;
+  } finally {
+    await fh?.close().catch(() => {});
+  }
+}
+
+/** 절대 경로 PMTiles 에서 z/x/y 타일 — 없으면 body 길이 0 (정사·수치지형도 공용) */
+export async function readPmtilesTileAtPath(
+  fileAbs: string,
   z: number,
   x: number,
   y: number
@@ -239,8 +258,7 @@ export async function readDigitalMapPmtilesTile(
   const maxIdx = 2 ** z;
   if (x < 0 || y < 0 || x >= maxIdx || y >= maxIdx) throw new Error('타일 좌표가 올바르지 않습니다.');
 
-  const file = (await scanFiles()).get(name);
-  if (!file) throw new Error('수치지형도 PMTiles 파일이 없습니다.');
+  const file = path.normalize(fileAbs);
   const fh = await fs.promises.open(file, 'r');
   try {
     const st = await fh.stat();
@@ -285,4 +303,16 @@ export async function readDigitalMapPmtilesTile(
   } finally {
     await fh.close().catch(() => {});
   }
+}
+
+/** z/x/y 타일 하나 — 타일이 없으면 body 길이 0 */
+export async function readDigitalMapPmtilesTile(
+  name: string,
+  z: number,
+  x: number,
+  y: number
+): Promise<DigitalMapPmtilesTile> {
+  const file = (await scanFiles()).get(name);
+  if (!file) throw new Error('수치지형도 PMTiles 파일이 없습니다.');
+  return readPmtilesTileAtPath(file, z, x, y);
 }

@@ -32,21 +32,26 @@ export function formatLocalRoadLedgerLengthM(raw: unknown): string {
   return `${s}m`;
 }
 
-/** YYYYMMDD / 부분 날짜 → YYYY-MM-DD (빈값 0000-00-00) */
+/** YYYYMMDD / 부분 날짜 → YYYY-MM-DD. 데이터 없으면 빈 문자열 */
 export function formatLocalRoadLedgerDsgdayDisplay(raw: unknown): string {
   const s = String(raw ?? "").trim();
-  if (!s) return "0000-00-00";
+  if (!s) return "";
   const datePart = s.includes("T") ? (s.split("T")[0] ?? s) : s;
   const digitsOnly = datePart.replace(/\D/g, "");
+  if (!digitsOnly || /^0+$/.test(digitsOnly)) return "";
   if (digitsOnly.length === 8 && /^\d{8}$/.test(digitsOnly)) {
     return `${digitsOnly.slice(0, 4)}-${digitsOnly.slice(4, 6)}-${digitsOnly.slice(6, 8)}`;
   }
   const parts = datePart.split(/[-/.]/).map((p) => p.trim()).filter(Boolean);
   const nums = parts.map((p) => (/^\d+$/.test(p) ? p : ""));
-  const y = nums[0] ? nums[0].padStart(4, "0").slice(-4) : "0000";
-  const mo = nums[1] ? nums[1].padStart(2, "0").slice(-2) : "00";
-  const d = nums[2] ? nums[2].padStart(2, "0").slice(-2) : "00";
-  return `${y}-${mo}-${d}`;
+  if (!nums.some((n) => n && !/^0+$/.test(n))) return "";
+  const y = nums[0] ? nums[0].padStart(4, "0").slice(-4) : "";
+  const mo = nums[1] ? nums[1].padStart(2, "0").slice(-2) : "";
+  const d = nums[2] ? nums[2].padStart(2, "0").slice(-2) : "";
+  if (!y || /^0+$/.test(y)) return "";
+  if (!mo && !d) return y;
+  if (!d) return `${y}-${mo || "00"}`;
+  return `${y}-${mo || "00"}-${d}`;
 }
 
 export function formatLocalRoadLedgerNameSectLabel(
