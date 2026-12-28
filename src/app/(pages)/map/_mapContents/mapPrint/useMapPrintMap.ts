@@ -97,6 +97,7 @@ export function useMapPrintMap(
       interactions: defaultInteractions({ doubleClickZoom: false }),
     });
     const unbindGeomStack = bindMapGeometryStackOrder(olMap, PRINT_WMS_GEOM_TYPES);
+    olMap.set('skipConsWmsDefer', true);
     for (const layer of createServiceLayers()) olMap.getLayers().push(layer);
     mapRef.current = olMap;
     setMap(olMap);

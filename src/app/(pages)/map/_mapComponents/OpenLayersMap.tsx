@@ -957,12 +957,13 @@ export default function OpenLayersMap({
           setVisibleThematicLayerNames(
             thematicValid.length ? new Set(thematicValid) : new Set()
           );
+        const undergroundLeafLayers = flattenThematicLeafLayers(UNDERGROUND_FACILITY_LAYERS);
         const undergroundValid = (state.visibleUndergroundFacilityLayerNames ?? []).filter((t) =>
-          UNDERGROUND_FACILITY_LAYERS.some((l) => l.tableName === t)
+          undergroundLeafLayers.some((l) => l.tableName === t)
         );
         // 데이터 조회 ↔ 지하시설물 복원값 병합
         const undergroundTableNames = new Set(
-          UNDERGROUND_FACILITY_LAYERS.map((l) => l.tableName)
+          undergroundLeafLayers.map((l) => l.tableName)
         );
         const mergedUnderground = new Set(undergroundValid);
         for (const t of restoredVisible) {
@@ -1035,7 +1036,9 @@ export default function OpenLayersMap({
       return next;
     });
     // 복원·타 시스템에 있던 UF가 visible에 남아 있으면 현재 시스템 가용분만 유지
-    const ufAllNames = new Set(UNDERGROUND_FACILITY_LAYERS.map((l) => l.tableName));
+    const ufAllNames = new Set(
+      flattenThematicLeafLayers(UNDERGROUND_FACILITY_LAYERS).map((l) => l.tableName)
+    );
     const setVisible = mapContextRef.current?.setVisibleLayerNames;
     if (!setVisible) return;
     setVisible((prev) => {

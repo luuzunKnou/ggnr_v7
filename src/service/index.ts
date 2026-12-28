@@ -124,6 +124,7 @@ import * as dataRequestService from './dataRequestService';
 import * as layerDownloadAuthService from './layerDownloadAuthService';
 import * as systemFeedbackService from './systemFeedbackService';
 import * as userLayerStyleService from './userLayerStyleService';
+import * as layerGeomLabelStyleService from './layerGeomLabelStyleService';
 import * as mapSheetService from './mapSheetService';
 
 export {
@@ -249,5 +250,6 @@ export {
   layerDownloadAuthService,
   systemFeedbackService,
   userLayerStyleService,
+  layerGeomLabelStyleService,
   mapSheetService,
 };
