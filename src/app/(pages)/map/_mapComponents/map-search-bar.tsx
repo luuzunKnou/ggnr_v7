@@ -41,6 +41,10 @@ import { applyOdorSystemDefaultOpened } from '@/lib/odorSystemDefaultOpened';
 import { MapAdminToolsMenu } from './mapAdminTools/MapAdminToolsMenu';
 import { scheduleAnimateMapToCenter3857 } from './config/mapAutoNavigation';
 import { MAP_LOCAL_VIEW_MIN_ZOOM } from './config/mapDefaults';
+import {
+  useAddressSearchParcelHighlight,
+  type AddressSearchParcelPoint,
+} from './addressSearch/useAddressSearchParcelHighlight';
 
 /** 검색바 아이콘 버튼 — 우측 메뉴와 동일: 바깥=패널 배경, 안=투명+hover만 */
 const mapSearchBarIconShell = cn(
@@ -356,6 +360,8 @@ export function MapSearchBar({
   const [mapAddressSearch, setMapAddressSearch] =
     useState<MapAddressSearchState>(MAP_ADDRESS_SEARCH_IDLE);
   const [addressPanelOpen, setAddressPanelOpen] = useState(false);
+  const [searchParcelPoint, setSearchParcelPoint] = useState<AddressSearchParcelPoint>(null);
+  useAddressSearchParcelHighlight(searchParcelPoint);
   const [recentQueries, setRecentQueries] = useState<string[]>(() => loadRecentQueries());
   const [centerPlaceholder, setCenterPlaceholder] = useState('주소/지번/장소 검색');
   const [viewportWidth, setViewportWidth] = useState(1280);
@@ -502,6 +508,13 @@ export function MapSearchBar({
         );
       }
       if (query.trim()) addRecentQuery(query.trim());
+      const px = item.point?.x;
+      const py = item.point?.y;
+      if (Number.isFinite(px) && Number.isFinite(py)) {
+        setSearchParcelPoint({ x: px, y: py });
+      } else {
+        setSearchParcelPoint(null);
+      }
     },
     [mapContext, query, addRecentQuery]
   );
@@ -561,6 +574,7 @@ export function MapSearchBar({
       addressSearchReqIdRef.current += 1;
       lastSearchQueryRef.current = '';
       setMapAddressSearch(MAP_ADDRESS_SEARCH_IDLE);
+      setSearchParcelPoint(null);
       return;
     }
     if (!searchReadyLatched) return;
@@ -850,6 +864,7 @@ export function MapSearchBar({
                     submit('');
                     setMapAddressSearch(MAP_ADDRESS_SEARCH_IDLE);
                     setAddressPanelOpen(false);
+                    setSearchParcelPoint(null);
                   }}
                   className={cn(
                     'inline-flex items-center justify-center w-[20px] h-[20px] rounded-md cursor-pointer',
@@ -914,6 +929,7 @@ export function MapSearchBar({
                         setQuery('');
                         submit('');
                         setMapAddressSearch(MAP_ADDRESS_SEARCH_IDLE);
+                        setSearchParcelPoint(null);
                       }}
                       className={cn(
                         'inline-flex items-center justify-center w-[20px] h-[20px] rounded-md cursor-pointer',
