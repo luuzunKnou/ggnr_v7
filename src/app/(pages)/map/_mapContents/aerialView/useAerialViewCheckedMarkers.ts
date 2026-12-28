@@ -16,6 +16,7 @@ import { useMapContext } from '../../_mapComponents/MapContext';
 import { aerialShotMeta, type AerialKind, type WorkFileItem, type WorkUnitItem } from './aerialMediaTypes';
 import { mockUnitsForKind, subscribeMockWorkUnits } from './aerialMediaMockData';
 import { collectFileLocations5181 } from './aerialLocationParse';
+import { openAerialMediaOverlapList } from './openAerialMediaOverlapList';
 
 const LAYER_ID = 'aerial-view-checked-units';
 
@@ -143,18 +144,14 @@ export function useAerialViewCheckedMarkers(params: {
   const [listTick, setListTick] = useState(0);
   const [photoPopups, setPhotoPopups] = useState<{ unitId: string; fileId: string }[]>([]);
   const [panoPopup, setPanoPopup] = useState<{ unitId: string; fileId: string } | null>(null);
-
   useEffect(() => subscribeMockWorkUnits(() => setListTick((t) => t + 1)), []);
 
   useEffect(() => {
     openDroneFileOnMap = (unitId, fileId) => {
       onActivateRef.current?.(unitId, 'drone', fileId);
       setPanoPopup(null);
-      setPhotoPopups((prev) =>
-        prev.some((row) => row.unitId === unitId && row.fileId === fileId)
-          ? prev
-          : [...prev, { unitId, fileId }]
-      );
+      /** 사진 창은 한 번에 하나만 — 새로 열면 이전 창을 대체 */
+      setPhotoPopups([{ unitId, fileId }]);
     };
     openPanoFileOnMap = (unitId, fileId) => {
       onActivateRef.current?.(unitId, 'panorama', fileId);
@@ -216,16 +213,42 @@ export function useAerialViewCheckedMarkers(params: {
         unitId: String(picked.get('unitId')),
         fileId: String(picked.get('fileId')),
       };
-      onActivateRef.current?.(hit.unitId, kind, hit.fileId);
-      if (kind === 'drone') {
-        setPanoPopup(null);
-        setPhotoPopups((prev) =>
-          prev.some((row) => row.unitId === hit.unitId && row.fileId === hit.fileId) ? prev : [...prev, hit]
-        );
+      const openPicked = () => {
+        onActivateRef.current?.(hit.unitId, kind, hit.fileId);
+        if (kind === 'drone') {
+          setPanoPopup(null);
+          /** 사진 창은 한 번에 하나만 — 새로 열면 이전 창을 대체 */
+          setPhotoPopups([hit]);
+          return;
+        }
+        setPhotoPopups([]);
+        setPanoPopup(hit);
+      };
+
+      /**
+       * 같은 종류 점이 같은 자리에 둘 이상 겹쳐 있으면 지도 공통 선택 목록을 띄운다.
+       * 목록에서 행을 고르면 지도 위 사진 창(항공뷰는 뷰어)이 열린다.
+       */
+      const overlapFiles = new Set<string>();
+      for (const feat of hits) {
+        if (feat.get('kind') === kind && feat.get('fileId')) overlapFiles.add(String(feat.get('fileId')));
+      }
+      if (overlapFiles.size > 1) {
+        const oe = evt.originalEvent as MouseEvent | PointerEvent | undefined;
+        const screenPixel =
+          oe && Number.isFinite(oe.clientX) && Number.isFinite(oe.clientY)
+            ? { left: oe.clientX, top: oe.clientY }
+            : undefined;
+        void openAerialMediaOverlapList({
+          map,
+          coordinate: evt.coordinate as [number, number],
+          screenPixel,
+        }).then((opened) => {
+          if (!opened) openPicked();
+        });
         return;
       }
-      setPhotoPopups([]);
-      setPanoPopup(hit);
+      openPicked();
     };
     const tip = document.createElement('div');
     tip.className =
@@ -329,13 +352,10 @@ export function useAerialViewCheckedMarkers(params: {
   const showDroneUnitFiles = (unitId: string) => {
     const unit = mockUnitsForKind('drone').find((row) => row.id === unitId);
     if (!unit) return;
-    const fileIds = [
-      ...new Set(collectFileLocations5181(unit.files).map((loc) => loc.fileId)),
-    ];
-    setPhotoPopups((prev) => [
-      ...prev.filter((row) => row.unitId !== unitId),
-      ...fileIds.map((fileId) => ({ unitId, fileId })),
-    ]);
+    /** 사진 창은 한 번에 하나만 — 위치가 있는 첫 파일만 연다 */
+    const firstFileId = collectFileLocations5181(unit.files)[0]?.fileId;
+    if (!firstFileId) return;
+    setPhotoPopups([{ unitId, fileId: firstFileId }]);
   };
 
   const photos: AerialCheckedPhotoPopup[] = photoPopups.flatMap((item) => {

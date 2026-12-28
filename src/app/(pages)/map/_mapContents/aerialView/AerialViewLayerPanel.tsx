@@ -33,6 +33,9 @@ const GROUPS: { kind: AerialKind; title: string; accent: string }[] = [
   { kind: 'panorama', title: '항공뷰', accent: 'bg-orange-500 dark:bg-orange-400' },
 ];
 
+/** «전체 켜기»로 한 번에 켜는 최대 건수 */
+const BULK_ON_LIMIT = 20;
+
 type LayerRow = {
   id: string;
   label: string;
@@ -93,6 +96,7 @@ export function AerialViewLayerPanel({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [listTick, setListTick] = useState(0);
   const [openKinds, setOpenKinds] = useState<Set<AerialKind>>(() => new Set());
+  const [bulkNotice, setBulkNotice] = useState<string | null>(null);
   const listScrollRef = useRef<HTMLDivElement>(null);
   const scrollToUnitIdRef = useRef<{ id: string; kind: AerialKind } | null>(null);
   const [scrollTick, setScrollTick] = useState(0);
@@ -160,13 +164,21 @@ export function AerialViewLayerPanel({
   };
 
   const toggleKindAll = (kind: AerialKind, on: boolean) => {
-    const ids = layerRows(kind, mockUnitsForKind(kind), keyword).map((row) => row.id);
+    const allIds = layerRows(kind, mockUnitsForKind(kind), keyword).map((row) => row.id);
+    /** 한 번에 너무 많이 켜지면 지도가 복잡해지므로 앞(최근)쪽만 켠다 */
+    const ids = on ? allIds.slice(0, BULK_ON_LIMIT) : allIds;
     const next = new Set(checkedUnitIds);
     for (const id of ids) {
       if (on) next.add(id);
       else next.delete(id);
     }
     onCheckedChange(next);
+    const title = GROUPS.find((g) => g.kind === kind)?.title ?? '';
+    setBulkNotice(
+      on && allIds.length > BULK_ON_LIMIT
+        ? `${title} ${allIds.length}건 중 최근 ${BULK_ON_LIMIT}건만 켰습니다. 검색으로 좁혀서 켜 보세요.`
+        : null
+    );
   };
 
   useEffect(() => {
@@ -260,6 +272,12 @@ export function AerialViewLayerPanel({
         </div>
       </div>
 
+      {bulkNotice ? (
+        <p className="shrink-0 border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-[10px] leading-relaxed text-amber-900 dark:border-amber-800/80 dark:bg-amber-950/40 dark:text-amber-100">
+          {bulkNotice}
+        </p>
+      ) : null}
+
       <div ref={listScrollRef} className="max-h-[min(420px,calc(100vh-260px))] overflow-y-auto">
         {loadError ? (
           <p className="px-3 py-6 text-center text-[11px] text-rose-500">{loadError}</p>
@@ -301,7 +319,10 @@ export function AerialViewLayerPanel({
                     title={bulkTitle}
                     aria-label={bulkTitle}
                     onCheckedChange={(on) => {
-                      if (on || someOn) toggleKindAll(group.kind, true);
+                      /** 상한 때문에 전체가 켜질 수 없는 목록은 일부만 켜진 상태에서 누르면 끈다 */
+                      const capped = group.rows.length > BULK_ON_LIMIT;
+                      if (capped && someOn) toggleKindAll(group.kind, false);
+                      else if (on || someOn) toggleKindAll(group.kind, true);
                       else toggleKindAll(group.kind, false);
                     }}
                   />
