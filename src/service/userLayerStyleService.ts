@@ -20,6 +20,7 @@ import {
   type UserLayerStyleSettings,
 } from '@/lib/userLayerStyleSld';
 import { getLayerGeometryType } from '@/service/devTestService';
+import { invalidateLayerGeomLabelSourceCache } from '@/service/layerGeomLabelStyleService';
 
 type Params = Record<string, unknown>;
 
@@ -221,7 +222,10 @@ async function putGeoServerUserStyle(styleName: string, sld: string): Promise<{ 
     body: sld,
     contentType: sldType,
   });
-  if (created.ok || created.status === 201) return { ok: true };
+  if (created.ok || created.status === 201) {
+    invalidateLayerGeomLabelSourceCache(styleName);
+    return { ok: true };
+  }
   const text = await created.text();
   if (created.status === 403 && /already exists/i.test(text)) {
     const updated = await geoServerFetch(`/rest/styles/${encodeURIComponent(styleName)}`, {
@@ -229,7 +233,10 @@ async function putGeoServerUserStyle(styleName: string, sld: string): Promise<{ 
       body: sld,
       contentType: sldType,
     });
-    if (updated.ok) return { ok: true };
+    if (updated.ok) {
+      invalidateLayerGeomLabelSourceCache(styleName);
+      return { ok: true };
+    }
     return { ok: false, error: `스타일 갱신 실패: ${updated.status} ${await updated.text()}` };
   }
   return { ok: false, error: `스타일 생성 실패: ${created.status} ${text}` };
@@ -241,6 +248,7 @@ async function deleteGeoServerUserStyle(styleName: string): Promise<void> {
   } catch {
     /* 스타일이 없거나 GeoServer 가 꺼져 있어도 개인 설정 삭제는 진행 */
   }
+  invalidateLayerGeomLabelSourceCache(styleName);
 }
 
 /** 로그인 사용자의 개인 스타일 목록 (지도 시작 시 반영용) */

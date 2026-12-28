@@ -157,9 +157,10 @@
               </sld:CssParameter>
             </sld:Fill>
 
-            <sld:VendorOption name="allowOverlaps">true</sld:VendorOption>
+            <sld:Priority>500</sld:Priority>
+            <sld:VendorOption name="conflictResolution">true</sld:VendorOption>
+            <sld:VendorOption name="maxDisplacement">20</sld:VendorOption>
             <sld:VendorOption name="goodnessOfFit">0.1</sld:VendorOption>
-            <sld:VendorOption name="priority">100</sld:VendorOption>
           </sld:TextSymbolizer>
         </sld:Rule>
 
@@ -254,9 +255,10 @@
               </sld:CssParameter>
             </sld:Fill>
 
-            <sld:VendorOption name="allowOverlaps">true</sld:VendorOption>
+            <sld:Priority>500</sld:Priority>
+            <sld:VendorOption name="conflictResolution">true</sld:VendorOption>
+            <sld:VendorOption name="maxDisplacement">20</sld:VendorOption>
             <sld:VendorOption name="goodnessOfFit">0.1</sld:VendorOption>
-            <sld:VendorOption name="priority">100</sld:VendorOption>
           </sld:TextSymbolizer>
         </sld:Rule>
 

@@ -18,6 +18,9 @@ export const GEOM_STACK_ORDER: readonly LayerStackKind[] = ['POLYGON', 'LINE', '
 export const GEOM_STACK_ZINDEX_BASE = 10;
 export const GEOM_STACK_ZINDEX_STEP = 10;
 export const GEOM_STACK_UI_ZINDEX_MIN = 100;
+/** 도형(면·선·점·심볼) 위, UI(100) 아래. 라벨만 모아 올린다. */
+export const GEOM_STACK_LABEL_ZINDEX =
+  GEOM_STACK_ZINDEX_BASE + GEOM_STACK_ORDER.length * GEOM_STACK_ZINDEX_STEP;
 
 export const LAYER_GEOM_STACK_KIND_KEY = 'geomStackKind';
 export const LAYER_GEOM_STACK_SKIP_KEY = 'geomStackSkip';
