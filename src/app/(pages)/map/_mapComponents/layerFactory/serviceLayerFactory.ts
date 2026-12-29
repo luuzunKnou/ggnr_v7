@@ -8,8 +8,11 @@ import {
   sortLayerNamesForWmsStack,
   markLayerGeomStack,
   wmsLayerStackKind,
+  GEOM_STACK_LABEL_ZINDEX,
+  LAYER_GEOM_STACK_SKIP_KEY,
   type LayerDbGeometryKind,
 } from '@/lib/mapLayerGeometryOrder';
+import { buildWmsSplitSldUrl, fetchWmsSplitSldBodies } from '@/lib/wmsGeomLabelSld';
 import { getGeoServerBase } from '@/lib/geoserverUrl';
 import { mergeIgnoreScaleEnv } from './iconScaleWmsEnv';
 import { withBasePath } from '@/lib/basePath';
@@ -375,12 +378,16 @@ function assignWmsImage(
 function loadWmsImage(
   img: HTMLImageElement,
   request: Promise<Response>,
-  fail: (reason: string, detail?: unknown) => void
+  fail: (reason: string, detail?: unknown) => void,
+  src: string,
+  sourceKey: string,
 ): void {
   request
     .then(readWmsImageBytes)
     .then(({ buffer, mime }) => {
       markFirstServiceWmsReady();
+      const map = consWmsMapBySourceKey.get(sourceKey);
+      if (map && !isConsServiceWms(src)) releaseConsWmsDeferral(map);
       assignWmsImage(img, buffer, mime, () => fail('image decode failed'));
     })
     .catch((err) => fail('WMS load failed', err));
@@ -492,8 +499,7 @@ function enqueueServiceWmsFetch(src: string, sourceKey: string): Promise<Respons
   });
 }
 
-function createServiceWmsImageLoadFunction(): (image: ImageWrapper, src: string) => void {
-  const sourceKey = `svc-wms:${++serviceWmsLoaderSeq}`;
+function createServiceWmsImageLoadFunction(sourceKey: string): (image: ImageWrapper, src: string) => void {
   return (image, src) => {
     const img = image.getImage() as HTMLImageElement;
     const fail = (reason: string, detail?: unknown) => {
@@ -506,8 +512,12 @@ function createServiceWmsImageLoadFunction(): (image: ImageWrapper, src: string)
       return;
     }
 
-    loadWmsImage(img, enqueueServiceWmsFetch(src, sourceKey), fail);
+    loadWmsImage(img, enqueueServiceWmsFetch(src, sourceKey), fail, src, sourceKey);
   };
+}
+
+function nextServiceWmsSourceKey(): string {
+  return `svc-wms:${++serviceWmsLoaderSeq}`;
 }
 
 /** 데이터조회 그림 장. 예전 지도와 같이 면·선·점만 나눈다. 점형심볼은 점 장에 넣는다. */
@@ -530,6 +540,91 @@ type ServiceLayerSlotKey = (typeof SERVICE_LAYER_SLOTS)[number]['key'];
 
 function isHeavyConsPolygon(name: string): boolean {
   return /_cons_as$/i.test(name);
+}
+
+/** 첫 업무 그림이 오기 전에는 공사면을 빼 둔다. 공사면만 켜져 있으면 바로 받는다. */
+const CONS_WMS_DEFER_MS = 2000;
+const SKIP_CONS_WMS_DEFER_KEY = 'skipConsWmsDefer';
+const SERVICE_WMS_SOURCE_KEY = 'serviceWmsSourceKey';
+
+type ConsWmsDeferState = {
+  deferred: boolean;
+  timer: ReturnType<typeof setTimeout> | null;
+  waiters: Set<() => void>;
+};
+
+const consWmsDeferByMap = new WeakMap<OLMap, ConsWmsDeferState>();
+const consWmsMapBySourceKey = new Map<string, OLMap>();
+
+function getConsWmsDeferState(map: OLMap): ConsWmsDeferState {
+  let state = consWmsDeferByMap.get(map);
+  if (!state) {
+    state = { deferred: true, timer: null, waiters: new Set() };
+    consWmsDeferByMap.set(map, state);
+  }
+  return state;
+}
+
+function bindServiceWmsSourcesToMap(map: OLMap): void {
+  for (const layer of map.getLayers().getArray()) {
+    if (!layer.get('serviceLayer')) continue;
+    const sourceKey = String(layer.get(SERVICE_WMS_SOURCE_KEY) ?? '').trim();
+    if (sourceKey) consWmsMapBySourceKey.set(sourceKey, map);
+  }
+}
+
+function disposeConsWmsDeferral(map: OLMap): void {
+  const state = consWmsDeferByMap.get(map);
+  if (state?.timer) clearTimeout(state.timer);
+  consWmsDeferByMap.delete(map);
+  for (const [sourceKey, bound] of consWmsMapBySourceKey) {
+    if (bound === map) consWmsMapBySourceKey.delete(sourceKey);
+  }
+}
+
+function releaseConsWmsDeferral(map: OLMap): void {
+  const state = getConsWmsDeferState(map);
+  if (!state.deferred) return;
+  state.deferred = false;
+  if (state.timer) {
+    clearTimeout(state.timer);
+    state.timer = null;
+  }
+  for (const waiter of state.waiters) waiter();
+  state.waiters.clear();
+}
+
+function scheduleConsWmsDeferralRelease(map: OLMap): void {
+  const state = getConsWmsDeferState(map);
+  if (!state.deferred || state.timer) return;
+  state.timer = setTimeout(() => {
+    state.timer = null;
+    releaseConsWmsDeferral(map);
+  }, CONS_WMS_DEFER_MS);
+}
+
+function subscribeConsWmsDeferralRelease(map: OLMap, waiter: () => void): () => void {
+  const state = getConsWmsDeferState(map);
+  if (!state.deferred) {
+    waiter();
+    return () => undefined;
+  }
+  state.waiters.add(waiter);
+  return () => {
+    state.waiters.delete(waiter);
+  };
+}
+
+function deferConsLayerNames(map: OLMap, names: string[]): string[] {
+  const state = getConsWmsDeferState(map);
+  if (map.get(SKIP_CONS_WMS_DEFER_KEY) === true || !state.deferred) return names;
+  const withoutCons = names.filter((name) => !isHeavyConsPolygon(name));
+  if (withoutCons.length === 0) {
+    releaseConsWmsDeferral(map);
+    return names;
+  }
+  scheduleConsWmsDeferralRelease(map);
+  return withoutCons;
 }
 
 function serviceLayerGeomBucket(
@@ -567,6 +662,7 @@ function namesForServiceSlot(
 function createServiceGeomLayer(kind: ServiceGeomKind, slotKey: ServiceLayerSlotKey): ImageLayer<ImageWMS> {
   const geoServerBase = getGeoServerBase();
   const wmsUrl = `${geoServerBase}/${WORKSPACE}/wms`;
+  const sourceKey = nextServiceWmsSourceKey();
 
   const layer = new ImageLayer({
     visible: false,
@@ -585,22 +681,159 @@ function createServiceGeomLayer(kind: ServiceGeomKind, slotKey: ServiceLayerSlot
       serverType: 'geoserver',
       // 1 미만이면 요청 그림이 화면보다 작아 관로·공사면이 상하좌우에서 잘린다.
       ratio: 1,
-      imageLoadFunction: createServiceWmsImageLoadFunction(),
+      imageLoadFunction: createServiceWmsImageLoadFunction(sourceKey),
     }),
   });
 
   layer.set('serviceLayer', true);
   layer.set('serviceLayerGeom', slotKey);
+  layer.set(SERVICE_WMS_SOURCE_KEY, sourceKey);
   markLayerGeomStack(layer, kind);
+  return layer;
+}
+
+/** 면·선·점 도형 위에 올리는 라벨 전용 장 */
+function createServiceLabelLayer(): ImageLayer<ImageWMS> {
+  const geoServerBase = getGeoServerBase();
+  const wmsUrl = `${geoServerBase}/${WORKSPACE}/wms`;
+  const sourceKey = nextServiceWmsSourceKey();
+  const layer = new ImageLayer({
+    visible: false,
+    source: new ImageWMS({
+      url: wmsUrl,
+      params: {
+        VERSION: '1.1.1',
+        LAYERS: '',
+        STYLES: '',
+        TRANSPARENT: true,
+        EXCEPTIONS: 'application/vnd.ogc.se_xml',
+      },
+      serverType: 'geoserver',
+      ratio: 1,
+      imageLoadFunction: createServiceWmsImageLoadFunction(sourceKey),
+    }),
+  });
+  layer.set('serviceLayer', true);
+  layer.set('serviceLayerGeom', 'LABEL');
+  layer.set(SERVICE_WMS_SOURCE_KEY, sourceKey);
+  layer.set(LAYER_GEOM_STACK_SKIP_KEY, true);
+  layer.setZIndex(GEOM_STACK_LABEL_ZINDEX);
   return layer;
 }
 
 /**
  * 데이터조회 WMS — 면은 공사면 기준, 점은 두 장으로 나눈다. 화면 전체를 장마다 GetMap 1회.
+ * 라벨은 도형 장과 분리해 맨 위 한 장에 그린다.
  * CQL 등으로 URL이 길어질 수 있어 이미지 로드는 POST로 전송.
  */
 export function createServiceLayers(): ImageLayer<ImageWMS>[] {
-  return SERVICE_LAYER_SLOTS.map((slot) => createServiceGeomLayer(slot.kind, slot.key));
+  return [
+    ...SERVICE_LAYER_SLOTS.map((slot) => createServiceGeomLayer(slot.kind, slot.key)),
+    createServiceLabelLayer(),
+  ];
+}
+
+function hideServiceWmsLayer(layer: ServiceWmsLayer): void {
+  const source = layer.getSource();
+  if (!source) {
+    layer.setVisible(false);
+    return;
+  }
+  const params = source.getParams();
+  source.updateParams?.({
+    LAYERS: '',
+    STYLES: '',
+    CQL_FILTER: undefined,
+    SLD: undefined,
+    SLD_BODY: undefined,
+  });
+  delete params.CQL_FILTER;
+  delete params.SLD;
+  delete params.SLD_BODY;
+  layer.setVisible(false);
+}
+
+async function paintServiceWmsLayer(
+  layer: ServiceWmsLayer,
+  bucket: string[],
+  styles: Record<string, string> | null | undefined,
+  cqlArr: string[],
+  envParam: string | undefined,
+  mode: 'geom' | 'label',
+  forceRefresh: boolean,
+  isStale?: () => boolean,
+): Promise<void> {
+  const source = layer.getSource();
+  if (!source) return;
+  if (isStale?.()) return;
+  if (bucket.length === 0) {
+    if (isStale?.()) return;
+    hideServiceWmsLayer(layer);
+    return;
+  }
+  const styleNames = bucket.map((n) => styles?.[n]?.trim() || n);
+  const split = await fetchWmsSplitSldBodies(bucket, styleNames);
+  if (isStale?.()) return;
+  let paintBucket = bucket;
+  let paintCql = cqlArr;
+  let paintStyles = styleNames;
+  if (mode === 'label') {
+    const allow = new Set((split?.labelLayers ?? []).map((n) => n.toLowerCase()));
+    paintBucket = [];
+    paintCql = [];
+    paintStyles = [];
+    for (let i = 0; i < bucket.length; i++) {
+      const name = bucket[i]!;
+      if (!allow.has(name.toLowerCase())) continue;
+      paintBucket.push(name);
+      paintCql.push(cqlArr[i] ?? 'INCLUDE');
+      paintStyles.push(styleNames[i] ?? name);
+    }
+  }
+  const splitReady =
+    mode === 'geom'
+      ? Boolean(split?.geomSldBody?.trim())
+      : Boolean(split?.hasLabel && split.labelSldBody?.trim() && paintBucket.length > 0);
+  if (mode === 'label' && !splitReady) {
+    if (isStale?.()) return;
+    hideServiceWmsLayer(layer);
+    return;
+  }
+  const sldUrl = splitReady ? buildWmsSplitSldUrl(mode, paintBucket, paintStyles) : '';
+  const layersParam = paintBucket.map((n) => `${WORKSPACE}:${n}`).join(',');
+  const stylesParam = paintStyles.join(',');
+  const allInclude = paintCql.length === 0 || paintCql.every((c) => c === 'INCLUDE');
+  const cqlParam = allInclude ? '' : paintCql.join(';');
+  const useSplit = Boolean(sldUrl);
+  const params = source.getParams();
+  const alreadySame =
+    !forceRefresh &&
+    layer.getVisible() &&
+    params.LAYERS === layersParam &&
+    (useSplit
+      ? (params.STYLES ?? '') === '' && (params.SLD ?? '') === sldUrl && !(params.SLD_BODY ?? '')
+      : params.STYLES === stylesParam && !(params.SLD ?? '') && !(params.SLD_BODY ?? '')) &&
+    (params.CQL_FILTER ?? '') === cqlParam &&
+    (params.ENV ?? '') === (envParam || '');
+  if (alreadySame) return;
+
+  const next: Record<string, string | undefined> = {
+    LAYERS: layersParam,
+    STYLES: useSplit ? '' : stylesParam,
+    SLD: useSplit ? sldUrl : undefined,
+    SLD_BODY: undefined,
+    CQL_FILTER: allInclude ? undefined : cqlParam,
+    ENV: envParam || undefined,
+    _dc: String(Date.now()),
+    TRANSPARENT: 'true',
+    EXCEPTIONS: 'application/vnd.ogc.se_xml',
+  };
+  source.updateParams?.(next);
+  if (allInclude) delete params.CQL_FILTER;
+  if (!envParam) delete params.ENV;
+  delete params.SLD_BODY;
+  if (!useSplit) delete params.SLD;
+  layer.setVisible(true);
 }
 
 type ServiceWmsLayer = {
@@ -617,6 +850,18 @@ type ServiceWmsLayer = {
 
 function serviceLayersOnMap(map: OLMap): ServiceWmsLayer[] {
   return map.getLayers().getArray().filter((layer) => layer.get('serviceLayer')) as unknown as ServiceWmsLayer[];
+}
+
+const SERVICE_LAYER_PAINT_SEQ_KEY = 'serviceLayerPaintSeq';
+
+function nextServiceLayerPaintSeq(map: OLMap): number {
+  const next = (Number(map.get(SERVICE_LAYER_PAINT_SEQ_KEY)) || 0) + 1;
+  map.set(SERVICE_LAYER_PAINT_SEQ_KEY, next);
+  return next;
+}
+
+function isServiceLayerPaintStale(map: OLMap, seq: number): boolean {
+  return Number(map.get(SERVICE_LAYER_PAINT_SEQ_KEY)) !== seq;
 }
 
 /** DB 저장·삭제 후 WMS 뷰포트 이미지 캐시 갱신 */
@@ -644,6 +889,7 @@ export function reapplyStoredServiceLayers(
   options?: { refresh?: boolean },
 ): void {
   if (!map) return;
+  bindServiceWmsSourcesToMap(map);
   const stored = map.get('serviceLayerSyncNames');
   if (!Array.isArray(stored)) {
     refreshServiceWmsLayer(map);
@@ -654,53 +900,59 @@ export function reapplyStoredServiceLayers(
   const styles = (map.get('serviceLayerSyncStyles') ?? null) as Record<string, string> | null;
   const extra = (map.get('serviceLayerSyncExtraCql') ?? null) as Record<string, string> | null;
   const searchByTable = readSearchCqlByTable(map);
-  const names = sortLayerNamesForWmsStack(
-    stored.map((n) => String(n ?? '').trim()).filter((n) => n && !hide.has(n.toLowerCase())),
-    types,
+  const names = deferConsLayerNames(
+    map,
+    sortLayerNamesForWmsStack(
+      stored.map((n) => String(n ?? '').trim()).filter((n) => n && !hide.has(n.toLowerCase())),
+      types,
+    ),
   );
   const forceRefresh = options?.refresh === true;
   const serviceLayers = serviceLayersOnMap(map);
   const ignoreScale = serviceIgnoreScaleOn(map);
-  for (const slot of SERVICE_LAYER_SLOTS) {
-    const layer = serviceLayers.find((item) => item.get('serviceLayerGeom') === slot.key);
-    const source = layer?.getSource();
-    if (!layer || !source) continue;
-    const params = source.getParams();
-    const bucket = filterPointLayersForScale(
-      slot.kind,
-      namesForServiceSlot(slot.key, slot.kind, names, types),
-      styles,
-      map,
-      ignoreScale,
-    );
-    if (bucket.length === 0) {
-      if (!forceRefresh && !layer.getVisible() && (params.LAYERS ?? '') === '') continue;
-      source.updateParams?.({ LAYERS: '', STYLES: '', CQL_FILTER: undefined });
-      layer.setVisible(false);
-      continue;
+  const envSource = serviceLayers[0]?.getSource();
+  const envParam = mergeIgnoreScaleEnv(
+    typeof envSource?.getParams().ENV === 'string' ? envSource.getParams().ENV : undefined,
+    ignoreScale,
+  );
+  const seq = nextServiceLayerPaintSeq(map);
+  const isStale = () => isServiceLayerPaintStale(map, seq);
+  void (async () => {
+    const labelNames: string[] = [];
+    for (const slot of SERVICE_LAYER_SLOTS) {
+      if (isStale()) return;
+      const layer = serviceLayers.find((item) => item.get('serviceLayerGeom') === slot.key);
+      if (!layer) continue;
+      const bucket = filterPointLayersForScale(
+        slot.kind,
+        namesForServiceSlot(slot.key, slot.kind, names, types),
+        styles,
+        map,
+        ignoreScale,
+      );
+      for (const name of bucket) {
+        if (!labelNames.includes(name)) labelNames.push(name);
+      }
+      const cqlArr = bucket.map((n) => mergedLayerCql(n, extra, searchByTable) ?? 'INCLUDE');
+      await paintServiceWmsLayer(layer, bucket, styles, cqlArr, envParam, 'geom', forceRefresh, isStale);
     }
-    const cqlArr = bucket.map((n) => mergedLayerCql(n, extra, searchByTable) ?? 'INCLUDE');
-    const allInclude = cqlArr.every((c) => c === 'INCLUDE');
-    const layersParam = bucket.map((n) => `${WORKSPACE}:${n}`).join(',');
-    const stylesParam = bucket.map((n) => styles?.[n]?.trim() || n).join(',');
-    const cqlParam = allInclude ? '' : cqlArr.join(';');
-    const same =
-      layer.getVisible() &&
-      params.LAYERS === layersParam &&
-      params.STYLES === stylesParam &&
-      (params.CQL_FILTER ?? '') === cqlParam;
-    if (same && !forceRefresh) continue;
-    source.updateParams?.({
-      LAYERS: layersParam,
-      STYLES: stylesParam,
-      CQL_FILTER: allInclude ? undefined : cqlParam,
-      _dc: String(Date.now()),
-      TRANSPARENT: 'true',
-      EXCEPTIONS: 'application/vnd.ogc.se_xml',
-    });
-    layer.setVisible(true);
-  }
-  map.render();
+    if (isStale()) return;
+    const labelLayer = serviceLayers.find((item) => item.get('serviceLayerGeom') === 'LABEL');
+    if (labelLayer) {
+      const cqlArr = labelNames.map((n) => mergedLayerCql(n, extra, searchByTable) ?? 'INCLUDE');
+      await paintServiceWmsLayer(
+        labelLayer,
+        labelNames,
+        styles,
+        cqlArr,
+        envParam,
+        'label',
+        forceRefresh,
+        isStale,
+      );
+    }
+    if (!isStale()) map.render();
+  })();
 }
 
 /**
@@ -742,11 +994,22 @@ export function useServiceLayerSync(
   extraCqlRef.current = serviceWmsCqlByLayer;
   const lastSyncKeyRef = useRef<string | null>(null);
   const [pointScaleBand, setPointScaleBand] = useState(0);
+  const [consWmsEpoch, setConsWmsEpoch] = useState(0);
   const forceBottomKey = Array.from(wmsForceBottomLayerNames ?? [])
     .map((n) => String(n).trim().toLowerCase())
     .filter(Boolean)
     .sort()
     .join(',');
+
+  useEffect(() => {
+    if (!map) return;
+    bindServiceWmsSourcesToMap(map);
+    const unsub = subscribeConsWmsDeferralRelease(map, () => setConsWmsEpoch((n) => n + 1));
+    return () => {
+      unsub();
+      disposeConsWmsDeferral(map);
+    };
+  }, [map]);
 
   useEffect(() => {
     if (!mapReady || !map) return;
@@ -765,27 +1028,20 @@ export function useServiceLayerSync(
 
   useEffect(() => {
     if (!mapReady || !map) return;
+    bindServiceWmsSourcesToMap(map);
 
     const serviceLayers = serviceLayersOnMap(map);
     if (serviceLayers.length === 0) return;
 
     const hideAll = () => {
-      for (const serviceLayer of serviceLayers) {
-        const source = serviceLayer.getSource();
-        if (!source) continue;
-        const params = source.getParams();
-        if (typeof source.updateParams === 'function') {
-          source.updateParams({ LAYERS: '', STYLES: '', CQL_FILTER: undefined });
-        }
-        delete params.CQL_FILTER;
-        serviceLayer.setVisible(false);
-      }
+      for (const serviceLayer of serviceLayers) hideServiceWmsLayer(serviceLayer);
     };
 
     if (visibleLayerNames.size === 0) {
       const syncKey = 'empty';
       if (lastSyncKeyRef.current === syncKey && serviceLayers.every((layer) => !layer.getVisible())) return;
       lastSyncKeyRef.current = syncKey;
+      nextServiceLayerPaintSeq(map);
       map.set('serviceLayerSyncNames', []);
       hideAll();
       return;
@@ -801,10 +1057,13 @@ export function useServiceLayerSync(
     map.set('serviceLayerSyncExtraCql', serviceWmsCqlByLayer ?? null);
     const rawNames = resolvedNames.filter((n) => !hide.has(n.trim().toLowerCase()));
     // 기하 타입 없어도 강제 하단(시설물·보조 레이어) 정렬은 항상 적용
-    const names = sortLayerNamesForWmsStack(
-      rawNames,
-      layerGeometryTypes ?? {},
-      wmsForceBottomLayerNames
+    const names = deferConsLayerNames(
+      map,
+      sortLayerNamesForWmsStack(
+        rawNames,
+        layerGeometryTypes ?? {},
+        wmsForceBottomLayerNames
+      ),
     );
     const searchByTable = readSearchCqlByTable(map);
     const filters = filterRef.current;
@@ -837,7 +1096,7 @@ export function useServiceLayerSync(
       });
       const allInclude = cqlArr.length === 0 || cqlArr.every((c) => c === 'INCLUDE');
       const cqlParam = allInclude ? '' : cqlArr.join(';');
-      return { kind: slot.key, bucket, layersParam, stylesParam, cqlParam, allInclude };
+      return { kind: slot.key, bucket, layersParam, stylesParam, cqlParam, cqlArr, allInclude };
     });
 
     const envSource = serviceLayers[0]?.getSource();
@@ -853,10 +1112,12 @@ export function useServiceLayerSync(
         const params = layer?.getSource()?.getParams();
         if (!layer || !params) return false;
         if (bucket.bucket.length === 0) return !layer.getVisible();
+        const painted =
+          Boolean(params.SLD) || Boolean(params.SLD_BODY) || params.STYLES === bucket.stylesParam;
         return (
           layer.getVisible() &&
           params.LAYERS === bucket.layersParam &&
-          params.STYLES === bucket.stylesParam &&
+          painted &&
           (params.CQL_FILTER ?? '') === bucket.cqlParam &&
           (params.ENV ?? '') === envParam
         );
@@ -864,63 +1125,49 @@ export function useServiceLayerSync(
       if (already) return;
     }
     lastSyncKeyRef.current = syncKey;
+    const seq = nextServiceLayerPaintSeq(map);
+    const isStale = () => isServiceLayerPaintStale(map, seq);
 
-    for (const bucket of bucketParams) {
-      const serviceLayer = serviceLayers.find((item) => item.get('serviceLayerGeom') === bucket.kind);
-      const source = serviceLayer?.getSource();
-      if (!serviceLayer || !source) continue;
-      const params = source.getParams();
-      const update =
-        typeof source.updateParams === 'function'
-          ? (next: Record<string, string | undefined>) => source.updateParams!(next)
-          : (next: Record<string, string | undefined>) => {
-              Object.assign(params, next);
-              source.changed();
-            };
-
-      if (bucket.bucket.length === 0) {
-        if (!serviceLayer.getVisible() && (params.LAYERS ?? '') === '') continue;
-        update({ LAYERS: '', STYLES: '', CQL_FILTER: undefined });
-        delete params.CQL_FILTER;
-        serviceLayer.setVisible(false);
-        continue;
+    void (async () => {
+      const labelNames: string[] = [];
+      const labelCql: string[] = [];
+      for (const bucket of bucketParams) {
+        if (isStale()) return;
+        const serviceLayer = serviceLayers.find((item) => item.get('serviceLayerGeom') === bucket.kind);
+        if (!serviceLayer) continue;
+        for (let i = 0; i < bucket.bucket.length; i++) {
+          const name = bucket.bucket[i]!;
+          if (!labelNames.includes(name)) {
+            labelNames.push(name);
+            labelCql.push(bucket.cqlArr[i] ?? 'INCLUDE');
+          }
+        }
+        await paintServiceWmsLayer(
+          serviceLayer,
+          bucket.bucket,
+          serviceWmsStyleByLayer,
+          bucket.cqlArr,
+          envParam,
+          'geom',
+          false,
+          isStale,
+        );
       }
-
-      const currentEnv = typeof params.ENV === 'string' ? params.ENV : '';
-      const alreadySame =
-        serviceLayer.getVisible() &&
-        params.LAYERS === bucket.layersParam &&
-        params.STYLES === bucket.stylesParam &&
-        (params.CQL_FILTER ?? '') === bucket.cqlParam &&
-        currentEnv === (envParam || '');
-      if (alreadySame) continue;
-
-      if (bucket.allInclude) {
-        update({
-          LAYERS: bucket.layersParam,
-          STYLES: bucket.stylesParam,
-          CQL_FILTER: undefined,
-          ENV: envParam || undefined,
-          _dc: String(Date.now()),
-          TRANSPARENT: 'true',
-          EXCEPTIONS: 'application/vnd.ogc.se_xml',
-        });
-        delete params.CQL_FILTER;
-        if (!envParam) delete params.ENV;
-      } else {
-        update({
-          LAYERS: bucket.layersParam,
-          STYLES: bucket.stylesParam,
-          CQL_FILTER: bucket.cqlParam,
-          ENV: envParam || undefined,
-          _dc: String(Date.now()),
-          TRANSPARENT: 'true',
-          EXCEPTIONS: 'application/vnd.ogc.se_xml',
-        });
-        if (!envParam) delete params.ENV;
+      if (isStale()) return;
+      const labelLayer = serviceLayers.find((item) => item.get('serviceLayerGeom') === 'LABEL');
+      if (labelLayer) {
+        await paintServiceWmsLayer(
+          labelLayer,
+          labelNames,
+          serviceWmsStyleByLayer,
+          labelCql,
+          envParam,
+          'label',
+          false,
+          isStale,
+        );
       }
-      serviceLayer.setVisible(true);
-    }
+    })();
   }, [
     map,
     mapReady,
@@ -934,6 +1181,7 @@ export function useServiceLayerSync(
     wmsForceBottomLayerNames,
     iconScaleSizeOn,
     pointScaleBand,
+    consWmsEpoch,
   ]);
 }
 
