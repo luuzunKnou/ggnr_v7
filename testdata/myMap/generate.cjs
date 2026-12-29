@@ -357,7 +357,8 @@ reseed(404);
       [p.ri, '리'],
       [p.ri, '리'],
       [hangjeongRi(p.ri), '행정리'],
-      [riStem(p.ri), '리 약칭'],
+      // 한 글자 약칭(«하리» → «하»)은 사람도 리 이름으로 읽기 어려워 쓰지 않는다
+      [riStem(p.ri).length >= 2 ? riStem(p.ri) : p.ri, '리 약칭'],
       ['', '리 빈 값'],
       [`${p.ri}(${p.emd})`, '리(읍면)'],
     ]);
@@ -380,7 +381,7 @@ reseed(404);
     } else if (riForm[0] === '') {
       expect = 'fail';
       reason = 'parse';
-    } else if (emdForm[0] === '' && isAmbiguousRi(p.ri)) {
+    } else if (emdForm[0] === '' && riForm[1] !== '리(읍면)' && isAmbiguousRi(p.ri)) {
       expect = 'fail';
       reason = 'ambiguous_ri';
     }

@@ -239,6 +239,8 @@ export async function fetchCoordFromPlace(
 }
 
 type VWorldSearchItemRaw = {
+  /** 도로명 주소 검색 결과의 id 는 필지 번호(PNU 19자리) */
+  id?: string;
   address?: { parcel?: string; road?: string };
   point?: { x?: string | number; y?: string | number };
 };
@@ -330,6 +332,64 @@ export async function fetchNormalizedJibunFromAddressSearch(address: string): Pr
   }
 }
 
+/** 도로명 주소 검색 결과 한 건: 도로명 주소(시도·시군 포함)와 그 건물이 있는 필지 번호(PNU) */
+export type VWorldRoadHit = { road: string; pnu: string };
+/**
+ * 도로명 주소 → VWorld 검색(road) 결과의 «도로명 주소 + 필지 번호(PNU)».
+ * 검색 결과가 직접 알려 주는 필지 번호만 쓴다 (좌표를 역지오코딩해 근처 필지를 추정하지 않는다).
+ * @returns hits: 검색 결과(없으면 빈 배열), networkError: 연결·키 문제로 조회 자체를 못 한 경우
+ */
+export async function fetchRoadAddressHits(
+  address: string,
+  opts: { timeoutMs?: number } = {}
+): Promise<{ hits: VWorldRoadHit[]; networkError: boolean }> {
+  const query = String(address ?? '').trim();
+  if (!query || isUnsafeVworldSearchQuery(query)) return { hits: [], networkError: false };
+  const { VWORLD_API_KEY } = getMapConfig();
+  if (!VWORLD_API_KEY) return { hits: [], networkError: true };
+  const params = new URLSearchParams({
+    service: 'search',
+    request: 'search',
+    version: '2.0',
+    crs: 'EPSG:4326',
+    // 같은 도로명이 여러 시군에 있어 앞쪽에 다른 지역이 섞일 수 있다
+    size: '20',
+    page: '1',
+    query,
+    type: 'address',
+    category: 'road',
+    format: 'json',
+    errorformat: 'json',
+    key: VWORLD_API_KEY,
+  });
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 6000);
+  try {
+    const res = await fetch(`https://api.vworld.kr/req/search?${params.toString()}`, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return { hits: [], networkError: true };
+    const data = (await res.json()) as {
+      response?: { status?: string; result?: { items?: VWorldSearchItemRaw[] } };
+    };
+    const status = String(data?.response?.status ?? '').toUpperCase();
+    if (status === 'NOT_FOUND') return { hits: [], networkError: false };
+    if (status !== 'OK') return { hits: [], networkError: true };
+    const hits: VWorldRoadHit[] = [];
+    for (const i of data.response?.result?.items ?? []) {
+      const road = typeof i?.address?.road === 'string' ? i.address.road.trim() : '';
+      const pnu = String(i?.id ?? '').replace(/\D/g, '');
+      if (road && pnu.length === 19) hits.push({ road, pnu });
+    }
+    return { hits, networkError: false };
+  } catch {
+    return { hits: [], networkError: true };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 /** EPSG:3857 extent 중심 → WGS84 */
 export function extent3857CenterTo4326(
   ext: [number, number, number, number] | null | undefined
