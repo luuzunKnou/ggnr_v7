@@ -9,6 +9,7 @@ import { geoserverWmsImageLoadFunction } from '@/lib/geoserverWmsImageLoad';
 import {
   GEOM_STACK_LABEL_ZINDEX,
   LAYER_GEOM_STACK_SKIP_KEY,
+  markLayerGeomStack,
 } from '@/lib/mapLayerGeometryOrder';
 import { paintWmsGeomAndLabelLayers } from '@/lib/wmsGeomLabelPaint';
 
@@ -324,6 +325,8 @@ function createThematicMergedGroupLayer(group: ThematicMapLayerGroup): ImageLaye
   layer.set('thematicMergedLayer', true);
   layer.set('thematicMergedGroupId', group.id);
   layer.set('layerTableNames', [] as string[]);
+  // 묶음은 layerTableName이 없어 자동 분류되지 않으므로 직접 지정
+  markLayerGeomStack(layer, 'POLYGON');
   return layer;
 }
 

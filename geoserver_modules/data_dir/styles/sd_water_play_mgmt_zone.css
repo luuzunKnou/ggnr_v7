@@ -10,7 +10,7 @@
   font-size: 14;
   font-fill: #0EA54B;
   font-weight: bold;
-  font-family: "Nanum Gothic", "Malgun Gothic", "SansSerif";
+  font-family: "Nanum Gothic";
   halo-radius: 2;
   halo-color: #FFFFFF;
   label-anchor: 0.5 1.0;
@@ -30,7 +30,7 @@
   font-size: 14;
   font-fill: #1C94D8;
   font-weight: bold;
-  font-family: "Nanum Gothic", "Malgun Gothic", "SansSerif";
+  font-family: "Nanum Gothic";
   halo-radius: 2;
   halo-color: #FFFFFF;
   label-anchor: 0.5 1.0;
@@ -50,7 +50,7 @@
   font-size: 14;
   font-fill: #DC2626;
   font-weight: bold;
-  font-family: "Nanum Gothic", "Malgun Gothic", "SansSerif";
+  font-family: "Nanum Gothic";
   halo-radius: 2;
   halo-color: #FFFFFF;
   label-anchor: 0.5 1.0;

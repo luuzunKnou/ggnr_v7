@@ -37,17 +37,12 @@
               </sld:AnchorPoint>
             </sld:Graphic>
           </sld:PointSymbolizer>
-        </sld:Rule>
-        <sld:VendorOption name="ruleEvaluation">first</sld:VendorOption>
-      </sld:FeatureTypeStyle>
-      <sld:FeatureTypeStyle>
-        <sld:Rule>
           <sld:TextSymbolizer>
             <sld:Label>
               <ogc:PropertyName>vt_acmdfclty_nm</ogc:PropertyName>
             </sld:Label>
             <sld:Font>
-              <sld:CssParameter name="font-family">Noto Sans KR</sld:CssParameter>
+              <sld:CssParameter name="font-family">Nanum Gothic</sld:CssParameter>
               <sld:CssParameter name="font-size">14</sld:CssParameter>
               <sld:CssParameter name="font-style">normal</sld:CssParameter>
               <sld:CssParameter name="font-weight">bold</sld:CssParameter>
@@ -73,6 +68,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#009688</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
         </sld:Rule>
         <sld:VendorOption name="ruleEvaluation">first</sld:VendorOption>
