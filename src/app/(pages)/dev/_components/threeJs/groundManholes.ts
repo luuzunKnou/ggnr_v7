@@ -133,6 +133,7 @@ function createAttachedFeatureLabel(
   mesh.setRotationFromMatrix(new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis));
   mesh.userData[MANHOLE_LABEL_KEY] = true;
   mesh.userData[MANHOLE_MESH_KEY] = true;
+  mesh.userData.isFill = true;
   mesh.userData.isEdge = true;
   mesh.raycast = () => {};
   mesh.renderOrder = 6;
@@ -184,13 +185,24 @@ function sldMarkStyle(body: string): { shape: string; fill: string; stroke: stri
   };
 }
 
+function featureBodyVisible(root: THREE.Group, featureId: string): boolean {
+  let visible = true;
+  root.traverse((obj) => {
+    if (obj.userData?.isFill && obj.userData?.featureId === featureId) {
+      visible = obj.visible;
+    }
+  });
+  return visible;
+}
+
 function addMarkOnTop(
   root: THREE.Group,
   mark: { shape: string; fill: string; stroke: string },
   lx: number,
   topY: number,
   lz: number,
-  sideM: number
+  sideM: number,
+  featureId: string
 ): void {
   const s = 128;
   const canvas = document.createElement('canvas');
@@ -235,6 +247,9 @@ function addMarkOnTop(
   mesh.renderOrder = 5;
   mesh.userData[MANHOLE_MESH_KEY] = true;
   mesh.userData[MANHOLE_SYMBOL_KEY] = true;
+  mesh.userData.featureId = featureId;
+  mesh.userData.isFill = true;
+  mesh.visible = featureBodyVisible(root, featureId);
   mesh.raycast = () => {};
   root.add(mesh);
 }
@@ -247,7 +262,8 @@ function attachSymbolOnTop(
   topY: number,
   lz: number,
   sideM: number,
-  styleCode?: string
+  styleCode: string | undefined,
+  featureId: string
 ): void {
   const base = styleName.trim().toLowerCase().replace(/\.(svg|png)$/i, '');
   if (!base || !/^[a-z0-9_]+$/.test(base)) return;
@@ -282,6 +298,9 @@ function attachSymbolOnTop(
       mesh.renderOrder = 5;
       mesh.userData[MANHOLE_MESH_KEY] = true;
       mesh.userData[MANHOLE_SYMBOL_KEY] = true;
+      mesh.userData.featureId = featureId;
+      mesh.userData.isFill = true;
+      mesh.visible = featureBodyVisible(root, featureId);
       mesh.raycast = () => {};
       root.add(mesh);
     };
@@ -316,7 +335,7 @@ function attachSymbolOnTop(
     if ((!symbolRaw || !/www\/symbol\//i.test(symbolRaw)) && body) {
       const mark = sldMarkStyle(body);
       if (mark) {
-        addMarkOnTop(root, mark, lx, topY, lz, sideM);
+        addMarkOnTop(root, mark, lx, topY, lz, sideM, featureId);
         return;
       }
     }
@@ -751,6 +770,9 @@ export function createManholesOverlay(opts: {
     const sizedBox = isSpot || isSpew;
     // 점 시설 평면 크기는 배수설비 기본 크기(0.2m). 우수받이·오수받이도 동일
     const isSewerManhole = table === 'swl_manh_ps';
+    // 상수관로와 겹친 변류시설: 몸통 중심을 관로 중심에 둔다. depthM은 관로 깊이.
+    const valveOnPipe =
+      table === 'wtl_valv_ps' && Number.isFinite(m.depthM) && m.depthM > 0;
     const sewerDiameterM =
       isSewerManhole && Number.isFinite(m.diameterM) && m.diameterM > 0 ? m.diameterM : 0;
     // 물받이: 각형물받이가로길이·세로길이. 없으면 원형 구경, 그것도 없으면 0
@@ -791,7 +813,11 @@ export function createManholesOverlay(opts: {
       ? Number.isFinite(m.depthM) && m.depthM > 0
         ? m.depthM
         : 0
-      : Math.max(0.2, m.depthM || 0.4);
+      : valveOnPipe
+        ? Number.isFinite(m.bodyHeightM) && (m.bodyHeightM ?? 0) > 0
+          ? m.bodyHeightM!
+          : 0.15
+        : Math.max(0.2, m.depthM || 0.4);
     const topAtGrade =
       !!opts.topAtGrade || isTopAtGradePointTable(table);
     // 물받이: 윗면=지표·아래로. 그 외: 바닥=지표·위로
@@ -841,14 +867,18 @@ export function createManholesOverlay(opts: {
     }
     const topY = sewerAbs
       ? elevToSceneY(m.topElevM!)
-      : topAtGrade
-        ? surfY
-        : surfY + h;
+      : valveOnPipe
+        ? surfY - m.depthM + h / 2
+        : topAtGrade
+          ? surfY
+          : surfY + h;
     const centerY = sewerAbs
       ? (elevToSceneY(m.topElevM!) + elevToSceneY(m.bottomElevM!)) / 2
-      : topAtGrade
-        ? surfY - h / 2
-        : surfY + h / 2;
+      : valveOnPipe
+        ? surfY - m.depthM
+        : topAtGrade
+          ? surfY - h / 2
+          : surfY + h / 2;
     const halfW = Math.max(widthM, lengthM) / 2;
     const geo =
       isSewerManhole
@@ -977,7 +1007,8 @@ export function createManholesOverlay(opts: {
         topY,
         lz,
         side,
-        m.styleCode
+        m.styleCode,
+        m.id
       );
     }
 
@@ -1018,7 +1049,10 @@ export function createManholesOverlay(opts: {
     if (labelText) {
       const mid = new THREE.Vector3(lx, centerY, lz);
       const faceOut = new THREE.Vector3(1, 0, 0);
-      root.add(createAttachedFeatureLabel(labelText, mid, faceOut, halfW));
+      const labelMesh = createAttachedFeatureLabel(labelText, mid, faceOut, halfW);
+      labelMesh.userData.featureId = m.id;
+      labelMesh.userData.isFill = true;
+      root.add(labelMesh);
     }
   }
 

@@ -1156,7 +1156,15 @@ export function WtlNetworkMapShell({
     if (domain !== 'swl' || !SWL_ADMIN_MOCK_ENABLED) return
     return () => setSwlMockNetworkVisibleKeys(null)
   }, [domain])
-  const section = useWtlNetworkSection(enabledKeys)
+  const sectionVisibleLayerNames = useMemo(
+    () => [...(mapContext?.visibleLayerNames ?? [])],
+    [mapContext?.visibleLayerNames]
+  )
+  const sectionSourceIds = useMemo(() => [...mapSources], [mapSources])
+  const section = useWtlNetworkSection(enabledKeys, {
+    sourceIds: sectionSourceIds,
+    visibleLayerNames: sectionVisibleLayerNames,
+  })
   /** 단면도 최소화 — 상세 도킹 뒤에 이어서 배치 */
   const [sectionMinimized, setSectionMinimized] = useState(false)
   useEffect(() => {
@@ -4395,6 +4403,7 @@ export function WtlNetworkMapShell({
               lineLonLat={section.lineLonLat}
               line3857={section.line3857}
               enabledKeys={section.enabledKeys}
+              sectionQueryPlan={section.sectionQueryPlan}
               supplyAreaLines={section.supplyAreaLines}
               supplyAreaBands={section.supplyAreaBands}
               supplyElevComposition={section.supplyElevComposition}

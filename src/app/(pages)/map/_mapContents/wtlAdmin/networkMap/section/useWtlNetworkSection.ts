@@ -22,6 +22,14 @@ import {
   getWtlNetLayerDef,
   type WtlNetLayerKey,
 } from '../wtlNetworkLayerCatalog'
+import { getWtlNetPhysicalTable, wtlNetKorNameForTable } from '../wtlNetworkMapSources'
+import { logicalSectionCatalogTable } from '@/lib/sectionLegendLayerGroups'
+import {
+  buildSectionLegendQueryPlan,
+  isUnrestrictedSectionTable,
+  sectionFeatureLayerGroup,
+  type SectionLegendQueryPlan,
+} from './wtlNetworkSectionQueryPlan'
 import {
   distToLineM,
   lineLengthM,
@@ -306,8 +314,38 @@ function pipeTableOf(pipe: PipeRow): string {
   if (fromFields) return fromFields
   // getWtlLineLayerInExtent: `{table}-{n}` / getWtlPipesInExtent: `pipe-{n}`
   if (pipe.id.startsWith('pipe-')) return 'wtl_pipe_lm'
-  const m = /^(wtl_[a-z0-9_]+|swl_[a-z0-9_]+)-\d+/i.exec(pipe.id)
+  const m = /^((?:[a-z]_)?(?:wtl|swl|ufl)_[a-z0-9_]+)-\d+/i.exec(pipe.id)
   return m?.[1]?.toLowerCase() ?? 'wtl_pipe_lm'
+}
+
+function isWtlPipeLmTable(table: string): boolean {
+  return logicalSectionCatalogTable(table) === 'wtl_pipe_lm'
+}
+
+function splitDefineTable(
+  logicalKey: string,
+  physicalTable: string,
+  sourceIds: readonly string[]
+): string {
+  for (const sid of sourceIds) {
+    const phys = getWtlNetPhysicalTable(logicalKey, sid)
+    if (phys) return phys
+  }
+  const logical = logicalSectionCatalogTable(physicalTable)
+  if (logical && logical !== physicalTable && logicalKey.startsWith('wtl_')) {
+    return physicalTable.replace(logical, logicalKey)
+  }
+  return logicalKey
+}
+
+function layerKorOf(key: string, table: string): string {
+  return (
+    LAYER_KOR[key] ||
+    LAYER_KOR[table] ||
+    wtlNetKorNameForTable(key) ||
+    wtlNetKorNameForTable(table) ||
+    key
+  )
 }
 
 const LAYER_KOR: Record<string, string> = {
@@ -417,73 +455,104 @@ function swlSpotKeyOf(styleCode: string): string {
   return 'swl_spot_ps_etc'
 }
 
-/** 선택 레이어 키·한글명 (관망조회 켜진 키만) */
+/** 선택 레이어 키·한글명 (관망조회 켜진 키만. 꺼진 지정 그룹은 전부) */
 function resolvePipeLayerMeta(
   table: string,
   saaCde: string | undefined,
-  enabledKeys: Set<string>
+  enabledKeys: Set<string>,
+  unrestricted = false
 ): { key: string; kor: string } | null {
-  if (table === 'wtl_pipe_lm') {
+  const logical = logicalSectionCatalogTable(table)
+  if (isWtlPipeLmTable(table)) {
     const code = String(saaCde ?? '').toUpperCase()
     if (code === 'SAA003') {
-      if (!enabledKeys.has('wtl_pipe_lm_saa003')) return null
+      if (!unrestricted && !enabledKeys.has('wtl_pipe_lm_saa003')) return null
       return { key: 'wtl_pipe_lm_saa003', kor: LAYER_KOR.wtl_pipe_lm_saa003! }
     }
     if (code === 'SAA004') {
-      if (!enabledKeys.has('wtl_pipe_lm_saa004')) return null
+      if (!unrestricted && !enabledKeys.has('wtl_pipe_lm_saa004')) return null
       return { key: 'wtl_pipe_lm_saa004', kor: LAYER_KOR.wtl_pipe_lm_saa004! }
     }
-    if (!enabledKeys.has('wtl_pipe_lm_etc')) return null
+    if (!unrestricted && !enabledKeys.has('wtl_pipe_lm_etc')) return null
     return { key: 'wtl_pipe_lm_etc', kor: LAYER_KOR.wtl_pipe_lm_etc! }
   }
-  if (table === 'swl_pipe_lm') {
+  if (logical === 'swl_pipe_lm' || table === 'swl_pipe_lm') {
     const key = swlPipeLmKeyOf(String(saaCde ?? ''))
-    if (!enabledKeys.has(key)) return null
+    if (!unrestricted && !enabledKeys.has(key)) return null
     return { key, kor: LAYER_KOR[key] || LAYER_KOR.swl_pipe_lm! }
   }
-  if (table === 'swl_conn_ls') {
+  if (logical === 'swl_conn_ls' || table === 'swl_conn_ls') {
     const key = swlConnLsKeyOf(String(saaCde ?? ''))
-    if (!enabledKeys.has(key)) return null
+    if (!unrestricted && !enabledKeys.has(key)) return null
     return { key, kor: LAYER_KOR[key] || LAYER_KOR.swl_conn_ls! }
   }
   const keyHit = [...enabledKeys].find((k) => {
     const def = getWtlNetLayerDef(k as WtlNetLayerKey)
-    return def?.table === table || k === table
+    const defTable = String(def?.table ?? '').toLowerCase()
+    return (
+      defTable === table ||
+      defTable === logical ||
+      k === table ||
+      k === logical
+    )
   })
-  if (!keyHit) return null
-  return { key: keyHit, kor: LAYER_KOR[keyHit] || LAYER_KOR[table] || keyHit }
+  if (!keyHit) {
+    if (!unrestricted) return null
+    return { key: table, kor: layerKorOf(table, table) }
+  }
+  return { key: keyHit, kor: layerKorOf(keyHit, table) }
 }
 
 /** 점 시설 — 하수 맨홀·물받이 분할 키 매칭 */
 function resolvePointLayerMeta(
   table: string,
   styleCode: string | undefined,
-  enabledKeys: Set<string>
+  enabledKeys: Set<string>,
+  unrestricted = false
 ): { key: string; kor: string } | null {
-  if (table === 'swl_manh_ps') {
+  const logical = logicalSectionCatalogTable(table)
+  if (logical === 'swl_manh_ps' || table === 'swl_manh_ps') {
     const key = swlManhKeyOf(String(styleCode ?? ''))
-    if (!enabledKeys.has(key)) return null
+    if (!unrestricted && !enabledKeys.has(key)) return null
     return { key, kor: LAYER_KOR[key] || LAYER_KOR.swl_manh_ps! }
   }
-  if (table === 'swl_spot_ps') {
+  if (logical === 'swl_spot_ps' || table === 'swl_spot_ps') {
     const key = swlSpotKeyOf(String(styleCode ?? ''))
-    if (!enabledKeys.has(key)) return null
+    if (!unrestricted && !enabledKeys.has(key)) return null
     return { key, kor: LAYER_KOR[key] || LAYER_KOR.swl_spot_ps! }
   }
   if (
+    !unrestricted &&
     !enabledKeys.has(table) &&
-    ![...enabledKeys].some(
-      (k) => getWtlNetLayerDef(k as WtlNetLayerKey)?.table === table
-    )
+    !enabledKeys.has(logical) &&
+    ![...enabledKeys].some((k) => {
+      const defTable = String(
+        getWtlNetLayerDef(k as WtlNetLayerKey)?.table ?? ''
+      ).toLowerCase()
+      return defTable === table || defTable === logical
+    })
   ) {
     return null
   }
   const keyHit =
     [...enabledKeys].find((k) => {
       const def = getWtlNetLayerDef(k as WtlNetLayerKey)
-      return def?.table === table || k === table
+      const defTable = String(def?.table ?? '').toLowerCase()
+      return defTable === table || defTable === logical || k === table || k === logical
     }) ?? table
-  return { key: keyHit, kor: LAYER_KOR[keyHit] || LAYER_KOR[table] || keyHit }
+  return { key: keyHit, kor: layerKorOf(keyHit, table) }
+}
+
+function queriedHasTable(queried: Set<string>, table: string): boolean {
+  if (!queried.size) return true
+  const t = table.toLowerCase()
+  if (queried.has(t)) return true
+  const logical = logicalSectionCatalogTable(t)
+  if (queried.has(logical)) return true
+  for (const q of queried) {
+    if (logicalSectionCatalogTable(q) === logical) return true
+  }
+  return false
 }
 
 function buildFeatures(
@@ -492,19 +561,18 @@ function buildFeatures(
   ground: SectionGroundPt[],
   pipes: PipeRow[],
   points: PointRow[],
-  enabledKeys: Set<string>
+  enabledKeys: Set<string>,
+  queriedTables: Set<string> = new Set(),
+  unrestrictedTables: Set<string> = new Set(),
+  sourceIds: readonly string[] = []
 ): SectionFeatureMark[] {
   const out: SectionFeatureMark[] = []
-  const enabledTables = new Set<string>()
-  for (const key of enabledKeys) {
-    const def = getWtlNetLayerDef(key as WtlNetLayerKey)
-    if (def?.table) enabledTables.add(def.table)
-  }
 
   for (const pipe of pipes) {
     const table = pipeTableOf(pipe)
-    if (!enabledTables.has(table)) continue
-    const meta = resolvePipeLayerMeta(table, pipe.saaCde, enabledKeys)
+    if (!queriedHasTable(queriedTables, table)) continue
+    const unrestricted = isUnrestrictedSectionTable(table, unrestrictedTables)
+    const meta = resolvePipeLayerMeta(table, pipe.saaCde, enabledKeys, unrestricted)
     if (!meta) continue
 
     const label = String(pipe.label ?? '').trim() || `${Math.round(pipe.diameterM * 1000)}mm`
@@ -519,8 +587,11 @@ function buildFeatures(
       // 중점 지표가 교차점 등고보다 높으면 심도를 빼도 지형선 위에 뜸.
       const surface = groundAtDist(ground, cut.distM) ?? undefined
       // 범례·GeoServer 스타일: 부모(wtl_pipe_lm)가 아니라 define_table_name(meta.key)
-      const styleLayerKey =
-        getWtlNetLayerDef(meta.key as WtlNetLayerKey)?.defineTable ?? meta.key
+      const styleLayerKey = splitDefineTable(
+        getWtlNetLayerDef(meta.key as WtlNetLayerKey)?.defineTable ?? meta.key,
+        table,
+        sourceIds
+      )
       out.push({
         id: `pipe:${pipe.id}:${cut.distM.toFixed(2)}`,
         distM: cut.distM,
@@ -532,6 +603,7 @@ function buildFeatures(
         kind: 'pipe',
         surfaceElevM: surface,
         layerKey: styleLayerKey,
+        layerGroup: sectionFeatureLayerGroup(styleLayerKey, table),
         networkId: networkIdOf(styleLayerKey, pipe.ogcFid),
       })
       continue
@@ -542,8 +614,11 @@ function buildFeatures(
     if (!span) continue
     // 종단 도면도 깊이축 등고 기준(중점 IDW 미사용)
     const surface = groundAtDist(ground, span.midM) ?? undefined
-    const styleLayerKey =
-      getWtlNetLayerDef(meta.key as WtlNetLayerKey)?.defineTable ?? meta.key
+    const styleLayerKey = splitDefineTable(
+      getWtlNetLayerDef(meta.key as WtlNetLayerKey)?.defineTable ?? meta.key,
+      table,
+      sourceIds
+    )
     out.push({
       id: `pipe:${pipe.id}:${span.midM.toFixed(2)}`,
       distM: span.midM,
@@ -557,14 +632,23 @@ function buildFeatures(
       kind: 'pipe',
       surfaceElevM: surface,
       layerKey: styleLayerKey,
+      layerGroup: sectionFeatureLayerGroup(styleLayerKey, table),
       networkId: networkIdOf(styleLayerKey, pipe.ogcFid),
     })
   }
 
   for (const pt of points) {
     const table = pointTableOf(pt)
-    if (table && !enabledTables.has(table)) continue
-    const meta = resolvePointLayerMeta(table, pt.styleCode, enabledKeys)
+    if (table && !queriedHasTable(queriedTables, table)) continue
+    const unrestricted = table
+      ? isUnrestrictedSectionTable(table, unrestrictedTables)
+      : false
+    const meta = resolvePointLayerMeta(
+      table,
+      pt.styleCode,
+      enabledKeys,
+      unrestricted
+    )
     if (!meta) continue
     const crossLike = mode === 'cross' || mode === 'crossChart'
     if (crossLike && distToLineM(line3857, pt.x3857, pt.y3857) > 2) {
@@ -579,17 +663,23 @@ function buildFeatures(
     } else {
       distM = projectDistAlongLineM(line3857, pt.x3857, pt.y3857)
     }
-    // 관로가 아닌 점형(변류·맨홀 등)은 단면 지표에 둔다.
+    // 관로가 아닌 점형(맨홀 등)은 단면 지표에 둔다.
     // API surfaceElevM(IDW)이 등고와 어긋나면 심도처럼 깊게 보이므로 절단선 등고만 사용.
     // 하수관거심도는 심도값으로 배치.
+    // 변류시설은 상수관로와 겹치면 그 관로 중심 깊이로 내린다.
     const isDepthPoint = table === 'swl_dept_ps' || table === 'wtl_pipe_ps'
+    const valveOnPipe =
+      table === 'wtl_valv_ps' && Number.isFinite(pt.depthM) && pt.depthM > 0
     const surface = groundAtDist(ground, distM) ?? undefined
-    const styleLayerKey =
-      getWtlNetLayerDef(meta.key as WtlNetLayerKey)?.defineTable ?? meta.key
+    const styleLayerKey = splitDefineTable(
+      getWtlNetLayerDef(meta.key as WtlNetLayerKey)?.defineTable ?? meta.key,
+      table,
+      sourceIds
+    )
     out.push({
       id: `pt:${pt.id}`,
       distM,
-      depthM: isDepthPoint
+      depthM: isDepthPoint || valveOnPipe
         ? Number.isFinite(pt.depthM)
           ? pt.depthM
           : 0
@@ -609,6 +699,7 @@ function buildFeatures(
         ? String(pt.styleCode).trim().toUpperCase()
         : undefined,
       layerKey: styleLayerKey,
+      layerGroup: sectionFeatureLayerGroup(styleLayerKey, table),
       networkId: networkIdOf(styleLayerKey, pt.ogcFid),
       ...sewerManholeFace(pt, table, line3857, isLongProfileTab(mode), surface),
     })
@@ -730,7 +821,22 @@ function sewerManholeFace(
   }
 }
 
-export function useWtlNetworkSection(enabledLayerKeys: string[]) {
+export type WtlNetworkSectionLayerCtx = {
+  sourceIds?: string[]
+  visibleLayerNames?: string[]
+}
+
+const EMPTY_QUERY_PLAN: SectionLegendQueryPlan = {
+  lineTables: [],
+  pointTables: [],
+  supplyAreaTables: [],
+  unrestrictedTables: [],
+}
+
+export function useWtlNetworkSection(
+  enabledLayerKeys: string[],
+  layerCtx?: WtlNetworkSectionLayerCtx
+) {
   const mapContext = useMapContext()
   const [drawing, setDrawing] = useState(false)
   const [modePickerOpen, setModePickerOpen] = useState(false)
@@ -762,9 +868,38 @@ export function useWtlNetworkSection(enabledLayerKeys: string[]) {
   /** 지도에서 현재 켜진 키 — 조회 시작 시에만 스냅샷으로 복사 */
   const liveKeysRef = useRef(enabledLayerKeys)
   liveKeysRef.current = enabledLayerKeys
+  const liveSourceIdsRef = useRef(layerCtx?.sourceIds ?? [])
+  liveSourceIdsRef.current = layerCtx?.sourceIds ?? []
+  const liveVisibleNamesRef = useRef(layerCtx?.visibleLayerNames ?? [])
+  liveVisibleNamesRef.current = layerCtx?.visibleLayerNames ?? []
+  const runtimeWordsRef = useRef<string[]>([])
+  const [runtimeWords, setRuntimeWords] = useState<string[]>([])
   /** 모달 내용 고정용 — loadSection 시점 레이어 키 */
   const frozenKeysRef = useRef<string[]>([])
   const [frozenKeys, setFrozenKeys] = useState<string[]>([])
+  const frozenPlanRef = useRef<SectionLegendQueryPlan>(EMPTY_QUERY_PLAN)
+  const [frozenPlan, setFrozenPlan] = useState<SectionLegendQueryPlan>(EMPTY_QUERY_PLAN)
+  const frozenSourceIdsRef = useRef<string[]>([])
+
+  useEffect(() => {
+    let cancelled = false
+    void call('', 'POST', {
+      service: 'configService',
+      action: 'getSectionLegendLayerGroups',
+      params: {},
+    }).then((res) => {
+      if (cancelled) return
+      const data = (res?.data ?? res) as { groups?: unknown }
+      const groups = Array.isArray(data?.groups)
+        ? data.groups.map((g) => String(g ?? '').trim()).filter(Boolean)
+        : []
+      runtimeWordsRef.current = groups
+      setRuntimeWords(groups)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
   const tabRef = useRef(tab)
   tabRef.current = tab
   const cutLineSourceRef = useRef<VectorSource | null>(null)
@@ -920,6 +1055,9 @@ export function useWtlNetworkSection(enabledLayerKeys: string[]) {
     setSupplyElevComposition([])
     frozenKeysRef.current = []
     setFrozenKeys([])
+    frozenPlanRef.current = EMPTY_QUERY_PLAN
+    setFrozenPlan(EMPTY_QUERY_PLAN)
+    frozenSourceIdsRef.current = []
     setError('')
     viewCacheRef.current = { cross: null, long: null }
     rawRef.current = { pipes: [], points: [] }
@@ -960,7 +1098,13 @@ export function useWtlNetworkSection(enabledLayerKeys: string[]) {
           cached.ground,
           cached.pipes,
           cached.points,
-          new Set(frozenKeysRef.current)
+          new Set(frozenKeysRef.current),
+          new Set([
+            ...frozenPlanRef.current.lineTables,
+            ...frozenPlanRef.current.pointTables,
+          ]),
+          new Set(frozenPlanRef.current.unrestrictedTables),
+          frozenSourceIdsRef.current
         )
       )
       setError('')
@@ -975,8 +1119,17 @@ export function useWtlNetworkSection(enabledLayerKeys: string[]) {
       tab: SectionTab,
       keysAtLoad: string[]
     ): Promise<SectionAxisCache | null> => {
-      const { lineTables, pointTables, supplyAreaTables } =
-        resolveTables(keysAtLoad)
+      const plan = frozenPlanRef.current
+      const fallback = resolveTables(keysAtLoad)
+      const planReady =
+        plan.lineTables.length > 0 ||
+        plan.pointTables.length > 0 ||
+        plan.supplyAreaTables.length > 0
+      const lineTables = planReady ? plan.lineTables : fallback.lineTables
+      const pointTables = planReady ? plan.pointTables : fallback.pointTables
+      const supplyAreaTables = planReady
+        ? plan.supplyAreaTables
+        : fallback.supplyAreaTables
       const res = await call('', 'POST', {
         service: 'elevationService',
         action: 'getWtlNetworkSectionData',
@@ -1060,6 +1213,16 @@ export function useWtlNetworkSection(enabledLayerKeys: string[]) {
       ]
       frozenKeysRef.current = keysAtLoad
       setFrozenKeys(keysAtLoad)
+      const sourceIdsAtLoad = [...liveSourceIdsRef.current]
+      frozenSourceIdsRef.current = sourceIdsAtLoad
+      const plan = buildSectionLegendQueryPlan({
+        enabledKeys: keysAtLoad,
+        visibleLayerNames: liveVisibleNamesRef.current,
+        sourceIds: sourceIdsAtLoad,
+        runtimeWords: runtimeWordsRef.current,
+      })
+      frozenPlanRef.current = plan
+      setFrozenPlan(plan)
       viewCacheRef.current = { cross: null, long: null }
       try {
         const [crossCache, longCache] = await Promise.all([
@@ -1414,6 +1577,8 @@ export function useWtlNetworkSection(enabledLayerKeys: string[]) {
     lineLonLat,
     line3857,
     enabledKeys: frozenKeys,
+    sectionQueryPlan: frozenPlan,
+    sectionLegendRuntimeWords: runtimeWords,
     lineReady: line3857 != null && line3857.length >= 2,
     startSection,
     chooseDrawMode,
