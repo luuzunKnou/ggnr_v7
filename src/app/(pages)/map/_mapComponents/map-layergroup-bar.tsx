@@ -95,8 +95,11 @@ export function MapLayergroupBar() {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    Promise.all([
-      fetch('/api/config/defineLayer').then((r) => r.json()) as Promise<{
+    // 첫 서비스 WMS가 뜬 뒤에 레이어 목록을 부름 (지도 첫 화면 속도 — useOwnershipCatalog 등과 같은 방식)
+    void waitForFirstServiceWms().then(() => {
+      if (cancelled) return;
+      return Promise.all([
+      fetchDefineLayerConfig() as Promise<{
         success?: boolean;
         data?: DefineLayerRow[];
       }>,
@@ -153,9 +156,9 @@ export function MapLayergroupBar() {
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
+    });
     return () => {
       cancelled = true;
-    });
     };
   }, []);
 
