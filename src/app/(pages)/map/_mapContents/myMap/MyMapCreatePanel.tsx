@@ -11,15 +11,17 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Loader2, Upload, X } from 'lucide-react';
+import { Check, Info, Loader2, Upload, X } from 'lucide-react';
 import { call } from '@/lib/api';
 import { withBasePath } from '@/lib/basePath';
 import { cn } from '@/lib/utils';
 import {
   isAmbiguousJibunAddress,
   isLikelyMultiParcelAddress,
+  isRoadAddressOnly,
   normalizeAddressLocal,
   normalizeAddressRows,
+  normalizeRawAddressesWithGpt,
   rewriteAmbiguousJibunAsBubun,
 } from '@/lib/addressBatchNormalize';
 import {
@@ -42,6 +44,7 @@ import {
   analyzeExcelLocation,
   parseCoordNumber,
   autoPickExcelColumns,
+  coordColumnsLookUsable,
   buildExcelPreviewGeometries,
   collectUploadSources,
   detectDbfEncoding,
@@ -60,7 +63,9 @@ import {
   type UploadPreviewLayerStatus,
 } from '../userDataUpload/useUserDataUploadPreviewLayer';
 import { getCenter } from 'ol/extent';
+import { isSqlReservedWord } from '@/lib/sqlReservedWords';
 import { MyMapPreviewMap, type PreviewAdminBoundaries } from './MyMapPreviewMap';
+import { CheckBox, RadioDot } from './MyMapFieldsModal';
 import {
   buildGridTable,
   headerRowOptions,
@@ -72,12 +77,16 @@ import {
 import type * as XLSX from 'xlsx';
 import { useParcelAnalysisSigunguBoundary } from '../../_mapComponents/analysisArea';
 
-type Step = 'file' | 'map' | 'fields' | 'process';
-const STEPS: Step[] = ['file', 'map', 'fields', 'process'];
+type Step = 'file' | 'confirm' | 'map' | 'fields' | 'process';
+/** 빠른 올리기: 자동으로 읽은 결과를 한 번 확인하고 바로 올린다. 위치·스타일·필드는 올린 뒤 설정에서 바꾼다 */
+const QUICK_STEPS: Step[] = ['file', 'confirm', 'process'];
+/** 자세히 설정: 지도 표현 값·레이어명·필드명을 올리기 전에 직접 정한다 */
+const DETAIL_STEPS: Step[] = ['file', 'map', 'fields', 'process'];
 const STEP_LABELS: Record<Step, string> = {
   file: '파일 업로드',
-  map: '지도에 표현할 값 선택',
-  fields: '영문·한글 파일명 및 필드명',
+  confirm: '올리기 전 확인',
+  map: '위치',
+  fields: '이름·필드',
   process: '데이터 처리',
 };
 type CoorStand = 'XY' | 'ADDR' | 'geometry';
@@ -121,8 +130,11 @@ function errorMessage(err: unknown): string {
 type Props = {
   open: boolean;
   onClose: () => void;
-  /** 생성 완료 — tableName을 넘기면 지도에 해당 레이어를 켠다 */
-  onCreated: (tableName?: string) => void;
+  /**
+   * 생성 완료 — tableName을 넘기면 지도에 해당 레이어를 켠다.
+   * opts.zoom: 그 레이어 범위로 지도 이동 · opts.openSettings: 레이어 설정 창 열기
+   */
+  onCreated: (tableName?: string, opts?: { zoom?: boolean; openSettings?: boolean }) => void;
   /** 지도 드롭·외부에서 넘긴 파일 — 마운트 시 바로 해석 */
   initialFiles?: File[] | null;
 };
@@ -157,6 +169,8 @@ function buildEngColumnNames(headers: string[], dict: Record<string, string>): s
     if (!base && dict[t]) base = toSafe(dict[t]);
     if (!base) base = `value_${String(i + 1).padStart(3, '0')}`;
     if (/^\d/.test(base)) base = `c_${base}`;
+    // «case»·«row»·«order» 같은 SQL 예약어는 컬럼 이름으로 쓸 수 없다 → «case_col»
+    if (isSqlReservedWord(base)) base = `${base}_col`;
     base = base.slice(0, MAX_COLUMN_NAME_LEN);
     let name = base;
     for (let n = 2; used.has(name); n++) name = `${base}_${n}`;
@@ -166,16 +180,17 @@ function buildEngColumnNames(headers: string[], dict: Record<string, string>): s
 }
 /** 서버로 함께 보내는 원본 엑셀 행 번호 키 (저장하지 않음, 실패 목록 표시용) */
 const ROW_NO_KEY = '__rowNo';
-type AddrFailReason = 'empty' | 'no_jibun' | 'parse' | 'ambiguous_ri' | 'ambiguous_jibun' | 'no_parcel';
+type AddrFailReason = 'empty' | 'no_jibun' | 'parse' | 'ambiguous_ri' | 'ambiguous_jibun' | 'road_address' | 'no_parcel';
 const ADDR_FAIL_LABELS: Record<AddrFailReason, string> = {
   empty: '주소 없음',
   no_jibun: '지번 없음',
   parse: '읍면·리를 찾지 못함',
   ambiguous_ri: '같은 이름의 리가 여러 읍면에 있음',
   ambiguous_jibun: '지번 표기가 모호함',
+  road_address: '도로명 주소를 지번으로 바꾸지 못함',
   no_parcel: '해당 지번의 필지 없음',
 };
-const ADDR_FAIL_ORDER: AddrFailReason[] = ['parse', 'ambiguous_ri', 'ambiguous_jibun', 'no_parcel', 'no_jibun', 'empty'];
+const ADDR_FAIL_ORDER: AddrFailReason[] = ['parse', 'ambiguous_ri', 'ambiguous_jibun', 'road_address', 'no_parcel', 'no_jibun', 'empty'];
 /** 나눠진 주소 컬럼을 합친 값을 담는 가상 컬럼명 (서버 속성에는 저장되지 않음) */
 const UNIFIED_ADDR_KEY = '__unifiedAddr';
 /** X·Y 방식에서 숫자로 정리(콤마·단위 제거, 경위도 순서 보정)한 좌표를 담는 가상 컬럼명 (저장하지 않음) */
@@ -194,6 +209,9 @@ function resolveXyPair(rawX: string | undefined, rawY: string | undefined, fixLo
 }
 /** 주소 방식 미리보기: 지도에 도형을 그리는 앞쪽 행 수 (서버 ADDR_PREVIEW_GEOM_MAX_ROWS 이하) */
 const ADDR_PREVIEW_ROWS = 50;
+/** 규칙으로 필지를 못 찾은 행을 원문 그대로 OpenAI 로 정규화하는 최대 건수: 미리보기 / 저장 */
+const GPT_RETRY_MAX_PREVIEW = 60;
+const GPT_RETRY_MAX_SAVE = 500;
 /** 주소 방식 미리보기: 매칭 건수를 세는 최대 행 수 (서버 ADDR_PREVIEW_MAX_ROWS 이하) */
 const ADDR_PREVIEW_COUNT_MAX = 5000;
 /** 컬럼 선택 옆에 보여 줄 샘플 값 개수 */
@@ -240,6 +258,18 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
   const [error, setError] = useState<string | null>(null);
   /** 같은 영문명 레이어가 이미 있을 때 — 3단계 영문명 칸 아래 안내 */
   const [keyConflict, setKeyConflict] = useState<{ layerKey: string; existingName: string } | null>(null);
+  /** true: 자세히 설정(지금까지의 4단계). false: 빠른 올리기(확인 한 번) */
+  const [detailMode, setDetailMode] = useState(false);
+  const flowSteps = detailMode ? DETAIL_STEPS : QUICK_STEPS;
+  /**
+   * 간단히 올리기 확인 화면에서 지금 확인 중인 칸: 0 레이어 이름 → 1 자동으로 읽은 내용 → 2 올리기.
+   * 확인 중인 칸만 밝게, 나머지는 흐리게 그린다. 흐린 칸을 누르면 그 칸으로 돌아간다.
+   */
+  const [confirmStage, setConfirmStage] = useState<0 | 1 | 2>(0);
+  /** 1번 칸 [확인]: 영문명 중복을 미리 검사하는 중 */
+  const [checkingKey, setCheckingKey] = useState(false);
+  /** 2번 칸: 필지를 못 찾은 행 목록 펼침 */
+  const [showFailedRows, setShowFailedRows] = useState(false);
   const layerKeyInputRef = useRef<HTMLInputElement | null>(null);
 
   const [kind, setKind] = useState<'shp' | 'excel' | null>(null);
@@ -263,8 +293,6 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
   const [coorX, setCoorX] = useState('');
   const [coorY, setCoorY] = useState('');
   const [coorAddr, setCoorAddr] = useState('');
-  /** 한 열 주소 + 지번이 다른 열에 있을 때 뒤에 이어 붙일 열 (선택) */
-  const [addrJibunCol, setAddrJibunCol] = useState('');
   /** 주소 입력 형태: 한 컬럼 / 시도·시군구·읍면동·리·지번 컬럼 구분 */
   const [addrMode, setAddrMode] = useState<'single' | 'split'>('single');
   const [splitCfg, setSplitCfg] = useState<SplitAddressConfig>(EMPTY_SPLIT_ADDRESS_CONFIG);
@@ -275,8 +303,8 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
   const [layerName, setLayerName] = useState('');
   const [stroke, setStroke] = useState('#2563eb');
   const [fill, setFill] = useState('#93c5fd');
-  const [strokeWidth, setStrokeWidth] = useState(1.5);
-  const [fillOpacity, setFillOpacity] = useState(0.7);
+  const [strokeWidth, setStrokeWidth] = useState(2);
+  const [fillOpacity, setFillOpacity] = useState(0.5);
   /** 3단계에서 색을 직접 고른 뒤에만 미리보기에 그 색을 쓴다 (그 전에는 눈에 잘 띄는 강조색) */
   const [styleTouched, setStyleTouched] = useState(false);
 
@@ -450,16 +478,10 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
     if (crsManual || crsCheck.loading || !recommendedCrs) return;
     setSourceEpsg(recommendedCrs.code);
   }, [crsManual, crsCheck.loading, recommendedCrs]);
-  /** 한 열 주소에 지번 열을 이어 붙인다 (지번 칸이 비었거나 이미 주소에 들어 있으면 그대로) */
-  const joinAddrJibun = (addr: string, jibun: string) => {
-    const a = String(addr ?? '').trim();
-    const j = String(jibun ?? '').trim();
-    if (!j || a.includes(j)) return a;
-    return a ? `${a} ${j}` : j;
-  };
 
   /** 미리보기 지도를 쓰는 단계 */
-  const showMapPane = (step === 'map' || step === 'fields') && (kind === 'shp' || kind === 'excel');
+  const showMapPane =
+    (step === 'confirm' || step === 'map' || step === 'fields') && (kind === 'shp' || kind === 'excel');
 
   /** 주소 방식 미리보기: 앞쪽 행 주소 → 서버에서 필지 면 조회 (등록 전 매칭 확인용) */
   const [addrPreview, setAddrPreview] = useState<AddrPreviewState>(EMPTY_ADDR_PREVIEW);
@@ -469,6 +491,50 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
     setAmbiguousAsBubun(false);
   }, [table]);
   const addrPreviewReqRef = useRef(0);
+  /** OpenAI 키 (한 번 받아 두고 다시 쓴다. 없으면 '') */
+  const openaiKeyRef = useRef<string | null>(null);
+  const getOpenAiKey = async (): Promise<string> => {
+    if (openaiKeyRef.current != null) return openaiKeyRef.current;
+    try {
+      const r = await call('', 'POST', { service: 'configService', action: 'getMapConfig', params: {} });
+      openaiKeyRef.current = String((r?.data ?? r)?.OPENAI_API_KEY ?? '').trim();
+    } catch {
+      openaiKeyRef.current = '';
+    }
+    return openaiKeyRef.current;
+  };
+  /** 미리보기: 규칙으로 필지를 못 찾은 행을 원문 그대로 OpenAI 가 정리한 결과 (원문 → 주소 목록) */
+  const gptRawMapRef = useRef(new Map<string, string[]>());
+  /** OpenAI 정리를 이미 시도한 원문 (같은 행을 반복해서 보내지 않는다) */
+  const gptTriedRef = useRef(new Set<string>());
+  const gptBusyRef = useRef(false);
+  /** OpenAI 정리 결과가 바뀌면 미리보기를 다시 계산한다 */
+  const [gptTick, setGptTick] = useState(0);
+  const scheduleGptRetry = (failedRaws: string[]) => {
+    if (gptBusyRef.current) return;
+    const todo = [...new Set(failedRaws.map((t) => t.trim()).filter((t) => t && !gptTriedRef.current.has(t)))].slice(
+      0,
+      GPT_RETRY_MAX_PREVIEW
+    );
+    if (todo.length === 0) return;
+    gptBusyRef.current = true;
+    void (async () => {
+      try {
+        todo.forEach((t) => gptTriedRef.current.add(t));
+        const key = await getOpenAiKey();
+        if (!key) return;
+        const { lists } = await normalizeRawAddressesWithGpt(todo, { openaiKey: key });
+        let changed = false;
+        lists.forEach((list, i) => {
+          gptRawMapRef.current.set(todo[i]!, list);
+          changed = true;
+        });
+        if (changed) setGptTick((n) => n + 1);
+      } finally {
+        gptBusyRef.current = false;
+      }
+    })();
+  };
   /**
    * 정리된 주소 → 서버 매칭 결과 캐시 (모달이 열려 있는 동안).
    * 필지 선택 방식·주소 열을 바꿨다 되돌리면 다시 조회하지 않고, 바뀐 주소만 서버에 보낸다.
@@ -492,12 +558,11 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
   const addrRawTexts = useMemo(() => {
     if (!addrPreviewActive || !table) return [] as string[];
     const addrIdx = columns.indexOf(coorAddr);
-    const jibunIdx = addrJibunCol ? columns.indexOf(addrJibunCol) : -1;
     const raws: string[] = [];
     for (const r of table.rows) {
       if (raws.length >= ADDR_PREVIEW_COUNT_MAX) break;
       if (addrMode === 'single') {
-        raws.push(joinAddrJibun(String(r[addrIdx] ?? ''), jibunIdx >= 0 ? String(r[jibunIdx] ?? '') : ''));
+        raws.push(String(r[addrIdx] ?? '').trim());
       } else {
         const obj: Record<string, unknown> = {};
         columns.forEach((c, k) => {
@@ -507,7 +572,12 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
       }
     }
     return raws;
-  }, [addrPreviewActive, table, columns, coorAddr, addrJibunCol, addrMode, splitBuilder]);
+  }, [addrPreviewActive, table, columns, coorAddr, addrMode, splitBuilder]);
+  /** 지번 없이 도로명만 있는 행 수 (VWorld 로 지번을 조회한다는 안내용) */
+  const roadOnlyCount = useMemo(
+    () => addrRawTexts.reduce((n, t) => n + (isRoadAddressOnly(t) ? 1 : 0), 0),
+    [addrRawTexts]
+  );
   /** 부번 구분이 모호한 행 수 (옵션 체크박스 표시용, 옵션 적용 전 원문 기준) */
   const ambiguousJibunCount = useMemo(
     () => addrRawTexts.reduce((n, t) => n + (isAmbiguousJibunAddress(t) ? 1 : 0), 0),
@@ -528,12 +598,16 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
     }
     const truncated = table.rows.length > raws.length;
     const EMPTY_KEY = '[]';
-    const keys = raws.map((t) => JSON.stringify(t.trim() ? normalizeAddressLocal(t) : []));
+    // 규칙으로 못 찾은 행은 원문 그대로 OpenAI 가 정리한 결과가 있으면 그것을 쓴다
+    const gptMap = gptRawMapRef.current;
+    const candidatesOf = (t: string) => (t.trim() ? (gptMap.get(t.trim()) ?? normalizeAddressLocal(t)) : []);
+    const keys = raws.map((t) => JSON.stringify(candidatesOf(t)));
     const geomKeys = new Set(keys.slice(0, ADDR_PREVIEW_ROWS));
     const cache = addrResultCacheRef.current;
     const show = () => {
       let matched = 0;
       let partial = 0;
+      const failedSamples: NonNullable<AddrPreviewState['failedSamples']> = [];
       const reasons: Partial<Record<AddrFailReason, number>> = {};
       const geoms: RawPreviewGeometry[] = [];
       keys.forEach((k, i) => {
@@ -551,9 +625,31 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
           }
         } else if (x.reason) {
           reasons[x.reason] = (reasons[x.reason] ?? 0) + 1;
+          // 확인 화면 «못 찾은 행 보기»용 앞쪽 몇 건 (엑셀 행 번호·원문·사유)
+          if (failedSamples.length < FAILED_SAMPLE_MAX) {
+            failedSamples.push({ row: rowNos[i] ?? i + 1, text: raws[i]!.trim(), reason: x.reason });
+          }
         }
       });
-      setAddrPreview({ loading: false, tried: raws.length, matched, partial, geoms, error: null, reasons, truncated });
+      setAddrPreview({
+        loading: false,
+        tried: raws.length,
+        matched,
+        partial,
+        geoms,
+        error: null,
+        reasons,
+        truncated,
+        failedSamples,
+      });
+      // 규칙·도로명 조회로도 못 찾은 행 → 원문 그대로 OpenAI 정규화를 한 번 시도 (모호한 지번은 추정하지 않는다)
+      const failedRaws: string[] = [];
+      keys.forEach((k, i) => {
+        const x = cache.get(k);
+        const t = raws[i]!.trim();
+        if (k !== EMPTY_KEY && x && x.found === 0 && t && !isAmbiguousJibunAddress(t) && !gptMap.has(t)) failedRaws.push(t);
+      });
+      if (failedRaws.length > 0) scheduleGptRetry(failedRaws);
     };
     // 캐시에 없는 주소, 또는 도형이 필요한데 매칭 여부만 받아 둔 주소만 서버에 보낸다
     const needsFetch = (k: string) => {
@@ -607,7 +703,8 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
         });
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [addrPreviewActive, table, addrRawTexts, ambiguousAsBubun]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- scheduleGptRetry 는 ref 만 쓴다
+  }, [addrPreviewActive, table, addrRawTexts, ambiguousAsBubun, gptTick]);
 
   const previewGeometries = useMemo((): RawPreviewGeometry[] => {
     if (kind === 'shp') return shpGeoms;
@@ -718,7 +815,8 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
   };
 
   /** 머리글(시작 행·줄 수) 기준으로 표·컬럼 추천·필드 기본값을 다시 만든다 */
-  const applyExcelTable = (g: SheetGrid, start: number, lines: 1 | 2 | 3) => {
+  /** @returns 위치(주소 열 또는 X·Y 열)를 자동으로 찾았는지 */
+  const applyExcelTable = (g: SheetGrid, start: number, lines: 1 | 2 | 3): boolean => {
     const built = buildGridTable(g, start, lines);
     const preview: TablePreview = { columns: built.columns, rows: built.rows, totalCount: built.totalCount };
     setHeaderStart(start);
@@ -727,34 +825,65 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
     setSummaryExcluded(built.excludedSummary);
     setTable(preview);
     const pick = autoPickExcelColumns(preview.columns, preview.rows);
-    const preferXy = pick.x >= 0 && pick.y >= 0;
+    // X·Y 열은 이름만이 아니라 값이 실제 좌표일 때만 위치로 쓴다 (값이 비었거나 1·2 같은 번호면 주소를 쓴다)
+    const hasXyNames = pick.x >= 0 && pick.y >= 0;
+    const preferXy = hasXyNames && coordColumnsLookUsable(preview.rows, pick.x, pick.y);
     const splitSuggest = suggestionToSplitConfig(suggestSplitAddressColumns(preview.columns, preview.rows));
     const splitReady = isSplitAddressConfigReady(splitSuggest);
     // 주소 한 컬럼이 없고 읍면동·지번 컬럼이 있으면 컬럼 구분 모드로 시작
-    const useSplit = !preferXy && pick.address < 0 && splitReady;
-    setSplitCfg(splitSuggest);
+    // 열 구분(읍면동·지번 열)이 있고, 한 열 주소가 «주소·소재지» 같은 이름으로 분명하지 않으면 열 구분으로 시작
+    // («지번» 열 하나나 데이터로만 고른 열은 완전한 주소가 아니다)
+    const pickedAddrName = pick.address >= 0 ? preview.columns[pick.address]! : '';
+    const addrNamedFull = /주소|소재지|도로명|위치|address|addr|location/i.test(pickedAddrName);
+    // 주소 열과 따로 «지번» 열이 있으면 열 구분으로 시작한다: 주소 열은 읍면동 칸, 지번 열은 지번 칸 (소재지 + 지번 으로 나뉜 엑셀)
+    const addrColName = pick.address >= 0 ? preview.columns[pick.address]! : '';
+    const sepJibunCol =
+      preview.columns.find((c) => c !== addrColName && /지번|번지/.test(c) && !/도로명/.test(c)) ?? '';
+    const splitByNames = !preferXy && splitReady && !addrNamedFull;
+    const jibunSeparate = !preferXy && pick.address >= 0 && !!sepJibunCol && !splitByNames;
+    const useSplit = splitByNames || jibunSeparate;
+    setSplitCfg(
+      jibunSeparate ? { ...EMPTY_SPLIT_ADDRESS_CONFIG, emdCol: addrColName, jibunCol: sepJibunCol } : splitSuggest
+    );
     setAddrMode(useSplit ? 'split' : 'single');
     setCoorStand(preferXy ? 'XY' : pick.address >= 0 || useSplit ? 'ADDR' : 'XY');
+    // 주소를 쓰는데 좌표 열 이름만 있는 경우, 자세히 설정에서 바꿀 수 있게 열은 그대로 채워 둔다
     setCoorX(pick.x >= 0 ? preview.columns[pick.x]! : '');
     setCoorY(pick.y >= 0 ? preview.columns[pick.y]! : '');
     const addrCol = pick.address >= 0 ? preview.columns[pick.address]! : '';
     setCoorAddr(addrCol);
-    // 주소 열과 따로 «지번» 열이 있으면 이어 붙일 열로 추천 (소재지 + 지번 으로 나뉜 엑셀)
-    const jibunCol = preview.columns.find((c) => c !== addrCol && /지번|번지/.test(c) && !/도로명/.test(c)) ?? '';
-    setAddrJibunCol(jibunCol);
     setFieldDefs(buildFieldDefs(preview.columns, false));
     // 기본 고유값은 DB PK(ogc_fid). 원하면 3단계에서 기존 열로 바꾼다
     setKeyMode('auto');
     setKeyCol('');
+    return preferXy || pick.address >= 0 || (useSplit && splitReady);
   };
 
-  /** 시트를 읽고 머리글을 추천해 표를 만든다 */
-  const loadSheet = (wb: XLSX.WorkBook, name: string) => {
+  /** 시트를 읽고 머리글을 추천해 표를 만든다. @returns 위치를 자동으로 찾았는지 */
+  const loadSheet = (wb: XLSX.WorkBook, name: string): boolean => {
     const g = readSheetGrid(wb, name);
     setSheetName(name);
     setGrid(g);
     const h = suggestHeader(g);
-    applyExcelTable(g, h.start, h.lines);
+    return applyExcelTable(g, h.start, h.lines);
+  };
+
+  /** 이미 있는 레이어 영문명과 겹치지 않게 «_2», «_3» … 을 붙인다 (조회에 실패하면 그대로) */
+  const uniqueLayerKey = async (base: string): Promise<string> => {
+    try {
+      const res = await call('', 'POST', { service: 'myMapService', action: 'listMyLayers', params: { q: '' } });
+      const used = new Set(
+        ((res?.data ?? res)?.layers ?? []).map((l: { layerKey?: string }) => String(l.layerKey ?? '').toLowerCase())
+      );
+      if (!used.has(base.toLowerCase())) return base;
+      for (let n = 2; n < 1000; n++) {
+        const next = safeKey(`${base}_${n}`);
+        if (!used.has(next.toLowerCase())) return next;
+      }
+    } catch {
+      /* 서버의 중복 검사(409)에 맡긴다 */
+    }
+    return base;
   };
 
   const resetProcess = () => {
@@ -787,7 +916,7 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
         setKind('shp');
         setShpDataset(ds);
         setCoorStand('geometry');
-        setLayerKey(safeKey(ds.name));
+        setLayerKey(await uniqueLayerKey(safeKey(ds.name)));
         setLayerName(ds.name);
         const preview = await readDbfPreview(ds.parts.dbf, await detectDbfEncoding(ds), 50);
         setTable(preview);
@@ -797,13 +926,20 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
         setKeyCol('');
         const geoms = await readShpPreviewGeometries(ds, PREVIEW_MAP_FEATURE_LIMIT);
         setShpGeoms(geoms);
+        let crsKnown = false;
         try {
           const meta = await readShpMeta(ds);
-          if (meta.crs) setSourceEpsg(meta.crs);
+          if (meta.crs) {
+            setSourceEpsg(meta.crs);
+            crsKnown = true;
+          }
         } catch {
           /* keep default */
         }
-        setStep('map');
+        // 좌표계 파일(.prj)로 좌표계를 알면 바로 확인 단계, 모르면 직접 고르게 한다
+        setDetailMode(!crsKnown);
+        setConfirmStage(0);
+        setStep(crsKnown ? 'confirm' : 'map');
         return;
       }
       setKind('excel');
@@ -824,10 +960,14 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
       }
       workbookRef.current = wb;
       setSheetNames(wb.SheetNames);
-      loadSheet(wb, pickDefaultSheet(wb));
-      setLayerKey(safeKey(detected.file.name.replace(/\.[^.]+$/, '')));
-      setLayerName(detected.file.name.replace(/\.[^.]+$/, ''));
-      setStep('map');
+      const locationFound = loadSheet(wb, pickDefaultSheet(wb));
+      const baseName = detected.file.name.replace(/\.[^.]+$/, '');
+      setLayerKey(await uniqueLayerKey(safeKey(baseName)));
+      setLayerName(baseName);
+      // 위치(주소·X·Y 열)를 자동으로 찾았으면 확인 한 번으로 올리고, 못 찾았으면 직접 고르는 단계로
+      setDetailMode(!locationFound);
+      setConfirmStage(0);
+      setStep(locationFound ? 'confirm' : 'map');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -883,6 +1023,9 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
           return `영문명 «${eng || '(빈 값)'}»(${f.kor || f.col})은 영문 소문자·숫자·_ 만, 영문으로 시작해 ${MAX_COLUMN_NAME_LEN}자 이내로 입력하세요.`;
         }
         if (RESERVED_COLUMN_NAMES.has(eng)) return `영문명 «${eng}»은 시스템 컬럼이라 쓸 수 없습니다.`;
+        if (isSqlReservedWord(eng)) {
+          return `영문명 «${eng}»(${f.kor || f.col})은 데이터베이스 예약어라 쓸 수 없습니다. 예: ${eng}_col`;
+        }
         const prev = seen.get(eng);
         if (prev) return `영문명 «${eng}»이 겹칩니다 (${prev}, ${f.kor || f.col}).`;
         seen.set(eng, f.kor || f.col);
@@ -947,16 +1090,94 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
     if (summary.gptFallback > 0) {
       log(`  GPT 실패로 규칙 정리 대체 ${summary.gptFallback}행${summary.gptError ? ` (${summary.gptError})` : ''}`);
     }
-    return rows.map((r, i) => ({ ...r, __normAddrs: norm[i] ?? [] }));
+    // 규칙으로 필지를 못 찾은 행은 규칙 정리 없이 원문 그대로 OpenAI 로 정규화해 다시 시도한다
+    const retried = await retryUnresolvedWithGpt(raws, norm, log);
+    return rows.map((r, i) => ({ ...r, __normAddrs: retried.get(i) ?? norm[i] ?? [] }));
+  };
+
+  /**
+   * 지금 규칙·도로명 조회로 필지를 못 찾는 행을 가려, 그 행의 원문을 OpenAI 로 정규화한 주소 목록을 돌려준다.
+   * (모호한 지번·빈 주소는 제외, GPT 가 입력에 없는 숫자·읍면을 만들면 버린다)
+   */
+  const retryUnresolvedWithGpt = async (
+    raws: string[],
+    norm: string[][],
+    log: (line: string) => void
+  ): Promise<Map<number, string[]>> => {
+    const out = new Map<number, string[]>();
+    const key = await getOpenAiKey();
+    if (!key) return out;
+    // 1) 지금 결과로 필지를 찾는지 서버에 물어본다 (도형은 받지 않는다)
+    const found: number[] = new Array(raws.length).fill(-1);
+    const CHUNK = 1000;
+    try {
+      for (let b = 0; b < raws.length; b += CHUNK) {
+        const res = await call('', 'POST', {
+          service: 'myMapService',
+          action: 'previewAddressGeoms',
+          params: { addresses: norm.slice(b, b + CHUNK), geomIndexes: [] },
+        });
+        const results = ((res?.data ?? res)?.results ?? []) as Array<{ found?: number }>;
+        results.forEach((r, k) => {
+          found[b + k] = Number(r?.found) || 0;
+        });
+      }
+    } catch {
+      return out;
+    }
+    const failedIdx: number[] = [];
+    raws.forEach((t, i) => {
+      const text = t.trim();
+      if (text && found[i] === 0 && !isAmbiguousJibunAddress(text)) failedIdx.push(i);
+    });
+    if (failedIdx.length === 0) return out;
+    // 같은 원문은 한 번만 보낸다
+    const uniqTexts = [...new Set(failedIdx.map((i) => raws[i]!.trim()))];
+    const sendTexts = uniqTexts.slice(0, GPT_RETRY_MAX_SAVE);
+    log(`규칙으로 필지를 못 찾은 주소 ${failedIdx.length}행 → 원문 그대로 OpenAI 로 정규화 (${sendTexts.length}건)`);
+    if (uniqTexts.length > sendTexts.length) {
+      log(`  한 번에 ${GPT_RETRY_MAX_SAVE}건까지만 보냅니다. 나머지 ${uniqTexts.length - sendTexts.length}건은 규칙 정리 결과를 씁니다.`);
+    }
+    const { lists, summary } = await normalizeRawAddressesWithGpt(sendTexts, { openaiKey: key });
+    const byText = new Map<string, string[]>();
+    lists.forEach((list, k) => byText.set(sendTexts[k]!, list));
+    for (const i of failedIdx) {
+      const list = byText.get(raws[i]!.trim());
+      if (list) out.set(i, list);
+    }
+    log(`  OpenAI 정규화 ${summary.ok}건 반영${summary.rejected ? ` · 입력에 없는 숫자·읍면이 섞여 버림 ${summary.rejected}건` : ''}${summary.fallback ? ` · 결과 없음 ${summary.fallback}건` : ''}`);
+    if (summary.error) log(`  OpenAI 오류: ${summary.error}`);
+    return out;
   };
 
   /** 같은 영문명 레이어가 있으면 3단계로 돌아가 영문명 칸에 포커스하고 안내한다 */
   const showKeyConflict = (existingName: string) => {
     setKeyConflict({ layerKey, existingName });
-    setStep('fields');
+    // 간단히 올리기면 레이어 이름 칸으로 돌아가 영문명을 고치게 한다
+    setConfirmStage(0);
+    setStep(detailMode ? 'fields' : 'confirm');
+  };
+  /** 간단히 올리기 1번 칸 [확인] — 영문명 중복을 이 자리에서 미리 검사한다 (올리기 직전에 되돌아오지 않게) */
+  const confirmLayerName = async () => {
+    setCheckingKey(true);
+    try {
+      const res = await call('', 'POST', { service: 'myMapService', action: 'listMyLayers', params: { q: '' } });
+      const layers = ((res?.data ?? res)?.layers ?? []) as Array<{ layerKey?: string; layerName?: string }>;
+      const dup = layers.find((l) => String(l.layerKey ?? '').toLowerCase() === layerKey.toLowerCase());
+      if (dup) {
+        setKeyConflict({ layerKey, existingName: String(dup.layerName ?? '') });
+        return;
+      }
+    } catch {
+      /* 목록을 못 읽으면 올릴 때 서버의 중복 검사(409)에 맡긴다 */
+    } finally {
+      setCheckingKey(false);
+    }
+    setKeyConflict(null);
+    setConfirmStage(1);
   };
   useEffect(() => {
-    if (!keyConflict || step !== 'fields') return;
+    if (!keyConflict || (step !== 'fields' && step !== 'confirm')) return;
     const id = requestAnimationFrame(() => {
       const el = layerKeyInputRef.current;
       if (!el) return;
@@ -1031,13 +1252,6 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
             allRows = allRows.map((r) => ({ ...r, [UNIFIED_ADDR_KEY]: splitBuilder.build(r) }));
             addrColForServer = UNIFIED_ADDR_KEY;
             log('주소: 시도·시군구·읍면동·리·지번 열을 합쳐 사용');
-          } else if (addrJibunCol) {
-            allRows = allRows.map((r) => ({
-              ...r,
-              [UNIFIED_ADDR_KEY]: joinAddrJibun(String(r[coorAddr] ?? ''), String(r[addrJibunCol] ?? '')),
-            }));
-            addrColForServer = UNIFIED_ADDR_KEY;
-            log(`주소: «${coorAddr}» 열 + 지번 «${addrJibunCol}» 열`);
           } else {
             log(`주소: «${coorAddr}» 열 사용`);
           }
@@ -1097,6 +1311,33 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
             coorY: coorStand === 'XY' ? XY_Y_KEY : toEng(coorY),
             coorAddr: addrColForServer === UNIFIED_ADDR_KEY ? addrColForServer : toEng(addrColForServer),
             sourceEpsg: Number(sourceEpsg),
+            // 올린 뒤 «위치 설정» 창이 기본값으로 쓰는 위치 지정 설정 (DB 컬럼명 기준)
+            locationConfig:
+              coorStand === 'XY'
+                ? { kind: 'XY', xCol: toEng(coorX), yCol: toEng(coorY), sourceEpsg: Number(sourceEpsg), autoSwap: autoSwapXY }
+                : addrMode === 'split'
+                  ? {
+                      kind: 'ADDR',
+                      mode: 'split',
+                      ambiguousAsBubun,
+                      split: {
+                        sidoCol: splitCfg.sidoCol ? toEng(splitCfg.sidoCol) : '',
+                        sidoFixed: splitCfg.sidoFixed,
+                        sigunguCol: splitCfg.sigunguCol ? toEng(splitCfg.sigunguCol) : '',
+                        sigunguFixed: splitCfg.sigunguFixed,
+                        emdCol: splitCfg.emdCol ? toEng(splitCfg.emdCol) : '',
+                        riCol: splitCfg.riCol ? toEng(splitCfg.riCol) : '',
+                        jibunCol: splitCfg.jibunCol ? toEng(splitCfg.jibunCol) : '',
+                        bubunCol: splitCfg.bubunCol ? toEng(splitCfg.bubunCol) : '',
+                        sanCol: splitCfg.sanCol ? toEng(splitCfg.sanCol) : '',
+                      },
+                    }
+                  : {
+                      kind: 'ADDR',
+                      mode: 'single',
+                      addrCol: toEng(coorAddr),
+                      ambiguousAsBubun,
+                    },
             geomType: coorStand === 'ADDR' && geometryChoice === 'Polygon' ? 'POLYGON' : 'POINT',
             style,
             ...(conflictMode ? { conflictMode } : {}),
@@ -1112,6 +1353,7 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
           parcelMatched?: number;
           partialRowCount?: number;
           partialRows?: Array<{ row: number; address: string; missing: string[] }>;
+          roadStats?: { looked: number; converted: number; networkError: boolean };
         };
         log(`저장 완료: ${data?.rowCount ?? allRows.length}행`);
         if (typeof data?.geomFilled === 'number') {
@@ -1123,6 +1365,10 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
           log(
             `  필지 목록: 필지 ${data.parcelTotal}개 중 ${data.parcelMatched ?? 0}개 찾음 (행마다 필지 목록 테이블에 저장)`
           );
+        }
+        if (data?.roadStats && data.roadStats.looked > 0) {
+          log(`  도로명 주소 ${data.roadStats.looked}건을 VWorld 로 조회해 ${data.roadStats.converted}건의 지번 주소를 받음`);
+          if (data.roadStats.networkError) log('  VWorld 에 연결하지 못한 도로명 주소가 있습니다 (연결·API 키 확인). 해당 행은 위치 없이 저장됩니다.');
         }
         if (data?.partialRowCount) {
           log(`한 셀의 여러 필지 중 일부만 찾은 행 ${data.partialRowCount}건 (찾은 필지만 도형으로 저장)`);
@@ -1215,13 +1461,88 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
     }
   };
 
-  const finish = () => {
-    onCreated(createdTableName);
+  const finish = (opts?: { zoom?: boolean; openSettings?: boolean }) => {
+    onCreated(createdTableName, opts);
   };
 
   if (!open || typeof document === 'undefined') return null;
 
-  const stepIndex = STEPS.indexOf(step);
+  const stepIndex = flowSteps.indexOf(step);
+  /**
+   * 데이터 처리 단계 표시 — runProcess 의 진행률 구간과 맞춘다.
+   * Excel: 5~20 파일 읽기 · 20~50 주소/좌표 정리 · 60~ 저장(필지 찾기)·지도 게시 · 100 완료
+   * SHP: 10 파일 보내기 · 40~ 저장·지도 게시 · 100 완료
+   */
+  const processPhases: Array<{ label: string; from: number }> =
+    kind === 'shp'
+      ? [
+          { label: '파일 보내기', from: 0 },
+          { label: '저장·지도 게시', from: 40 },
+        ]
+      : [
+          { label: '파일 읽기', from: 0 },
+          { label: coorStand === 'ADDR' ? '주소 정리' : '좌표 정리', from: 20 },
+          { label: coorStand === 'ADDR' ? '필지 찾기·저장·지도 게시' : '저장·지도 게시', from: 60 },
+        ];
+  const currentPhase = processPhases.reduce((acc, p, i) => (processProgress >= p.from ? i : acc), 0);
+  /** 주소 방식: 필지를 하나도 못 찾은 행 수 (일부 필지만 찾은 행은 빼고) */
+  const addrFailedCount = Math.max(0, addrPreview.tried - addrPreview.matched - (addrPreview.partial ?? 0));
+  /**
+   * 간단히 올리기 2번 칸 «확인 필요» 건수 — 주소: 못 찾은 행 + 일부 필지만 찾은 행 / 좌표·SHP: 이 지역 밖에 그려지는 도형
+   */
+  const confirmWarnCount =
+    kind === 'excel' && coorStand === 'ADDR'
+      ? addrFailedCount + (addrPreview.partial ?? 0)
+      : regionSummary && regionSummary.available
+        ? regionSummary.outside
+        : 0;
+  /** 위치 설정이 올릴 수 있는 상태인지 (자세히 설정에서 확인 화면으로 돌아갈 수 있는 조건) */
+  const locationReady =
+    kind === 'shp'
+      ? true
+      : kind === 'excel'
+        ? coorStand === 'XY'
+          ? Boolean(coorX && coorY)
+          : addrMode === 'split'
+            ? isSplitAddressConfigReady(splitCfg)
+            : Boolean(coorAddr)
+        : false;
+  /** 같은 영문명 레이어가 있을 때 안내 + «지우고 새로 올리기» (확인 단계·3단계 공용) */
+  const renderKeyConflict = (indentClass: string, retryLabel: string) =>
+    keyConflict && (
+      <div
+        className={cn(
+          'space-y-2 rounded-md border border-amber-400 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200',
+          indentClass
+        )}
+      >
+        <p>
+          영문명 «{keyConflict.layerKey}»
+          {keyConflict.existingName ? ` (${keyConflict.existingName})` : ''} 레이어가 이미 있습니다.
+          <br />
+          영문명을 바꾼 뒤 {retryLabel}를 다시 눌러 주세요.
+        </p>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          <span className="text-amber-800/80 dark:text-amber-200/80">기존 레이어를 바꾸려면</span>
+          <button
+            type="button"
+            className="underline underline-offset-2 hover:text-amber-950 dark:hover:text-amber-100"
+            disabled={busy}
+            onClick={() => {
+              if (
+                window.confirm(
+                  `기존 레이어 «${keyConflict.existingName || keyConflict.layerKey}»의 데이터를 모두 지우고 새로 올립니다. 계속할까요?`
+                )
+              ) {
+                startProcess('drop');
+              }
+            }}
+          >
+            기존 레이어 지우고 새로 올리기
+          </button>
+        </div>
+      </div>
+    );
   const splitRec = splitRecommend ?? { sido: '', sigungu: '', emd: '', ri: '', jibun: '', bubun: '', san: '' };
 
   return createPortal(
@@ -1255,7 +1576,7 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
           }}
         >
           <span className="truncate text-sm font-semibold">
-            나의지도 레이어 추가 - {STEP_LABELS[step]} ({stepIndex + 1}/{STEPS.length})
+            나의지도 레이어 추가 - {STEP_LABELS[step]} ({stepIndex + 1}/{flowSteps.length})
           </span>
           <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0" onClick={onClose} disabled={busy && step === 'process'}>
             <X className="h-4 w-4" />
@@ -1263,7 +1584,7 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
         </div>
 
         <div className="flex flex-nowrap gap-1 overflow-x-auto whitespace-nowrap border-b border-border px-4 py-2 text-xs">
-          {STEPS.map((s, i) => (
+          {flowSteps.map((s, i) => (
             <span
               key={s}
               className={cn(
@@ -1300,6 +1621,228 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
             </label>
           )}
 
+          {step === 'confirm' && (
+            <div className="space-y-3">
+              <ConfirmStageBox stage={0} current={confirmStage} onActivate={setConfirmStage}>
+              <Section title="1. 레이어 이름">
+                <div className="space-y-2">
+                  <FormRow label="한글명">
+                    <Input className="h-8 text-sm" value={layerName} onChange={(e) => setLayerName(e.target.value)} />
+                  </FormRow>
+                  <FormRow label={<InfoLabel text="영문명" />}>
+                    <Input
+                      ref={layerKeyInputRef}
+                      className="h-8 font-mono text-sm"
+                      aria-invalid={keyConflict ? true : undefined}
+                      value={layerKey}
+                      onChange={(e) => {
+                        setLayerKey(safeKey(e.target.value));
+                        setKeyConflict(null);
+                      }}
+                    />
+                  </FormRow>
+                  {renderKeyConflict('ml-[calc(4.5rem+0.5rem)]', '«올리기»')}
+                  {confirmStage === 0 && (
+                    <div className="flex justify-end">
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-8"
+                        disabled={!layerName.trim() || !layerKey.trim() || checkingKey}
+                        onClick={() => void confirmLayerName()}
+                      >
+                        {checkingKey && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
+                        확인
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </Section>
+              </ConfirmStageBox>
+
+              <ConfirmStageBox stage={1} current={confirmStage} onActivate={setConfirmStage}>
+              <Section
+                title={
+                  <span className="flex flex-1 items-center gap-2">
+                    2. 자동으로 읽은 내용
+                    {confirmWarnCount > 0 && (
+                      <span
+                        className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-px text-xs font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
+                        title="아래 안내 문구를 확인해 주세요. 확인 후 그대로 올릴 수 있습니다."
+                      >
+                        <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden />
+                        확인 필요 {confirmWarnCount.toLocaleString()}건
+                      </span>
+                    )}
+                  </span>
+                }
+              >
+                <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-2 gap-y-1.5">
+                  {kind === 'excel' && (
+                    <>
+                      <dt className="text-muted-foreground">파일</dt>
+                      <dd>
+                        시트 «{sheetName}» · 데이터 {(table?.rows.length ?? 0).toLocaleString()}행 · 필드{' '}
+                        {fieldDefs.filter((f) => !f.system).length}개
+                      </dd>
+                      <dt className="text-muted-foreground">위치</dt>
+                      <dd>
+                        {coorStand === 'XY' ? (
+                          <>
+                            X «{coorX}» · Y «{coorY}» 열의 좌표
+                            <span className="block text-xs text-muted-foreground">
+                              {crsCheck.loading
+                                ? '좌표계 확인 중…'
+                                : `좌표계 ${UPLOAD_CRS_OPTIONS.find((o) => o.code === sourceEpsg)?.label ?? ''} · EPSG:${sourceEpsg}`}
+                            </span>
+                            {xyStats && sourceEpsg === '4326' && xyStats.swappedRows > 0 && (
+                              <span className="block text-xs text-amber-600">
+                                경도·위도 순서가 바뀐 {xyStats.swappedRows}행은 자동으로 맞바꿉니다.
+                              </span>
+                            )}
+                          </>
+                        ) : addrMode === 'split' ? (
+                          <>
+                            주소 열 구분: 읍면동 «{splitCfg.emdCol}» · 리 «{splitCfg.riCol || '없음'}» · 지번 «
+                            {splitCfg.jibunCol}»
+                            <span className="block text-xs text-muted-foreground">
+                              필지({geometryChoice === 'Polygon' ? '면' : '점'})로 표시
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            주소 열 «{coorAddr}»
+                            <span className="block text-xs text-muted-foreground">
+                              필지({geometryChoice === 'Polygon' ? '면' : '점'})로 표시
+                            </span>
+                          </>
+                        )}
+                      </dd>
+                    </>
+                  )}
+                  {kind === 'shp' && (
+                    <>
+                      <dt className="text-muted-foreground">파일</dt>
+                      <dd>
+                        SHP «{shpDataset?.name}» · 좌표계 EPSG:{sourceEpsg} (좌표계 파일 기준)
+                      </dd>
+                    </>
+                  )}
+                  <dt className="text-muted-foreground">고유번호</dt>
+                  <dd>{keyMode === 'single' && keyCol ? `«${keyCol}» 열` : '자동 부여 (ogc_fid)'}</dd>
+                  <dt className="text-muted-foreground">그룹·스타일</dt>
+                  <dd>
+                    그룹 «{layerGroup}» · {styleTouched ? '직접 고른 색상' : '기본 색상'}
+                  </dd>
+                </dl>
+                {kind === 'excel' && coorStand === 'ADDR' && addrPreview.tried > 0 && (
+                  <p
+                    className={cn(
+                      'text-xs',
+                      addrPreview.matched + (addrPreview.partial ?? 0) === 0 ? 'text-destructive' : 'text-muted-foreground'
+                    )}
+                  >
+                    {addrPreview.matched + (addrPreview.partial ?? 0) === 0
+                      ? '필지를 하나도 찾지 못했습니다. 이대로 올리면 위치 없이 속성만 올라갑니다. 주소 열을 바꾸려면 «자세히 설정»을, 올린 뒤에는 설정의 «위치» 탭을 쓰세요.'
+                      : `주소 ${addrPreview.tried.toLocaleString()}행 중 ${(addrPreview.matched + (addrPreview.partial ?? 0)).toLocaleString()}행에서 필지를 찾았습니다.`}
+                  </p>
+                )}
+                {kind === 'excel' && coorStand === 'ADDR' && (addrPreview.failedSamples?.length ?? 0) > 0 && (
+                  <div className="space-y-1">
+                    <button
+                      type="button"
+                      className="text-xs text-primary underline underline-offset-2"
+                      onClick={() => setShowFailedRows((v) => !v)}
+                    >
+                      {showFailedRows ? '못 찾은 행 숨기기' : `못 찾은 행 보기 (${addrFailedCount.toLocaleString()}건)`}
+                    </button>
+                    {showFailedRows && (
+                      <div className="max-h-48 overflow-auto rounded border border-border bg-background">
+                        <table className="w-full table-fixed text-xs">
+                          <colgroup>
+                            <col className="w-14" />
+                            <col />
+                            <col className="w-44" />
+                          </colgroup>
+                          <thead className="sticky top-0 bg-muted">
+                            <tr className="h-7">
+                              <th className="px-2 text-left align-middle font-medium">행</th>
+                              <th className="px-2 text-left align-middle font-medium">주소 (원문)</th>
+                              <th className="px-2 text-left align-middle font-medium">사유</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {addrPreview.failedSamples!.map((f, i) => (
+                              <tr key={`${f.row}-${i}`} className="h-7 border-t border-border/60">
+                                <td className="px-2 align-middle tabular-nums text-muted-foreground">{f.row}</td>
+                                <td className="truncate px-2 align-middle" title={f.text || '(빈 칸)'}>
+                                  {f.text || <span className="text-muted-foreground">(빈 칸)</span>}
+                                </td>
+                                <td className="truncate px-2 align-middle text-amber-700 dark:text-amber-300" title={ADDR_FAIL_LABELS[f.reason]}>
+                                  {ADDR_FAIL_LABELS[f.reason] ?? f.reason}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                        {addrFailedCount > (addrPreview.failedSamples?.length ?? 0) && (
+                          <p className="border-t border-border px-2 py-1 text-xs text-muted-foreground">
+                            앞 {addrPreview.failedSamples!.length}건만 보여 줍니다. 전체 목록은 올린 뒤 처리 로그에 남습니다.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+                {!(kind === 'excel' && coorStand === 'ADDR') && confirmWarnCount > 0 && regionSummary && (
+                  <p className="text-xs text-amber-600">
+                    미리보기 도형 중 {confirmWarnCount.toLocaleString()}건이{' '}
+                    {regionSummary.systemSgg.join('·') || '이 지역'} 밖에 그려집니다. 좌표계가 맞는지 오른쪽 지도에서 확인해
+                    주세요.
+                  </p>
+                )}
+                {kind === 'excel' && coorStand === 'ADDR' && roadOnlyCount > 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    지번 없이 도로명만 있는 {roadOnlyCount.toLocaleString()}행은 VWorld(외부 지도 서비스)로 지번을 조회해
+                    위치를 찾습니다. 조회하지 못하면 위치 없이 올라갑니다.
+                  </p>
+                )}
+                {kind === 'excel' && coorStand === 'ADDR' && ambiguousJibunCount > 0 && (
+                  <p className="text-xs text-amber-600">
+                    지번 표기가 모호한 {ambiguousJibunCount.toLocaleString()}행(예: «9 2», «180~1»)은 위치를 추정하지
+                    않고 도형 없이 올립니다. 부번(-)으로 보려면 «자세히 설정»에서 고를 수 있습니다.
+                  </p>
+                )}
+                {confirmStage === 1 && (
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-8"
+                      onClick={() => {
+                        // 확인을 마치면 펼쳐 둔 «못 찾은 행» 표를 접는다
+                        setShowFailedRows(false);
+                        setConfirmStage(2);
+                      }}
+                    >
+                      확인
+                    </Button>
+                  </div>
+                )}
+              </Section>
+              </ConfirmStageBox>
+
+              <ConfirmStageBox stage={2} current={confirmStage} onActivate={setConfirmStage}>
+              <Section title="3. 올리기">
+                <p className="text-xs text-muted-foreground">
+                  아래 «올리기»를 누르면 레이어를 만듭니다. 위치 열·좌표계, 색상·굵기, 필드 한글명·목록 표시·Key는 올린 뒤
+                  나의지도 목록의 설정에서 바꿀 수 있습니다.
+                </p>
+              </Section>
+              </ConfirmStageBox>
+            </div>
+          )}
+
           {step === 'map' && kind === 'shp' && (
             <Section title="좌표계">
               <select
@@ -1321,6 +1864,33 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
 
           {step === 'map' && kind === 'excel' && (
             <>
+              {/* 위치 방식을 먼저 고른다. 아래에는 고른 방식에 필요한 칸만 나온다 */}
+              <Section title="위치 지정 방식">
+                <RadioRow
+                  name="coorStand"
+                  value={coorStand}
+                  options={[
+                    ['ADDR', '주소(지번) → 필지'],
+                    ['XY', 'X·Y 좌표 열'],
+                  ]}
+                  onChange={(v) => setCoorStand(v as CoorStand)}
+                />
+                {coorStand === 'ADDR' && (
+                  <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-2">
+                    <span className="text-muted-foreground">표현</span>
+                    <RadioRow
+                      name="geomChoice"
+                      value={geometryChoice}
+                      options={[
+                        ['Polygon', '필지 모양(면)'],
+                        ['Point', '필지 중심(점)'],
+                      ]}
+                      onChange={(v) => setGeometryChoice(v as GeometryChoice)}
+                    />
+                  </div>
+                )}
+              </Section>
+
               <Section title="필드명 행 선택">
                 <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-2">
                   {sheetNames.length > 1 && (
@@ -1369,32 +1939,6 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
                   {summaryExcluded > 0 ? ` · 합계·소계 행 ${summaryExcluded}건 제외` : ''}
                 </p>
               </Section>
-
-              <Section title="위치 지정 방식">
-                <RadioRow
-                  name="coorStand"
-                  value={coorStand}
-                  options={[
-                    ['XY', 'X·Y 좌표 열'],
-                    ['ADDR', '주소(지번) → 필지'],
-                  ]}
-                  onChange={(v) => setCoorStand(v as CoorStand)}
-                />
-              </Section>
-
-              {coorStand === 'ADDR' && (
-                <Section title="폴리곤(필지) / 포인트 표현">
-                  <RadioRow
-                    name="geomChoice"
-                    value={geometryChoice}
-                    options={[
-                      ['Polygon', '필지 모양(폴리곤)'],
-                      ['Point', '점(포인트, 필지 중심)'],
-                    ]}
-                    onChange={(v) => setGeometryChoice(v as GeometryChoice)}
-                  />
-                </Section>
-              )}
 
               {coorStand === 'XY' && (
                 <Section title="X·Y 좌표 열 지정">
@@ -1648,36 +2192,9 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
                       );
                     })}
                   </div>
-                  <div className="grid grid-cols-[minmax(0,13rem)_minmax(0,1fr)_minmax(0,1fr)] items-start gap-2">
-                    <span className="pt-1.5 text-muted-foreground">지번이 다른 열에 있으면</span>
-                    <select className={selectClass} value={addrJibunCol} onChange={(e) => setAddrJibunCol(e.target.value)}>
-                      <option value="">이어 붙이지 않음</option>
-                      {columns
-                        .filter((c) => c !== coorAddr)
-                        .map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                    </select>
-                    <SampleValues values={columnSamples(addrJibunCol)} />
-                  </div>
-                  {addrJibunCol && table ? (
-                    <div className="space-y-1 text-xs text-muted-foreground">
-                      <p className="font-medium text-foreground/80">이어 붙인 주소 미리보기 (지번 칸이 빈 행은 주소 열 그대로)</p>
-                      {table.rows
-                        .map((r) =>
-                          joinAddrJibun(String(r[columns.indexOf(coorAddr)] ?? ''), String(r[columns.indexOf(addrJibunCol)] ?? ''))
-                        )
-                        .filter(Boolean)
-                        .slice(0, 3)
-                        .map((t, i) => (
-                          <p key={i} className="truncate" title={t}>
-                            · {t}
-                          </p>
-                        ))}
-                    </div>
-                  ) : null}
+                  <p className="text-xs text-muted-foreground">
+                    지번이 다른 열에 있으면 위에서 «시도·시군구·읍면동·리·지번 열 구분»을 고르세요.
+                  </p>
                 </Section>
               )}
             </>
@@ -1693,7 +2210,7 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
                   <FormRow label="한글명">
                     <Input className="h-8 text-sm" value={layerName} onChange={(e) => setLayerName(e.target.value)} />
                   </FormRow>
-                  <FormRow label="영문명">
+                  <FormRow label={<InfoLabel text="영문명" />}>
                     <Input
                       ref={layerKeyInputRef}
                       className="h-8 font-mono text-sm"
@@ -1705,35 +2222,7 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
                       }}
                     />
                   </FormRow>
-                  {keyConflict && (
-                    <div className="ml-[calc(4.5rem+0.5rem)] space-y-2 rounded-md border border-amber-400 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-                      <p>
-                        영문명 «{keyConflict.layerKey}»
-                        {keyConflict.existingName ? ` (${keyConflict.existingName})` : ''} 레이어가 이미 있습니다.
-                        <br />
-                        영문명을 바꾼 뒤 «데이터 처리»를 다시 눌러 주세요.
-                      </p>
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-                        <span className="text-amber-800/80 dark:text-amber-200/80">기존 레이어를 바꾸려면</span>
-                        <button
-                          type="button"
-                          className="underline underline-offset-2 hover:text-amber-950 dark:hover:text-amber-100"
-                          disabled={busy}
-                          onClick={() => {
-                            if (
-                              window.confirm(
-                                `기존 레이어 «${keyConflict.existingName || keyConflict.layerKey}»의 데이터를 모두 지우고 새로 올립니다. 계속할까요?`
-                              )
-                            ) {
-                              startProcess('drop');
-                            }
-                          }}
-                        >
-                          기존 레이어 지우고 새로 올리기
-                        </button>
-                      </div>
-                    </div>
-                  )}
+                  {renderKeyConflict('ml-[calc(4.5rem+0.5rem)]', '«데이터 처리»')}
                   {/* 선·면을 위아래 묶음으로 — 좁은 설정 영역에서도 입력칸이 겹치지 않게 */}
                   {/* 선 색상 | 선 굵기 / 면 색상 | 면 투명도 — 각 50% */}
                   <div className="grid grid-cols-2 gap-x-4 gap-y-2">
@@ -1816,22 +2305,32 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
                   필드 한글·영문명 및 목록·Key
                 </p>
                 <div className="min-h-0 flex-1 overflow-auto rounded-md border border-border bg-background/60">
-                  <table className="w-full border-collapse text-xs">
+                  {/* 올린 뒤 설정 창(레이어·필드 탭)의 표와 같은 모양: 12px · 가운데 정렬 · 직접 그린 체크박스 */}
+                  <table className="w-full table-fixed border-collapse text-[12px]">
+                    <colgroup>
+                      <col className="w-[36%]" />
+                      <col className="w-[36%]" />
+                      <col className="w-24" />
+                      <col className="w-14" />
+                    </colgroup>
                     <thead>
-                      <tr className="sticky top-0 z-[1] border-b border-border bg-muted">
-                        <th className="w-[38%] border-r border-border px-2 py-1 text-left font-medium">한글명</th>
-                        <th className="w-[38%] border-r border-border px-2 py-1 text-left font-medium">영문명</th>
-                        <th className="w-24 border-r border-border px-1 py-1 text-center font-medium">
-                          <label className="inline-flex cursor-pointer items-center justify-center gap-1" title="목록·검색 전체 선택/해제">
-                            <input
-                              type="checkbox"
+                      <tr className="sticky top-0 z-[1] h-8 border-b border-border bg-muted">
+                        <th className="border-r border-border px-2 text-left align-middle font-semibold leading-none">한글명</th>
+                        <th className="border-r border-border px-2 text-left align-middle font-semibold leading-none">
+                          <span className="inline-flex items-center gap-1">
+                            영문명
+                            <span className="inline-flex cursor-help text-amber-600" title="올린 뒤에는 바꿀 수 없습니다">
+                              <Info className="h-3.5 w-3.5" aria-label="올린 뒤에는 바꿀 수 없습니다" />
+                            </span>
+                          </span>
+                        </th>
+                        <th className="border-r border-border px-1 align-middle font-semibold leading-none">
+                          <label className="flex h-8 cursor-pointer items-center justify-center gap-1.5" title="목록·검색 전체 선택/해제">
+                            <CheckBox
+                              label="목록·검색 전체 선택"
                               checked={fieldDefs.length > 0 && fieldDefs.every((f) => f.showList)}
-                              ref={(el) => {
-                                if (el) {
-                                  const some = fieldDefs.some((f) => f.showList);
-                                  el.indeterminate = some && !fieldDefs.every((f) => f.showList);
-                                }
-                              }}
+                              indeterminate={fieldDefs.some((f) => f.showList)}
+                              disabled={fieldDefs.length === 0}
                               onChange={() => {
                                 const next = !fieldDefs.every((f) => f.showList);
                                 setFieldDefs((prev) => prev.map((f) => ({ ...f, showList: next })));
@@ -1841,7 +2340,10 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
                           </label>
                         </th>
                         <th
-                          className={cn('w-12 px-1 py-1 text-center font-medium', keyMode === 'auto' && 'text-muted-foreground')}
+                          className={cn(
+                            'px-1 text-center align-middle font-semibold leading-none',
+                            keyMode === 'auto' && 'text-muted-foreground'
+                          )}
                           title={keyMode === 'auto' ? '고유번호 자동 부여 중에는 열 Key를 고를 수 없습니다.' : '단일 Key 열을 하나 선택하세요.'}
                         >
                           Key
@@ -1853,19 +2355,19 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
                         const keyDisabled = keyMode === 'auto' || !!f.system;
                         const keyChecked = f.system ? keyMode === 'auto' : keyMode === 'single' && keyCol === f.col;
                         return (
-                          <tr key={`${idx}:${f.col}`} className="border-b border-border last:border-b-0 hover:bg-muted/40">
-                            <td className="h-8 border-r border-border p-0 align-middle">
+                          <tr key={`${idx}:${f.col}`} className="h-9 border-b border-border last:border-b-0 hover:bg-muted/40">
+                            <td className="border-r border-border p-0 align-middle">
                               <Input
-                                className="h-full w-full rounded-none border-0 bg-transparent px-2 py-0 text-xs focus-visible:ring-1"
+                                className="h-9 w-full rounded-none border-0 bg-transparent px-2 py-0 text-[12px] focus-visible:ring-1"
                                 value={f.kor}
                                 onChange={(e) =>
                                   setFieldDefs((prev) => prev.map((x, i) => (i === idx ? { ...x, kor: e.target.value } : x)))
                                 }
                               />
                             </td>
-                            <td className="h-8 border-r border-border p-0 align-middle">
+                            <td className="border-r border-border p-0 align-middle">
                               <Input
-                                className="h-full w-full rounded-none border-0 bg-transparent px-2 py-0 font-mono text-xs !text-muted-foreground focus-visible:ring-1 disabled:opacity-70"
+                                className="h-9 w-full rounded-none border-0 bg-transparent px-2 py-0 font-mono text-[12px] !text-muted-foreground focus-visible:ring-1 disabled:opacity-70"
                                 value={f.eng}
                                 disabled={!!f.system || kind === 'shp'}
                                 title={f.system ? '테이블 고유번호(PK)' : kind === 'shp' ? 'SHP 필드명은 바꿀 수 없습니다.' : `원본 머리글: ${f.col}`}
@@ -1876,29 +2378,27 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
                                 }
                               />
                             </td>
-                            <td className="h-8 border-r border-border p-0 align-middle">
-                              <label className="flex h-full w-full cursor-pointer items-center justify-center">
-                                <input
-                                  type="checkbox"
+                            <td className="border-r border-border align-middle">
+                              <div className="flex h-9 items-center justify-center">
+                                <CheckBox
+                                  label="목록·검색에 표시"
                                   checked={f.showList}
-                                  onChange={(e) =>
-                                    setFieldDefs((prev) =>
-                                      prev.map((x, i) => (i === idx ? { ...x, showList: e.target.checked } : x))
-                                    )
+                                  onChange={(checked) =>
+                                    setFieldDefs((prev) => prev.map((x, i) => (i === idx ? { ...x, showList: checked } : x)))
                                   }
                                 />
-                              </label>
+                              </div>
                             </td>
-                            <td className={cn('h-8 p-0 align-middle', keyDisabled && 'bg-muted/50')}>
-                              <label className="flex h-full w-full items-center justify-center">
-                                <input
-                                  type="radio"
+                            <td className={cn('align-middle', keyDisabled && 'bg-muted/50')}>
+                              <div className="flex h-9 items-center justify-center">
+                                <RadioDot
                                   name="keyColumn"
+                                  label="Key로 사용"
                                   disabled={keyDisabled}
                                   checked={keyChecked}
                                   onChange={() => setKeyCol(f.col)}
                                 />
-                              </label>
+                              </div>
                             </td>
                           </tr>
                         );
@@ -1913,14 +2413,51 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
           {step === 'process' && (
             <div className="flex min-h-0 flex-1 flex-col gap-3">
               <Section title="4. 데이터 처리">
-                <div className="space-y-1 text-muted-foreground">
-                  <p>데이터를 처리하고 지도 레이어를 만듭니다.</p>
-                  <p>진행 상황은 아래 로그에서 확인할 수 있습니다.</p>
-                </div>
+                <p className="text-muted-foreground">
+                  데이터를 처리하고 지도 레이어를 만듭니다. 자세한 진행 상황은 아래 로그에 남습니다.
+                </p>
+                {/* 지금 무엇을 하는지 한 줄로 (진행률 구간으로 단계를 정한다) */}
+                <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
+                  {processPhases.map((p, i) => {
+                    const state = processDone
+                      ? 'done'
+                      : processError && i === currentPhase
+                        ? 'error'
+                        : i < currentPhase
+                          ? 'done'
+                          : i === currentPhase
+                            ? 'active'
+                            : 'todo';
+                    return (
+                      <li key={p.label} className="flex items-center gap-1.5">
+                        {i > 0 && <span className="text-muted-foreground/50">→</span>}
+                        <span
+                          className={cn(
+                            'inline-flex items-center gap-1 rounded-full px-2 py-0.5',
+                            state === 'done' && 'text-teal-700 dark:text-teal-300',
+                            state === 'active' && 'bg-primary/10 font-medium text-primary',
+                            state === 'error' && 'bg-destructive/10 font-medium text-destructive',
+                            state === 'todo' && 'text-muted-foreground'
+                          )}
+                        >
+                          {state === 'done' && <Check className="h-3 w-3" />}
+                          {state === 'active' && busy && <Loader2 className="h-3 w-3 animate-spin" />}
+                          {p.label}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ol>
                 <div className="h-2 w-full rounded bg-muted">
                   <div className="h-2 rounded bg-primary transition-all" style={{ width: `${processProgress}%` }} />
                 </div>
                 {processError && <p className="text-destructive">{processError}</p>}
+                {processDone && (
+                  <p className="text-foreground">
+                    레이어를 만들었습니다. 아래 «지도에서 보기»로 바로 확인하거나, «설정 열기»로 위치·색상·필드를 바꿀 수
+                    있습니다.
+                  </p>
+                )}
               </Section>
               <div
                 ref={logScrollRef}
@@ -1981,7 +2518,7 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
         {step !== 'file' && (
           <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border px-4 py-3">
             <div>
-              {(step === 'map' || step === 'fields' || (step === 'process' && processError)) && (
+              {(step === 'confirm' || step === 'map' || step === 'fields' || (step === 'process' && processError)) && (
                 <Button
                   type="button"
                   variant="outline"
@@ -1990,7 +2527,9 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
                   disabled={busy}
                   onClick={() => {
                     setError(null);
-                    setStep(step === 'map' ? 'file' : step === 'fields' ? 'map' : 'fields');
+                    setKeyConflict(null);
+                    if (step === 'process') setStep(detailMode ? 'fields' : 'confirm');
+                    else setStep(step === 'fields' ? 'map' : 'file');
                   }}
                 >
                   이전
@@ -1998,6 +2537,55 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
               )}
             </div>
             <div className="flex items-center gap-2">
+              {detailMode && (step === 'map' || step === 'fields') && locationReady && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8"
+                  disabled={busy}
+                  title="지금까지 고른 값을 유지한 채 확인 화면으로 돌아갑니다"
+                  onClick={() => {
+                    setError(null);
+                    setKeyConflict(null);
+                    setDetailMode(false);
+                    setConfirmStage(0);
+                    setStep('confirm');
+                  }}
+                >
+                  간단히 올리기
+                </Button>
+              )}
+              {step === 'confirm' && (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8"
+                    disabled={busy}
+                    onClick={() => {
+                      setError(null);
+                      setDetailMode(true);
+                      setStep('map');
+                    }}
+                  >
+                    자세히 설정
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-8"
+                    onClick={() => void startProcess()}
+                    disabled={
+                      busy || confirmStage < 2 || (kind === 'excel' && coorStand === 'XY' && crsCheck.loading)
+                    }
+                    title={confirmStage < 2 ? '위의 칸을 차례로 확인하면 올릴 수 있습니다' : undefined}
+                  >
+                    올리기
+                  </Button>
+                </>
+              )}
               {step === 'map' && (
                 <Button type="button" size="sm" className="h-8" onClick={goFields} disabled={busy}>
                   다음
@@ -2014,9 +2602,32 @@ export function MyMapCreatePanel({ open, onClose, onCreated, initialFiles = null
                 </Button>
               )}
               {step === 'process' && processDone && (
-                <Button type="button" size="sm" className="h-8" onClick={finish}>
-                  닫기
-                </Button>
+                <>
+                  <Button type="button" variant="outline" size="sm" className="h-8" onClick={() => finish()}>
+                    닫기
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8"
+                    disabled={!createdTableName}
+                    onClick={() => finish({ openSettings: true })}
+                    title="필드·위치·스타일을 바로 바꿉니다"
+                  >
+                    설정 열기
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-8"
+                    disabled={!createdTableName}
+                    onClick={() => finish({ zoom: true })}
+                    title="새 레이어를 켜고 그 범위로 지도를 옮깁니다"
+                  >
+                    지도에서 보기
+                  </Button>
+                </>
               )}
             </div>
           </div>
@@ -2085,7 +2696,7 @@ function RegionSummaryLine({ summary }: { summary: RegionSummary | null }) {
   );
 }
 /** dev 엑셀 위저드의 구역 상자 (제목 + 체크 아이콘) */
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, children }: { title: ReactNode; children: ReactNode }) {
   return (
     <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
       <p className="flex items-center gap-2 text-sm font-medium text-foreground">
@@ -2121,7 +2732,55 @@ function RadioRow({
 }
 
 /** 라벨(왼쪽 고정폭) + 입력 */
-function FormRow({ label, children }: { label: string; children: ReactNode }) {
+/**
+ * 간단히 올리기 확인 칸. 지금 확인 중인 칸만 밝게(테두리 강조), 나머지는 흐리게 그린다.
+ * 흐린 칸을 누르면 그 칸으로 돌아가 다시 확인한다 (뒤 칸은 다시 확인해야 한다).
+ */
+function ConfirmStageBox({
+  stage,
+  current,
+  onActivate,
+  children,
+}: {
+  stage: 0 | 1 | 2;
+  current: 0 | 1 | 2;
+  onActivate: (stage: 0 | 1 | 2) => void;
+  children: ReactNode;
+}) {
+  const active = stage === current;
+  // 이미 확인한 앞 칸만 눌러서 돌아갈 수 있다. 아직 차례가 아닌 뒤 칸은 건너뛸 수 없게 막는다
+  const done = stage < current;
+  return (
+    <div
+      className={cn(
+        'rounded-md transition-opacity duration-200',
+        active && 'opacity-100 ring-2 ring-primary/40',
+        done && 'cursor-pointer opacity-45 hover:opacity-70',
+        !active && !done && 'pointer-events-none select-none opacity-35'
+      )}
+      onClickCapture={done ? () => onActivate(stage) : undefined}
+      aria-current={active ? 'step' : undefined}
+    >
+      {children}
+    </div>
+  );
+}
+/** 라벨 오른쪽 안내(i) 아이콘 — 올린 뒤 바꿀 수 없다는 설명은 마우스를 올리면 보인다 */
+function InfoLabel({ text }: { text: string }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      {text}
+      <span
+        className="inline-flex cursor-help text-amber-600"
+        title="올린 뒤에는 바꿀 수 없습니다"
+        aria-label="올린 뒤에는 바꿀 수 없습니다"
+      >
+        <Info className="h-3.5 w-3.5" />
+      </span>
+    </span>
+  );
+}
+function FormRow({ label, children }: { label: ReactNode; children: ReactNode }) {
   return (
     <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-start gap-2">
       <span className="pt-1.5 text-sm text-muted-foreground">{label}</span>
@@ -2171,7 +2830,11 @@ type AddrPreviewState = {
   truncated?: boolean;
   /** 한 셀의 여러 필지 중 일부만 찾은 행 수 (matched 에는 모든 필지를 찾은 행만 센다) */
   partial?: number;
+  /** 필지를 못 찾은 행 앞쪽 몇 건 (엑셀 행 번호·원문·사유) */
+  failedSamples?: Array<{ row: number; text: string; reason: AddrFailReason }>;
 };
+/** 확인 화면에서 보여 주는 못 찾은 행 최대 수 */
+const FAILED_SAMPLE_MAX = 30;
 const EMPTY_ADDR_PREVIEW: AddrPreviewState = { loading: false, tried: 0, matched: 0, geoms: [], error: null };
 
 /** 주소 방식 미리보기 결과 (필지 찾음/못 찾음 + 사유) */

@@ -580,12 +580,16 @@ function scoreAddressColumn(rows: string[][], colIdx: number): number {
     const v = String(rows[i]?.[colIdx] ?? '').trim();
     if (!v) continue;
     nonEmpty += 1;
-    if (
+    // 강한 근거: «…읍/면/동/리/가/로/길» 바로 뒤에 지번·건물번호가 오는 값 (예: «후죽리 796-1», «군청길 31»)
+    if (/[가-힣](?:읍|면|동|리|가|로|길)\s*(?:산\s*)?\d/.test(v) || /\d+\s*번지/.test(v)) {
+      hits += 1;
+    } else if (
+      // 약한 근거: 행정구역 글자나 «123-4» 만 있는 값 («본번·부번 분리» 같은 설명 글도 걸리므로 낮게 센다)
       /[시군구읍면동리가로길]/.test(v) ||
       /\d+-\d+/.test(v) ||
-      /번지|아파트|빌딩|호/.test(v)
+      /아파트|빌딩|호/.test(v)
     ) {
-      hits += 1;
+      hits += 0.2;
     }
   }
   if (nonEmpty < 2) return 0;
@@ -634,7 +638,10 @@ export function autoPickExcelColumns(columns: string[], rows?: string[][]): Exce
         c.includes('소재지') ||
         c.includes('지번') ||
         c.includes('도로명') ||
-        c.includes('위치')
+        c.includes('위치') ||
+        // 영문 머리글 (address·addr·juso·location, road_addr·jibun_addr 등)
+        /^(?:.*_)?(?:address|addr|juso|location)(?:_.*)?$/.test(c) ||
+        /^(?:jibun|road)_?addr/.test(c)
     ),
     wkt: find((c) => /wkt|geom/.test(c) || c.includes('도형')),
   };
@@ -665,6 +672,26 @@ export function autoPickExcelColumns(columns: string[], rows?: string[][]): Exce
   if (address < 0) address = pickBestIndex(addrScores, used);
 
   return { x, y, address, wkt: byName.wkt };
+}
+
+/**
+ * 고른 X·Y 열의 값이 실제 위치로 쓸 수 있는지 (열 이름만 X·Y 이고 값이 비었거나 1·2 같은 번호인 경우를 거른다).
+ * 앞쪽 행의 절반 이상이 한국 경위도(경도 120~135·위도 30~45, 순서가 바뀐 것 포함)이거나
+ * 평면좌표(두 값의 크기가 모두 10만 이상)여야 한다.
+ */
+export function coordColumnsLookUsable(rows: string[][], xi: number, yi: number): boolean {
+  if (xi < 0 || yi < 0 || rows.length === 0) return false;
+  const limit = Math.min(rows.length, 500);
+  let plausible = 0;
+  for (let r = 0; r < limit; r++) {
+    const x = parseCoordNumber(rows[r]?.[xi]);
+    const y = parseCoordNumber(rows[r]?.[yi]);
+    if (x == null || y == null) continue;
+    const geo = (x >= 120 && x <= 135 && y >= 30 && y <= 45) || (y >= 120 && y <= 135 && x >= 30 && x <= 45);
+    const projected = Math.abs(x) >= 1e5 && Math.abs(y) >= 1e5;
+    if (geo || projected) plausible++;
+  }
+  return plausible / limit >= 0.5;
 }
 
 export function parseCoordNumber(v: string | undefined): number | null {

@@ -12,6 +12,8 @@ import {
 } from '@/lib/excelUploadAddressNormalize';
 
 const GPT_BATCH_MAX = 12;
+/** 원문 GPT 정규화에서 동시에 보내는 요청 수 */
+const GPT_CONCURRENCY = 4;
 const GPT_TIMEOUT_MS = 30_000;
 
 const GPT_RULES = `다음 주소 문자열을 "필지 단위 주소 배열"로 정규화해 JSON 배열로 답해줘.
@@ -27,7 +29,8 @@ const GPT_RULES = `다음 주소 문자열을 "필지 단위 주소 배열"로 �
 8. "번지" 뒤에 읍/면/동/리가 다시 나오면 새 필지의 시작으로 보고 분리한다. (예: "입암면 금학리 236번지 입암면 금학리 1203" → ["...입암면 금학리 236번지", "...입암면 금학리 1203번지"])
 9. "하천", "하천부지", "번지선" 등 지번이 아닌 설명어는 제거한다.
 10. "번지" 뒤에 시·도(경상북도, 경북, 경기 등)가 다시 나오면 그 앞에서 분리한다. 앞은 지번, 뒤는 이어진 지번 또는 도로명이다.
-11. 시·도 약칭은 정식 명칭으로 맞춘다(경북→경상북도). 시·군·구가 한쪽에만 있으면 다른 쪽에도 붙인다. "새골길13"은 "새골길 13"처럼 도로명과 번호 사이에 공백을 둔다.`;
+11. 시·도 약칭은 정식 명칭으로 맞춘다(경북→경상북도). 시·군·구가 한쪽에만 있으면 다른 쪽에도 붙인다. "새골길13"은 "새골길 13"처럼 도로명과 번호 사이에 공백을 둔다.
+12. 입력에 없는 읍·면·동·리 이름이나 지번·번지·도로명 번호를 추측해서 넣지 않는다. 숫자는 입력에 적힌 그대로 쓴다. 도로명 주소를 지번 주소로 바꾸지 않는다. 읍·면이 입력에 없으면 만들어 넣지 않는다.`;
 
 /** 주소가 아닌 자리표시 값 (빈 주소로 본다) */
 const PLACEHOLDER_RE = /^(?:-+|\.+|미정|미상|확인\s*중|확인필요|해당\s*없음|없음|n\/?a|null|na)$/i;
@@ -120,6 +123,19 @@ export function isAmbiguousJibunAddress(raw: string): boolean {
   if (!t) return false;
   if (/\d\s*[~～]\s*\d/.test(t)) return true;
   return /(?:리|동|가)\s+(?:산\s*)?\d+\s+\d+(?:번지)?(?=\s|,|$)/u.test(t);
+}
+
+/**
+ * 도로명 주소처럼 보이는지 («군청길 294», «의성로87», «새골길 13-2»).
+ * «창길3리»·«청로2리» 처럼 리 이름이 로·길로 끝나는 행정리는 도로명이 아니다.
+ */
+export function looksLikeRoadAddress(address: string): boolean {
+  return /[가-힣0-9]+(?:로|길)\s*\d+(?:-\d+)?(?![\d가-힣]*리)/u.test(String(address ?? ''));
+}
+/** 지번 주소가 없는 «도로명 주소만 있는» 값인지 (읍면·리·동 뒤 지번이 없다) */
+export function isRoadAddressOnly(address: string): boolean {
+  const t = String(address ?? '');
+  return looksLikeRoadAddress(t) && !/[가-힣]\d*[리동가]\s*산?\d+(?:-\d+)?/u.test(t);
 }
 
 /**
@@ -347,4 +363,90 @@ export async function normalizeAddressRows(
     opts.onProgress?.(done, pending.length);
   }
   return { rows, summary };
+}
+
+// ── 원문 그대로 GPT 에 넘겨 정규화 (규칙 정리를 거치지 않은 셀 글자) ─────────────────────
+
+const toHalf = (v: string) => toHalfWidth(String(v ?? ''));
+/** 문자열 속 숫자 덩어리 (앞의 0 제거) */
+function digitGroups(v: string): Set<string> {
+  return new Set((toHalf(v).match(/\d+/g) ?? []).map((d) => String(Number(d))));
+}
+/**
+ * GPT 가 돌려준 주소가 입력에 없는 정보를 만들어 넣지 않았는지 확인한다.
+ * - 출력의 숫자(지번·도로명 번호)가 모두 입력에 있어야 한다
+ * - 출력의 읍·면·리 이름은 입력에도 (약칭이라도) 적혀 있어야 한다 (읍면을 추측해 채우지 못하게)
+ */
+export function isFaithfulGptAddress(input: string, output: string): boolean {
+  const out = digitGroups(output);
+  if (out.size === 0) return false;
+  const inn = digitGroups(input);
+  for (const d of out) if (!inn.has(d)) return false;
+  const inText = toHalf(input).replace(/\s+/g, '');
+  const names = toHalf(output).match(/[가-힣]{1,6}\d?(?:읍|면|리)(?=\s|\d|$|,)/gu) ?? [];
+  for (const n of names) {
+    const stem = n.replace(/\d?(?:읍|면|리)$/u, '');
+    // 이름 한 글자(예: «하리»→«하»)는 어디에나 들어 있어 확인할 수 없다 — 두 글자 이상만 비교
+    if (stem.length >= 2 && !inText.includes(stem)) return false;
+  }
+  return true;
+}
+
+export type GptRawSummary = { total: number; ok: number; rejected: number; fallback: number; error: string | null };
+
+/**
+ * 규칙 정리를 거치지 않은 원문 글자를 GPT 로 정규화한다 (필지 단위 주소 목록).
+ * GPT 결과는 isFaithfulGptAddress 를 통과한 것만 쓴다. 통과 못 하면 결과 없음(규칙 정리 결과를 그대로 쓴다).
+ * @returns lists: 입력 순서 → 정규화된 주소 목록 (없으면 키 없음)
+ */
+export async function normalizeRawAddressesWithGpt(
+  texts: string[],
+  opts: { openaiKey: string; onProgress?: (done: number, total: number) => void }
+): Promise<{ lists: Map<number, string[]>; summary: GptRawSummary }> {
+  const lists = new Map<number, string[]>();
+  const summary: GptRawSummary = { total: texts.length, ok: 0, rejected: 0, fallback: 0, error: null };
+  const key = opts.openaiKey.trim();
+  if (!key || texts.length === 0) {
+    summary.fallback = texts.length;
+    return { lists, summary };
+  }
+  const chunks: { i: number; text: string }[][] = [];
+  for (let b = 0; b < texts.length; b += GPT_BATCH_MAX) {
+    chunks.push(texts.slice(b, b + GPT_BATCH_MAX).map((text, k) => ({ i: b + k, text: String(text ?? '').trim() })));
+  }
+  let cursor = 0;
+  let done = 0;
+  let blocked = false;
+  const worker = async () => {
+    while (cursor < chunks.length) {
+      const chunk = chunks[cursor++]!;
+      if (blocked) {
+        summary.fallback += chunk.length;
+      } else {
+        try {
+          const got = await fetchGptBatch(key, chunk);
+          for (const p of chunk) {
+            const list = got.get(p.i);
+            const good = (list ?? []).map((a) => a.trim()).filter(Boolean);
+            if (good.length > 0 && good.every((a) => isFaithfulGptAddress(p.text, a))) {
+              lists.set(p.i, good);
+              summary.ok++;
+            } else if (good.length > 0) {
+              summary.rejected++;
+            } else {
+              summary.fallback++;
+            }
+          }
+        } catch (e) {
+          summary.error ??= e instanceof Error ? e.message : String(e);
+          summary.fallback += chunk.length;
+          if (e instanceof TypeError || (e instanceof DOMException && e.name === 'AbortError')) blocked = true;
+        }
+      }
+      done += chunk.length;
+      opts.onProgress?.(done, texts.length);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(GPT_CONCURRENCY, chunks.length) }, worker));
+  return { lists, summary };
 }

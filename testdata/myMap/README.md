@@ -15,6 +15,9 @@
    `npx tsx testdata/myMap/diagnose.ts --project water_us --env dev`
    → `diagnose_result.txt`
 
+진단(`diagnose.ts`)은 외부 연결 없이 규칙·DB만 쓴다. 지번 없는 도로명 주소의 VWorld 조회(`myMapRoadLookup.ts`)는
+진단에 넣지 않았다 (VWorld 키·인터넷 필요, 응답이 바뀔 수 있음).
+
 다른 시스템(시군)에서 쓰려면 1번을 그 시스템 DB 로 다시 실행한다. 시드 고정이라 같은 목록이면 같은 샘플이 나온다.
 
 ## 진단이 하는 일

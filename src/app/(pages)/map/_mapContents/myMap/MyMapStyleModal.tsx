@@ -3,6 +3,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Loader2, Save } from 'lucide-react';
 import { call } from '@/lib/api';
+import GeoJSON from 'ol/format/GeoJSON';
+import type { Geometry } from 'ol/geom';
+import { cn } from '@/lib/utils';
 import { Button } from '@/app/shadcnComponents/ui/button';
 import { Input } from '@/app/shadcnComponents/ui/input';
 import {
@@ -13,6 +16,19 @@ import {
   DialogTitle,
 } from '@/app/shadcnComponents/ui/dialog';
 
+import { MyMapPreviewMap } from './MyMapPreviewMap';
+/** 자주 쓰는 선·면 색 조합 (누르면 선 색·면 색만 바뀐다) */
+const COLOR_PRESETS: Array<{ name: string; stroke: string; fill: string }> = [
+  { name: '파랑', stroke: '#2563eb', fill: '#93c5fd' },
+  { name: '빨강', stroke: '#dc2626', fill: '#fca5a5' },
+  { name: '주황', stroke: '#ea580c', fill: '#fdba74' },
+  { name: '보라', stroke: '#7c3aed', fill: '#c4b5fd' },
+  { name: '노랑', stroke: '#ca8a04', fill: '#fde047' },
+  { name: '청록', stroke: '#0891b2', fill: '#67e8f9' },
+  // 항공지도(녹색·회색 지면)에서 잘 보이는 색만 둔다 — 초록·회색은 지면에 묻혀서 뺐다
+  { name: '분홍', stroke: '#db2777', fill: '#f9a8d4' },
+  { name: '흰색', stroke: '#ffffff', fill: '#f1f5f9' },
+];
 type MyMapStyle = {
   stroke?: string;
   strokeWidth?: number;
@@ -27,13 +43,15 @@ type Props = {
   layerTitle?: string;
   onOpenChange: (open: boolean) => void;
   onChanged?: () => void;
+  /** true: 설정 창(MyMapSettingsModal) 안의 탭으로 그린다 — 대화상자 틀·닫기 버튼 없이, 저장해도 창을 닫지 않는다 */
+  embedded?: boolean;
 };
 
 const DEFAULT_STYLE: Required<MyMapStyle> = {
   stroke: '#2563eb',
-  strokeWidth: 1.5,
+  strokeWidth: 2,
   fill: '#93c5fd',
-  fillOpacity: 0.7,
+  fillOpacity: 0.5,
   pointRadius: 8,
 };
 
@@ -71,9 +89,10 @@ const PREVIEW_STAGE_STYLE = {
   backgroundPosition: '0 0, 0 6px, 6px -6px, -6px 0',
 } as const;
 
-export function MyMapStyleModal({ open, tableName, layerTitle, onOpenChange, onChanged }: Props) {
+export function MyMapStyleModal({ open, tableName, layerTitle, onOpenChange, onChanged, embedded = false }: Props) {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [geomKind, setGeomKind] = useState<'POINT' | 'LINE' | 'POLYGON'>('POLYGON');
   const [stroke, setStroke] = useState(DEFAULT_STYLE.stroke);
@@ -81,6 +100,8 @@ export function MyMapStyleModal({ open, tableName, layerTitle, onOpenChange, onC
   const [fill, setFill] = useState(DEFAULT_STYLE.fill);
   const [fillOpacity, setFillOpacity] = useState(DEFAULT_STYLE.fillOpacity);
   const [pointRadius, setPointRadius] = useState(DEFAULT_STYLE.pointRadius);
+  /** 미리보기 지도에 그릴 이 레이어의 도형 일부 */
+  const [previewGeoms, setPreviewGeoms] = useState<Geometry[]>([]);
 
   useEffect(() => {
     if (!open || !tableName) return;
@@ -119,6 +140,32 @@ export function MyMapStyleModal({ open, tableName, layerTitle, onOpenChange, onC
     };
   }, [open, tableName]);
 
+  // 미리보기 지도용 도형 (스타일과 별개로 한 번만 읽는다)
+  useEffect(() => {
+    if (!open || !tableName) return;
+    let cancelled = false;
+    void call('', 'POST', { service: 'myMapService', action: 'previewMyLayerGeoms', params: { tableName, limit: 150 } })
+      .then((res) => {
+        if (cancelled) return;
+        const list = ((res?.data ?? res)?.geoms ?? []) as Array<Record<string, unknown>>;
+        const fmt = new GeoJSON();
+        const out: Geometry[] = [];
+        for (const g of list) {
+          try {
+            out.push(fmt.readGeometry(g, { dataProjection: 'EPSG:4326', featureProjection: 'EPSG:4326' }));
+          } catch {
+            /* 읽지 못한 도형은 건너뛴다 */
+          }
+        }
+        setPreviewGeoms(out);
+      })
+      .catch(() => {
+        if (!cancelled) setPreviewGeoms([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, tableName]);
   const previewStyle = useMemo(() => {
     const sw = Math.max(1, Math.min(strokeWidth, 3));
     if (geomKind === 'LINE') {
@@ -168,7 +215,12 @@ export function MyMapStyleModal({ open, tableName, layerTitle, onOpenChange, onC
         },
       });
       onChanged?.();
-      onOpenChange(false);
+      if (embedded) {
+        setSaved(true);
+        window.setTimeout(() => setSaved(false), 2500);
+      } else {
+        onOpenChange(false);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -176,18 +228,19 @@ export function MyMapStyleModal({ open, tableName, layerTitle, onOpenChange, onC
     }
   };
 
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[80vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-md">
+  const content = (
+    <>
         <DialogHeader className="shrink-0 space-y-1 border-b border-border px-4 py-3 text-left">
-          <DialogTitle className="text-sm font-semibold">스타일 설정</DialogTitle>
+          {embedded ? null : (
+            <DialogTitle className="text-sm font-semibold">스타일 설정</DialogTitle>
+          )}
           <p className="text-[11px] text-muted-foreground">
             {layerTitle?.trim() || tableName || ''}
             {geomKind ? ` · ${geomKind}` : ''}
           </p>
         </DialogHeader>
 
-        <div className="min-h-0 flex-1 space-y-3 overflow-auto px-4 py-3 text-[12px]">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-4 py-3 text-[12px]">
           {loading ? (
             <div className="flex justify-center py-10 text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -210,7 +263,34 @@ export function MyMapStyleModal({ open, tableName, layerTitle, onOpenChange, onC
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="shrink-0 space-y-1">
+                <span className="text-[11px] text-muted-foreground">색 조합</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {COLOR_PRESETS.map((p) => (
+                    <button
+                      key={p.name}
+                      type="button"
+                      title={p.name}
+                      onClick={() => {
+                        setStroke(p.stroke);
+                        setFill(p.fill);
+                      }}
+                      className={cn(
+                        'flex h-7 w-9 items-center justify-center rounded border transition-shadow hover:shadow',
+                        stroke.toLowerCase() === p.stroke && fill.toLowerCase() === p.fill
+                          ? 'border-primary ring-1 ring-primary'
+                          : 'border-border'
+                      )}
+                    >
+                      <span
+                        className="block h-4 w-6 rounded-sm"
+                        style={{ background: p.fill, border: `2px solid ${p.stroke}` }}
+                      />
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="grid shrink-0 grid-cols-2 gap-3">
                 <label className="space-y-1">
                   <span className="text-[11px] text-muted-foreground">선 색</span>
                   <Input
@@ -255,7 +335,7 @@ export function MyMapStyleModal({ open, tableName, layerTitle, onOpenChange, onC
                       value={fillOpacity}
                       onChange={(e) => {
                         const n = Number(e.target.value);
-                        setFillOpacity(Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0.7);
+                        setFillOpacity(Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : DEFAULT_STYLE.fillOpacity);
                       }}
                     />
                   </label>
@@ -275,12 +355,35 @@ export function MyMapStyleModal({ open, tableName, layerTitle, onOpenChange, onC
                   </label>
                 )}
               </div>
+              <div className="flex min-h-[240px] flex-1 flex-col gap-1">
+                <span className="text-[11px] text-muted-foreground">
+                  실제 도형 미리보기{previewGeoms.length > 0 ? ` (${previewGeoms.length.toLocaleString()}건)` : ''}
+                </span>
+                {previewGeoms.length === 0 ? (
+                  <div className="flex flex-1 items-center justify-center rounded border border-dashed border-border bg-muted/30 text-[11px] text-muted-foreground">
+                    그릴 도형이 없습니다 (위치가 없는 레이어)
+                  </div>
+                ) : (
+                  <MyMapPreviewMap
+                    className="min-h-[220px] flex-1"
+                    geometries4326={previewGeoms}
+                    stroke={stroke}
+                    fill={fill}
+                    strokeWidth={strokeWidth}
+                    fillOpacity={fillOpacity}
+                    pointRadius={pointRadius}
+                    focusToggle
+                  />
+                )}
+              </div>
             </>
           )}
         </div>
 
         <DialogFooter className="shrink-0 border-t border-border px-4 py-3 sm:justify-end">
-          <Button
+          {saved && <span className="mr-auto text-[11px] text-emerald-600">저장했습니다</span>}
+          {!embedded && (
+            <Button
             type="button"
             variant="outline"
             size="sm"
@@ -289,6 +392,7 @@ export function MyMapStyleModal({ open, tableName, layerTitle, onOpenChange, onC
           >
             닫기
           </Button>
+          )}
           <Button
             type="button"
             size="sm"
@@ -300,6 +404,13 @@ export function MyMapStyleModal({ open, tableName, layerTitle, onOpenChange, onC
             저장
           </Button>
         </DialogFooter>
+    </>
+  );
+  if (embedded) return <div className="flex min-h-0 flex-1 flex-col">{content}</div>;
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex max-h-[80vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-md">
+        {content}
       </DialogContent>
     </Dialog>
   );

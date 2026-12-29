@@ -7,12 +7,11 @@ import {
   Circle,
   Loader2,
   MapPinned,
-  Palette,
   Pentagon,
   Plus,
   RefreshCw,
   Search,
-  SlidersHorizontal,
+  Settings,
   Square,
   Trash2,
   X,
@@ -23,11 +22,13 @@ import { Button } from '@/app/shadcnComponents/ui/button';
 import { useMapContext } from '../../_mapComponents/MapContext';
 import { getLegendGraphicUrl } from '../../_mapComponents/layerFactory/serviceLayerFactory';
 import { canStartMapDrawInteraction } from '../../_mapComponents/mapDrawInteraction';
-import { scheduleAnimateMapToCenter3857 } from '../../_mapComponents/config/mapAutoNavigation';
+import {
+  scheduleAnimateMapToCenter3857,
+  scheduleFitMapToExtent3857,
+} from '../../_mapComponents/config/mapAutoNavigation';
 import { transformCoordinate } from '../../_mapComponents/services/coordinateService';
 import type { IdentifyLayerResult } from '../../_mapComponents/hooks/useFeatureIdentify';
-import { MyMapFieldsModal } from './MyMapFieldsModal';
-import { MyMapStyleModal } from './MyMapStyleModal';
+import { MyMapSettingsModal } from './MyMapSettingsModal';
 import { setMyMapTableNames } from './myMapTableRegistry';
 
 const ROW_ICON_BTN =
@@ -54,6 +55,11 @@ type Props = {
   onOpenDataPanel?: (tableName: string) => void;
   /** 필드 설정(목록·key·한글명) 저장 후 — 열려 있는 상세 패널을 다시 불러오게 한다 */
   onLayerFieldsChanged?: (tableName: string) => void;
+  /**
+   * 올린 직후 요청 (완료 화면 버튼): zoom = 그 레이어 범위로 지도 이동, openSettings = 설정 창 열기.
+   * nonce 가 바뀔 때마다 한 번 처리한다.
+   */
+  afterCreateRequest?: { tableName: string; zoom?: boolean; openSettings?: boolean; nonce: number } | null;
 };
 
 type SearchTab = 'keyword' | 'shape' | 'boundary';
@@ -89,6 +95,7 @@ export function MyMapListPanel({
   refreshKey = 0,
   onOpenDataPanel,
   onLayerFieldsChanged,
+  afterCreateRequest = null,
 }: Props) {
   const mapContext = useMapContext();
   const visibleLayerNames = mapContext?.visibleLayerNames ?? new Set<string>();
@@ -117,18 +124,27 @@ export function MyMapListPanel({
   const [emdSelected, setEmdSelected] = useState('');
   const [riSelected, setRiSelected] = useState('');
   const [boundaryBadges, setBoundaryBadges] = useState<BoundaryBadge[]>([]);
-  const [fieldsModalTable, setFieldsModalTable] = useState<string | null>(null);
-  const [styleModalTable, setStyleModalTable] = useState<string | null>(null);
+  /** 레이어 설정 창(필드·위치·스타일 탭)을 연 레이어 */
+  const [settingsModalTable, setSettingsModalTable] = useState<string | null>(null);
   /** 스타일 저장 후 범례·WMS 캐시 갱신 */
   const [legendBust, setLegendBust] = useState(0);
 
   const isSpatialSearchActive = !!(spatialFilterWkt || spatialDrawRequest);
-  const fieldsModalLayer = fieldsModalTable
-    ? layers.find((l) => l.tableName === fieldsModalTable)
+  const settingsModalLayer = settingsModalTable
+    ? layers.find((l) => l.tableName === settingsModalTable)
     : undefined;
-  const styleModalLayer = styleModalTable
-    ? layers.find((l) => l.tableName === styleModalTable)
-    : undefined;
+  /** WMS 타일 갱신 — 켜져 있는 레이어를 잠깐 껐다가 다시 켠다 */
+  const refreshWmsLayer = (table: string | null) => {
+    if (!table || !setVisibleLayerNames || !visibleLayerNames.has(table)) return;
+    setVisibleLayerNames((prev) => {
+      const next = new Set(prev);
+      next.delete(table);
+      return next;
+    });
+    window.setTimeout(() => {
+      setVisibleLayerNames((prev) => new Set(prev).add(table));
+    }, 50);
+  };
   const onOpenDataPanelRef = useRef(onOpenDataPanel);
   onOpenDataPanelRef.current = onOpenDataPanel;
 
@@ -156,6 +172,30 @@ export function MyMapListPanel({
   useEffect(() => {
     void load();
   }, [load, refreshKey]);
+
+  // 올린 직후 «지도에서 보기» / «설정 열기»
+  const handledAfterCreateRef = useRef<number | null>(null);
+  useEffect(() => {
+    const req = afterCreateRequest;
+    if (!req || handledAfterCreateRef.current === req.nonce) return;
+    // 설정 창은 목록에 새 레이어가 들어온 뒤 연다 (위치 탭 여부를 목록 정보로 정한다)
+    if (req.openSettings && !layers.some((l) => l.tableName === req.tableName)) return;
+    handledAfterCreateRef.current = req.nonce;
+    if (req.openSettings) setSettingsModalTable(req.tableName);
+    if (req.zoom) {
+      void call('', 'POST', { service: 'myMapService', action: 'getMyLayerExtent', params: { tableName: req.tableName } })
+        .then((res) => {
+          const ext = ((res?.data ?? res)?.extent ?? null) as number[] | null;
+          const map = mapContext?.mapInstanceRef?.current;
+          if (!map || !ext || ext.length !== 4) return;
+          scheduleFitMapToExtent3857(map, ext as [number, number, number, number], {
+            maxZoom: 18,
+            applyMapViewPadding: () => mapContext?.applyMapViewPaddingRef?.current?.(),
+          });
+        })
+        .catch(() => undefined);
+    }
+  }, [afterCreateRequest, layers, mapContext?.mapInstanceRef, mapContext?.applyMapViewPaddingRef]);
 
   const groups = useMemo(() => {
     const map = new Map<string, MyMapLayerRow[]>();
@@ -960,20 +1000,11 @@ export function MyMapListPanel({
                             <button
                               type="button"
                               className={ROW_ICON_BTN}
-                              title="필드 설정"
-                              onClick={() => setFieldsModalTable(layer.tableName)}
+                              title="설정 (필드·위치·스타일)"
+                              onClick={() => setSettingsModalTable(layer.tableName)}
                               disabled={busy}
                             >
-                              <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.5} />
-                            </button>
-                            <button
-                              type="button"
-                              className={ROW_ICON_BTN}
-                              title="스타일 설정"
-                              onClick={() => setStyleModalTable(layer.tableName)}
-                              disabled={busy}
-                            >
-                              <Palette className="h-3.5 w-3.5" strokeWidth={1.5} />
+                              <Settings className="h-3.5 w-3.5" strokeWidth={1.5} />
                             </button>
                             <button
                               type="button"
@@ -1012,48 +1043,45 @@ export function MyMapListPanel({
         )}
       </div>
 
-      <MyMapFieldsModal
-        open={Boolean(fieldsModalTable)}
-        tableName={fieldsModalTable}
-        layerTitle={fieldsModalLayer?.layerName}
-        onOpenChange={(next) => {
-          if (!next) setFieldsModalTable(null);
-        }}
-        onChanged={() => {
-          void load();
-          if (fieldsModalTable) onLayerFieldsChanged?.(fieldsModalTable);
-        }}
-      />
-      <MyMapStyleModal
-        open={Boolean(styleModalTable)}
-        tableName={styleModalTable}
-        layerTitle={styleModalLayer?.layerName}
-        onOpenChange={(next) => {
-          if (!next) setStyleModalTable(null);
-        }}
-        onChanged={() => {
-          const table = styleModalTable;
-          setLegendBust(Date.now());
-          setFailedLegendLayers((prev) => {
-            if (!table || !prev.has(table)) return prev;
-            const next = new Set(prev);
-            next.delete(table);
-            return next;
-          });
-          // WMS 타일 갱신 — 잠깐 끄고 다시 켜기
-          if (table && setVisibleLayerNames && visibleLayerNames.has(table)) {
-            setVisibleLayerNames((prev) => {
+      {settingsModalTable && (
+        <MyMapSettingsModal
+          key={settingsModalTable}
+          open
+          tableName={settingsModalTable}
+          layerTitle={settingsModalLayer?.layerName}
+          canRelocate={Boolean(
+            settingsModalLayer &&
+              settingsModalLayer.source === 'excel' &&
+              (settingsModalLayer.coorStand === 'ADDR' || settingsModalLayer.coorStand === 'XY')
+          )}
+          onOpenChange={(next) => {
+            if (!next) setSettingsModalTable(null);
+          }}
+          onFieldsChanged={() => {
+            void load();
+            if (settingsModalTable) onLayerFieldsChanged?.(settingsModalTable);
+          }}
+          onLocationChanged={() => {
+            const table = settingsModalTable;
+            refreshWmsLayer(table);
+            void load();
+            // 열려 있는 상세 패널(필지목록 포함)도 다시 불러온다
+            if (table) onLayerFieldsChanged?.(table);
+          }}
+          onStyleChanged={() => {
+            const table = settingsModalTable;
+            setLegendBust(Date.now());
+            setFailedLegendLayers((prev) => {
+              if (!table || !prev.has(table)) return prev;
               const next = new Set(prev);
               next.delete(table);
               return next;
             });
-            window.setTimeout(() => {
-              setVisibleLayerNames((prev) => new Set(prev).add(table));
-            }, 50);
-          }
-          void load();
-        }}
-      />
+            refreshWmsLayer(table);
+            void load();
+          }}
+        />
+      )}
     </div>
   );
 }

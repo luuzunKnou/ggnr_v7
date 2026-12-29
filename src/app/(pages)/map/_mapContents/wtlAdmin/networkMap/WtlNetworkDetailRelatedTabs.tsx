@@ -230,6 +230,7 @@ function resolveConsFolderAttach(
     serEng: variant.serEng,
     layerSegment: variant.mainTable,
     keyValue: code,
+    // 공사명 → 행 표시 이름(WtlNetworkRow.name) → 공사코드
     zipLabel: String(name ?? item.name ?? code).trim() || code,
   }
 }

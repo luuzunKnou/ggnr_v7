@@ -375,6 +375,11 @@ type LayerDataPanelProps = {
   /** 기본정보 수정 모드에서 편집 가능한 칸을 배경색으로 강조 (나의지도) */
   emphasizeEditableFields?: boolean;
   /** 기본정보 아래에 붙이는 추가 영역 (예: 나의지도 필지목록) */
+  /**
+   * 행을 고르면 지도를 그 도형에 맞출 때의 최대 확대 수준. 기본 16 (시설물 등).
+   * 필지처럼 작은 도형이 많은 레이어(나의지도)는 더 크게 준다
+   */
+  rowFitMaxZoom?: number;
   renderDetailExtra?: (ctx: {
     tableName: string;
     row: Record<string, unknown>;
@@ -486,6 +491,7 @@ export function LayerDataPanel({
   panelFooterExtra,
   emphasizeEditableFields = false,
   reloadKey = 0,
+  rowFitMaxZoom = 16,
   renderDetailExtra,
 }: LayerDataPanelProps) {
   const mapContext = useMapContext();
@@ -1177,14 +1183,14 @@ export function LayerDataPanel({
         const ext = source.getExtent();
         if (ext.every((v) => isFinite(v))) {
           scheduleFitMapToExtent3857(mapInstance, ext as [number, number, number, number], {
-            maxZoom: Math.min(16, MAP_AUTO_NAV_MAX_ZOOM),
+            maxZoom: Math.min(rowFitMaxZoom, MAP_AUTO_NAV_MAX_ZOOM),
             applyMapViewPadding: () => mapContext?.applyMapViewPaddingRef?.current?.(),
           });
         }
       }
       setRadarActive(true);
     },
-    [mapContext, ensureListMapLayers]
+    [mapContext, ensureListMapLayers, rowFitMaxZoom]
   );
 
   /**
@@ -1219,13 +1225,13 @@ export function LayerDataPanel({
       const ext = focus[0].getGeometry()?.getExtent();
       if (ext && ext.every((v) => isFinite(v))) {
         scheduleFitMapToExtent3857(mapInstance, ext as [number, number, number, number], {
-          maxZoom: Math.min(16, MAP_AUTO_NAV_MAX_ZOOM),
+          maxZoom: Math.min(rowFitMaxZoom, MAP_AUTO_NAV_MAX_ZOOM),
           applyMapViewPadding: () => mapContext?.applyMapViewPaddingRef?.current?.(),
         });
       }
       setRadarActive(true);
     },
-    [mapContext, ensureListMapLayers]
+    [mapContext, ensureListMapLayers, rowFitMaxZoom]
   );
 
   /** 상세 하단 「지도보기」 — 현재 선택된 행 도형으로 지도 이동·확대 (목록 클릭 자동이동과 별개로 수동 재이동) */
@@ -1251,12 +1257,12 @@ export function LayerDataPanel({
     const ext = source.getExtent();
     if (ext.every((v) => isFinite(v))) {
       scheduleFitMapToExtent3857(mapInstance, ext as [number, number, number, number], {
-        maxZoom: Math.min(16, MAP_AUTO_NAV_MAX_ZOOM),
+        maxZoom: Math.min(rowFitMaxZoom, MAP_AUTO_NAV_MAX_ZOOM),
         applyMapViewPadding: () => mapContext?.applyMapViewPaddingRef?.current?.(),
       });
     }
     setRadarActive(true);
-  }, [mapContext, selectedRowData, ensureListMapLayers]);
+  }, [mapContext, selectedRowData, ensureListMapLayers, rowFitMaxZoom]);
 
   useEffect(() => {
     if (isIdentifyMode) return;

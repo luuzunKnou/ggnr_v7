@@ -2932,6 +2932,39 @@ async function getGeoServerStyleNameSet(baseUrl: string): Promise<Set<string>> {
   return set;
 }
 
+/**
+ * 스타일 등록 정보는 있는데 본문 파일(data_dir/styles/{name}.sld|css)이 없는 «깨진 스타일»이면 등록 정보를 지운다.
+ * 깨진 스타일이 연결된 레이어는 지도(WMS)에 그려지지 않고 «No such resource» 오류가 난다.
+ * 이후 applyDefaultStyleToLayer 가 스타일을 새로 만든다.
+ * @returns repaired: 깨진 스타일을 지웠는지
+ */
+export async function removeBrokenGeoServerStyle(params: {
+  name: string;
+  url?: string;
+}): Promise<{ success: boolean; repaired: boolean; error?: string }> {
+  const baseUrl = resolveGeoServerFetchBase(params?.url).replace(/\/$/, '');
+  const name = String(params?.name ?? '').trim().toLowerCase();
+  if (!name) return { success: false, repaired: false, error: '스타일 이름이 필요합니다.' };
+  try {
+    if (!(await geoServerStyleExists(baseUrl, name))) return { success: true, repaired: false };
+    const format = (await readGeoServerStyleFormat(baseUrl, name)) ?? 'sld';
+    const body = await geoserverFetch(baseUrl, `/rest/styles/${encodeURIComponent(name)}.${format}`, {
+      accept: format === 'css' ? 'application/vnd.geoserver.geocss+css' : 'application/vnd.ogc.sld+xml',
+    });
+    if (body.ok) return { success: true, repaired: false };
+    const del = await geoserverFetch(baseUrl, `/rest/styles/${encodeURIComponent(name)}?purge=true&recurse=true`, {
+      method: 'DELETE',
+    });
+    if (!del.ok && del.status !== 404) {
+      const text = (await del.text()).replace(/\s+/g, ' ').slice(0, 200);
+      return { success: false, repaired: false, error: `깨진 스타일 삭제 실패: ${del.status} ${text}` };
+    }
+    return { success: true, repaired: true };
+  } catch (e: unknown) {
+    return { success: false, repaired: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 async function geoServerStyleExists(baseUrl: string, name: string): Promise<boolean> {
   const res = await geoserverFetch(baseUrl, `/rest/styles/${encodeURIComponent(name)}.json`);
   return res.ok;

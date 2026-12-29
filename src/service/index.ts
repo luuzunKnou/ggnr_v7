@@ -37,6 +37,7 @@ import * as bikeRoadNetService from './bikeRoadNetService';
 import * as bikeRoadService from './bikeRoadService';
 import * as wtlNetworkService from './wtlNetworkService';
 import * as wtlFacilityService from './wtlFacilityService';
+import * as swlAssetService from './swlAssetService';
 import * as wtlRequestService from './wtlRequestService';
 import * as wtlOutageService from './wtlOutageService';
 import * as wtlLeakService from './wtlLeakService';
@@ -166,6 +167,7 @@ export {
   bikeRoadService,
   wtlNetworkService,
   wtlFacilityService,
+  swlAssetService,
   wtlRequestService,
   wtlOutageService,
   wtlLeakService,

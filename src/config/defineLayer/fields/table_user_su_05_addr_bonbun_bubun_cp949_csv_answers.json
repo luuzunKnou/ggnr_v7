@@ -1,0 +1,92 @@
+[
+  {
+    "define_field_name": "ogc_fid",
+    "define_field_kor_name": "고유번호",
+    "define_field_type": "NUMBER",
+    "define_field_idx": 1,
+    "define_field_show_list": false,
+    "define_field_show_search": false,
+    "define_field_show_detail": true,
+    "define_field_read_only": true,
+    "define_field_is_key": true
+  },
+  {
+    "define_field_name": "geom",
+    "define_field_kor_name": "geom",
+    "define_field_type": "TEXT",
+    "define_field_idx": 2,
+    "define_field_show_list": false,
+    "define_field_show_detail": false,
+    "define_field_is_key": false
+  },
+  {
+    "define_field_name": "parcel_address",
+    "define_field_kor_name": "필지이름",
+    "define_field_type": "TEXT",
+    "define_field_idx": 3,
+    "define_field_show_list": true,
+    "define_field_show_search": true,
+    "define_field_show_detail": true,
+    "define_field_is_key": false
+  },
+  {
+    "define_field_name": "row_col",
+    "define_field_kor_name": "row",
+    "define_field_type": "TEXT",
+    "define_field_idx": 4,
+    "define_field_show_list": false,
+    "define_field_show_search": false,
+    "define_field_show_detail": true,
+    "define_field_is_key": false
+  },
+  {
+    "define_field_name": "expect",
+    "define_field_kor_name": "expect",
+    "define_field_type": "TEXT",
+    "define_field_idx": 5,
+    "define_field_show_list": false,
+    "define_field_show_search": false,
+    "define_field_show_detail": true,
+    "define_field_is_key": false
+  },
+  {
+    "define_field_name": "reason",
+    "define_field_kor_name": "reason",
+    "define_field_type": "TEXT",
+    "define_field_idx": 6,
+    "define_field_show_list": false,
+    "define_field_show_search": false,
+    "define_field_show_detail": true,
+    "define_field_is_key": false
+  },
+  {
+    "define_field_name": "pnu",
+    "define_field_kor_name": "pnu",
+    "define_field_type": "TEXT",
+    "define_field_idx": 7,
+    "define_field_show_list": true,
+    "define_field_show_search": true,
+    "define_field_show_detail": true,
+    "define_field_is_key": false
+  },
+  {
+    "define_field_name": "case_col",
+    "define_field_kor_name": "case",
+    "define_field_type": "TEXT",
+    "define_field_idx": 8,
+    "define_field_show_list": true,
+    "define_field_show_search": true,
+    "define_field_show_detail": true,
+    "define_field_is_key": false
+  },
+  {
+    "define_field_name": "address",
+    "define_field_kor_name": "address",
+    "define_field_type": "TEXT",
+    "define_field_idx": 9,
+    "define_field_show_list": false,
+    "define_field_show_search": false,
+    "define_field_show_detail": true,
+    "define_field_is_key": false
+  }
+]

@@ -22,7 +22,7 @@
  * - 개별공시지가 필지 메모: land_price_memo
  * - 자전거도로 정비내역: gsan_jjg_excel
  * - 시설 이력: public.data_history (구 safedata_history rename)
- * - 악취 연계(odor_ph): odor_linkage.odor_sensor
+ * - 악취 연계(odor_ph): odor_linkage 12개 (odor_sensor, _latest, measure, control_*, maintenance, alert(+_ack), complaint(+_action), grade_rule, fault_code)
  */
 import { db, pool } from '@/database/db';
 import { sql } from 'drizzle-orm';
@@ -2553,25 +2553,440 @@ export async function ensureNextGenLinkageTables(result?: EnsureResult): Promise
   return out;
 }
 
+/*
+ * 악취 연계 odor_linkage (odor_ph 전용)
+ * 설계안: odorAdminV2_테이블설계안 (2026-12-02)
+ * 주의: execSqlStatements 가 ';' 로 문장을 나누므로 COMMENT 문자열에 ';' 를 쓰지 않는다.
+ */
 const ODOR_SENSOR_SQL = `
 CREATE TABLE IF NOT EXISTS odor_linkage.odor_sensor (
   sensor_key serial4 NOT NULL,
-  agency varchar NULL,
-  sensor_nm varchar NULL,
-  sensor_kor_nm varchar NULL,
-  geom geometry(Point, 5181) NULL,
-  CONSTRAINT odor_sensor_pk PRIMARY KEY (sensor_key)
+  agency_nm varchar NOT NULL,
+  sensor_nm varchar NOT NULL,
+  sensor_kor_nm varchar NOT NULL,
+  facility_id varchar NOT NULL,
+  emd_nm varchar NULL,
+  model varchar NULL,
+  zone_id varchar NULL,
+  machine_no varchar NULL,
+  install_dt date NULL,
+  use_yn boolean NOT NULL DEFAULT true,
+  geom geometry(Point, 5181) NOT NULL,
+  CONSTRAINT odor_sensor_pk PRIMARY KEY (sensor_key),
+  CONSTRAINT odor_sensor_facility_id_uk UNIQUE (facility_id)
 );
 CREATE INDEX IF NOT EXISTS odor_sensor_geom_gix ON odor_linkage.odor_sensor USING GIST (geom);
-COMMENT ON TABLE odor_linkage.odor_sensor IS '악취 센서';
-COMMENT ON COLUMN odor_linkage.odor_sensor.sensor_key IS '센서 키';
-COMMENT ON COLUMN odor_linkage.odor_sensor.agency IS '기관';
-COMMENT ON COLUMN odor_linkage.odor_sensor.sensor_nm IS '센서명';
-COMMENT ON COLUMN odor_linkage.odor_sensor.sensor_kor_nm IS '센서 한글명';
-COMMENT ON COLUMN odor_linkage.odor_sensor.geom IS '위치';
+${ODOR_SENSOR_COMMENT_SQL()}
 `;
 
-/** 악취 연계 odor_linkage.odor_sensor (odor_ph 전용) */
+function ODOR_SENSOR_COMMENT_SQL(): string {
+  const t = 'odor_linkage.odor_sensor';
+  return [
+    `COMMENT ON TABLE ${t} IS '악취 측정지점'`,
+    `COMMENT ON COLUMN ${t}.sensor_key IS '지점 키'`,
+    `COMMENT ON COLUMN ${t}.agency_nm IS '공법사명'`,
+    `COMMENT ON COLUMN ${t}.sensor_nm IS '센서명'`,
+    `COMMENT ON COLUMN ${t}.sensor_kor_nm IS '지점 한글명'`,
+    `COMMENT ON COLUMN ${t}.facility_id IS '설비 ID (공법사 부여, 수신 데이터 매칭 기준)'`,
+    `COMMENT ON COLUMN ${t}.emd_nm IS '행정동'`,
+    `COMMENT ON COLUMN ${t}.model IS '측정기 모델'`,
+    `COMMENT ON COLUMN ${t}.zone_id IS '설치 구역 번호'`,
+    `COMMENT ON COLUMN ${t}.machine_no IS '저감장치 번호'`,
+    `COMMENT ON COLUMN ${t}.install_dt IS '설치일'`,
+    `COMMENT ON COLUMN ${t}.use_yn IS '사용 여부'`,
+    `COMMENT ON COLUMN ${t}.geom IS '위치 (EPSG:5181)'`,
+  ].join(';\n');
+}
+
+const ODOR_GRADE_RULE_SQL = `
+CREATE TABLE IF NOT EXISTS odor_linkage.odor_grade_rule (
+  grade int2 NOT NULL,
+  max_ppm numeric NOT NULL,
+  status varchar NOT NULL,
+  CONSTRAINT odor_grade_rule_pk PRIMARY KEY (grade)
+);
+COMMENT ON TABLE odor_linkage.odor_grade_rule IS '악취 등급 기준';
+COMMENT ON COLUMN odor_linkage.odor_grade_rule.grade IS '등급 (1~5)';
+COMMENT ON COLUMN odor_linkage.odor_grade_rule.max_ppm IS '등급 상한(ppm)';
+COMMENT ON COLUMN odor_linkage.odor_grade_rule.status IS '상태 구분 (정상/주의/경보)';
+`;
+
+const ODOR_FAULT_CODE_SQL = `
+CREATE TABLE IF NOT EXISTS odor_linkage.odor_fault_code (
+  fault_code varchar NOT NULL,
+  fault_nm varchar NOT NULL,
+  description text NULL,
+  CONSTRAINT odor_fault_code_pk PRIMARY KEY (fault_code)
+);
+COMMENT ON TABLE odor_linkage.odor_fault_code IS '고장 코드';
+COMMENT ON COLUMN odor_linkage.odor_fault_code.fault_code IS '고장 코드';
+COMMENT ON COLUMN odor_linkage.odor_fault_code.fault_nm IS '고장명';
+COMMENT ON COLUMN odor_linkage.odor_fault_code.description IS '설명';
+`;
+
+const ODOR_SENSOR_LATEST_SQL = `
+CREATE TABLE IF NOT EXISTS odor_linkage.odor_sensor_latest (
+  sensor_key int4 NOT NULL,
+  h2s_ppm numeric NULL,
+  grade int2 NULL,
+  run_status varchar NULL,
+  fault_yn boolean NULL,
+  comm_status varchar NULL,
+  measured_at timestamptz NULL,
+  last_recv_at timestamptz NULL,
+  CONSTRAINT odor_sensor_latest_pk PRIMARY KEY (sensor_key),
+  CONSTRAINT odor_sensor_latest_sensor_fk FOREIGN KEY (sensor_key)
+    REFERENCES odor_linkage.odor_sensor (sensor_key) ON DELETE CASCADE
+);
+COMMENT ON TABLE odor_linkage.odor_sensor_latest IS '지점별 현재값';
+COMMENT ON COLUMN odor_linkage.odor_sensor_latest.sensor_key IS '지점 키';
+COMMENT ON COLUMN odor_linkage.odor_sensor_latest.h2s_ppm IS '황화수소 농도(ppm)';
+COMMENT ON COLUMN odor_linkage.odor_sensor_latest.grade IS '악취 등급 (1~5)';
+COMMENT ON COLUMN odor_linkage.odor_sensor_latest.run_status IS '운전 상태 (run/stop)';
+COMMENT ON COLUMN odor_linkage.odor_sensor_latest.fault_yn IS '고장 여부';
+COMMENT ON COLUMN odor_linkage.odor_sensor_latest.comm_status IS '통신 상태 (정상/지연/두절)';
+COMMENT ON COLUMN odor_linkage.odor_sensor_latest.measured_at IS '측정 시각';
+COMMENT ON COLUMN odor_linkage.odor_sensor_latest.last_recv_at IS '마지막 수신 시각';
+`;
+
+const ODOR_MEASURE_SQL = `
+CREATE TABLE IF NOT EXISTS odor_linkage.odor_measure (
+  measure_key bigserial NOT NULL,
+  sensor_key int4 NOT NULL,
+  measured_at timestamptz NOT NULL,
+  h2s_ppm numeric NOT NULL,
+  grade int2 NULL,
+  run_status varchar NOT NULL,
+  fault_yn boolean NOT NULL,
+  comm_status varchar NULL,
+  collect_cycle_min int2 NULL,
+  bat_v numeric NULL,
+  valve_on boolean NULL,
+  temp_c numeric NULL,
+  command_0 varchar NULL,
+  fault_code varchar NULL,
+  raw_payload jsonb NULL,
+  recv_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT odor_measure_pk PRIMARY KEY (measure_key),
+  CONSTRAINT odor_measure_sensor_time_uk UNIQUE (sensor_key, measured_at),
+  CONSTRAINT odor_measure_sensor_fk FOREIGN KEY (sensor_key)
+    REFERENCES odor_linkage.odor_sensor (sensor_key),
+  CONSTRAINT odor_measure_fault_code_fk FOREIGN KEY (fault_code)
+    REFERENCES odor_linkage.odor_fault_code (fault_code)
+);
+COMMENT ON TABLE odor_linkage.odor_measure IS '측정값 수신 이력';
+COMMENT ON COLUMN odor_linkage.odor_measure.measure_key IS '수신 키';
+COMMENT ON COLUMN odor_linkage.odor_measure.sensor_key IS '지점 키';
+COMMENT ON COLUMN odor_linkage.odor_measure.measured_at IS '측정 시각';
+COMMENT ON COLUMN odor_linkage.odor_measure.h2s_ppm IS '황화수소 농도(ppm)';
+COMMENT ON COLUMN odor_linkage.odor_measure.grade IS '악취 등급 (1~5, odor_grade_rule 기준)';
+COMMENT ON COLUMN odor_linkage.odor_measure.run_status IS '운전 상태 (run/stop)';
+COMMENT ON COLUMN odor_linkage.odor_measure.fault_yn IS '고장 여부';
+COMMENT ON COLUMN odor_linkage.odor_measure.comm_status IS '통신 상태 (정상/지연/두절)';
+COMMENT ON COLUMN odor_linkage.odor_measure.collect_cycle_min IS '수집 주기(분)';
+COMMENT ON COLUMN odor_linkage.odor_measure.bat_v IS '입력 전압(V)';
+COMMENT ON COLUMN odor_linkage.odor_measure.valve_on IS '분사 작동 여부';
+COMMENT ON COLUMN odor_linkage.odor_measure.temp_c IS '온도(℃)';
+COMMENT ON COLUMN odor_linkage.odor_measure.command_0 IS '명령 값 (의미 확인 필요)';
+COMMENT ON COLUMN odor_linkage.odor_measure.fault_code IS '고장 코드';
+COMMENT ON COLUMN odor_linkage.odor_measure.raw_payload IS '수신 원문';
+COMMENT ON COLUMN odor_linkage.odor_measure.recv_at IS '서버 수신 시각';
+`;
+
+const ODOR_CONTROL_SETTING_SQL = `
+CREATE TABLE IF NOT EXISTS odor_linkage.odor_control_setting (
+  sensor_key int4 NOT NULL,
+  start_ppm numeric NULL,
+  stop_ppm numeric NULL,
+  duration_min int2 NULL DEFAULT 1,
+  collect_cycle_min int2 NULL DEFAULT 10,
+  manual_min int2 NULL,
+  updated_at timestamptz NULL DEFAULT now(),
+  updated_by varchar NULL,
+  CONSTRAINT odor_control_setting_pk PRIMARY KEY (sensor_key),
+  CONSTRAINT odor_control_setting_sensor_fk FOREIGN KEY (sensor_key)
+    REFERENCES odor_linkage.odor_sensor (sensor_key) ON DELETE CASCADE
+);
+COMMENT ON TABLE odor_linkage.odor_control_setting IS '제어 설정 (지점당 1행)';
+COMMENT ON COLUMN odor_linkage.odor_control_setting.sensor_key IS '지점 키';
+COMMENT ON COLUMN odor_linkage.odor_control_setting.start_ppm IS '농도제어 시작 농도';
+COMMENT ON COLUMN odor_linkage.odor_control_setting.stop_ppm IS '농도제어 정지 농도';
+COMMENT ON COLUMN odor_linkage.odor_control_setting.duration_min IS '농도제어 지속 시간(분)';
+COMMENT ON COLUMN odor_linkage.odor_control_setting.collect_cycle_min IS '수집 주기(분)';
+COMMENT ON COLUMN odor_linkage.odor_control_setting.manual_min IS '수동제어 동작 시간(분)';
+COMMENT ON COLUMN odor_linkage.odor_control_setting.updated_at IS '수정 일시';
+COMMENT ON COLUMN odor_linkage.odor_control_setting.updated_by IS '수정자';
+`;
+
+const ODOR_CONTROL_COMMAND_SQL = `
+CREATE TABLE IF NOT EXISTS odor_linkage.odor_control_command (
+  command_key bigserial NOT NULL,
+  sensor_key int4 NOT NULL,
+  mode varchar NOT NULL,
+  params jsonb NOT NULL,
+  requested_by varchar NULL,
+  requested_at timestamptz NOT NULL DEFAULT now(),
+  sent_at timestamptz NULL,
+  result varchar NULL,
+  setting_echo varchar NULL,
+  status varchar NOT NULL DEFAULT '대기',
+  CONSTRAINT odor_control_command_pk PRIMARY KEY (command_key),
+  CONSTRAINT odor_control_command_sensor_fk FOREIGN KEY (sensor_key)
+    REFERENCES odor_linkage.odor_sensor (sensor_key)
+);
+CREATE INDEX IF NOT EXISTS odor_control_command_sensor_idx
+  ON odor_linkage.odor_control_command (sensor_key, requested_at DESC);
+COMMENT ON TABLE odor_linkage.odor_control_command IS '제어 송신 이력';
+COMMENT ON COLUMN odor_linkage.odor_control_command.command_key IS '송신 키';
+COMMENT ON COLUMN odor_linkage.odor_control_command.sensor_key IS '지점 키';
+COMMENT ON COLUMN odor_linkage.odor_control_command.mode IS '제어 모드 (농도제어/수집주기/수동제어)';
+COMMENT ON COLUMN odor_linkage.odor_control_command.params IS '설정값';
+COMMENT ON COLUMN odor_linkage.odor_control_command.requested_by IS '요청자';
+COMMENT ON COLUMN odor_linkage.odor_control_command.requested_at IS '요청 일시';
+COMMENT ON COLUMN odor_linkage.odor_control_command.sent_at IS '전송 일시';
+COMMENT ON COLUMN odor_linkage.odor_control_command.result IS '응답 결과 (result TAG)';
+COMMENT ON COLUMN odor_linkage.odor_control_command.setting_echo IS '설정 응답 (setting TAG)';
+COMMENT ON COLUMN odor_linkage.odor_control_command.status IS '처리 상태 (대기/전송/성공/실패)';
+`;
+
+const ODOR_MAINTENANCE_SQL = `
+CREATE TABLE IF NOT EXISTS odor_linkage.odor_maintenance (
+  maint_key serial4 NOT NULL,
+  sensor_key int4 NOT NULL,
+  maint_at timestamptz NOT NULL,
+  worker_nm varchar NULL,
+  summary text NULL,
+  CONSTRAINT odor_maintenance_pk PRIMARY KEY (maint_key),
+  CONSTRAINT odor_maintenance_sensor_fk FOREIGN KEY (sensor_key)
+    REFERENCES odor_linkage.odor_sensor (sensor_key)
+);
+CREATE INDEX IF NOT EXISTS odor_maintenance_sensor_idx
+  ON odor_linkage.odor_maintenance (sensor_key, maint_at DESC);
+COMMENT ON TABLE odor_linkage.odor_maintenance IS '점검 이력';
+COMMENT ON COLUMN odor_linkage.odor_maintenance.maint_key IS '점검 키';
+COMMENT ON COLUMN odor_linkage.odor_maintenance.sensor_key IS '지점 키';
+COMMENT ON COLUMN odor_linkage.odor_maintenance.maint_at IS '점검 일시';
+COMMENT ON COLUMN odor_linkage.odor_maintenance.worker_nm IS '점검자';
+COMMENT ON COLUMN odor_linkage.odor_maintenance.summary IS '점검 내용';
+`;
+
+const ODOR_ALERT_SQL = `
+CREATE TABLE IF NOT EXISTS odor_linkage.odor_alert (
+  alert_key bigserial NOT NULL,
+  kind varchar NOT NULL,
+  sensor_key int4 NOT NULL,
+  grade int2 NULL,
+  peak_ppm numeric NULL,
+  occurred_at timestamptz NOT NULL,
+  recovered_at timestamptz NULL,
+  last_recv_at timestamptz NULL,
+  scrubber_auto_on boolean NULL,
+  fault_code varchar NULL,
+  ack_yn boolean NOT NULL DEFAULT false,
+  acked_at timestamptz NULL,
+  CONSTRAINT odor_alert_pk PRIMARY KEY (alert_key),
+  CONSTRAINT odor_alert_sensor_fk FOREIGN KEY (sensor_key)
+    REFERENCES odor_linkage.odor_sensor (sensor_key),
+  CONSTRAINT odor_alert_fault_code_fk FOREIGN KEY (fault_code)
+    REFERENCES odor_linkage.odor_fault_code (fault_code)
+);
+CREATE INDEX IF NOT EXISTS odor_alert_occurred_idx ON odor_linkage.odor_alert (occurred_at DESC);
+CREATE INDEX IF NOT EXISTS odor_alert_sensor_idx ON odor_linkage.odor_alert (sensor_key, occurred_at DESC);
+COMMENT ON TABLE odor_linkage.odor_alert IS '경보';
+COMMENT ON COLUMN odor_linkage.odor_alert.alert_key IS '경보 키';
+COMMENT ON COLUMN odor_linkage.odor_alert.kind IS '경보 유형 (odor 악취, fault 통신장애)';
+COMMENT ON COLUMN odor_linkage.odor_alert.sensor_key IS '지점 키';
+COMMENT ON COLUMN odor_linkage.odor_alert.grade IS '악취 등급 (3~5, 통신장애는 NULL)';
+COMMENT ON COLUMN odor_linkage.odor_alert.peak_ppm IS '발생 구간 최대 농도';
+COMMENT ON COLUMN odor_linkage.odor_alert.occurred_at IS '발생 시각';
+COMMENT ON COLUMN odor_linkage.odor_alert.recovered_at IS '복귀 시각 (NULL 이면 미복귀)';
+COMMENT ON COLUMN odor_linkage.odor_alert.last_recv_at IS '마지막 수신 시각 (통신장애)';
+COMMENT ON COLUMN odor_linkage.odor_alert.scrubber_auto_on IS '저감설비 자동 가동 여부';
+COMMENT ON COLUMN odor_linkage.odor_alert.fault_code IS '고장 코드';
+COMMENT ON COLUMN odor_linkage.odor_alert.ack_yn IS '확인 여부';
+COMMENT ON COLUMN odor_linkage.odor_alert.acked_at IS '최종 확인 시각';
+`;
+
+const ODOR_ALERT_ACK_SQL = `
+CREATE TABLE IF NOT EXISTS odor_linkage.odor_alert_ack (
+  ack_key bigserial NOT NULL,
+  alert_key int8 NOT NULL,
+  mode varchar NOT NULL,
+  batch_id varchar NULL,
+  acked_at timestamptz NOT NULL,
+  acker_id varchar NOT NULL,
+  acker_nm varchar NOT NULL,
+  content text NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT odor_alert_ack_pk PRIMARY KEY (ack_key),
+  CONSTRAINT odor_alert_ack_alert_fk FOREIGN KEY (alert_key)
+    REFERENCES odor_linkage.odor_alert (alert_key)
+);
+CREATE INDEX IF NOT EXISTS odor_alert_ack_alert_idx ON odor_linkage.odor_alert_ack (alert_key);
+COMMENT ON TABLE odor_linkage.odor_alert_ack IS '경보 확인 이력';
+COMMENT ON COLUMN odor_linkage.odor_alert_ack.ack_key IS '확인 키';
+COMMENT ON COLUMN odor_linkage.odor_alert_ack.alert_key IS '경보 키';
+COMMENT ON COLUMN odor_linkage.odor_alert_ack.mode IS '처리 방식 (single 단건, bulk 일괄)';
+COMMENT ON COLUMN odor_linkage.odor_alert_ack.batch_id IS '일괄 처리 ID';
+COMMENT ON COLUMN odor_linkage.odor_alert_ack.acked_at IS '확인 시각';
+COMMENT ON COLUMN odor_linkage.odor_alert_ack.acker_id IS '확인자 ID';
+COMMENT ON COLUMN odor_linkage.odor_alert_ack.acker_nm IS '확인자 이름';
+COMMENT ON COLUMN odor_linkage.odor_alert_ack.content IS '확인 내용';
+COMMENT ON COLUMN odor_linkage.odor_alert_ack.created_at IS '등록 일시';
+`;
+
+const ODOR_COMPLAINT_SQL = `
+CREATE TABLE IF NOT EXISTS odor_linkage.odor_complaint (
+  complaint_key serial4 NOT NULL,
+  complaint_no varchar NULL,
+  received_at timestamptz NOT NULL,
+  complaint_type varchar NULL,
+  title varchar NOT NULL,
+  content text NULL,
+  complainant_nm varchar NULL,
+  phone varchar NULL,
+  sensor_key int4 NULL,
+  emd_nm varchar NULL,
+  location_note varchar NULL,
+  geom geometry(Point, 5181) NULL,
+  due_at timestamptz NULL,
+  status varchar NOT NULL DEFAULT '접수',
+  created_by varchar NULL,
+  CONSTRAINT odor_complaint_pk PRIMARY KEY (complaint_key),
+  CONSTRAINT odor_complaint_sensor_fk FOREIGN KEY (sensor_key)
+    REFERENCES odor_linkage.odor_sensor (sensor_key) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS odor_complaint_received_idx ON odor_linkage.odor_complaint (received_at DESC);
+CREATE INDEX IF NOT EXISTS odor_complaint_geom_gix ON odor_linkage.odor_complaint USING GIST (geom);
+COMMENT ON TABLE odor_linkage.odor_complaint IS '악취 민원';
+COMMENT ON COLUMN odor_linkage.odor_complaint.complaint_key IS '민원 키';
+COMMENT ON COLUMN odor_linkage.odor_complaint.complaint_no IS '민원 번호';
+COMMENT ON COLUMN odor_linkage.odor_complaint.received_at IS '접수일';
+COMMENT ON COLUMN odor_linkage.odor_complaint.complaint_type IS '민원 유형';
+COMMENT ON COLUMN odor_linkage.odor_complaint.title IS '제목';
+COMMENT ON COLUMN odor_linkage.odor_complaint.content IS '내용';
+COMMENT ON COLUMN odor_linkage.odor_complaint.complainant_nm IS '민원인';
+COMMENT ON COLUMN odor_linkage.odor_complaint.phone IS '연락처';
+COMMENT ON COLUMN odor_linkage.odor_complaint.sensor_key IS '연관 지점';
+COMMENT ON COLUMN odor_linkage.odor_complaint.emd_nm IS '행정동';
+COMMENT ON COLUMN odor_linkage.odor_complaint.location_note IS '위치 메모';
+COMMENT ON COLUMN odor_linkage.odor_complaint.geom IS '위치 (EPSG:5181)';
+COMMENT ON COLUMN odor_linkage.odor_complaint.due_at IS '처리기한';
+COMMENT ON COLUMN odor_linkage.odor_complaint.status IS '처리 상태 (접수/처리중/완료)';
+COMMENT ON COLUMN odor_linkage.odor_complaint.created_by IS '등록자';
+`;
+
+const ODOR_COMPLAINT_ACTION_SQL = `
+CREATE TABLE IF NOT EXISTS odor_linkage.odor_complaint_action (
+  action_key serial4 NOT NULL,
+  complaint_key int4 NOT NULL,
+  action_dt timestamptz NOT NULL,
+  handler_nm varchar NULL,
+  action_type varchar NULL,
+  action_class varchar NULL,
+  action_state varchar NULL,
+  content text NULL,
+  CONSTRAINT odor_complaint_action_pk PRIMARY KEY (action_key),
+  CONSTRAINT odor_complaint_action_complaint_fk FOREIGN KEY (complaint_key)
+    REFERENCES odor_linkage.odor_complaint (complaint_key) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS odor_complaint_action_complaint_idx
+  ON odor_linkage.odor_complaint_action (complaint_key, action_dt DESC);
+COMMENT ON TABLE odor_linkage.odor_complaint_action IS '악취 민원 조치 현황';
+COMMENT ON COLUMN odor_linkage.odor_complaint_action.action_key IS '조치 키';
+COMMENT ON COLUMN odor_linkage.odor_complaint_action.complaint_key IS '민원 키';
+COMMENT ON COLUMN odor_linkage.odor_complaint_action.action_dt IS '조치 일시';
+COMMENT ON COLUMN odor_linkage.odor_complaint_action.handler_nm IS '처리자';
+COMMENT ON COLUMN odor_linkage.odor_complaint_action.action_type IS '조치 유형';
+COMMENT ON COLUMN odor_linkage.odor_complaint_action.action_class IS '조치 분류';
+COMMENT ON COLUMN odor_linkage.odor_complaint_action.action_state IS '조치 상태';
+COMMENT ON COLUMN odor_linkage.odor_complaint_action.content IS '조치 내용';
+`;
+
+/** 생성 순서 = FK 의존 순서 */
+const ODOR_LINKAGE_TABLES: ReadonlyArray<{ table: string; createSql: string }> = [
+  { table: 'odor_grade_rule', createSql: ODOR_GRADE_RULE_SQL },
+  { table: 'odor_fault_code', createSql: ODOR_FAULT_CODE_SQL },
+  { table: 'odor_sensor_latest', createSql: ODOR_SENSOR_LATEST_SQL },
+  { table: 'odor_measure', createSql: ODOR_MEASURE_SQL },
+  { table: 'odor_control_setting', createSql: ODOR_CONTROL_SETTING_SQL },
+  { table: 'odor_control_command', createSql: ODOR_CONTROL_COMMAND_SQL },
+  { table: 'odor_maintenance', createSql: ODOR_MAINTENANCE_SQL },
+  { table: 'odor_alert', createSql: ODOR_ALERT_SQL },
+  { table: 'odor_alert_ack', createSql: ODOR_ALERT_ACK_SQL },
+  { table: 'odor_complaint', createSql: ODOR_COMPLAINT_SQL },
+  { table: 'odor_complaint_action', createSql: ODOR_COMPLAINT_ACTION_SQL },
+];
+
+/** odor_sensor 기존(구형) 테이블 보강: agency → agency_nm, 설계안 컬럼·제약 추가 */
+const ODOR_SENSOR_ADD_COLUMNS: ReadonlyArray<{ column: string; ddl: string }> = [
+  { column: 'facility_id', ddl: 'varchar NULL' },
+  { column: 'emd_nm', ddl: 'varchar NULL' },
+  { column: 'model', ddl: 'varchar NULL' },
+  { column: 'zone_id', ddl: 'varchar NULL' },
+  { column: 'machine_no', ddl: 'varchar NULL' },
+  { column: 'install_dt', ddl: 'date NULL' },
+  { column: 'use_yn', ddl: 'boolean NOT NULL DEFAULT true' },
+];
+
+/** 설계안 필수 컬럼. 기존 행에 NULL 이 있으면 NOT NULL 적용을 미룬다(데이터 입력 후 다음 기동 때 적용). */
+const ODOR_SENSOR_REQUIRED_COLUMNS = ['agency_nm', 'sensor_nm', 'sensor_kor_nm', 'facility_id', 'geom'] as const;
+
+async function upgradeOdorSensorTable(result: EnsureResult): Promise<void> {
+  const schema = 'odor_linkage';
+  const table = 'odor_sensor';
+  const fq = `${schema}.${table}`;
+  try {
+    if ((await tableExists(schema, table)) !== 'BASE TABLE') return;
+
+    if ((await columnExists(schema, table, 'agency')) && !(await columnExists(schema, table, 'agency_nm'))) {
+      await db.execute(sql.raw(`ALTER TABLE ${fq} RENAME COLUMN agency TO agency_nm`));
+      result.created.push(`${fq}.agency → agency_nm`);
+    }
+    for (const c of ODOR_SENSOR_ADD_COLUMNS) {
+      if (await columnExists(schema, table, c.column)) continue;
+      await db.execute(sql.raw(`ALTER TABLE ${fq} ADD COLUMN ${c.column} ${c.ddl}`));
+      result.created.push(`${fq}.${c.column}`);
+    }
+
+    const uk = await db.execute(
+      sql.raw(
+        `SELECT 1 FROM pg_constraint
+         WHERE conname = 'odor_sensor_facility_id_uk'
+           AND conrelid = 'odor_linkage.odor_sensor'::regclass
+         LIMIT 1`
+      )
+    );
+    if ((uk.rows?.length ?? 0) === 0) {
+      await db.execute(
+        sql.raw(`ALTER TABLE ${fq} ADD CONSTRAINT odor_sensor_facility_id_uk UNIQUE (facility_id)`)
+      );
+      result.created.push(`${fq}.odor_sensor_facility_id_uk`);
+    }
+
+    for (const col of ODOR_SENSOR_REQUIRED_COLUMNS) {
+      const info = await db.execute(
+        sql.raw(
+          `SELECT is_nullable FROM information_schema.columns
+           WHERE table_schema = '${schema}' AND table_name = '${table}' AND column_name = '${col}'`
+        )
+      );
+      const nullable = (info.rows?.[0] as { is_nullable?: string } | undefined)?.is_nullable;
+      if (nullable !== 'YES') continue;
+      const nulls = await db.execute(sql.raw(`SELECT 1 FROM ${fq} WHERE ${col} IS NULL LIMIT 1`));
+      if ((nulls.rows?.length ?? 0) > 0) continue;
+      await db.execute(sql.raw(`ALTER TABLE ${fq} ALTER COLUMN ${col} SET NOT NULL`));
+      result.created.push(`${fq}.${col} NOT NULL`);
+    }
+
+    await execSqlStatements(ODOR_SENSOR_COMMENT_SQL());
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    result.errors.push(`${fq} upgrade: ${msg}`);
+  }
+}
+
+/** 악취 연계 odor_linkage 12개 테이블 (odor_ph 전용) */
 export async function ensureOdorLinkageTables(result?: EnsureResult): Promise<EnsureResult> {
   const out: EnsureResult = result ?? { created: [], moved: [], existed: [], errors: [] };
   try {
@@ -2582,6 +2997,15 @@ export async function ensureOdorLinkageTables(result?: EnsureResult): Promise<En
       createSql: ODOR_SENSOR_SQL,
       result: out,
     });
+    await upgradeOdorSensorTable(out);
+    for (const t of ODOR_LINKAGE_TABLES) {
+      await ensureNamedSchemaTable({
+        schema: 'odor_linkage',
+        table: t.table,
+        createSql: t.createSql,
+        result: out,
+      });
+    }
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     out.errors.push(`odor_linkage: ${msg}`);

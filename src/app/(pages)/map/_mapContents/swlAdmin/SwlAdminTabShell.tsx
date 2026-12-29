@@ -3,6 +3,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { call } from '@/lib/api'
 import {
+  FACILITY_DETAIL_DEFAULT_WIDTH,
+  FACILITY_DETAIL_MIN_WIDTH,
+  EQUIPMENT_DETAIL_DEFAULT_WIDTH,
+  EQUIPMENT_DETAIL_MIN_WIDTH,
   WtlFacilityShell,
   type WtlFacilityShellCatalog,
 } from '../wtlAdmin/facility/WtlFacilityShell'
@@ -11,16 +15,14 @@ import {
   listAllFacilityUndergroundTableNames,
   listFacilityGroupOptions,
 } from '../wtlAdmin/facility/wtlFacilityCatalog'
-import { swlMockTableKor } from '@/lib/swlMock/facilityMock'
 import {
   SWL_EQUIP_PLANTS,
   SWL_EQUIP_SYS_ORDER,
   swlEquipSysOfTable,
   swlPlantFullName,
-} from '@/lib/swlMock/assetMock'
+} from '@/lib/swlAsset/swlAsset'
 import { SWL_SYSTEM_VALUES } from './swlSystemBadge'
-import { NetworkLayerMark, type NetworkLayerGeomKind } from '@/app/(pages)/map/_mapComponents/NetworkLayerMark'
-import tablesJson from '@/config/defineLayer/tables.json'
+import { facilityTabMark } from '../wtlAdmin/facility/facilityTabMark'
 import type { WtlFacilityListColumnStyle } from '../wtlAdmin/facility/WtlFacilityListView'
 
 /** 하수맨홀 목록 위 계통 칩 (#4155) */
@@ -28,6 +30,8 @@ const MANHOLE_FILTER = { field: '계통', label: '계통', options: SWL_SYSTEM_V
 /** 하수맨홀 목록 칸 — 상태·관리기관·읍면동은 상세에만 (#4157 #4158) */
 /** 칸 순서: 계통·설치일자·맨홀종류·재질 (#4159) */
 const MANHOLE_LIST_FIELDS = ['계통', '설치일자', '맨홀종류', '재질'] as const
+/** 설비관리 목록 칸 — 7칸이면 대부분 … 처리돼 4칸만 (나머지는 상세 기본정보에서) */
+const EQUIP_LIST_FIELDS = ['자산명', '소속시설', '설비위치', '설치일자'] as const
 /**
  * 설비관리 소속시설 선택 — 목록 속성 '소속시설'(시설 정식 이름) 값으로 거름. 종류 탭을 바꿔도 유지, 초기화로 해제.
  * 선택 상자는 시설 종류별로 묶음(지금은 하수처리장만). 펌프장·맨홀펌프장 설비가 들어오면 묶음을 추가.
@@ -139,26 +143,14 @@ function facilityListColumnStyle(
   return FACILITY_LIST_COLUMNS[name]
 }
 
-/** 시설관리 탭 버튼 앞 범례 — 테이블 도형 종류(tables.json)에 맞춰 GeoServer 스타일(테이블 이름과 같음)로 그림 */
-function facilityTabGeomKind(table: string): NetworkLayerGeomKind {
-  const row = (Array.isArray(tablesJson) ? tablesJson : []).find(
-    (r: { define_table_name?: string }) => String(r.define_table_name ?? '').toLowerCase() === table.toLowerCase()
-  ) as { define_table_shp_type?: string } | undefined
-  const shp = String(row?.define_table_shp_type ?? '').toUpperCase()
-  if (shp.includes('LINE')) return 'line'
-  if (shp.includes('POLYGON')) return 'area'
-  return 'point'
-}
-function facilityTabMark(table: string) {
-  return <NetworkLayerMark styleName={table.toLowerCase()} geomKind={facilityTabGeomKind(table)} />
-}
-/** tables.json에 없는 목업 테이블(설비관리 처리장 설비 26종)은 목업 이름으로 */
-function swlTabLabel(name: string): string {
-  const kor = swlMockTableKor(name)
-  const base = facilityTabLabel(name)
-  return kor && (!base || base === String(name ?? '').trim()) ? kor : base
-}
-
+/** 하수 설비관리에서 켤 레이어 — 관로(시설관리와 같은 4종) + 하수처리장 */
+const SWL_EQUIP_MAP_LAYERS: readonly string[] = [
+  'swl_pipe_lm_etc',
+  'swl_pipe_lm_sba003',
+  'swl_pipe_lm_sba004',
+  'swl_side_ls',
+  'swl_dran_ps',
+]
 /** adminTabs.json 의 하수행정 탭 키 */
 export type SwlAdminTabKey = 'swlNetwork' | 'swlFacility' | 'swlEquipment' | 'swlManhole' | 'swlDrainage'
 
@@ -224,7 +216,7 @@ export function SwlAdminTabShell({ tabKey, title, noun, ...props }: Props) {
       isTabEnabled: (name: string) => enabledSet.has(String(name ?? '').trim()),
       listGroupOptions: listFacilityGroupOptions,
       listUndergroundTableNames: () => listAllFacilityUndergroundTableNames(tabs),
-      tabLabel: swlTabLabel,
+      tabLabel: facilityTabLabel,
       tabsLoading,
       emptyNoTab: `활성화된 ${noun} 레이어가 없습니다.`,
       emptyNoLayer: `선택한 탭에 등록된 ${noun} 레이어가 없습니다.`,
@@ -235,19 +227,42 @@ export function SwlAdminTabShell({ tabKey, title, noun, ...props }: Props) {
           : tabKey === 'swlEquipment'
             ? EQUIP_OWNER_FILTER
             : undefined,
-      listFieldNames: tabKey === 'swlManhole' ? MANHOLE_LIST_FIELDS : undefined,
+      listFieldNames:
+        tabKey === 'swlManhole'
+          ? MANHOLE_LIST_FIELDS
+          : tabKey === 'swlEquipment'
+            ? EQUIP_LIST_FIELDS
+            : undefined,
       listHiddenFieldNames: tabKey === 'swlFacility' ? FACILITY_LIST_HIDDEN : undefined,
       listColumnStyle: tabKey === 'swlFacility' ? facilityListColumnStyle : undefined,
       listHeaderAlign: tabKey === 'swlFacility' ? 'center' : undefined,
-      listFieldOrder: tabKey === 'swlFacility' ? facilityListFieldOrder : undefined,
+      // 설비관리 — 정의 파일 show_list(7칸) 대신 4칸만 (listFieldNames 는 정의가 없을 때만 쓰여서 순서 지정으로)
+      listFieldOrder:
+        tabKey === 'swlFacility'
+          ? facilityListFieldOrder
+          : tabKey === 'swlEquipment'
+            ? () => EQUIP_LIST_FIELDS
+            : undefined,
       // 시설관리 목록 기본 정렬 — 관리번호 오름차순 (서버가 대소문자 맞춰 칸을 찾음)
       defaultSortField: tabKey === 'swlFacility' ? 'ftr_idn' : undefined,
       viewFilter: tabKey === 'swlManhole' || tabKey === 'swlDrainage',
       hideGroupSelect: true,
       compactTabs: tabKey === 'swlFacility',
       tabMark: tabKey === 'swlFacility' ? facilityTabMark : undefined,
-      detailDefaultWidth: tabKey === 'swlFacility' ? 585 : undefined,
-      detailMinWidth: tabKey === 'swlFacility' ? 420 : undefined,
+      // 하수처리장이면 관로+하수처리장, 하수펌프장이면 관로+하수펌프장
+      exclusiveTabLayers: tabKey === 'swlFacility',
+      // 하수 설비 — 소속시설 안 설비라 설비 레이어 없이 소속시설(하수처리장)로 이동·강조. 관로·하수처리장 레이어를 켬
+      noTabLayersOnMap: tabKey === 'swlEquipment',
+      extraLayersOnMap: tabKey === 'swlEquipment' ? SWL_EQUIP_MAP_LAYERS : undefined,
+      // 상세 너비 — 시설관리 585(최소 420), 설비관리 450(최소 420) — 상수 설비관리와 같음
+      detailDefaultWidth:
+        tabKey === 'swlFacility'
+          ? FACILITY_DETAIL_DEFAULT_WIDTH
+          : tabKey === 'swlEquipment'
+            ? EQUIPMENT_DETAIL_DEFAULT_WIDTH
+            : undefined,
+      detailMinWidth:
+        tabKey === 'swlFacility' ? FACILITY_DETAIL_MIN_WIDTH : tabKey === 'swlEquipment' ? EQUIPMENT_DETAIL_MIN_WIDTH : undefined,
     }),
     [enabledSet, tabs, tabsLoading, noun, tabKey]
   )

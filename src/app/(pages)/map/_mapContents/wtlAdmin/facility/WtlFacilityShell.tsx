@@ -18,6 +18,10 @@ import {
   type WtlFacilityListRow,
   type WtlFacilityListSortSpec,
 } from './WtlFacilityListView'
+import { facilityTabMark } from './facilityTabMark'
+import { getRowValueByField } from '../../../_mapComponents/standard/defineLayerRowUtils'
+import { resolveSwlOwnerFacility } from './swlOwnerFacility'
+import { swlEquipTypeOfTable } from '@/lib/swlAsset/swlAsset'
 import {
   facilityTabLabel,
   isSangsuLayerGroup,
@@ -73,6 +77,12 @@ const LIST_MAX = 720
 const DETAIL_DEFAULT = 420
 const DETAIL_MIN = 320
 const DETAIL_MAX = 640
+/** 시설관리(상수·하수 공통) 상세 패널 너비 — 기본정보 4열 배치가 들어가는 폭 */
+export const FACILITY_DETAIL_DEFAULT_WIDTH = 585
+export const FACILITY_DETAIL_MIN_WIDTH = 420
+/** 설비관리(상수·하수 공통) 상세 패널 너비 */
+export const EQUIPMENT_DETAIL_DEFAULT_WIDTH = 450
+export const EQUIPMENT_DETAIL_MIN_WIDTH = 420
 const LIST_PAGE_SIZE = 500
 const LIST_SCROLL_LOAD_THRESHOLD_PX = 240
 
@@ -117,6 +127,19 @@ export type WtlFacilityShellCatalog = {
   hideGroupSelect?: boolean
   /** 탭 버튼 높이·간격 축소 — 목록 영역을 더 넓게 (하수 시설관리) */
   compactTabs?: boolean
+  /**
+   * 탭 레이어 하나만 켬 — 탭을 바꾸면 다른 탭 레이어는 끔 (하수 시설관리: 하수처리장이면 관로+하수처리장).
+   * 관로 등 탭 밖 레이어는 건드리지 않음
+   */
+  exclusiveTabLayers?: boolean
+  /**
+   * 탭 레이어를 지도에 켜지 않음 — 하수 설비(swl_eqp_*)는 소속시설(하수처리장) 안 설비라 별도 레이어 없이
+   * 소속시설로 이동·강조하는 방식. (GeoServer 에도 게시하지 않음 — 켜면 LayerNotDefined 로 같은 묶음 레이어까지 실패)
+   * 저장된 지도 상태로 켜져 있던 탭 레이어는 끔
+   */
+  noTabLayersOnMap?: boolean
+  /** 화면을 열 때 함께 켤 레이어(테이블명) — 하수 설비: 관로 + 하수처리장. 켜기만 하고 끄지 않음 */
+  extraLayersOnMap?: readonly string[]
   /** 탭 버튼 앞 범례(SLD) — 있으면 버튼을 3열 격자로 키워서 보여줌 (compactTabs 보다 우선) */
   tabMark?: (tabName: string) => ReactNode
   /**
@@ -164,6 +187,14 @@ const DEFAULT_CATALOG_BASE = {
   emptyNoQuery: '시설을 조회할 수 없습니다.',
 } as const
 
+/**
+ * 상수 설비관리 — 목록 행 선택 시 관련 시설 미리보기 아랫줄에 보일 설비 속성 (기본은 시설 주소)
+ */
+const EQUIP_PREVIEW_SUB_FIELD: Record<string, string> = {
+  wtl_puri_dt_ps: 'hp_cnt', // 정수장 펌프현황 — 마력X대수
+  wtl_meter_ps: 'pur_loc', // 수질계측기 — 시설물위치
+  wtl_infeed_ps: 'pur_loc', // 염소투입설비 — 시설물 위치
+}
 function firstEnabledTab(
   tabs: readonly string[],
   isEnabled: (tab: string) => boolean
@@ -183,9 +214,14 @@ export function WtlFacilityShell({
   useEnsureMapCenterInSggOnMount()
   const [listWidth, setListWidth] = useState(LIST_DEFAULT)
   const defaultSortField = catalogProp?.defaultSortField
-  const detailMin = Math.min(DETAIL_MAX, Math.max(DETAIL_MIN, catalogProp?.detailMinWidth ?? DETAIL_MIN))
+  /** catalog 미지정 = 상수 시설관리 — 하수 시설관리와 같은 상세 너비 */
+  const facilityDefault = !catalogProp && layerGroupsMode === 'facility'
+  const detailMin = Math.min(
+    DETAIL_MAX,
+    Math.max(DETAIL_MIN, catalogProp?.detailMinWidth ?? (facilityDefault ? FACILITY_DETAIL_MIN_WIDTH : DETAIL_MIN))
+  )
   const [detailWidth, setDetailWidth] = useState(() =>
-    Math.min(DETAIL_MAX, Math.max(detailMin, catalogProp?.detailDefaultWidth ?? DETAIL_DEFAULT))
+    Math.min(DETAIL_MAX, Math.max(detailMin, catalogProp?.detailDefaultWidth ?? (facilityDefault ? FACILITY_DETAIL_DEFAULT_WIDTH : DETAIL_DEFAULT)))
   )
   /** catalog 미지정(시설관리)일 때 JSON 탭 — 서버 fs 런타임 */
   const [facilityTabs, setFacilityTabs] = useState<string[]>([])
@@ -204,8 +240,10 @@ export function WtlFacilityShell({
       tabs: facilityTabs,
       isTabEnabled: (name: string) => enabledTabSet.has(String(name ?? '').trim()),
       listUndergroundTableNames: () => listAllFacilityUndergroundTableNames(facilityTabs),
+      // 탭 버튼 앞 범례 — 하수 시설관리와 같은 방식
+      tabMark: layerGroupsMode === 'facility' ? facilityTabMark : undefined,
     }
-  }, [catalogProp, enabledTabSet, facilityTabs])
+  }, [catalogProp, enabledTabSet, facilityTabs, layerGroupsMode])
 
   /** 시설: 내부 탭 로딩 / 설비 등: catalog.tabsLoading */
   const effectiveTabsLoading = usesExternalCatalog
@@ -466,7 +504,16 @@ export function WtlFacilityShell({
   const detailOpen = selected != null
   const totalWidth = listWidth + (detailOpen ? detailWidth : 0)
 
-  useWtlFacilityMapHighlight(selected)
+  /** 하수 설비 — 선택한 설비의 소속시설(하수처리장) 도형. 설비 자체 도형 대신 이것을 강조 */
+  const [ownerHighlight, setOwnerHighlight] = useState<{ id: string; geom: unknown } | null>(null)
+  const highlightRow = useMemo(
+    () =>
+      selected && ownerHighlight && ownerHighlight.id === selected.id && ownerHighlight.geom != null
+        ? { ...selected, geom: ownerHighlight.geom }
+        : selected,
+    [selected, ownerHighlight]
+  )
+  useWtlFacilityMapHighlight(highlightRow)
 
   const claimFacilityHighlight = useCallback(() => {
     const map = mapContext?.mapInstanceRef?.current
@@ -518,6 +565,38 @@ export function WtlFacilityShell({
     (row: WtlFacilityListRow) => {
       if (title !== '설비관리' || layerGroupsMode !== 'equipment') {
         clearFacilityInfoPreview()
+        // 하수 설비 — 소속시설(하수처리장)이 있으면 그 위치로 이동, 못 찾으면 설비 자체 도형
+        const owner = swlEquipTypeOfTable(String(row.tableName ?? ''))
+          ? String(row.record?.['소속시설'] ?? row.record?.['처리장'] ?? '').trim()
+          : ''
+        if (owner) {
+          const reqId = ++facilityInfoPreviewReqRef.current
+          setFacilityInfoPreview(null)
+          void (async () => {
+            try {
+              const hit = await resolveSwlOwnerFacility(owner)
+              if (reqId !== facilityInfoPreviewReqRef.current) return
+              setOwnerHighlight(hit?.geom != null ? { id: row.id, geom: hit.geom } : null)
+              await flyToGeomAndWait(hit?.geom ?? row.geom)
+              if (!hit || reqId !== facilityInfoPreviewReqRef.current) return
+              // 상수 설비관리처럼 소속시설 정보 미리보기 (클릭하면 시설 상세)
+              const preview = await loadEquipmentFacilityInfoPreview(hit.target)
+              if (reqId !== facilityInfoPreviewReqRef.current) return
+              // 아랫줄 — 상수는 시설 주소, 하수 설비는 처리장 안 위치(자산위치 → 없으면 공정위치)
+              const assetLoc = String(row.record?.['자산위치'] ?? '').trim() || String(row.record?.['설비위치'] ?? '').trim()
+              setFacilityInfoPreview(
+                preview
+                  ? { ...preview, geom: preview.geom ?? hit.geom, address: assetLoc || preview.address }
+                  : null
+              )
+            } catch {
+              if (reqId !== facilityInfoPreviewReqRef.current) return
+              setOwnerHighlight(null)
+              await flyToGeomAndWait(row.geom)
+            }
+          })()
+          return
+        }
         void flyToGeomAndWait(row.geom)
         return
       }
@@ -541,7 +620,13 @@ export function WtlFacilityShell({
           }
           await flyToGeomAndWait(preview.geom ?? row.geom)
           if (reqId !== facilityInfoPreviewReqRef.current) return
-          setFacilityInfoPreview(preview)
+          // 아랫줄 — 설비별로 시설 주소 대신 설비 속성 (EQUIP_PREVIEW_SUB_FIELD)
+          const subKey = [row.tableName, row.fieldsTable, row.layerKey]
+            .map((t) => String(t ?? '').trim().toLowerCase().replace(/^.*\./, ''))
+            .find((t) => EQUIP_PREVIEW_SUB_FIELD[t] != null)
+          const subField = subKey ? EQUIP_PREVIEW_SUB_FIELD[subKey] : null
+          const subText = subField ? String(getRowValueByField(row.record, subField) ?? '').trim() : ''
+          setFacilityInfoPreview(subText ? { ...preview, address: subText } : preview)
         } catch {
           if (reqId !== facilityInfoPreviewReqRef.current) return
           setFacilityInfoPreview(null)
@@ -728,9 +813,26 @@ export function WtlFacilityShell({
       ? toggleableRelatedKey.split('\0')
       : []
 
+    // 탭 레이어 하나만 — 다른 탭의 직접 레이어는 끔 (exclusiveTabLayers)
+    const otherTabs = catalog.exclusiveTabLayers
+      ? catalog.tabs.map((t) => String(t ?? '').trim().toLowerCase()).filter((t) => t && t !== direct)
+      : []
+    if (catalog.noTabLayersOnMap) {
+      // 탭 레이어는 켜지 않고(저장된 상태로 켜져 있던 것도 끔), 함께 켤 레이어만 켬
+      const tabNames = new Set([direct, ...catalog.tabs.map((t) => String(t ?? '').trim().toLowerCase())])
+      const extra = (catalog.extraLayersOnMap ?? []).map((n) => n.toLowerCase())
+      setVisible((prev) => {
+        const next = new Set([...prev].filter((n) => !tabNames.has(String(n).toLowerCase())))
+        for (const n of extra) next.add(n)
+        if (next.size === prev.size && [...next].every((n) => prev.has(n))) return prev
+        return next
+      })
+      return
+    }
     setVisible((prev) => {
       const next = new Set(prev)
       next.add(direct)
+      for (const name of otherTabs) next.delete(name)
       for (const name of toggleable) {
         if (onSet.has(name)) next.add(name)
         else next.delete(name)
@@ -754,6 +856,10 @@ export function WtlFacilityShell({
     tab,
     toggleableRelatedKey,
     visibleSyncReady,
+    catalog.exclusiveTabLayers,
+    catalog.noTabLayersOnMap,
+    catalog.extraLayersOnMap,
+    catalog.tabs,
   ])
 
   /**

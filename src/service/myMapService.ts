@@ -25,9 +25,22 @@ import {
   getShpGeometryType,
   type ShpGeometryType,
 } from '@/service/shpUploadService';
-import { deletePublishedGeoServerLayer, updateGeoServerStyle } from '@/service/devTestService';
+import {
+  deletePublishedGeoServerLayer,
+  removeBrokenGeoServerStyle,
+  updateGeoServerStyle,
+} from '@/service/devTestService';
 import type { GeometryType, StyleProps } from '@/lib/geoserverStyleUtils';
 import { resolveParcelsBatch, type MyMapAddrFailReason } from '@/lib/myMapAddressResolve';
+import { createRoadLookup, type RoadLookupStats } from '@/lib/myMapRoadLookup';
+
+/** 도로명 주소를 VWorld 에 조회하는 최대 건수: 미리보기(앞쪽만) / 저장·위치 다시 만들기 */
+const ROAD_LOOKUP_MAX_PREVIEW = 200;
+const ROAD_LOOKUP_MAX_SAVE = 1500;
+import { normalizeAddressLocal, rewriteAmbiguousJibunAsBubun } from '@/lib/addressBatchNormalize';
+import { createSplitAddressBuilder } from '@/lib/addressSplitColumns';
+import { parseMyMapLocationConfig, type MyMapLocationConfig } from '@/lib/myMapLocationConfig';
+import { isSqlReservedWord } from '@/lib/sqlReservedWords';
 
 const DEFINE_LAYER_TABLES_PATH = path.join(process.cwd(), 'src', 'config', 'defineLayer', 'tables.json');
 const DEFINE_LAYER_FIELDS_DIR = path.join(process.cwd(), 'src', 'config', 'defineLayer', 'fields');
@@ -118,9 +131,9 @@ function myMapStyleToStyleProps(style: MyMapStyle, geomType: string): StyleProps
     return {
       fillColor: fill,
       strokeColor: stroke,
-      strokeWidth: Number.isFinite(strokeWidth) ? strokeWidth : 1.5,
+      strokeWidth: Number.isFinite(strokeWidth) ? strokeWidth : 2,
       strokeOpacity,
-      opacity: Number.isFinite(fillOpacity) ? fillOpacity : 0.85,
+      opacity: Number.isFinite(fillOpacity) ? fillOpacity : 0.5,
       size,
       markSize: size,
     };
@@ -128,13 +141,32 @@ function myMapStyleToStyleProps(style: MyMapStyle, geomType: string): StyleProps
   return {
     fillColor: fill,
     strokeColor: stroke,
-    strokeWidth: Number.isFinite(strokeWidth) ? strokeWidth : 1.5,
+    strokeWidth: Number.isFinite(strokeWidth) ? strokeWidth : 2,
     strokeOpacity,
-    opacity: Number.isFinite(fillOpacity) ? fillOpacity : 0.7,
+    opacity: Number.isFinite(fillOpacity) ? fillOpacity : 0.5,
   };
 }
 
+/**
+ * 레이어 스타일이 깨져 있으면(등록 정보만 있고 SLD 파일이 없음 → 지도에 안 그려짐) 지우고 기본 스타일을 다시 만든다.
+ * 스타일 저장·레이어 생성 때 먼저 부른다.
+ */
+async function ensureMyMapStyleUsable(tableName: string, geomType: string) {
+  const res = await removeBrokenGeoServerStyle({ name: tableName });
+  if (!res.success) {
+    console.warn('[myMapService] 스타일 확인:', res.error);
+    return;
+  }
+  if (!res.repaired) return;
+  console.warn(`[myMapService] 깨진 스타일을 지우고 다시 만듭니다: ${tableName}`);
+  await createGeoServerStyleForTableName({
+    tableName,
+    geometryType: toGeometryType(geomType) === 'POINT' ? 'POINT' : toGeometryType(geomType) === 'LINE' ? 'LINE' : 'POLYGON',
+  });
+}
+
 async function applyMyMapStyleToGeoServer(tableName: string, geomType: string, style: MyMapStyle) {
+  await ensureMyMapStyleUsable(tableName, geomType);
   const geometryType = toGeometryType(geomType);
   const styleProps = myMapStyleToStyleProps(style, geomType);
   const res = await updateGeoServerStyle({
@@ -162,6 +194,8 @@ export type MyMapLayerRecord = {
   style: MyMapStyle;
   /** 주소 방식 Excel: 필지 목록 하위 테이블 (layer.{tableName}_jijuk, parent_id → ogc_fid) */
   parcelTable?: string;
+  /** Excel: 올릴 때 정한 위치 지정 설정 («위치 설정»에서 다시 읽어 고친다). 컬럼은 DB 컬럼명 */
+  location?: MyMapLocationConfig;
   createdAt: string;
   updatedAt?: string;
 };
@@ -562,6 +596,64 @@ export async function listMyLayerParcels(params: { tableName: string; parentId: 
   }
 }
 
+/**
+ * 레이어 도형 전체 범위 (EPSG:3857) — 올린 뒤 «지도에서 보기»로 이동할 때 쓴다. 도형이 없으면 extent=null.
+ */
+export async function getMyLayerExtent(params: { tableName: string }) {
+  const usrId = await requireUsr();
+  const tableName = safeTableName(params.tableName);
+  await assertOwned(tableName, usrId);
+  try {
+    const res = await pool.query(
+      `SELECT ST_XMin(e) AS minx, ST_YMin(e) AS miny, ST_XMax(e) AS maxx, ST_YMax(e) AS maxy
+         FROM (
+           SELECT ST_Transform(ST_SetSRID(ST_Extent(geom)::geometry, 5181), 3857) AS e
+             FROM layer."${tableName.replace(/"/g, '""')}"
+            WHERE geom IS NOT NULL
+         ) t
+        WHERE e IS NOT NULL`
+    );
+    const r = res.rows[0] as { minx?: number; miny?: number; maxx?: number; maxy?: number } | undefined;
+    const ext = r ? [Number(r.minx), Number(r.miny), Number(r.maxx), Number(r.maxy)] : null;
+    return { success: true as const, extent: ext && ext.every(Number.isFinite) ? ext : null };
+  } catch (e) {
+    console.warn('[myMapService] getMyLayerExtent:', e instanceof Error ? e.message : String(e));
+    return { success: true as const, extent: null };
+  }
+}
+
+/** 스타일 미리보기에 쓰는 도형 수 */
+const STYLE_PREVIEW_MAX = 300;
+/**
+ * 설정 창 «스타일» 탭 미리보기 지도용 — 이 레이어 도형 일부(경위도 GeoJSON, 단순화).
+ * 소유자 확인 후 읽기만 한다. 도형이 없는 행은 건너뛴다.
+ */
+export async function previewMyLayerGeoms(params: { tableName: string; limit?: unknown }) {
+  const usrId = await requireUsr();
+  const tableName = safeTableName(params.tableName);
+  await assertOwned(tableName, usrId);
+  const limit = Math.min(STYLE_PREVIEW_MAX, Math.max(1, Number(params.limit) || 150));
+  try {
+    const res = await pool.query(
+      `SELECT ST_AsGeoJSON(ST_Transform(ST_SimplifyPreserveTopology(g, 1), 4326)) AS geom
+         FROM (
+           SELECT ST_SetSRID(geom, COALESCE(NULLIF(ST_SRID(geom), 0), 5181)) AS g
+             FROM layer."${tableName.replace(/"/g, '""')}"
+            WHERE geom IS NOT NULL
+            LIMIT $1
+         ) t`,
+      [limit]
+    );
+    const geoms = (res.rows as Array<{ geom?: string | null }>)
+      .map((r) => (r.geom ? (JSON.parse(r.geom) as Record<string, unknown>) : null))
+      .filter((g): g is Record<string, unknown> => Boolean(g));
+    return { success: true as const, geoms };
+  } catch (e) {
+    console.warn('[myMapService] previewMyLayerGeoms:', e instanceof Error ? e.message : String(e));
+    return { success: true as const, geoms: [] as Array<Record<string, unknown>> };
+  }
+}
+
 /** 위치 요약에 쓰는 최대 점 수 */
 const REGION_SUMMARY_MAX_POINTS = 500;
 type AdminBoundary = { name: string; wkt: string };
@@ -663,6 +755,9 @@ export async function previewAddressGeoms(params: { addresses?: unknown; geomInd
   const resolved = await resolveParcelsBatch(rows, {
     simplifyMeters: 0.5,
     withGeom: (i) => geomIdx.has(i),
+    // 지번이 없는 도로명 주소는 VWorld 로 지번 주소를 받아 찾는다 (미리보기는 앞쪽 일부만)
+    roadLookup: createRoadLookup(),
+    roadLookupMax: ROAD_LOOKUP_MAX_PREVIEW,
   });
   const results = resolved.map((parcels, i) => {
     const found = parcels.filter((p) => p.pnu).length;
@@ -699,6 +794,8 @@ export async function createFromExcel(params: {
   geomType?: 'POINT' | 'POLYGON';
   style?: MyMapStyle;
   conflictMode?: MyMapConflictMode;
+  /** 위치 지정 설정(DB 컬럼명 기준) — 올린 뒤 «위치 설정» 창이 기본값으로 쓴다 */
+  locationConfig?: unknown;
 }) {
   const usrId = await requireUsr();
   const layerKey = String(params.layerKey ?? '').trim();
@@ -706,6 +803,7 @@ export async function createFromExcel(params: {
   const layerGroup = String(params.layerGroup ?? '').trim() || '나의지도';
   const keyField = safeTableName(params.keyField);
   const coorStand = params.coorStand;
+  const location = parseMyMapLocationConfig(params.locationConfig);
   const geomType = params.geomType === 'POLYGON' ? 'POLYGON' : 'POINT';
   const sourceEpsg = Number(params.sourceEpsg) || 5181;
   const conflictMode = params.conflictMode;
@@ -742,6 +840,13 @@ export async function createFromExcel(params: {
   {
     const seen = new Map<string, string>();
     for (const c of columns) {
+      // «case»·«row» 같은 예약어는 테이블 생성 SQL 에서 문법 오류가 난다 — 저장 전에 알려 준다
+      if (isSqlReservedWord(c.define_field_name)) {
+        throwHttp(
+          400,
+          `컬럼 영문명 «${c.define_field_name}»(${c.define_field_kor_name})은 데이터베이스 예약어라 쓸 수 없습니다. 예: ${c.define_field_name}_col`
+        );
+      }
       const prev = seen.get(c.define_field_name);
       if (prev != null) {
         throwHttp(
@@ -768,7 +873,15 @@ export async function createFromExcel(params: {
     return { original, tryList: normalized ?? (original ? [original] : []) };
   };
   // 한 행의 주소 목록은 «필지 목록»이다 (여러 필지면 여러 개). 모든 필지를 한꺼번에 찾고 행별로 다시 묶는다
-  const parcelsByRow = coorStand === 'ADDR' ? await resolveParcelsBatch(inputRows.map((r) => tryListOf(r).tryList)) : [];
+  const roadStats: RoadLookupStats = { looked: 0, converted: 0, networkError: false };
+  const parcelsByRow =
+    coorStand === 'ADDR'
+      ? await resolveParcelsBatch(inputRows.map((r) => tryListOf(r).tryList), {
+          // 지번이 없는 도로명 주소는 VWorld 로 지번 주소를 받아 찾는다
+          roadLookup: createRoadLookup(roadStats),
+          roadLookupMax: ROAD_LOOKUP_MAX_SAVE,
+        })
+      : [];
   /** 일부 필지만 찾은 행 (4단계 로그용) */
   let partialRowCount = 0;
   const partialRows: Array<{ row: number; address: string; missing: string[] }> = [];
@@ -842,7 +955,7 @@ export async function createFromExcel(params: {
     geomMissing: excelRows.length - geomFilled,
     addrFailCounts,
     addrFailures,
-    ...(coorStand === 'ADDR' ? { parcelTotal, parcelMatched, partialRowCount, partialRows } : {}),
+    ...(coorStand === 'ADDR' ? { parcelTotal, parcelMatched, partialRowCount, partialRows, roadStats } : {}),
   };
   const parcelTable = coorStand === 'ADDR' ? myMapParcelTableName(tableName) : null;
   // ogc_fid 는 테이블 PK 라 속성 컬럼 목록에 없다. createTableFromExcel 의 key 검사용으로 첫 속성 컬럼을 넘긴다
@@ -885,6 +998,8 @@ export async function createFromExcel(params: {
   if (!gs.success) {
     console.warn('[myMapService] GeoServer layer:', gs.error);
   } else {
+    // 같은 이름의 예전 스타일이 깨져 있으면(파일 없음) 지운다 — 그대로 두면 새 레이어에 연결돼 지도에 안 그려진다
+    await removeBrokenGeoServerStyle({ name: tableName }).catch(() => undefined);
     await createGeoServerStyleForTableName({
       tableName,
       geometryType: geomType === 'POLYGON' ? 'POLYGON' : 'POINT',
@@ -913,6 +1028,7 @@ export async function createFromExcel(params: {
     coorStand,
     style,
     ...(parcelTable ? { parcelTable } : {}),
+    ...(location && location.kind === coorStand ? { location } : {}),
     createdAt: now,
     updatedAt: now,
   };
@@ -1016,6 +1132,8 @@ export async function createFromShp(params: {
   if (!gs.success) {
     console.warn('[myMapService] GeoServer layer:', gs.error);
   } else {
+    // 같은 이름의 예전 스타일이 깨져 있으면(파일 없음) 지운다 — 그대로 두면 새 레이어에 연결돼 지도에 안 그려진다
+    await removeBrokenGeoServerStyle({ name: tableName }).catch(() => undefined);
     await createGeoServerStyleForTableName({
       tableName,
       geometryType: geomType,
@@ -1071,6 +1189,28 @@ export async function updateMyLayer(params: {
   if (params.fields?.length) {
     const keyField =
       params.fields.find((f) => f.defineFieldIsKey)?.defineFieldName || MY_MAP_OGC_FID;
+    // Key 를 ogc_fid 가 아닌 열로 바꾸면 빈 값·중복이 없는지 확인한다 (올리기 전 «Key 열 검사»와 같은 기준)
+    const keyCol = safeTableName(keyField);
+    if (keyCol && keyCol !== MY_MAP_OGC_FID) {
+      try {
+        const kr = await pool.query(
+          `SELECT count(*) FILTER (WHERE "${keyCol}" IS NULL OR btrim("${keyCol}"::text) = '')::int AS blank,
+                  (count("${keyCol}") - count(DISTINCT "${keyCol}"))::int AS dup
+             FROM layer."${tableName.replace(/"/g, '""')}"`
+        );
+        const blank = Number(kr.rows[0]?.blank ?? 0);
+        const dup = Number(kr.rows[0]?.dup ?? 0);
+        if (blank > 0 || dup > 0) {
+          throwHttp(
+            400,
+            `Key 열 «${keyCol}»에 빈 값 ${blank}건, 중복 ${dup}건이 있습니다. 다른 열을 고르거나 고유번호(ogc_fid)를 Key로 쓰세요.`
+          );
+        }
+      } catch (e) {
+        if (e && typeof e === 'object' && 'status' in e) throw e;
+        throwHttp(400, `Key 열 «${keyCol}» 을(를) 확인하지 못했습니다.`);
+      }
+    }
     await writeFieldsJson(
       tableName,
       params.fields
@@ -1106,6 +1246,236 @@ export async function updateMyLayer(params: {
   reg.layers[idx] = next;
   await writeRegistry(reg);
   return { success: true as const, layer: next };
+}
+
+/** 셀 글자 → 좌표 숫자. 콤마·뒤쪽 단위(«354321.1m»)를 무시한다. 숫자가 아니면 null */
+function parseCoordText(v: unknown): number | null {
+  const m = /^[+-]?\d+(?:\.\d+)?/.exec(String(v ?? '').replace(/[,\s]/g, ''));
+  if (!m) return null;
+  const n = Number(m[0]);
+  return Number.isFinite(n) ? n : null;
+}
+
+const RELOCATE_CHUNK = 2000;
+
+/**
+ * 올린 뒤 «위치 설정» — 이미 저장된 속성 값으로 위치(도형)만 다시 만든다. 속성·레이어·스타일은 그대로.
+ * 같은 방식(주소↔주소, X·Y↔X·Y)에서만 바꿀 수 있다 (점/면 종류가 바뀌면 지도 서버 설정이 달라져서).
+ * 주소 방식은 필지목록 하위 테이블도 다시 만든다.
+ */
+export async function relocateMyLayer(params: { tableName: string; location: unknown }) {
+  const usrId = await requireUsr();
+  const tableName = safeTableName(params.tableName);
+  const layer = await assertOwned(tableName, usrId);
+  if (layer.source !== 'excel') throwHttp(400, 'Excel 레이어만 위치를 다시 지정할 수 있습니다.');
+  const loc = parseMyMapLocationConfig(params.location);
+  if (!loc) throwHttp(400, '위치 설정이 올바르지 않습니다.');
+  if (loc.kind !== layer.coorStand) {
+    throwHttp(
+      400,
+      `이 레이어는 ${layer.coorStand === 'ADDR' ? '주소' : 'X·Y 좌표'} 방식이라 같은 방식으로만 바꿀 수 있습니다.`
+    );
+  }
+  const q = (id: string) => `"${id.replace(/"/g, '""')}"`;
+
+  // 지정한 컬럼이 이 테이블에 있는지
+  const colRes = await pool.query(
+    `SELECT lower(column_name) AS c FROM information_schema.columns WHERE table_schema = 'layer' AND table_name = $1`,
+    [tableName]
+  );
+  const existing = new Set((colRes.rows as Array<{ c?: string }>).map((r) => String(r.c ?? '')));
+  const used: string[] =
+    loc.kind === 'XY'
+      ? [loc.xCol, loc.yCol]
+      : loc.mode === 'single'
+        ? [loc.addrCol, ...(loc.jibunCol ? [loc.jibunCol] : [])]
+        : Object.entries(loc.split)
+            .filter(([k, v]) => k.endsWith('Col') && v)
+            .map(([, v]) => String(v));
+  const missingCol = used.find((c) => !existing.has(c));
+  if (missingCol) throwHttp(400, `컬럼 «${missingCol}» 이(가) 이 레이어에 없습니다.`);
+  if (!existing.has('ogc_fid')) throwHttp(400, '이 레이어에는 고유번호(ogc_fid) 컬럼이 없어 위치를 다시 지정할 수 없습니다.');
+
+  const selectCols = ['ogc_fid', ...new Set(used)].map(q).join(', ');
+  const data = await pool.query(`SELECT ${selectCols} FROM layer.${q(tableName)} ORDER BY ogc_fid`);
+  const rows = data.rows as Array<Record<string, unknown>>;
+  const ids = rows.map((r) => Number(r.ogc_fid));
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    if (loc.kind === 'XY') {
+      let swapped = 0;
+      const xs: Array<number | null> = [];
+      const ys: Array<number | null> = [];
+      for (const r of rows) {
+        let x = parseCoordText(r[loc.xCol]);
+        let y = parseCoordText(r[loc.yCol]);
+        if (x != null && y != null && loc.sourceEpsg === 4326 && loc.autoSwap !== false) {
+          if (x >= 30 && x <= 45 && y >= 120 && y <= 135) {
+            [x, y] = [y, x];
+            swapped++;
+          }
+        }
+        xs.push(x);
+        ys.push(y);
+      }
+      await client.query(`UPDATE layer.${q(tableName)} SET geom = NULL`);
+      try {
+        for (let i = 0; i < rows.length; i += RELOCATE_CHUNK) {
+          await client.query(
+            `UPDATE layer.${q(tableName)} p
+                SET geom = ST_Transform(ST_SetSRID(ST_MakePoint(u.x, u.y), $4::int), 5181)
+               FROM unnest($1::int[], $2::float8[], $3::float8[]) AS u(id, x, y)
+              WHERE p.ogc_fid = u.id AND u.x IS NOT NULL AND u.y IS NOT NULL`,
+            [ids.slice(i, i + RELOCATE_CHUNK), xs.slice(i, i + RELOCATE_CHUNK), ys.slice(i, i + RELOCATE_CHUNK), loc.sourceEpsg]
+          );
+        }
+      } catch (e) {
+        throwHttp(400, `좌표계 EPSG:${loc.sourceEpsg} 로 변환하지 못했습니다. ${e instanceof Error ? e.message : ''}`.trim());
+      }
+      const located = xs.filter((x, i) => x != null && ys[i] != null).length;
+      await client.query('COMMIT');
+      await saveRelocated(layer, usrId, loc, layer.parcelTable);
+      return {
+        success: true as const,
+        total: rows.length,
+        located,
+        missing: rows.length - located,
+        swapped,
+      };
+    }
+
+    // ── 주소 방식 ──
+    const sanValues =
+      loc.mode === 'split' && loc.split.sanCol ? rows.map((r) => String(r[loc.split.sanCol] ?? '')) : [];
+    const builder = loc.mode === 'split' ? createSplitAddressBuilder(loc.split, sanValues) : null;
+    const texts = rows.map((r) => {
+      if (loc.mode === 'single') {
+        const a = String(r[loc.addrCol] ?? '').trim();
+        const j = loc.jibunCol ? String(r[loc.jibunCol] ?? '').trim() : '';
+        return j && !a.includes(j) ? (a ? `${a} ${j}` : j) : a;
+      }
+      return builder!.build(r);
+    });
+    const refined = loc.ambiguousAsBubun ? texts.map(rewriteAmbiguousJibunAsBubun) : texts;
+    const tryLists = refined.map((t) => (t.trim() ? normalizeAddressLocal(t) : []));
+    const roadStats: RoadLookupStats = { looked: 0, converted: 0, networkError: false };
+    const parcelsByRow = await resolveParcelsBatch(tryLists, {
+      roadLookup: createRoadLookup(roadStats),
+      roadLookupMax: ROAD_LOOKUP_MAX_SAVE,
+    });
+
+    // 필지목록 하위 테이블 (이전에 올린 레이어에는 없을 수 있다)
+    const childName = myMapParcelTableName(tableName);
+    const parent = `layer.${q(tableName)}`;
+    const child = `layer.${q(childName)}`;
+    await client.query(
+      `CREATE TABLE IF NOT EXISTS ${child} (
+         id SERIAL PRIMARY KEY,
+         parent_id integer NOT NULL REFERENCES ${parent}(ogc_fid) ON DELETE CASCADE,
+         geom geometry(Geometry, 5181),
+         parcel_address text
+       )`
+    );
+    await client.query(`DELETE FROM ${child}`);
+    await client.query(`UPDATE ${parent} SET geom = NULL, parcel_address = NULL`);
+
+    const point = toGeometryType(layer.geomType) === 'POINT';
+    const failCounts: Partial<Record<MyMapAddrFailReason, number>> = {};
+    const failures: Array<{ row: number; address: string; reason: MyMapAddrFailReason }> = [];
+    let parcelTotal = 0;
+    let parcelMatched = 0;
+    let partialRowCount = 0;
+    const pid: number[] = [];
+    const pw: Array<string | null> = [];
+    const pa: string[] = [];
+    rows.forEach((_, i) => {
+      const parcels = parcelsByRow[i] ?? [];
+      parcelTotal += parcels.length;
+      const found = parcels.filter((p) => p.wkt).length;
+      parcelMatched += found;
+      if (parcels.length === 0) {
+        pid.push(ids[i]!);
+        pw.push(null);
+        pa.push('');
+      }
+      for (const p of parcels) {
+        pid.push(ids[i]!);
+        pw.push(p.wkt ?? null);
+        pa.push(p.address);
+      }
+      if (found === 0) {
+        const reason: MyMapAddrFailReason = parcels.length === 0 ? 'empty' : (parcels[0]!.reason ?? 'parse');
+        failCounts[reason] = (failCounts[reason] ?? 0) + 1;
+        if (failures.length < ADDR_FAILURE_REPORT_MAX) failures.push({ row: i + 1, address: refined[i] ?? '', reason });
+      } else if (found < parcels.length) {
+        partialRowCount++;
+      }
+    });
+    const geomExpr = point ? 'ST_Centroid(ST_GeomFromText(u.w, 5181))' : 'ST_GeomFromText(u.w, 5181)';
+    for (let i = 0; i < pid.length; i += RELOCATE_CHUNK) {
+      await client.query(
+        `INSERT INTO ${child} (parent_id, geom, parcel_address)
+         SELECT u.pid, CASE WHEN u.w IS NULL THEN NULL ELSE ${geomExpr} END, u.addr
+           FROM unnest($1::int[], $2::text[], $3::text[]) WITH ORDINALITY AS u(pid, w, addr, ord)
+          ORDER BY u.ord`,
+        [pid.slice(i, i + RELOCATE_CHUNK), pw.slice(i, i + RELOCATE_CHUNK), pa.slice(i, i + RELOCATE_CHUNK)]
+      );
+    }
+    // 부모 행: 필지 도형을 녹이지 않고 묶고(MULTIPOLYGON/MULTIPOINT), 주소는 «, » 로 잇는다
+    await client.query(
+      `WITH addr AS (
+         SELECT parent_id, string_agg(parcel_address, ', ' ORDER BY id) AS a FROM ${child} GROUP BY parent_id
+       ), geo AS (
+         SELECT parent_id, ST_Collect(gp) AS g
+           FROM (SELECT parent_id, (ST_Dump(geom)).geom AS gp FROM ${child} WHERE geom IS NOT NULL) x
+          GROUP BY parent_id
+       )
+       UPDATE ${parent} p SET geom = geo.g, parcel_address = addr.a
+         FROM addr LEFT JOIN geo ON geo.parent_id = addr.parent_id
+        WHERE p.ogc_fid = addr.parent_id`
+    );
+    await client.query(`CREATE INDEX IF NOT EXISTS ${q(`${childName.slice(0, 50)}_geom_gix`)} ON ${child} USING gist (geom)`);
+    await client.query('COMMIT');
+    await saveRelocated(layer, usrId, loc, childName);
+    return {
+      success: true as const,
+      total: rows.length,
+      parcelTotal,
+      parcelMatched,
+      partialRowCount,
+      failedRowCount: Object.values(failCounts).reduce((a, b) => a + (b ?? 0), 0),
+      failCounts,
+      failures,
+      roadStats,
+    };
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+/** 위치 다시 지정 뒤 레지스트리에 설정을 저장한다 (주소 방식은 필지목록 테이블 이름도) */
+async function saveRelocated(
+  layer: MyMapLayerRecord,
+  usrId: string,
+  location: MyMapLocationConfig,
+  parcelTable?: string
+) {
+  const reg = await readRegistry();
+  const idx = reg.layers.findIndex((l) => l.tableName === layer.tableName && l.usrId === usrId);
+  if (idx < 0) return;
+  reg.layers[idx] = {
+    ...reg.layers[idx]!,
+    location,
+    ...(parcelTable ? { parcelTable } : {}),
+    updatedAt: new Date().toISOString(),
+  };
+  await writeRegistry(reg);
 }
 
 export async function deleteMyLayer(params: { tableName: string }) {

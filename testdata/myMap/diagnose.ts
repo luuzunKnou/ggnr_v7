@@ -62,7 +62,7 @@ function readAnswers(file: string): Map<number, Answer> {
     '../../src/app/(pages)/map/_mapContents/myMap/myMapSheetParse'
   );
   const { normalizeAddressLocal } = await import('../../src/lib/addressBatchNormalize');
-  const { suggestSplitAddressColumns, suggestionToSplitConfig, createSplitAddressBuilder } = await import(
+  const { suggestSplitAddressColumns, suggestionToSplitConfig, createSplitAddressBuilder, EMPTY_SPLIT_ADDRESS_CONFIG } = await import(
     '../../src/lib/addressSplitColumns'
   );
   const { resolveAddressGeom, resolveParcelsBatch } = await import('../../src/lib/myMapAddressResolve');
@@ -113,10 +113,15 @@ function readAnswers(file: string): Map<number, Answer> {
       log(`  주소 열 추천: «${addrCol || '(없음)'}»${jibunCol ? ` + 지번 열 «${jibunCol}»` : ''}`);
       const ai = t.columns.indexOf(addrCol);
       const ji = jibunCol ? t.columns.indexOf(jibunCol) : -1;
+      // 패널과 같게: 지번이 다른 열에 있으면 열 구분 (주소 열 = 읍면동 칸, 지번 열 = 지번 칸)
+      const builder1 = ji >= 0 ? createSplitAddressBuilder({ ...EMPTY_SPLIT_ADDRESS_CONFIG, emdCol: addrCol, jibunCol }, []) : null;
       toText = (r) => {
-        const a = String(r[ai] ?? '').trim();
-        const j = ji >= 0 ? String(r[ji] ?? '').trim() : '';
-        return j && !a.includes(j) ? `${a} ${j}`.trim() : a;
+        if (builder1) {
+          const o: Record<string, unknown> = {};
+          t.columns.forEach((c, i) => (o[c] = r[i] ?? ''));
+          return builder1.build(o);
+        }
+        return String(r[ai] ?? '').trim();
       };
     }
 
@@ -152,7 +157,13 @@ function readAnswers(file: string): Map<number, Answer> {
       } else if (ans.expect === 'fail') {
         totals.fail++;
         if (!res.pnu) totals.failOk++;
-        else caseStat.fail++;
+        else {
+          // 일부러 실패시킨 행에 필지가 붙으면 오염
+          caseStat.fail++;
+          matchFailures.push(
+            `${file.slice(0, 2)} ${rowNo}행 [${ans.kase}] 실패해야 하는데 필지 ${res.pnu} 에 매칭됨 (기대 사유 ${ans.reason || '-'})\n      원본: ${JSON.stringify(text)}\n      정리: ${JSON.stringify(cands)}`
+          );
+        }
       } else {
         // 모호한 지번은 추정하지 않고 실패(ambiguous_jibun)로 남겨야 한다. 어떤 필지든 붙으면 오류
         totals.hard++;
