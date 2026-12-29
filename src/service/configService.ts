@@ -337,6 +337,26 @@ function parseSidoSigunguFromAddress(address: string): { sido: string; sigungu: 
   return { sido, sigungu }
 }
 
+/**
+ * FOOTER_ADDR 파이프 조각을 뒤에서부터 파싱해 시도·시군구를 구합니다.
+ * 기본 안동 주소는 넣지 않습니다. 기동 시군구 키워드용.
+ */
+export function parseSidoSigunguFromFooterAddr(footerAddr: string): {
+  sido: string
+  sigungu: string
+} {
+  const parts = String(footerAddr ?? "")
+    .split("|")
+    .map((s) => s.trim())
+    .filter(Boolean)
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const address = parts[i].replace(/^\d{5}\s+/, "").trim()
+    const parsed = parseSidoSigunguFromAddress(address)
+    if (parsed.sigungu) return parsed
+  }
+  return { sido: "", sigungu: "" }
+}
+
 /** VWorld 응답이 느리면 지도 SSR이 멈춘 것처럼 보이므로 짧게 끊는다 */
 const VWORLD_GEOCODE_TIMEOUT_MS = 2500
 

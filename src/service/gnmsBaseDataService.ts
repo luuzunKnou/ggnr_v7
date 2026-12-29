@@ -3,7 +3,8 @@
  */
 import { db } from '@/database/db';
 import { sql } from 'drizzle-orm';
-import { getSggCode } from '@/service/configService';
+import { getSggCode, parseSidoSigunguFromFooterAddr } from '@/service/configService';
+import { readMergedRuntimeEnvVars } from '@/lib/runtimeEnvFile';
 
 export const GNMS_BASE_DATA_FOLDERS = ['elevation', 'kais_gb', 'ri', 'emd', 'sgg'] as const;
 export type GnmsBaseDataFolder = (typeof GNMS_BASE_DATA_FOLDERS)[number];
@@ -57,6 +58,32 @@ async function tableExists(schema: string, table: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export async function publicLayerTableExists(table: string): Promise<boolean> {
+  const name = String(table ?? '')
+    .trim()
+    .toLowerCase();
+  if (!name) return false;
+  return tableExists(SGG_SCHEMA, name);
+}
+
+/**
+ * 기동 시군구 키워드. FOOTER_ADDR만 파싱하고 기본 안동 주소는 쓰지 않는다.
+ * 시군구명이 구로 끝나면 동명 구를 가리도록 시도명을 붙인다.
+ */
+export function getGnmsSggKeywordFromFooter(): string {
+  const footerAddr = (readMergedRuntimeEnvVars().FOOTER_ADDR ?? '').trim();
+  if (!footerAddr) return '';
+  const { sido, sigungu } = parseSidoSigunguFromFooterAddr(footerAddr);
+  if (!sigungu) return '';
+  if (sigungu.endsWith('구') && sido) return `${sido} ${sigungu}`;
+  return sigungu;
+}
+
+/** 기동용 runtime SGG_CODE. noStore 없이 파일에서 읽는다. */
+export function getBootRuntimeSggCode(): string {
+  return (readMergedRuntimeEnvVars().SGG_CODE ?? '').trim();
 }
 
 async function getGeomMeta(
@@ -145,7 +172,14 @@ async function resolveAdmSectCodeFromSgg(preferred?: string): Promise<{
   bjdCde: string;
   sggNm: string;
 }> {
-  const preferredCode = normalizeAdmSectCode(preferred) || normalizeAdmSectCode(getSggCode().sggCode);
+  let runtimeCode = '';
+  try {
+    runtimeCode = normalizeAdmSectCode(getSggCode().sggCode);
+  } catch {
+    runtimeCode = '';
+  }
+  const preferredCode =
+    normalizeAdmSectCode(preferred) || runtimeCode || getBootRuntimeSggCode();
   const exists = await tableExists(SGG_SCHEMA, SGG_TABLE);
   if (!exists) {
     if (!preferredCode) {

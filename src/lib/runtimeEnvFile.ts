@@ -8,11 +8,7 @@ function projectRoot(): string {
   return process.cwd();
 }
 
-/** GGNR_PROJECT 의 src/config/projects/<project>.runtime.env */
-export function readProjectRuntimeEnvVars(): Record<string, string> {
-  const project = (process.env.GGNR_PROJECT ?? '').trim();
-  if (!project) return {};
-  const filePath = path.join(projectRoot(), 'src', 'config', 'projects', `${project}.runtime.env`);
+function parseEnvFileToMap(filePath: string): Record<string, string> {
   if (!fs.existsSync(filePath)) return {};
   try {
     const content = fs.readFileSync(filePath, 'utf-8');
@@ -32,6 +28,20 @@ export function readProjectRuntimeEnvVars(): Record<string, string> {
   }
 }
 
+/** GGNR_PROJECT 의 src/config/projects/<project>.runtime.env */
+export function readProjectRuntimeEnvVars(): Record<string, string> {
+  const project = (process.env.GGNR_PROJECT ?? '').trim();
+  if (!project) return {};
+  const filePath = path.join(projectRoot(), 'src', 'config', 'projects', `${project}.runtime.env`);
+  return parseEnvFileToMap(filePath);
+}
+
+/** common.runtime.env ∪ 프로젝트 runtime.env (프로젝트 우선). instrumentation용, noStore 없음 */
+export function readMergedRuntimeEnvVars(): Record<string, string> {
+  const commonPath = path.join(projectRoot(), 'src', 'config', 'projects', 'common.runtime.env');
+  return { ...parseEnvFileToMap(commonPath), ...readProjectRuntimeEnvVars() };
+}
+
 /** 스케줄러 코드명 — instrumentation / DISABLED_SCHEDULERS 와 맞춤 */
 export const SCHEDULER_CODES = {
   useFeeSync: 'useFeeSync',
@@ -45,6 +55,7 @@ export const SCHEDULER_CODES = {
   dataRequestCleanup: 'dataRequestCleanup',
   securityLightSync: 'securityLightSync',
   streetLightSync: 'streetLightSync',
+  gnmsBaseDataBoot: 'gnmsBaseDataBoot',
 } as const;
 
 export type SchedulerCode = (typeof SCHEDULER_CODES)[keyof typeof SCHEDULER_CODES];
