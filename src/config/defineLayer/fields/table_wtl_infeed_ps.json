@@ -276,7 +276,7 @@
   },
   {
     "define_field_name": "chl_agn",
-    "define_field_kor_name": "설치업체",
+    "define_field_kor_name": "냉각기 설치업체",
     "define_field_is_required": "false",
     "define_field_show_search": "false",
     "define_field_show_list": "false",

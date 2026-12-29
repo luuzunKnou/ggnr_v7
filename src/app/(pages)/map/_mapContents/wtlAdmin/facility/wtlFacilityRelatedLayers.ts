@@ -43,6 +43,29 @@ export type WtlFacilityRelatedCategoryGroup = {
 
 /** 관로 계열 판별 패턴 */
 export const PIPE_PARENT_PATTERN = '%wtl_pipe_lm'
+/**
+ * 하수 시설관리에서 함께 켜는 관로 — 하수관거(기타)·우수관·오수관·측구.
+ * 합류관(sba001)·차집관(sba002)·압송관(sba903)은 GeoServer 에 게시되지 않아(LayerNotDefined) 넣으면 선 레이어 묶음 요청 전체가 실패함
+ */
+const SWL_PIPE_TABLES: readonly string[] = [
+  'swl_pipe_lm_etc',
+  'swl_pipe_lm_sba003',
+  'swl_pipe_lm_sba004',
+  'swl_side_ls',
+]
+const SWL_PIPE_TABLE_SET: ReadonlySet<string> = new Set(SWL_PIPE_TABLES)
+/** 하수 시설관리 탭(adminTabs swlFacility) — 관로를 함께 켜는 대상 */
+const SWL_FACILITY_TAB_NAMES: ReadonlySet<string> = new Set(
+  (Array.isArray((adminTabsJson as { swlFacility?: unknown })?.swlFacility)
+    ? (adminTabsJson as { swlFacility: unknown[] }).swlFacility
+    : []
+  ).map((t) => String(t ?? '').trim().toLowerCase())
+)
+/** 하수 시설관리 전 탭 공통 관로 (SWL_PIPE_TABLES) */
+const SWL_PIPE_ALWAYS_RULES: readonly WtlFacilityRelatedRule[] = SWL_PIPE_TABLES.map((t) => ({
+  kind: 'name' as const,
+  pattern: t,
+}))
 export const SPLY_PIPE_PATTERN = '%wtl_sply_ls'
 /** 관로 카테고리 표시명(상수관로·급수관로 공통) */
 export const PIPE_CATEGORY = '관로'
@@ -190,6 +213,8 @@ function isPipeCategoryLayer(layer: WtlFacilityRelatedLayer): boolean {
   if (parents && matchesParentsPattern(parents, PIPE_PARENT_PATTERN)) return true
   if (matchesNamePattern(layer.tableName, PIPE_PARENT_PATTERN)) return true
   if (matchesNamePattern(layer.tableName, SPLY_PIPE_PATTERN)) return true
+  // 하수 — 함께 켜는 관로 4종만
+  if (SWL_PIPE_TABLE_SET.has(normalize(layer.tableName))) return true
   return false
 }
 
@@ -272,7 +297,8 @@ export function resolveRelatedLayers(
   defineTableGroup?: string | null
 ): WtlFacilityRelatedLayer[] {
   const tabKey = normalize(String(tab ?? ''))
-  const rules = relatedRulesForTab(tabKey)
+  const swlFacilityTab = SWL_FACILITY_TAB_NAMES.has(tabKey)
+  const rules = relatedRulesForTab(tabKey) ?? (swlFacilityTab ? [] : null)
   if (rules == null) return []
 
   const groupScope = rowsForGroup(defineTableGroup)
@@ -340,7 +366,7 @@ export function resolveRelatedLayers(
   }
 
   // 관로 4종 공통(선택 그룹) → 탭별 관련 시설·설비(교차 그룹 허용)
-  applyPipeRules(PIPE_ALWAYS_RULES)
+  applyPipeRules(swlFacilityTab ? SWL_PIPE_ALWAYS_RULES : PIPE_ALWAYS_RULES)
   if (rules.length > 0) applyRelatedRules(rules)
 
   return out
