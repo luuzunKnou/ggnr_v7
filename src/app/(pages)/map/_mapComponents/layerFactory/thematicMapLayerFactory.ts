@@ -6,7 +6,12 @@ import tables from '@/config/defineLayer/tables.json';
 import { WORKSPACE } from './serviceLayerFactory';
 import { getGeoServerBase } from '@/lib/geoserverUrl';
 import { geoserverWmsImageLoadFunction } from '@/lib/geoserverWmsImageLoad';
-import { markLayerGeomStack } from '@/lib/mapLayerGeometryOrder';
+import {
+  GEOM_STACK_LABEL_ZINDEX,
+  LAYER_GEOM_STACK_SKIP_KEY,
+  markLayerGeomStack,
+} from '@/lib/mapLayerGeometryOrder';
+import { paintWmsGeomAndLabelLayers } from '@/lib/wmsGeomLabelPaint';
 
 type DefineTableRow = {
   define_table_name?: string;
@@ -325,15 +330,41 @@ function createThematicMergedGroupLayer(group: ThematicMapLayerGroup): ImageLaye
   return layer;
 }
 
-/** 그룹 목록 순서 유지한 채 켠 테이블만 GetMap LAYERS/STYLES/CQL에 반영 */
-export function syncThematicMergedLayerParams(
+function createThematicMergedGroupLabelLayer(group: ThematicMapLayerGroup): ImageLayer<ImageWMS> {
+  const layer = createThematicMergedGroupLayer(group);
+  layer.set('name', `주제도·${group.title} 라벨`);
+  layer.set('thematicMergedLayer', false);
+  layer.set('thematicMergedLabelLayer', true);
+  layer.set(LAYER_GEOM_STACK_SKIP_KEY, true);
+  layer.setZIndex(GEOM_STACK_LABEL_ZINDEX + 2);
+  return layer;
+}
+
+function findThematicMergedLabelLayer(
+  map: OlMap,
+  groupId: string,
+): ImageLayer<ImageWMS> | null {
+  for (const l of map.getLayers().getArray()) {
+    if (!l.get('thematicMergedLabelLayer')) continue;
+    if (String(l.get('thematicMergedGroupId') ?? '').trim() === groupId) {
+      return l as ImageLayer<ImageWMS>;
+    }
+  }
+  return null;
+}
+
+/** 그룹 목록 순서 유지한 채 켠 테이블만 도형 장·라벨 장에 반영 */
+export async function syncThematicMergedLayerParams(
   layer: ImageLayer<ImageWMS>,
   group: ThematicMapLayerGroup,
-  activeTables: readonly string[]
-): void {
+  activeTables: readonly string[],
+  labelLayer?: ImageLayer<ImageWMS> | null,
+  isStale?: () => boolean,
+): Promise<void> {
   const source = layer.getSource();
   if (!source || typeof source.updateParams !== 'function') return;
   source.setImageLoadFunction(geoserverWmsImageLoadFunction);
+  labelLayer?.getSource()?.setImageLoadFunction(geoserverWmsImageLoadFunction);
 
   const activeSet = new Set(
     activeTables.map((t) => String(t ?? '').trim().toLowerCase()).filter(Boolean)
@@ -342,41 +373,23 @@ export function syncThematicMergedLayerParams(
     activeSet.has(t.toLowerCase())
   );
   layer.set('layerTableNames', [...ordered]);
+  labelLayer?.set('layerTableNames', [...ordered]);
 
-  if (ordered.length === 0) {
-    source.updateParams({
-      LAYERS: '',
-      STYLES: '',
-      CQL_FILTER: undefined,
-    });
-    return;
-  }
-
-  const layersParam = ordered.map((n) => `${WORKSPACE}:${n}`).join(',');
-  const stylesParam = ordered.join(',');
   const cqlArr = ordered.map((n) => {
     const opt = THEMATIC_OPTION_BY_TABLE.get(n.toLowerCase());
     const cql = String(opt?.cqlFilter ?? '').trim();
     return cql && cql !== 'INCLUDE' ? cql : 'INCLUDE';
   });
-  const allInclude = cqlArr.every((c) => c === 'INCLUDE');
-  const next: Record<string, string | undefined> = {
-    LAYERS: layersParam,
-    STYLES: stylesParam,
-    TRANSPARENT: 'true',
-  };
-  if (allInclude) next.CQL_FILTER = undefined;
-  else next.CQL_FILTER = cqlArr.join(';');
 
-  const prev = source.getParams() as Record<string, string | undefined>;
-  if (
-    prev.LAYERS === next.LAYERS &&
-    prev.STYLES === next.STYLES &&
-    (prev.CQL_FILTER ?? '') === (next.CQL_FILTER ?? '')
-  ) {
-    return;
-  }
-  source.updateParams(next);
+  await paintWmsGeomAndLabelLayers({
+    geomLayer: layer,
+    labelLayer: labelLayer ?? null,
+    layers: ordered,
+    styles: ordered,
+    workspace: WORKSPACE,
+    cqlArr,
+    isStale,
+  });
 }
 
 /**
@@ -386,7 +399,10 @@ export function syncThematicMergedLayerParams(
 export function createThematicMapLayers(
   groups: ThematicMapLayerGroup[] = THEMATIC_MAP_LAYER_GROUPS
 ): ImageLayer<ImageWMS>[] {
-  return groups.map((g) => createThematicMergedGroupLayer(g));
+  return groups.flatMap((g) => [
+    createThematicMergedGroupLayer(g),
+    createThematicMergedGroupLabelLayer(g),
+  ]);
 }
 
 export function useThematicMapLayerSync(
@@ -403,6 +419,8 @@ export function useThematicMapLayerSync(
 ) {
   useEffect(() => {
     if (!mapReady || !map) return;
+    let seq = 0;
+    const my = ++seq;
     const groupOn = activeControls.includes('thematic-map');
     const catalogReady = availableTableNames != null;
     const showAll = visibleTableNames == null;
@@ -413,8 +431,10 @@ export function useThematicMapLayerSync(
       if (!l.get('thematicMergedLayer')) return;
       const gid = String(l.get('thematicMergedGroupId') ?? '').trim();
       const group = groupsById.get(gid);
+      const labelLayer = findThematicMergedLabelLayer(map, gid);
       if (!group) {
         l.setVisible(false);
+        labelLayer?.setVisible(false);
         return;
       }
 
@@ -427,8 +447,16 @@ export function useThematicMapLayerSync(
         if (groupOn && inCatalog && selected) active.push(opt.tableName);
       }
 
-      syncThematicMergedLayerParams(l as ImageLayer<ImageWMS>, group, active);
-      l.setVisible(groupOn && active.length > 0);
+      void syncThematicMergedLayerParams(
+        l as ImageLayer<ImageWMS>,
+        group,
+        active,
+        labelLayer,
+        () => my !== seq,
+      );
     });
+    return () => {
+      seq += 1;
+    };
   }, [map, mapReady, activeControls, visibleTableNames, availableTableNames]);
 }

@@ -1,4 +1,7 @@
-import { WTL_LAYER_SHAPE_DEFS } from '@/lib/wtlLayerShapeDefs';
+import {
+  WTL_LAYER_SHAPE_DEFS,
+  getWtlLayerShapeDef,
+} from '@/lib/wtlLayerShapeDefs';
 import {
   GROUND_DEFAULT_RADIUS_M,
   MANH_DEFAULT_RADIUS_M,
@@ -230,10 +233,61 @@ export const SHAPE_MODULES: readonly ShapeModule[] = [
   ...buildWtlModules(),
 ];
 
+function moduleFromLayerDef(kind: ShapeKind): ShapeModule | null {
+  const def = getWtlLayerShapeDef(kind);
+  if (!def) return null;
+  if (def.geom === 'line') {
+    return {
+      kind,
+      label: def.label,
+      defaults: {
+        kind,
+        color: def.fallbackColor,
+        opacity: 0.92,
+        innerRatio: 0,
+        width: 1,
+        depth: 1,
+        height: 0.1,
+        radius: 0.5,
+        ...ZERO_POSE,
+        pipeCenterX: undefined,
+        pipeCenterY: undefined,
+        pipeRadiusM: PIPE_DEFAULT_RADIUS_M,
+        pipeSegments: null,
+        pipeHeightField: null,
+      },
+      fields: [],
+    };
+  }
+  return {
+    kind,
+    label: def.label,
+    defaults: {
+      kind,
+      color: def.fallbackColor,
+      opacity: 0.9,
+      innerRatio: 0,
+      width: 1,
+      depth: 1,
+      height: 0.1,
+      radius: 0.5,
+      ...ZERO_POSE,
+      manhCenterX: undefined,
+      manhCenterY: undefined,
+      manhRadiusM: MANH_DEFAULT_RADIUS_M,
+      manholeFeatures: null,
+      manhHeightField: null,
+    },
+    fields: [],
+  };
+}
+
 export function getShapeModule(kind: ShapeKind): ShapeModule {
   const mod = SHAPE_MODULES.find((m) => m.kind === kind);
-  if (!mod) throw new Error(`알 수 없는 도형: ${kind}`);
-  return mod;
+  if (mod) return mod;
+  const generated = moduleFromLayerDef(kind);
+  if (generated) return generated;
+  throw new Error(`알 수 없는 도형: ${kind}`);
 }
 
 export function cloneDefaults(kind: ShapeKind): ShapeProps {

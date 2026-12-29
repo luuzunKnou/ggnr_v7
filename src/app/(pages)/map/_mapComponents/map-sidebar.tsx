@@ -360,10 +360,11 @@ export function MapSidebar({ indexLogoSrc }: { indexLogoSrc: string }) {
         title="메인으로"
       >
         <Image
-          src={indexLogoSrc}
+          src={withBasePath(indexLogoSrc)}
           alt="메인으로"
           width={40}
           height={40}
+          unoptimized
           className="h-auto max-h-10 w-auto max-w-[35px] object-contain"
         />
       </Link>

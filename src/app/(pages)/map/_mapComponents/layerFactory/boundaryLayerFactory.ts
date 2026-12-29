@@ -7,7 +7,12 @@ import { WORKSPACE } from './serviceLayerFactory';
 import { BUILDING_ROAD_LAYER_DEFS } from './buildingRoadLayerConfig';
 import { getGeoServerBase } from '@/lib/geoserverUrl';
 import { geoserverWmsImageLoadFunction } from '@/lib/geoserverWmsImageLoad';
-import { markLayerGeomStack } from '@/lib/mapLayerGeometryOrder';
+import {
+  GEOM_STACK_LABEL_ZINDEX,
+  LAYER_GEOM_STACK_SKIP_KEY,
+  markLayerGeomStack,
+} from '@/lib/mapLayerGeometryOrder';
+import { paintWmsGeomAndLabelLayers } from '@/lib/wmsGeomLabelPaint';
 
 export { BUILDING_ROAD_LAYER_DEFS } from './buildingRoadLayerConfig';
 
@@ -131,6 +136,17 @@ function createCadastralMergedLayer(): ImageLayer<ImageWMS> {
   return layer;
 }
 
+function createCadastralMergedLabelLayer(): ImageLayer<ImageWMS> {
+  const layer = createCadastralMergedLayer();
+  layer.set('name', '지적도 라벨');
+  layer.set('cadastralLayer', false);
+  layer.set('cadastralMergedLayer', false);
+  layer.set('cadastralMergedLabelLayer', true);
+  layer.set(LAYER_GEOM_STACK_SKIP_KEY, true);
+  layer.setZIndex(GEOM_STACK_LABEL_ZINDEX + 1);
+  return layer;
+}
+
 function findCadastralMergedLayer(map: OLMap): ImageLayer<ImageWMS> | null {
   for (const l of map.getLayers().getArray()) {
     if (l.get('cadastralMergedLayer')) return l as ImageLayer<ImageWMS>;
@@ -138,15 +154,25 @@ function findCadastralMergedLayer(map: OLMap): ImageLayer<ImageWMS> | null {
   return null;
 }
 
-/** 켠 테이블·줌·카탈로그에 맞춰 한 GetMap LAYERS/STYLES 갱신 */
-export function syncCadastralMergedLayerParams(
+function findCadastralMergedLabelLayer(map: OLMap): ImageLayer<ImageWMS> | null {
+  for (const l of map.getLayers().getArray()) {
+    if (l.get('cadastralMergedLabelLayer')) return l as ImageLayer<ImageWMS>;
+  }
+  return null;
+}
+
+/** 켠 테이블·줌·카탈로그에 맞춰 도형 장과 라벨 장을 갱신 */
+export async function syncCadastralMergedLayerParams(
   layer: ImageLayer<ImageWMS>,
   activeTables: readonly string[],
-  zoom: number
-): void {
+  zoom: number,
+  labelLayer?: ImageLayer<ImageWMS> | null,
+  isStale?: () => boolean,
+): Promise<void> {
   const source = layer.getSource();
   if (!source || typeof source.updateParams !== 'function') return;
   source.setImageLoadFunction(geoserverWmsImageLoadFunction);
+  labelLayer?.getSource()?.setImageLoadFunction(geoserverWmsImageLoadFunction);
 
   const activeSet = new Set(
     activeTables.map((t) => String(t ?? '').trim().toLowerCase()).filter(Boolean)
@@ -156,31 +182,24 @@ export function syncCadastralMergedLayerParams(
     return isCadastralTableInZoomRange(t, zoom);
   });
   layer.set('layerTableNames', [...ordered]);
+  labelLayer?.set('layerTableNames', [...ordered]);
 
-  if (ordered.length === 0) {
-    source.updateParams({
-      LAYERS: '',
-      STYLES: '',
-    });
-    return;
-  }
-
-  const layersParam = ordered.map((n) => `${WORKSPACE}:${n}`).join(',');
-  const stylesParam = ordered.join(',');
-  const prev = source.getParams() as Record<string, string | undefined>;
-  if (prev.LAYERS === layersParam && prev.STYLES === stylesParam) return;
-  source.updateParams({
-    LAYERS: layersParam,
-    STYLES: stylesParam,
-    TRANSPARENT: 'true',
+  await paintWmsGeomAndLabelLayers({
+    geomLayer: layer,
+    labelLayer: labelLayer ?? null,
+    layers: ordered,
+    styles: ordered,
+    workspace: WORKSPACE,
+    isStale,
   });
 }
 
 /**
  * 지적도 — 시군구·읍면동·리·지적을 한 ImageWMS(GetMap)로 묶어 라벨 충돌을 같이 처리.
+ * 라벨은 데이터조회 도형 위에 따로 올린다.
  */
 export function createCadastralLayers(): ImageLayer<ImageWMS>[] {
-  return [createCadastralMergedLayer()];
+  return [createCadastralMergedLayer(), createCadastralMergedLabelLayer()];
 }
 
 /**
@@ -252,26 +271,41 @@ export function useCadastralLayerSync(
   useEffect(() => {
     if (!mapReady || !map) return;
 
+    let seq = 0;
     const apply = () => {
       const layer = findCadastralMergedLayer(map);
+      const labelLayer = findCadastralMergedLabelLayer(map);
       if (!layer) return;
       const groupOn = activeControls.includes('cadastral');
       const active = resolveCadastralActiveTables(visibleTableNames, availableTableNames);
-      if (!groupOn || active.length === 0) {
-        layer.setVisible(false);
-        syncCadastralMergedLayerParams(layer, [], map.getView().getZoom() ?? 0);
-        return;
-      }
-      const zoom = map.getView().getZoom() ?? 0;
-      syncCadastralMergedLayerParams(layer, active, zoom);
-      const names = layer.get('layerTableNames');
-      const drawing = Array.isArray(names) && names.length > 0;
-      layer.setVisible(drawing);
+      const my = ++seq;
+      void (async () => {
+        if (!groupOn || active.length === 0) {
+          if (my !== seq) return;
+          layer.setVisible(false);
+          labelLayer?.setVisible(false);
+          await syncCadastralMergedLayerParams(
+            layer,
+            [],
+            map.getView().getZoom() ?? 0,
+            labelLayer,
+            () => my !== seq,
+          );
+          return;
+        }
+        const zoom = map.getView().getZoom() ?? 0;
+        await syncCadastralMergedLayerParams(layer, active, zoom, labelLayer, () => my !== seq);
+        if (my !== seq) return;
+        const names = layer.get('layerTableNames');
+        const drawing = Array.isArray(names) && names.length > 0;
+        layer.setVisible(drawing);
+      })();
     };
 
     apply();
     map.getView().on('change:resolution', apply);
     return () => {
+      seq += 1;
       map.getView().un('change:resolution', apply);
     };
   }, [map, mapReady, activeControls, visibleTableNames, availableTableNames]);

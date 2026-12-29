@@ -1153,7 +1153,14 @@ function drawCrossSection(cad: CadCtx): string {
         const table = String(m.fieldsTable ?? '').trim().toLowerCase();
         const sewerDown = table === 'swl_manh_ps' || table === 'swl_spew_ps';
         const noSizeDefault = sewerDown || table === 'swl_spot_ps';
-        const h = noSizeDefault ? Math.max(0, m.depthM) : Math.max(0.05, m.depthM);
+        const valveOnPipe = table === 'wtl_valv_ps' && m.depthM > 0;
+        const h = valveOnPipe
+          ? m.bodyHeightM && m.bodyHeightM > 0
+            ? m.bodyHeightM
+            : 0.15
+          : noSizeDefault
+            ? Math.max(0, m.depthM)
+            : Math.max(0.05, m.depthM);
         const abs = sewerManholeAbsRange(m);
         const sectionHalf = sewerManholeSectionHalfWidth(m, axes.alongX, axes.alongZ);
         if (table === 'swl_spew_ps' && (!abs || sectionHalf == null || sectionHalf <= 0)) {
@@ -1169,8 +1176,20 @@ function drawCrossSection(cad: CadCtx): string {
           });
           continue;
         }
-        const y0 = abs ? abs.y0 : sewerDown ? surf - h : surf;
-        const y1 = abs ? abs.y1 : sewerDown ? surf : surf + h;
+        const y0 = abs
+          ? abs.y0
+          : valveOnPipe
+            ? surf - m.depthM - h / 2
+            : sewerDown
+              ? surf - h
+              : surf;
+        const y1 = abs
+          ? abs.y1
+          : valveOnPipe
+            ? surf - m.depthM + h / 2
+            : sewerDown
+              ? surf
+              : surf + h;
         const elev = (y0 + y1) / 2;
         const r = sectionHalf ?? (noSizeDefault ? Math.max(0, m.diameterM / 2) : Math.max(0.05, m.diameterM / 2));
         yMin = Math.min(yMin, y0);
@@ -1259,7 +1278,14 @@ function drawCrossSection(cad: CadCtx): string {
         const table = String(m.fieldsTable ?? '').trim().toLowerCase();
         const sewerDown = table === 'swl_manh_ps' || table === 'swl_spew_ps';
         const noSizeDefault = sewerDown || table === 'swl_spot_ps';
-        const h = noSizeDefault ? Math.max(0, m.depthM) : Math.max(0.05, m.depthM);
+        const valveOnPipe = table === 'wtl_valv_ps' && m.depthM > 0;
+        const h = valveOnPipe
+          ? m.bodyHeightM && m.bodyHeightM > 0
+            ? m.bodyHeightM
+            : 0.15
+          : noSizeDefault
+            ? Math.max(0, m.depthM)
+            : Math.max(0.05, m.depthM);
         const abs = sewerManholeAbsRange(m);
         const sectionHalf = sewerManholeSectionHalfWidth(m, axes.perpX, axes.perpZ);
         if (table === 'swl_spew_ps' && (!abs || sectionHalf == null || sectionHalf <= 0)) {
@@ -1275,8 +1301,20 @@ function drawCrossSection(cad: CadCtx): string {
           });
           continue;
         }
-        const y0 = abs ? abs.y0 : sewerDown ? surf - h : surf;
-        const y1 = abs ? abs.y1 : sewerDown ? surf : surf + h;
+        const y0 = abs
+          ? abs.y0
+          : valveOnPipe
+            ? surf - m.depthM - h / 2
+            : sewerDown
+              ? surf - h
+              : surf;
+        const y1 = abs
+          ? abs.y1
+          : valveOnPipe
+            ? surf - m.depthM + h / 2
+            : sewerDown
+              ? surf
+              : surf + h;
         const elev = (y0 + y1) / 2;
         const r = sectionHalf ?? (noSizeDefault ? Math.max(0, m.diameterM / 2) : Math.max(0.05, m.diameterM / 2));
         yMin = Math.min(yMin, y0);
@@ -1512,7 +1550,14 @@ function drawLongSection(cad: CadCtx): string {
       const table = String(m.fieldsTable ?? '').trim().toLowerCase();
       const sewerDown = table === 'swl_manh_ps' || table === 'swl_spew_ps';
       const noSizeDefault = sewerDown || table === 'swl_spot_ps';
-      const h = noSizeDefault ? Math.max(0, m.depthM) : Math.max(0.05, m.depthM);
+      const valveOnPipe = table === 'wtl_valv_ps' && m.depthM > 0;
+      const h = valveOnPipe
+        ? m.bodyHeightM && m.bodyHeightM > 0
+          ? m.bodyHeightM
+          : 0.15
+        : noSizeDefault
+          ? Math.max(0, m.depthM)
+          : Math.max(0.05, m.depthM);
       const abs = sewerManholeAbsRange(m);
       const sectionHalf = sewerManholeSectionHalfWidth(m, dirX, dirZ);
       if (table === 'swl_spew_ps' && (!abs || sectionHalf == null || sectionHalf <= 0)) {
@@ -1527,8 +1572,20 @@ function drawLongSection(cad: CadCtx): string {
         });
         continue;
       }
-      const y0 = abs ? abs.y0 : sewerDown ? surf - h : surf;
-      const y1 = abs ? abs.y1 : sewerDown ? surf : surf + h;
+      const y0 = abs
+        ? abs.y0
+        : valveOnPipe
+          ? surf - m.depthM - h / 2
+          : sewerDown
+            ? surf - h
+            : surf;
+      const y1 = abs
+        ? abs.y1
+        : valveOnPipe
+          ? surf - m.depthM + h / 2
+          : sewerDown
+            ? surf
+            : surf + h;
       const elev = (y0 + y1) / 2;
       const r = sectionHalf ?? (noSizeDefault ? Math.max(0, m.diameterM / 2) : Math.max(0.05, m.diameterM / 2));
       yMin = Math.min(yMin, y0);
