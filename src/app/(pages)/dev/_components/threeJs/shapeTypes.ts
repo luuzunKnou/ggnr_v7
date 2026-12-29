@@ -10,7 +10,8 @@ export type ShapeKind =
   | 'sphere'
   | 'cylinder'
   | 'ground'
-  | WtlLayerShapeKind;
+  | WtlLayerShapeKind
+  | (string & {});
 
 export type { WtlLayerShapeKind };
 
@@ -78,8 +79,10 @@ export type ManholeFeature = {
   y3857: number;
   /** 외경(m) */
   diameterM: number;
-  /** 원통 높이(m). POINT(ps)는 지표→지상 표시 높이 */
+  /** 원통 높이(m). POINT(ps)는 지표→지상 표시 높이. 관로와 겹친 변류시설은 관로 중심 깊이 */
   depthM: number;
+  /** 관로와 겹친 변류시설 몸통 높이(m). 관경보다 약간 크다 */
+  bodyHeightM?: number;
   /** 지표 해발(m) */
   surfaceElevM?: number;
   /** 하수맨홀 윗면 표고(m) — 하수맨홀 고도 */

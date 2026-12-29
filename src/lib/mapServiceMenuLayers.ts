@@ -1,5 +1,6 @@
 import type { MapContextValue } from '@/app/(pages)/map/_mapComponents/MapContext';
 import { UNDERGROUND_FACILITY_LAYERS } from '@/app/(pages)/map/_mapComponents/layerFactory/undergroundFacilityLayerFactory';
+import { flattenThematicLeafLayers } from '@/app/(pages)/map/_mapComponents/layerFactory/thematicMapLayerFactory';
 import { ROAD_LEDGER_SUMMARY_LAYER_ID } from '@/app/(pages)/map/_mapContents/road/roadLedger/roadLedgerDocLayerMap';
 import { LOCAL_ROAD_LEDGER_SUMMARY_LAYER_ID } from '@/app/(pages)/map/_mapContents/road/localRoadLedger/localRoadLedgerConfig';
 
@@ -28,7 +29,9 @@ export const SERVICE_MENUS_WITH_LOCAL_ROAD_LEDGER_SUMMARY = new Set(['localRoadL
  * 좌측 업무 메뉴 전환 시 서비스 WMS만 끄고, 지하시설물 켠 상태는 유지한다.
  */
 const UNDERGROUND_FACILITY_VISIBLE_NAMES = new Set(
-  UNDERGROUND_FACILITY_LAYERS.map((l) => l.tableName.trim().toLowerCase()).filter(Boolean)
+  flattenThematicLeafLayers(UNDERGROUND_FACILITY_LAYERS)
+    .map((l) => l.tableName.trim().toLowerCase())
+    .filter(Boolean)
 );
 
 export type ClearServiceMenuLayerOptions = {

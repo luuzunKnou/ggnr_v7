@@ -7,6 +7,7 @@ import ImageWMS from 'ol/source/ImageWMS';
 import { call } from '@/lib/api';
 import { useMapContext } from '../../_mapComponents/MapContext';
 import { USER_LAYER_STYLE_CHANGED_EVENT } from './userLayerStyleEvents';
+import { invalidateWmsSplitSldCache } from '@/lib/wmsGeomLabelSld';
 
 type ListResult = {
   success?: boolean;
@@ -62,6 +63,7 @@ export function useUserLayerStyleSync() {
           for (const [layerName, styleName] of next) base[layerName] = styleName;
           return base;
         });
+        invalidateWmsSplitSldCache();
         if (changedLayer) refreshLayerImages(mapInstanceRef?.current ?? null, changedLayer);
       } catch {
         /* 네트워크 오류 시 기존 스타일 유지 */

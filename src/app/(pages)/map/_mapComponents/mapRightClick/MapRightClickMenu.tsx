@@ -58,17 +58,13 @@ export default function MapRightClickMenu() {
   const menu = mapContext?.mapRightClickMenu ?? null;
   const setMenu = mapContext?.setMapRightClickMenu;
   const setAddressInfoDetail = mapContext?.setAddressInfoDetail;
-  const [portalReady, setPortalReady] = useState(false);
+  const [portalReady] = useState(() => typeof document !== 'undefined');
   const [selectedCrs, setSelectedCrs] = useState('EPSG:5181');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [toastCenter, setToastCenter] = useState({ x: 0, y: 0 });
   const { leftPx } = useSearchBarOffset();
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const [pos, setPos] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
-
-  useEffect(() => {
-    setPortalReady(true);
-  }, []);
+  const [pos, setPos] = useState<{ left: number; top: number; menu: NonNullable<typeof menu> } | null>(null);
 
   useEffect(() => {
     if (!toastMsg) return;
@@ -114,7 +110,8 @@ export default function MapRightClickMenu() {
   const eumDisabled = !eumReady;
 
   useLayoutEffect(() => {
-    if (!menu || !rootRef.current) return;
+    // 클릭 화면좌표(screenX/Y) 기준으로 필지 근처에 붙인다.
+    if (!portalReady || !menu || !rootRef.current) return;
     const el = rootRef.current;
     const pad = 8;
     const w = el.offsetWidth;
@@ -123,8 +120,8 @@ export default function MapRightClickMenu() {
     let top = menu.screenY;
     left = Math.min(Math.max(pad, left), window.innerWidth - w - pad);
     top = Math.min(Math.max(pad, top), window.innerHeight - h - pad);
-    setPos({ left, top });
-  }, [menu, jibun, road, addressError, selectedCrs, xy?.x, xy?.y]);
+    setPos({ left, top, menu });
+  }, [portalReady, menu, jibun, road, addressError, selectedCrs, xy?.x, xy?.y]);
 
   useEffect(() => {
     if (!menu || !setMenu) return;
@@ -212,7 +209,11 @@ export default function MapRightClickMenu() {
             MAP_UI_Z_CLASS.addressInfo,
             'pointer-events-auto fixed flex items-start overflow-visible text-[12px] text-foreground'
           )}
-          style={{ left: pos.left, top: pos.top, fontSize: 12 }}
+          style={{
+            left: pos?.menu === menu ? pos.left : menu.screenX + 12,
+            top: pos?.menu === menu ? pos.top : menu.screenY,
+            fontSize: 12,
+          }}
           onContextMenu={(e) => e.preventDefault()}
         >
           <button

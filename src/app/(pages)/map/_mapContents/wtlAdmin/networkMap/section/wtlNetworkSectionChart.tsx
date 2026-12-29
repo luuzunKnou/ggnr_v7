@@ -402,7 +402,17 @@ function pointMarkElev(
   if (hasSewerManholeFace(f)) {
     return (f.manholeTopElevM! + f.manholeBottomElevM!) / 2
   }
-  return f.surfaceElevM ?? groundElevAt(ground, f.distM)
+  const surf = f.surfaceElevM ?? groundElevAt(ground, f.distM)
+  // 관로와 겹친 변류시설은 관로 중심 높이
+  if (
+    f.layerKey === 'wtl_valv_ps' &&
+    Number.isFinite(f.depthM) &&
+    f.depthM > 0 &&
+    surf != null
+  ) {
+    return surf - f.depthM
+  }
+  return surf
 }
 
 /** 그래프 캔버스에 하수맨홀 면을 심볼보다 먼저 그린다 */
@@ -1337,6 +1347,11 @@ function CrossSectionChart({
     visibleFeatures,
     toggleLegendItem,
     toggleLegendLayer,
+    groupTabs,
+    selectedGroup,
+    setSelectedGroup,
+    groupCheckState,
+    toggleLegendGroup,
   } = useSectionFeatureLegend(features)
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const featuresSig = useMemo(
@@ -1823,6 +1838,11 @@ function CrossSectionChart({
           setSelectedKey(item.key)
           onLegendItemSelect?.(item)
         }}
+        groupTabs={groupTabs}
+        selectedGroup={selectedGroup}
+        onSelectGroup={setSelectedGroup}
+        groupCheckState={groupCheckState}
+        onToggleGroup={toggleLegendGroup}
       />
     </div>
   )
@@ -1859,6 +1879,11 @@ function LongSectionChart({
     visibleFeatures,
     toggleLegendItem,
     toggleLegendLayer,
+    groupTabs,
+    selectedGroup,
+    setSelectedGroup,
+    groupCheckState,
+    toggleLegendGroup,
   } = useSectionFeatureLegend(features)
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const featuresSig = useMemo(
@@ -2368,6 +2393,11 @@ function LongSectionChart({
           setSelectedKey(item.key)
           onLegendItemSelect?.(item)
         }}
+        groupTabs={groupTabs}
+        selectedGroup={selectedGroup}
+        onSelectGroup={setSelectedGroup}
+        groupCheckState={groupCheckState}
+        onToggleGroup={toggleLegendGroup}
       />
     </div>
   )

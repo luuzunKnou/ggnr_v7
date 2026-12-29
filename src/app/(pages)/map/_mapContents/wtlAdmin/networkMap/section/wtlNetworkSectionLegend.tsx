@@ -3,9 +3,80 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { call } from '@/lib/api'
+import {
+  groupMatchesRuntimeWord,
+  matchingGroupsForWord,
+  sectionLegendGroupOfLayerKey,
+} from '@/lib/sectionLegendLayerGroups'
 import type { SectionFeatureMark } from './wtlNetworkSectionSvg'
 import { useWtlSectionLayerStyles } from './useWtlSectionLayerStyles'
 import { SECTION_FEATURE_LEGEND_WIDTH_PX } from './wtlNetworkSectionLayout'
+
+const SECTION_LEGEND_GROUND_ID = '__wtl_section_ground__'
+
+function featureLayerGroup(f: SectionFeatureMark): string {
+  const fromMark = String(f.layerGroup ?? '').trim()
+  if (fromMark) return fromMark
+  return sectionLegendGroupOfLayerKey(f.layerKey ?? '')
+}
+
+function isPinnedLegendFeature(f: SectionFeatureMark): boolean {
+  return f.id === SECTION_LEGEND_GROUND_ID || f.layerKorName === '지형'
+}
+
+let cachedRuntimeWords: string[] | null = null
+let runtimeWordsInflight: Promise<string[]> | null = null
+
+function fetchSectionLegendRuntimeWords(): Promise<string[]> {
+  if (cachedRuntimeWords) return Promise.resolve(cachedRuntimeWords)
+  if (runtimeWordsInflight) return runtimeWordsInflight
+  runtimeWordsInflight = call('', 'POST', {
+    service: 'configService',
+    action: 'getSectionLegendLayerGroups',
+    params: {},
+  })
+    .then((res) => {
+      const data = (res?.data ?? res) as { groups?: unknown }
+      const groups = Array.isArray(data?.groups)
+        ? data.groups.map((g) => String(g ?? '').trim()).filter(Boolean)
+        : []
+      cachedRuntimeWords = groups
+      return groups
+    })
+    .catch(() => {
+      cachedRuntimeWords = []
+      return [] as string[]
+    })
+    .finally(() => {
+      runtimeWordsInflight = null
+    })
+  return runtimeWordsInflight
+}
+
+export function sectionLegendTabGroups(
+  features: SectionFeatureMark[],
+  runtimeWords: readonly string[]
+): string[] {
+  if (!runtimeWords.length) return []
+  const present = new Set<string>()
+  for (const f of features) {
+    if (isPinnedLegendFeature(f)) continue
+    const g = featureLayerGroup(f)
+    if (!g) continue
+    if (runtimeWords.some((w) => groupMatchesRuntimeWord(g, w))) present.add(g)
+  }
+  const ordered: string[] = []
+  const seen = new Set<string>()
+  for (const word of runtimeWords) {
+    for (const g of matchingGroupsForWord(word, present)) {
+      if (seen.has(g)) continue
+      seen.add(g)
+      ordered.push(g)
+    }
+  }
+  return ordered
+}
 
 export type LongPipeLegendItem = {
   key: string
@@ -124,6 +195,11 @@ export function SectionFeatureLegendPanel({
   onToggleLayer,
   onItemClick,
   selectedKey = null,
+  groupTabs = [],
+  selectedGroup = null,
+  onSelectGroup,
+  groupCheckState,
+  onToggleGroup,
 }: {
   groups: LongPipeLegendGroup[]
   stylesByKey: Record<
@@ -146,6 +222,11 @@ export function SectionFeatureLegendPanel({
   onItemClick?: (item: LongPipeLegendItem) => void
   /** 외부(3D 클릭 등)에서 맞춘 선택 행 */
   selectedKey?: string | null
+  groupTabs?: string[]
+  selectedGroup?: string | null
+  onSelectGroup?: (group: string) => void
+  groupCheckState?: Record<string, { checked: boolean; indeterminate: boolean }>
+  onToggleGroup?: (group: string) => void
 }) {
   const [collapsedLayers, setCollapsedLayers] = useState<Set<string>>(
     () => new Set()
@@ -173,7 +254,7 @@ export function SectionFeatureLegendPanel({
     })
   }
 
-  if (!groups.length) return null
+  if (!groups.length && !groupTabs.length) return null
 
   return (
     <div
@@ -184,6 +265,55 @@ export function SectionFeatureLegendPanel({
       <div className="shrink-0 border-b-2 border-border bg-muted px-1.5 py-1 text-xs font-semibold text-muted-foreground">
         데이터 범례
       </div>
+      {groupTabs.length > 0 ? (
+        <div
+          className="flex shrink-0 flex-wrap border-b border-border bg-background px-0.5"
+          role="tablist"
+          aria-label="레이어 그룹"
+        >
+          {groupTabs.map((g) => {
+            const st = groupCheckState?.[g]
+            const checked = st?.checked ?? true
+            const indeterminate = st?.indeterminate ?? false
+            const selected = selectedGroup === g
+            return (
+              <div
+                key={g}
+                className={cn(
+                  'inline-flex max-w-full items-center gap-0.5 border-b-2 -mb-px px-1 py-1',
+                  selected ? 'border-primary' : 'border-transparent'
+                )}
+              >
+                <input
+                  type="checkbox"
+                  className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-primary"
+                  checked={checked}
+                  ref={(el) => {
+                    if (el) el.indeterminate = indeterminate
+                  }}
+                  title={checked && !indeterminate ? `${g} 숨기기` : `${g} 표시`}
+                  onChange={() => onToggleGroup?.(g)}
+                />
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  className={cn(
+                    'min-w-0 cursor-pointer truncate text-[11px]',
+                    selected
+                      ? 'font-semibold text-primary'
+                      : 'font-medium text-muted-foreground hover:text-foreground'
+                  )}
+                  title={g}
+                  onClick={() => onSelectGroup?.(g)}
+                >
+                  {g}
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      ) : null}
       <div className="min-h-0 flex-1 overflow-y-auto bg-background">
         {groups.map((g, gi) => {
           const allHidden =
@@ -366,16 +496,46 @@ export function useSectionFeatureLegend(features: SectionFeatureMark[]) {
   const { stylesByKey, revision: styleRevision } =
     useWtlSectionLayerStyles(features)
   const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(() => new Set())
+  const [runtimeWords, setRuntimeWords] = useState<string[]>(
+    () => cachedRuntimeWords ?? []
+  )
+  const [selectedGroupPick, setSelectedGroupPick] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    void fetchSectionLegendRuntimeWords().then((groups) => {
+      if (!cancelled) setRuntimeWords(groups)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const groupTabs = useMemo(
+    () => sectionLegendTabGroups(features, runtimeWords),
+    [features, runtimeWords]
+  )
+
+  const selectedGroup =
+    selectedGroupPick && groupTabs.includes(selectedGroupPick)
+      ? selectedGroupPick
+      : (groupTabs[0] ?? null)
+
+  const legendFeatures = useMemo(() => {
+    if (!groupTabs.length || !selectedGroup) return features
+    return features.filter((f) => {
+      if (isPinnedLegendFeature(f)) return true
+      return featureLayerGroup(f) === selectedGroup
+    })
+  }, [features, groupTabs, selectedGroup])
+
   const featureLegendGroups = useMemo(
-    () => buildLongFeatureLegendGroups(features),
-    [features]
+    () => buildLongFeatureLegendGroups(legendFeatures),
+    [legendFeatures]
   )
   const featureLegendKey = useMemo(
-    () =>
-      featureLegendGroups
-        .flatMap((g) => g.items.map((it) => it.key))
-        .join('|'),
-    [featureLegendGroups]
+    () => features.map((f) => f.id).join('|'),
+    [features]
   )
 
   useEffect(() => {
@@ -386,6 +546,22 @@ export function useSectionFeatureLegend(features: SectionFeatureMark[]) {
     () => features.filter((f) => !hiddenKeys.has(f.id)),
     [features, hiddenKeys]
   )
+
+  const groupCheckState = useMemo(() => {
+    const out: Record<string, { checked: boolean; indeterminate: boolean }> = {}
+    for (const g of groupTabs) {
+      const ids = features
+        .filter((f) => !isPinnedLegendFeature(f) && featureLayerGroup(f) === g)
+        .map((f) => f.id)
+      const someVisible = ids.some((id) => !hiddenKeys.has(id))
+      const someHidden = ids.some((id) => hiddenKeys.has(id))
+      out[g] = {
+        checked: someVisible,
+        indeterminate: someVisible && someHidden,
+      }
+    }
+    return out
+  }, [features, groupTabs, hiddenKeys])
 
   const toggleLegendItem = useCallback((key: string) => {
     setHiddenKeys((prev) => {
@@ -409,6 +585,26 @@ export function useSectionFeatureLegend(features: SectionFeatureMark[]) {
     })
   }, [])
 
+  const toggleLegendGroup = useCallback(
+    (groupName: string) => {
+      setHiddenKeys((prev) => {
+        const next = new Set(prev)
+        const ids = features
+          .filter(
+            (f) => !isPinnedLegendFeature(f) && featureLayerGroup(f) === groupName
+          )
+          .map((f) => f.id)
+        const allHidden = ids.length > 0 && ids.every((id) => next.has(id))
+        for (const id of ids) {
+          if (allHidden) next.delete(id)
+          else next.add(id)
+        }
+        return next
+      })
+    },
+    [features]
+  )
+
   return {
     stylesByKey,
     styleRevision,
@@ -417,5 +613,10 @@ export function useSectionFeatureLegend(features: SectionFeatureMark[]) {
     visibleFeatures,
     toggleLegendItem,
     toggleLegendLayer,
+    groupTabs,
+    selectedGroup,
+    setSelectedGroup: setSelectedGroupPick,
+    groupCheckState,
+    toggleLegendGroup,
   }
 }
