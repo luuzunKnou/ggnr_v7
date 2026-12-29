@@ -233,6 +233,15 @@ export function getUndergroundFacilityGroups(_params?: unknown): { groups: strin
   const raw = getRuntimeEnvVars().UNDERGROUND_FACILITY_GROUPS ?? ""
   return { groups: raw.split(",").map((g) => g.trim()).filter(Boolean) }
 }
+
+/**
+ * runtime.env 의 SECTION_LEGEND_LAYER_GROUPS (쉼표 구분, 시스템명 없음).
+ * 단면도 데이터 범례 탭 — 완전 일치 또는 접두 일치 그룹.
+ */
+export function getSectionLegendLayerGroups(_params?: unknown): { groups: string[] } {
+  const raw = getRuntimeEnvVars().SECTION_LEGEND_LAYER_GROUPS ?? ""
+  return { groups: raw.split(",").map((g) => g.trim()).filter(Boolean) }
+}
 /** runtime.env 의 SYSTEM_NAME / SYSTEM_KOR_NAME (GNMS 전송 등). UI 표시용 아님 */
 export function getSystemIdentity(_params?: unknown): {
   systemName: string

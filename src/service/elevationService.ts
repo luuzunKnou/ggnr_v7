@@ -16,6 +16,7 @@ import {
   isBuriedLineLayerTable,
   type WtlLayerShapeDef,
 } from '@/lib/wtlLayerShapeDefs';
+import { sectionLegendPhysicalQueryTable } from '@/lib/sectionLegendLayerGroups';
 import {
   interpolateElevationFromCandidates,
   type ElevCandidate,
@@ -1055,12 +1056,20 @@ function readSwlPipeSbaColor(sbaCde: string | null | undefined, fallback = '#0d9
 }
 
 function depthPointTableForLine(lineTable: string): string {
-  return String(lineTable ?? '')
+  const t = String(lineTable ?? '')
     .trim()
-    .toLowerCase()
-    .startsWith('swl_')
-    ? SWL_DEPT_PS_TABLE
-    : PIPE_PS_TABLE;
+    .toLowerCase();
+  if (t.startsWith('swl_') || t.endsWith('_swl_pipe_lm') || t.endsWith('_swl_conn_ls')) {
+    const m = /^([a-z])_swl_/.exec(t);
+    return m ? `${m[1]}_swl_dept_ps` : SWL_DEPT_PS_TABLE;
+  }
+  if (t.endsWith('_wtl_pipe_lm') || t.endsWith('_wtl_sply_ls')) {
+    return t.replace(/_(?:pipe_lm|sply_ls)$/, '_pipe_ps');
+  }
+  if (t.startsWith('ufl_') && t.includes('pip')) {
+    return t.replace(/_lm$/, '_ps').replace(/_ls$/, '_ps');
+  }
+  return PIPE_PS_TABLE;
 }
 
 export type WtlPipeInExtent = {
@@ -2123,6 +2132,43 @@ function touchingPipeDepthM(
 
 /** 맞닿음으로 보는 거리(m) */
 const PIPE_TOUCH_TOL_M = 0.1;
+/** 변류시설이 상수관로와 겹친다고 보는 거리(m). 계량기와 같다. */
+const VALVE_PIPE_OVERLAP_M = 1;
+/** 변류시설 높이를 겹친 관경보다 크게 두는 여유(m) */
+const VALVE_OVER_PIPE_M = 0.05;
+
+/**
+ * 지점 1m 안의 상수관로. 중심 깊이와 관경. 없으면 null.
+ */
+function overlappingWaterPipe(
+  x: number,
+  y: number,
+  pipes: WtlPipeInExtent[],
+  maxDist: number
+): { depthM: number; diameterM: number } | null {
+  let best = maxDist * maxDist;
+  let hit: { depthM: number; diameterM: number } | null = null;
+  for (const pipe of pipes) {
+    const coords = pipe.coords3857;
+    for (let i = 1; i < coords.length; i++) {
+      const [ax, ay] = coords[i - 1]!;
+      const [bx, by] = coords[i]!;
+      const dx = bx - ax;
+      const dy = by - ay;
+      const len2 = dx * dx + dy * dy;
+      const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len2)) : 0;
+      const d2 = (x - ax - dx * t) ** 2 + (y - ay - dy * t) ** 2;
+      if (d2 > best) continue;
+      const a = pipe.depthsM?.[i - 1] ?? pipe.depthM;
+      const b = pipe.depthsM?.[i] ?? pipe.depthM;
+      const diameterM =
+        Number.isFinite(pipe.diameterM) && pipe.diameterM > 0 ? pipe.diameterM : 0.1;
+      best = d2;
+      hit = { depthM: a * (1 - t) + b * t, diameterM };
+    }
+  }
+  return hit;
+}
 
 async function fetchNearestSwlPipeLmDepthM(
   x3857: number,
@@ -3113,8 +3159,11 @@ export type WtlManholeInExtent = {
   /**
    * 표시용 원통 높이(m).
    * 상수맨홀 테이블에 심도 필드 없음 — 고정 표고.
+   * 변류시설이 상수관로와 겹치면 그 관로 중심 깊이(m).
    */
   depthM: number;
+  /** 관로와 겹친 변류시설 몸통 높이(m). 관경보다 약간 크다. */
+  bodyHeightM?: number;
   surfaceElevM?: number;
   /** SLD 조건 심볼용 (ftr_cde 등) */
   styleCode?: string;
@@ -4103,6 +4152,14 @@ export async function getWtlPointLayerInExtent(
       ? (await getWtlLineLayerInExtent({ ...params, table: 'swl_conn_ls' })).pipes
       : [];
     const mainPipes = hasRiser ? (await getSwlPipesInExtent(params)).pipes : [];
+    // 변류시설 높이에 쓸 상수관로. 조회 범위의 관로를 한 번만 읽는다.
+    const waterPipes =
+      def.table === 'wtl_valv_ps' ? (await getWtlPipesInExtent(params)).pipes : [];
+    let valveMeterToProj = 1;
+    const valveLatRad = (2 * Math.atan(Math.exp(extent.y / 6378137)) - Math.PI / 2);
+    const valveCos = Math.cos(valveLatRad);
+    if (Number.isFinite(valveCos) && valveCos >= 0.2) valveMeterToProj = 1 / valveCos;
+    const overlapProj = VALVE_PIPE_OVERLAP_M * valveMeterToProj;
     for (const raw of res.rows ?? []) {
       const row = raw as {
         ogc_fid?: unknown;
@@ -4202,6 +4259,16 @@ export async function getWtlPointLayerInExtent(
         depthM = def.defaultDisplayDepthM;
       }
 
+      // 변류시설: 상수관로와 1m 안에서 겹치면 관로 중심에 두고, 높이는 관경보다 약간 크게.
+      let valveBodyHeightM: number | undefined;
+      if (def.table === 'wtl_valv_ps') {
+        const hit = overlappingWaterPipe(xy[0], xy[1], waterPipes, overlapProj);
+        if (hit && hit.depthM > 0) {
+          depthM = hit.depthM;
+          valveBodyHeightM = hit.diameterM + VALVE_OVER_PIPE_M;
+        }
+      }
+
       if (def.table === 'swl_bssb_ps' && depthM <= 0) {
         depthM = def.defaultDisplayDepthM;
       }
@@ -4297,6 +4364,7 @@ export async function getWtlPointLayerInExtent(
         y3857: xy[1],
         diameterM,
         depthM,
+        ...(valveBodyHeightM != null ? { bodyHeightM: valveBodyHeightM } : {}),
         styleCode: styleCode || undefined,
         props,
         fieldsTable: def.table,
@@ -5188,14 +5256,14 @@ export async function getWtlNetworkSectionData(params: {
   const lineTables = [
     ...new Set(
       (Array.isArray(params?.lineTables) ? params.lineTables : [])
-        .map((t) => String(t ?? '').trim().toLowerCase())
+        .map((t) => sectionLegendPhysicalQueryTable(String(t ?? '')))
         .filter(Boolean)
     ),
   ];
   const pointTables = [
     ...new Set(
       (Array.isArray(params?.pointTables) ? params.pointTables : [])
-        .map((t) => String(t ?? '').trim().toLowerCase())
+        .map((t) => sectionLegendPhysicalQueryTable(String(t ?? '')))
         .filter(Boolean)
     ),
   ];
