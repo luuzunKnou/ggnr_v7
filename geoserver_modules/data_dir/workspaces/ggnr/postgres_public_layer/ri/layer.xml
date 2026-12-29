@@ -1,12 +1,12 @@
 <layer>
   <name>ri</name>
-  <id>LayerInfoImpl-767e4f41:19f1613ef30:38e9</id>
+  <id>LayerInfoImpl--7502b9f2:1a29c886aca:-1ac6</id>
   <type>VECTOR</type>
   <defaultStyle>
     <id>StyleInfoImpl-7a7eac6a:19c4d75de8f:-7e51</id>
   </defaultStyle>
   <resource class="featureType">
-    <id>FeatureTypeInfoImpl-767e4f41:19f1613ef30:38e8</id>
+    <id>FeatureTypeInfoImpl--7502b9f2:1a29c886aca:-1ac7</id>
   </resource>
   <queryable>true</queryable>
   <opaque>false</opaque>
@@ -14,6 +14,6 @@
     <logoWidth>0</logoWidth>
     <logoHeight>0</logoHeight>
   </attribution>
-  <dateCreated>2026-07-05 23:27:17.80 UTC</dateCreated>
-  <dateModified>2026-07-13 05:29:15.763 UTC</dateModified>
+  <dateCreated>2026-12-28 01:04:55.915 UTC</dateCreated>
+  <dateModified>2026-12-28 01:04:56.341 UTC</dateModified>
 </layer>

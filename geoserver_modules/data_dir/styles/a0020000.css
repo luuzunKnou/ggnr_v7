@@ -115,7 +115,7 @@
   /* 도로명 + (노선번호-구간) */
   label: [Concatenate(road_name, parseInt(road_no), '-', parseInt(sect))];
 
-  font-family: "Nanum Gothic", "Malgun Gothic", "SansSerif";
+  font-family: "Nanum Gothic";
   font-size: 16;
   font-weight: bold;
   font-fill: #ffffff;

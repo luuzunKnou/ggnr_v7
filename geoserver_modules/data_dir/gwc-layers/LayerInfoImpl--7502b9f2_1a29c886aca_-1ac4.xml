@@ -1,7 +1,6 @@
 <GeoServerTileLayer>
-  <id>LayerInfoImpl-767e4f41:19f1613ef30:38eb</id>
+  <id>LayerInfoImpl--7502b9f2:1a29c886aca:-1ac4</id>
   <enabled>true</enabled>
-  <inMemoryCached>true</inMemoryCached>
   <name>ggnr:sgg</name>
   <mimeFormats>
     <string>image/png</string>
@@ -9,24 +8,24 @@
   </mimeFormats>
   <gridSubsets>
     <gridSubset>
-      <gridSetName>EPSG:900913</gridSetName>
+      <gridSetName>EPSG:4326</gridSetName>
       <extent>
         <coords>
-          <double>1.435764045165164E7</double>
-          <double>4367894.16766725</double>
-          <double>1.4395508556850627E7</double>
-          <double>4423051.330242708</double>
+          <double>128.34752511737236</double>
+          <double>35.372620039449394</double>
+          <double>128.6577716230033</double>
+          <double>35.6847805283529</double>
         </coords>
       </extent>
     </gridSubset>
     <gridSubset>
-      <gridSetName>EPSG:4326</gridSetName>
+      <gridSetName>EPSG:900913</gridSetName>
       <extent>
         <coords>
-          <double>128.9768786161138</double>
-          <double>36.48738833525946</double>
-          <double>129.31705359292275</double>
-          <double>36.8847266834835</double>
+          <double>-2.003750834E7</double>
+          <double>-2.003750834E7</double>
+          <double>2.003750834E7</double>
+          <double>2.003750834E7</double>
         </coords>
       </extent>
     </gridSubset>

@@ -224,6 +224,7 @@ import {
 import { useUserLayerStyleSync } from "./_mapContents/layerStyle/useUserLayerStyleSync"
 import { applyViewPaddingPreservingVisualCenter } from "./_mapComponents/config/mapVisualCenter"
 import { MapSideListPanel } from "./_mapComponents/MapSideListPanel"
+import MapRightClickMenu from "./_mapComponents/mapRightClick/MapRightClickMenu"
 import {
   USER_DATA_UPLOAD_OPENED_KEY,
   USER_DATA_UPLOAD_PANEL_DEFAULT_WIDTH,
@@ -330,7 +331,6 @@ const ComplaintListPanel = dynamic(() => import("./map-layout-deferred").then((m
 const ComplaintDetail = dynamic(() => import("./map-layout-deferred").then((m) => m.ComplaintDetail), { ssr: false })
 const ComplaintAdd = dynamic(() => import("./map-layout-deferred").then((m) => m.ComplaintAdd), { ssr: false })
 const AddressInfoDetail = dynamic(() => import("./map-layout-deferred").then((m) => m.AddressInfoDetail), { ssr: false })
-const MapRightClickMenu = dynamic(() => import("./map-layout-deferred").then((m) => m.MapRightClickMenu), { ssr: false })
 const RiverBasicPlanListPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RiverBasicPlanListPanel), { ssr: false })
 const RiverBasicPlanDetailPanel = dynamic(() => import("./map-layout-deferred").then((m) => m.RiverBasicPlanDetailPanel), { ssr: false })
 const RiverBasicPlanMapDrawingFromMapHandler = dynamic(() => import("./map-layout-deferred").then((m) => m.RiverBasicPlanMapDrawingFromMapHandler), { ssr: false })
@@ -6275,7 +6275,8 @@ function MapLayoutContent({
               )}
 
               {mapContext?.addressInfoDetail && <AddressInfoDetail />}
-              {mapContext?.mapRightClickMenu && <MapRightClickMenu />}
+              {/* 조건부·지연 로딩 금지: 창 위치 계산과 복사 토스트가 상시 마운트를 전제로 한다 */}
+              <MapRightClickMenu />
             </div>
             <div className="pointer-events-auto">
               {systemFeedbackKind != null && (

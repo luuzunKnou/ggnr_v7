@@ -101,62 +101,6 @@
             </sld:Fill>
             <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>road_name</ogc:PropertyName>
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>road_no</ogc:PropertyName>
-              </ogc:Function>
-              -
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>sect</ogc:PropertyName>
-              </ogc:Function>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">Malgun Gothic</sld:CssParameter>
-              <sld:CssParameter name="font-size">16</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:Halo>
-              <sld:Radius>1</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#114E7E</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
-            </sld:Fill>
-            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
-          </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>road_name</ogc:PropertyName>
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>road_no</ogc:PropertyName>
-              </ogc:Function>
-              -
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>sect</ogc:PropertyName>
-              </ogc:Function>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">SansSerif</sld:CssParameter>
-              <sld:CssParameter name="font-size">16</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:Halo>
-              <sld:Radius>1</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#114E7E</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
-            </sld:Fill>
-            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
-          </sld:TextSymbolizer>
         </sld:Rule>
         <sld:Rule>
           <ogc:Filter>
@@ -240,62 +184,6 @@
             </sld:Label>
             <sld:Font>
               <sld:CssParameter name="font-family">Nanum Gothic</sld:CssParameter>
-              <sld:CssParameter name="font-size">16</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:Halo>
-              <sld:Radius>1</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#114E7E</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
-            </sld:Fill>
-            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
-          </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>road_name</ogc:PropertyName>
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>road_no</ogc:PropertyName>
-              </ogc:Function>
-              -
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>sect</ogc:PropertyName>
-              </ogc:Function>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">Malgun Gothic</sld:CssParameter>
-              <sld:CssParameter name="font-size">16</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:Halo>
-              <sld:Radius>1</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#114E7E</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
-            </sld:Fill>
-            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
-          </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>road_name</ogc:PropertyName>
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>road_no</ogc:PropertyName>
-              </ogc:Function>
-              -
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>sect</ogc:PropertyName>
-              </ogc:Function>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">SansSerif</sld:CssParameter>
               <sld:CssParameter name="font-size">16</sld:CssParameter>
               <sld:CssParameter name="font-style">normal</sld:CssParameter>
               <sld:CssParameter name="font-weight">bold</sld:CssParameter>
@@ -409,62 +297,6 @@
             </sld:Fill>
             <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>road_name</ogc:PropertyName>
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>road_no</ogc:PropertyName>
-              </ogc:Function>
-              -
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>sect</ogc:PropertyName>
-              </ogc:Function>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">Malgun Gothic</sld:CssParameter>
-              <sld:CssParameter name="font-size">16</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:Halo>
-              <sld:Radius>1</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#114E7E</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
-            </sld:Fill>
-            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
-          </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>road_name</ogc:PropertyName>
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>road_no</ogc:PropertyName>
-              </ogc:Function>
-              -
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>sect</ogc:PropertyName>
-              </ogc:Function>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">SansSerif</sld:CssParameter>
-              <sld:CssParameter name="font-size">16</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:Halo>
-              <sld:Radius>1</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#114E7E</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
-            </sld:Fill>
-            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
-          </sld:TextSymbolizer>
         </sld:Rule>
         <sld:Rule>
           <ogc:Filter>
@@ -548,62 +380,6 @@
             </sld:Label>
             <sld:Font>
               <sld:CssParameter name="font-family">Nanum Gothic</sld:CssParameter>
-              <sld:CssParameter name="font-size">16</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:Halo>
-              <sld:Radius>1</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#114E7E</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
-            </sld:Fill>
-            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
-          </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>road_name</ogc:PropertyName>
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>road_no</ogc:PropertyName>
-              </ogc:Function>
-              -
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>sect</ogc:PropertyName>
-              </ogc:Function>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">Malgun Gothic</sld:CssParameter>
-              <sld:CssParameter name="font-size">16</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:Halo>
-              <sld:Radius>1</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#114E7E</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
-            </sld:Fill>
-            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
-          </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>road_name</ogc:PropertyName>
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>road_no</ogc:PropertyName>
-              </ogc:Function>
-              -
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>sect</ogc:PropertyName>
-              </ogc:Function>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">SansSerif</sld:CssParameter>
               <sld:CssParameter name="font-size">16</sld:CssParameter>
               <sld:CssParameter name="font-style">normal</sld:CssParameter>
               <sld:CssParameter name="font-weight">bold</sld:CssParameter>
@@ -717,62 +493,6 @@
             </sld:Fill>
             <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>road_name</ogc:PropertyName>
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>road_no</ogc:PropertyName>
-              </ogc:Function>
-              -
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>sect</ogc:PropertyName>
-              </ogc:Function>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">Malgun Gothic</sld:CssParameter>
-              <sld:CssParameter name="font-size">16</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:Halo>
-              <sld:Radius>1</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#114E7E</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
-            </sld:Fill>
-            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
-          </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>road_name</ogc:PropertyName>
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>road_no</ogc:PropertyName>
-              </ogc:Function>
-              -
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>sect</ogc:PropertyName>
-              </ogc:Function>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">SansSerif</sld:CssParameter>
-              <sld:CssParameter name="font-size">16</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:Halo>
-              <sld:Radius>1</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#114E7E</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
-            </sld:Fill>
-            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
-          </sld:TextSymbolizer>
         </sld:Rule>
         <sld:Rule>
           <ogc:Filter>
@@ -856,62 +576,6 @@
             </sld:Label>
             <sld:Font>
               <sld:CssParameter name="font-family">Nanum Gothic</sld:CssParameter>
-              <sld:CssParameter name="font-size">16</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:Halo>
-              <sld:Radius>1</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#114E7E</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
-            </sld:Fill>
-            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
-          </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>road_name</ogc:PropertyName>
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>road_no</ogc:PropertyName>
-              </ogc:Function>
-              -
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>sect</ogc:PropertyName>
-              </ogc:Function>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">Malgun Gothic</sld:CssParameter>
-              <sld:CssParameter name="font-size">16</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:Halo>
-              <sld:Radius>1</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#114E7E</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
-            </sld:Fill>
-            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
-          </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>road_name</ogc:PropertyName>
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>road_no</ogc:PropertyName>
-              </ogc:Function>
-              -
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>sect</ogc:PropertyName>
-              </ogc:Function>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">SansSerif</sld:CssParameter>
               <sld:CssParameter name="font-size">16</sld:CssParameter>
               <sld:CssParameter name="font-style">normal</sld:CssParameter>
               <sld:CssParameter name="font-weight">bold</sld:CssParameter>
@@ -1025,62 +689,6 @@
             </sld:Fill>
             <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>road_name</ogc:PropertyName>
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>road_no</ogc:PropertyName>
-              </ogc:Function>
-              -
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>sect</ogc:PropertyName>
-              </ogc:Function>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">Malgun Gothic</sld:CssParameter>
-              <sld:CssParameter name="font-size">16</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:Halo>
-              <sld:Radius>1</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#114E7E</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
-            </sld:Fill>
-            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
-          </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>road_name</ogc:PropertyName>
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>road_no</ogc:PropertyName>
-              </ogc:Function>
-              -
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>sect</ogc:PropertyName>
-              </ogc:Function>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">SansSerif</sld:CssParameter>
-              <sld:CssParameter name="font-size">16</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:Halo>
-              <sld:Radius>1</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#114E7E</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
-            </sld:Fill>
-            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
-          </sld:TextSymbolizer>
         </sld:Rule>
         <sld:Rule>
           <ogc:Filter>
@@ -1179,62 +787,6 @@
             </sld:Fill>
             <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>road_name</ogc:PropertyName>
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>road_no</ogc:PropertyName>
-              </ogc:Function>
-              -
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>sect</ogc:PropertyName>
-              </ogc:Function>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">Malgun Gothic</sld:CssParameter>
-              <sld:CssParameter name="font-size">16</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:Halo>
-              <sld:Radius>1</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#114E7E</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
-            </sld:Fill>
-            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
-          </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>road_name</ogc:PropertyName>
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>road_no</ogc:PropertyName>
-              </ogc:Function>
-              -
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>sect</ogc:PropertyName>
-              </ogc:Function>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">SansSerif</sld:CssParameter>
-              <sld:CssParameter name="font-size">16</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:Halo>
-              <sld:Radius>1</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#114E7E</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
-            </sld:Fill>
-            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
-          </sld:TextSymbolizer>
         </sld:Rule>
         <sld:Rule>
           <ogc:Filter>
@@ -1318,62 +870,6 @@
             </sld:Label>
             <sld:Font>
               <sld:CssParameter name="font-family">Nanum Gothic</sld:CssParameter>
-              <sld:CssParameter name="font-size">16</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:Halo>
-              <sld:Radius>1</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#114E7E</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
-            </sld:Fill>
-            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
-          </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>road_name</ogc:PropertyName>
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>road_no</ogc:PropertyName>
-              </ogc:Function>
-              -
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>sect</ogc:PropertyName>
-              </ogc:Function>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">Malgun Gothic</sld:CssParameter>
-              <sld:CssParameter name="font-size">16</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:Halo>
-              <sld:Radius>1</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#114E7E</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
-            </sld:Fill>
-            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
-          </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>road_name</ogc:PropertyName>
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>road_no</ogc:PropertyName>
-              </ogc:Function>
-              -
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>sect</ogc:PropertyName>
-              </ogc:Function>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">SansSerif</sld:CssParameter>
               <sld:CssParameter name="font-size">16</sld:CssParameter>
               <sld:CssParameter name="font-style">normal</sld:CssParameter>
               <sld:CssParameter name="font-weight">bold</sld:CssParameter>
@@ -2087,62 +1583,6 @@
             </sld:Label>
             <sld:Font>
               <sld:CssParameter name="font-family">Nanum Gothic</sld:CssParameter>
-              <sld:CssParameter name="font-size">16</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:Halo>
-              <sld:Radius>1</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#114E7E</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
-            </sld:Fill>
-            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
-          </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>road_name</ogc:PropertyName>
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>road_no</ogc:PropertyName>
-              </ogc:Function>
-              -
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>sect</ogc:PropertyName>
-              </ogc:Function>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">Malgun Gothic</sld:CssParameter>
-              <sld:CssParameter name="font-size">16</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:Halo>
-              <sld:Radius>1</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#114E7E</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
-            </sld:Fill>
-            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
-          </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>road_name</ogc:PropertyName>
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>road_no</ogc:PropertyName>
-              </ogc:Function>
-              -
-              <ogc:Function name="parseInt">
-                <ogc:PropertyName>sect</ogc:PropertyName>
-              </ogc:Function>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">SansSerif</sld:CssParameter>
               <sld:CssParameter name="font-size">16</sld:CssParameter>
               <sld:CssParameter name="font-style">normal</sld:CssParameter>
               <sld:CssParameter name="font-weight">bold</sld:CssParameter>
