@@ -6,15 +6,15 @@ import { sql } from 'drizzle-orm';
 import { getSggCode, parseSidoSigunguFromFooterAddr } from '@/service/configService';
 import { readMergedRuntimeEnvVars } from '@/lib/runtimeEnvFile';
 
-export const GNMS_BASE_DATA_FOLDERS = ['elevation', 'kais_gb', 'ri', 'emd', 'sgg'] as const;
+export const GNMS_BASE_DATA_FOLDERS = ['elevation', 'bml', 'kais_gb', 'ri', 'emd', 'sgg'] as const;
 export type GnmsBaseDataFolder = (typeof GNMS_BASE_DATA_FOLDERS)[number];
 
-/** sgg geom으로 잘라 받는 폴더 (등고선). kais_gb는 geom 미전송 */
-export const GNMS_BASE_DATA_GEOM_FOLDERS = ['elevation'] as const;
+/** sgg geom으로 잘라 받는 폴더 (등고선·도엽). kais_gb는 geom 미전송 */
+export const GNMS_BASE_DATA_GEOM_FOLDERS = ['elevation', 'bml'] as const;
 export type GnmsBaseDataGeomFolder = (typeof GNMS_BASE_DATA_GEOM_FOLDERS)[number];
 
 export const SGG_MISSING_FOR_GEOM_EXPORT_MSG =
-  '시군구(sgg) 테이블이 없어 등고선(elevation)을 요청할 수 없습니다. 행정경계를 먼저 준비하세요.';
+  '시군구(sgg) 테이블이 없어 등고선·도엽을 요청할 수 없습니다. 행정경계를 먼저 준비하세요.';
 
 /** @deprecated SGG_MISSING_FOR_GEOM_EXPORT_MSG 사용 */
 export const SGG_MISSING_FOR_ELEVATION_MSG = SGG_MISSING_FOR_GEOM_EXPORT_MSG;

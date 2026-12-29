@@ -38,7 +38,7 @@ export function buildGnmsUploadApiBase(gnmsUrl: string): string {
   return `${base}/api/source/upload`;
 }
 
-/** GNMS_URL → base-data export (`…/api/base-data/export`) — 행정경계·등고선 ZIP */
+/** GNMS_URL → base-data export (`…/api/base-data/export`) — 행정경계·등고선·도엽 ZIP */
 export function buildGnmsBaseDataExportUrl(gnmsUrl: string): string {
   const base = normalizeGnmsOrigin(gnmsUrl);
   if (!base) return '';

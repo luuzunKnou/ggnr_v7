@@ -16,6 +16,7 @@ import {
 } from '@/lib/gnmsSourceUrl';
 import { readMergedRuntimeEnvVars } from '@/lib/runtimeEnvFile';
 import { createOrUpdateGeoServerLayer } from '@/service/devTestService';
+import { checkGeoServerHealth, waitGeoServerReady } from '@/service/geoserverProcessService';
 import {
   getBootRuntimeSggCode,
   getGnmsBaseDataExportParams,
@@ -34,6 +35,7 @@ const ASYNC_POLL_MS = 4_000;
 const ASYNC_MAX_WAIT_MS = 45 * 60 * 1000;
 const GEOSERVER_WAIT_MS = 120_000;
 const GEOSERVER_RETRY = 3;
+const PROD_MISSING_GUIDE = '시스템연계>GNMS로 기초 데이터 넣어주세요.';
 
 let geoServerWaitDone = false;
 let geoServerReady = false;
@@ -48,13 +50,16 @@ const KAIS_TABLES = [
   'tl_sprd_intrvl',
 ] as const;
 
-type FolderKey = 'sgg' | 'emd' | 'ri' | 'elevation' | 'kais_gb';
+const BML_TABLES = ['bml_i500', 'bml_i1000', 'bml_i2500', 'bml_i5000'] as const;
+
+type FolderKey = 'sgg' | 'emd' | 'ri' | 'elevation' | 'bml' | 'kais_gb';
 
 const FOLDER_LABEL: Record<FolderKey, string> = {
   sgg: '시군구',
   emd: '읍면동',
   ri: '리',
   elevation: '등고선',
+  bml: '도엽',
   kais_gb: 'KAIS',
 };
 
@@ -72,6 +77,11 @@ function logLine(content: string): void {
 
 function logItem(folder: FolderKey, content: string): void {
   logLine(`${FOLDER_LABEL[folder]} : ${content}`);
+}
+
+function canServerFetchGnmsBaseData(): boolean {
+  const env = (process.env.GGNR_ENV ?? '').trim().toLowerCase();
+  return env === 'dev' || env === 'demo';
 }
 
 function compactError(e: unknown): string {
@@ -223,7 +233,10 @@ async function downloadZipToFile(options: {
   const exportUrl = getExportUrlForBoot();
   if (!exportUrl) throw new Error('GNMS base-data export URL이 없습니다');
   const payload = buildExportPayload(options.body);
-  const asyncFolder = options.body.folder === 'elevation' || options.body.folder === 'kais_gb';
+  const asyncFolder =
+    options.body.folder === 'elevation' ||
+    options.body.folder === 'bml' ||
+    options.body.folder === 'kais_gb';
 
   if (!asyncFolder) {
     const res = await fetch(exportUrl, {
@@ -338,33 +351,16 @@ async function dropPublicLayerTable(table: string): Promise<void> {
   await pool.query(`DROP TABLE IF EXISTS ${quoteIdent(PUBLIC_SCHEMA)}.${quoteIdent(name)} CASCADE`);
 }
 
-async function probeGeoServer(): Promise<boolean> {
-  try {
-    const res = await geoserverFetch('/web/', { accept: 'text/html' });
-    return res.status < 500;
-  } catch {
-    return false;
-  }
-}
-
 async function waitForGeoServer(): Promise<boolean> {
   if (geoServerReady) return true;
   if (geoServerWaitDone) {
-    geoServerReady = await probeGeoServer();
+    geoServerReady = (await checkGeoServerHealth()).ready;
     return geoServerReady;
   }
-  const started = Date.now();
-  while (Date.now() - started < GEOSERVER_WAIT_MS) {
-    if (await probeGeoServer()) {
-      geoServerWaitDone = true;
-      geoServerReady = true;
-      return true;
-    }
-    await sleep(2_000);
-  }
+  const health = await waitGeoServerReady({ timeoutMs: GEOSERVER_WAIT_MS });
   geoServerWaitDone = true;
-  geoServerReady = false;
-  return false;
+  geoServerReady = health.ready;
+  return geoServerReady;
 }
 
 async function publicLayerFeatureTypeExists(layerName: string): Promise<boolean> {
@@ -517,6 +513,22 @@ async function failFolder(folder: FolderKey, reason: string, ijlKey?: number): P
   await finishJobLog(key, 'FAILED', `실패 | GNMS | ${FOLDER_LABEL[folder]} | ${reason}`);
 }
 
+async function checkFolderOnly(folder: FolderKey, tables: string[]): Promise<void> {
+  const missing: string[] = [];
+  for (const table of tables) {
+    if (!(await publicLayerTableExists(table))) missing.push(table);
+  }
+  if (missing.length === 0) {
+    logItem(folder, '테이블 있음, 건너뜀');
+    const ijlKey = await insertJobLog(`건너뜀 | GNMS | ${FOLDER_LABEL[folder]} | 테이블 있음`);
+    await finishJobLog(ijlKey, 'SUCCESS', `건너뜀 | GNMS | ${FOLDER_LABEL[folder]} | 테이블 있음`);
+    return;
+  }
+  logItem(folder, PROD_MISSING_GUIDE);
+  const ijlKey = await insertJobLog(`안내 | GNMS | ${FOLDER_LABEL[folder]} | ${PROD_MISSING_GUIDE}`);
+  await finishJobLog(ijlKey, 'SUCCESS', `안내 | GNMS | ${FOLDER_LABEL[folder]} | ${PROD_MISSING_GUIDE}`);
+}
+
 async function resolveColAdmSe(): Promise<{ admSectC: string; bjdCde: string }> {
   const preferred = getBootRuntimeSggCode();
   try {
@@ -647,6 +659,61 @@ async function runElevation(): Promise<boolean> {
   }
 }
 
+async function runBml(): Promise<boolean> {
+  const folder: FolderKey = 'bml';
+  const missing: string[] = [];
+  const present: string[] = [];
+  for (const table of BML_TABLES) {
+    if (await publicLayerTableExists(table)) present.push(table);
+    else missing.push(table);
+  }
+  if (missing.length === 0) {
+    await skipFolder(folder, '테이블 있음, 건너뜀', [...BML_TABLES]);
+    return true;
+  }
+  if (present.length > 0) {
+    await republishIfLayerMissing(folder, present);
+  }
+  if (!(await publicLayerTableExists('sgg'))) {
+    await skipFolder(folder, '시군구 테이블 없어 건너뜀', [...BML_TABLES]);
+    return false;
+  }
+  let body: ExportBody;
+  try {
+    const params = await getGnmsBaseDataExportParams({
+      folder: 'bml',
+      admSectC: getBootRuntimeSggCode(),
+    });
+    body = {
+      folder: 'bml',
+      bjd_cde: params.bjd_cde,
+      keyword: '',
+      geom: params.geom,
+    };
+  } catch (e) {
+    await failFolder(folder, compactError(e));
+    return false;
+  }
+  logItem(folder, `없는 테이블 ${missing.join(', ')}, 수신 시작 bjd_cde=${body.bjd_cde || '-'}`);
+  const ijlKey = await insertJobLog(`진행중 | GNMS | 도엽 | 수신`);
+  try {
+    const imported = await fetchAndImportFolder({
+      folder,
+      body,
+      tables: missing,
+      ijlKey,
+    });
+    const done = imported.join(', ');
+    logItem(folder, `적재 완료 ${done}`);
+    await publishImportedTables(folder, imported);
+    await finishJobLog(ijlKey, 'SUCCESS', `완료 | GNMS | 도엽 | 적재 ${done}`);
+    return imported.length === missing.length;
+  } catch (e) {
+    await failFolder(folder, compactError(e), ijlKey);
+    return false;
+  }
+}
+
 async function runKais(): Promise<boolean> {
   const folder: FolderKey = 'kais_gb';
   const missing: string[] = [];
@@ -684,6 +751,27 @@ async function runKais(): Promise<boolean> {
 }
 
 async function runGnmsBaseDataBoot(): Promise<void> {
+  logLine('GeoServer 응답 대기');
+  const geoReady = await waitForGeoServer();
+  if (!geoReady) {
+    logLine('GeoServer 응답 없음, 작업 시작 안 함');
+    return;
+  }
+  logLine('GeoServer 응답 확인 OK');
+
+  if (!canServerFetchGnmsBaseData()) {
+    logLine('운영 환경, 서버 수신 생략');
+    logLine('검사 시작');
+    await checkFolderOnly('sgg', ['sgg']);
+    await checkFolderOnly('emd', ['emd']);
+    await checkFolderOnly('ri', ['ri']);
+    await checkFolderOnly('elevation', ['elevation']);
+    await checkFolderOnly('bml', [...BML_TABLES]);
+    await checkFolderOnly('kais_gb', [...KAIS_TABLES]);
+    logLine('검사 종료');
+    return;
+  }
+
   const healthOk = await checkGnmsServerHealth();
   if (!healthOk) {
     logLine('GNMS 서버 상태 FAILED');
@@ -696,6 +784,7 @@ async function runGnmsBaseDataBoot(): Promise<void> {
   await runEmdOrRi('emd');
   await runEmdOrRi('ri');
   await runElevation();
+  await runBml();
   await runKais();
 
   logLine('검사 종료');

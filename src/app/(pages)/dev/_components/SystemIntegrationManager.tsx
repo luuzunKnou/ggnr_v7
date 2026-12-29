@@ -185,10 +185,10 @@ export function SystemIntegrationManager() {
   const [gnmsDate, setGnmsDate] = useState("")
   const [gnmsBoot, setGnmsBoot] = useState<{ project: string; type: string } | null>(null)
   const [gnmsServerStatus, setGnmsServerStatus] = useState<"checking" | "ok" | "failed">("checking")
-  type GnmsTab = "log" | "sgg" | "emd" | "ri" | "elevation" | "kais_gb"
+  type GnmsTab = "log" | "sgg" | "emd" | "ri" | "elevation" | "bml" | "kais_gb"
   const [gnmsTab, setGnmsTab] = useState<GnmsTab>("log")
-  /** elevation만 sgg geom 첨부. kais_gb는 geom 미전송 */
-  const gnmsGeomTab = gnmsTab === "elevation"
+  /** elevation·bml만 sgg geom 첨부. kais_gb는 geom 미전송 */
+  const gnmsGeomTab = gnmsTab === "elevation" || gnmsTab === "bml"
   const [gnmsAdmSectC, setGnmsAdmSectC] = useState("")
   const [gnmsBjdCde, setGnmsBjdCde] = useState("")
   const [gnmsSggNm, setGnmsSggNm] = useState("")
@@ -441,6 +441,7 @@ export function SystemIntegrationManager() {
           await fetchLogs(active)
           const result = await runPromise
           const data = (result as { data?: Record<string, unknown> })?.data ?? result
+          const ijlKey = Number((data as { ijlKey?: unknown })?.ijlKey)
           if (data && (data as { browserDownloadRequired?: boolean }).browserDownloadRequired) {
             const { downloadGnmsBaseDataZipFromBrowser } = await import("@/lib/gnmsBaseDataBrowser")
             const outFolder = String((data as { folder?: string }).folder ?? folder)
@@ -449,29 +450,57 @@ export function SystemIntegrationManager() {
             const sggNm = String((data as { sgg_nm?: string }).sgg_nm ?? gnmsSggNm).trim()
             const sggKeyword =
               outFolder === "sgg" ? sggNm || gnmsKeyword.trim() : ""
-            if (outFolder === "sgg" && !sggKeyword) {
-              throw new Error("시군구명을 확인할 수 없습니다. 키워드를 입력하세요.")
+            try {
+              if (outFolder === "sgg" && !sggKeyword) {
+                throw new Error("시군구명을 확인할 수 없습니다. 키워드를 입력하세요.")
+              }
+              const colAdmSe =
+                outFolder === "emd" || outFolder === "ri"
+                  ? admSectC || bjd_cde.replace(/0+$/, "") || bjd_cde
+                  : ""
+              const geom =
+                outFolder === "kais_gb"
+                  ? ""
+                  : String((data as { geom?: string }).geom ?? "").trim()
+              const downloaded = await downloadGnmsBaseDataZipFromBrowser({
+                body: {
+                  folder: outFolder,
+                  bjd_cde,
+                  keyword: sggKeyword,
+                  ...(colAdmSe ? { col_adm_se: colAdmSe } : {}),
+                  ...(geom ? { geom } : {}),
+                },
+                onLog: (line) => {
+                  console.info(`[GNMS GIS] ${line}`)
+                },
+              })
+              if (Number.isFinite(ijlKey) && ijlKey > 0) {
+                await call("", "POST", {
+                  service: "integrationService",
+                  action: "finishGnmsGisDownload",
+                  params: {
+                    ijlKey,
+                    ok: true,
+                    folder: outFolder,
+                    fileName: downloaded.fileName,
+                  },
+                })
+              }
+            } catch (e) {
+              if (Number.isFinite(ijlKey) && ijlKey > 0) {
+                await call("", "POST", {
+                  service: "integrationService",
+                  action: "finishGnmsGisDownload",
+                  params: {
+                    ijlKey,
+                    ok: false,
+                    folder: outFolder,
+                    error: e instanceof Error ? e.message : String(e ?? ""),
+                  },
+                }).catch(() => {})
+              }
+              throw e
             }
-            const colAdmSe =
-              outFolder === "emd" || outFolder === "ri"
-                ? admSectC || bjd_cde.replace(/0+$/, "") || bjd_cde
-                : ""
-            const geom =
-              outFolder === "kais_gb"
-                ? ""
-                : String((data as { geom?: string }).geom ?? "").trim()
-            await downloadGnmsBaseDataZipFromBrowser({
-              body: {
-                folder: outFolder,
-                bjd_cde,
-                keyword: sggKeyword,
-                ...(colAdmSe ? { col_adm_se: colAdmSe } : {}),
-                ...(geom ? { geom } : {}),
-              },
-              onLog: (line) => {
-                console.info(`[GNMS GIS] ${line}`)
-              },
-            })
           }
           await fetchLogs(active)
           return
@@ -627,6 +656,7 @@ export function SystemIntegrationManager() {
                 { id: "emd", label: "읍면동" },
                 { id: "ri", label: "리" },
                 { id: "elevation", label: "등고선" },
+                { id: "bml", label: "도엽" },
                 { id: "kais_gb", label: "KAIS 기초(경북)" },
               ] as const
             ).map((opt) => (
@@ -729,7 +759,7 @@ export function SystemIntegrationManager() {
               </p>
               {gnmsGeomTab && gnmsSggExists === false ? (
                 <p className="text-xs text-amber-700 dark:text-amber-400">
-                  시군구(sgg) 테이블이 없어 등고선을 받을 수 없습니다. 행정경계를 먼저 준비하세요.
+                  시군구(sgg) 테이블이 없어 {gnmsTab === "bml" ? "도엽" : "등고선"}을 받을 수 없습니다. 행정경계를 먼저 준비하세요.
                 </p>
               ) : null}
               {gnmsSggNeedsKeyword ? (

@@ -523,18 +523,13 @@ export async function runIntegration(p: Params) {
         );
         const { getGnmsBaseDataExportParams } = await import('@/service/gnmsBaseDataService');
         const exportParams = await getGnmsBaseDataExportParams({ folder });
-        await pool.query(
-          `update integration_job_log
-           set ijl_status='SUCCESS', ijl_finished_at=now(), ijl_message=$2
-           where ijl_key=$1`,
-          [
-            ijlKey,
-            withSchedulerPrefix(
-              `GIS 다운로드 대기 folder=${exportParams.folder} bjd_cde=${exportParams.bjd_cde}`
-            ),
-          ]
+        await updateIntegrationJobProgress(
+          ijlKey,
+          withSchedulerPrefix(
+            `GIS 다운로드 대기 folder=${exportParams.folder} bjd_cde=${exportParams.bjd_cde}`
+          )
         );
-        console.error(`[INTEGRATION] DONE system=${system} ijlKey=${ijlKey ?? '-'} gisExport`);
+        console.error(`[INTEGRATION] WAIT system=${system} ijlKey=${ijlKey ?? '-'} gisExport`);
         return {
           ijlKey,
           system,
@@ -613,6 +608,35 @@ export async function runIntegration(p: Params) {
     );
     throw e;
   }
+}
+
+/** 브라우저 GIS ZIP 수신이 끝난 뒤에만 SUCCESS/FAILED로 닫는다. STARTED인 GNMS 작업만 대상. */
+export async function finishGnmsGisDownload(p: Params) {
+  await ensureIntegrationTables();
+  const ijlKey = Number(p.ijlKey);
+  if (!Number.isFinite(ijlKey) || ijlKey <= 0) {
+    throw new Error('작업 번호가 없습니다.');
+  }
+  const ok = p.ok === true || p.ok === 'true' || p.ok === 1 || p.ok === '1';
+  const folder = String(p.folder ?? '').trim();
+  const fileName = String(p.fileName ?? '').trim();
+  const error = String(p.error ?? '').trim();
+  const status = ok ? 'SUCCESS' : 'FAILED';
+  const message = ok
+    ? `GIS 다운로드 완료 folder=${folder || '-'}${fileName ? ` file=${fileName}` : ''}`
+    : `GIS 다운로드 실패 folder=${folder || '-'}${error ? ` ${error}` : ''}`;
+
+  const updated = await pool.query<{ ijl_key: number }>(
+    `update integration_job_log
+     set ijl_status=$2, ijl_finished_at=now(), ijl_message=$3
+     where ijl_key=$1 and ijl_system='GNMS' and ijl_status='STARTED'
+     returning ijl_key`,
+    [ijlKey, status, message]
+  );
+  if (!updated.rows[0]) {
+    throw new Error('진행 중인 GNMS 기초데이터 작업을 찾지 못했습니다.');
+  }
+  return { ijlKey, status, ok };
 }
 
 export async function listIntegrationLogs(p: Params) {

@@ -13,7 +13,7 @@
  * 공공 가로등: STREET_LIGHT_SYNC=1 이면 매일 05:00 슬롯·매월 1·2·3일 분량 → street_lamp 즉시 upsert (미완료 시 ~5일 이어받기). 새 회차는 지난 첫 매칭 페이지의 두 페이지 앞에서 시작.
  * interval(분)은 시계 격자(예 5분→:00,:05,…)에 맞춤. (next dev에서는 5분 interval만 daily 1회로 축소)
  * - process.env DISABLE_*_SCHEDULER=1 또는 runtime.env DISABLED_SCHEDULERS=useFeeSync,kais,…
- * GNMS 기초데이터: 기동 후 백그라운드에서 public_layer 테이블을 검사하고 없으면 수신·적재. DISABLE_GNMS_BASEDATA_BOOT=1 또는 DISABLED_SCHEDULERS=gnmsBaseDataBoot 로 끈다.
+ * GNMS 기초데이터: 기동 후 백그라운드에서 GeoServer 응답을 확인한 뒤 public_layer 테이블을 검사하고 없으면 수신·적재. DISABLE_GNMS_BASEDATA_BOOT=1 또는 DISABLED_SCHEDULERS=gnmsBaseDataBoot 로 끈다.
  *
  * 앱 layer 테이블: 도로점용대장·공통점용(9)·점사용료(3)·차세대 연계(ngl_error_log·ngl_query_table)·메모·민원(comp/compd)·영상·공사대장·보상편입용지 등 — 없으면 CREATE, public에만 있으면 layer로 이동.
  *

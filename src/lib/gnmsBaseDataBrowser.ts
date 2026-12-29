@@ -28,7 +28,7 @@ export type GnmsBaseDataAsyncProgress = {
   jobId?: string;
 };
 
-const ASYNC_FOLDERS = new Set(['elevation', 'kais_gb']);
+const ASYNC_FOLDERS = new Set(['elevation', 'bml', 'kais_gb']);
 const ASYNC_POLL_MS = 4_000;
 const ASYNC_MAX_WAIT_MS = 45 * 60 * 1000;
 
@@ -272,7 +272,7 @@ async function downloadGnmsBaseDataZipSync(options: {
 
 /**
  * 브라우저 → GNMS base-data export → ZIP 저장 (Bearer 없음).
- * elevation·kais_gb: async(/export/async) + 폴링.
+ * elevation·bml·kais_gb: async(/export/async) + 폴링.
  * ri·emd·sgg: 기존 sync POST /export.
  */
 export async function downloadGnmsBaseDataZipFromBrowser(options: {
