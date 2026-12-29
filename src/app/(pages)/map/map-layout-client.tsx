@@ -5694,6 +5694,7 @@ function MapLayoutContent({
                 <LayerDataPanel
                   dataTable={myMapSelectedTable}
                   reloadKey={myMapDetailReloadKey}
+                  rowFitMaxZoom={19}
                   onClose={() => {
                     setMyMapSelectedTable(null)
                     handleDataKeyChange(null)
