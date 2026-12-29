@@ -12,7 +12,7 @@
     <entry key="preparedStatements">false</entry>
     <entry key="database">build_yy</entry>
     <entry key="port">5433</entry>
-    <entry key="passwd">crypt1:JUZFe55HrxUU8EksTdfWROvnSBjXSPgQ</entry>
+    <entry key="passwd">crypt1:q65e1GAd5b77U7WiPqgVhq/JAzdHENfn</entry>
     <entry key="validate connections">true</entry>
     <entry key="host">192.168.127.32</entry>
     <entry key="dbtype">postgis</entry>
