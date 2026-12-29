@@ -136,7 +136,7 @@ function createUfWmsSource(url: string, params: Record<string, string>): ImageWM
     // 1.3.0은 5181의 가로·세로 순서를 서버가 반대로 읽어 위치가 어긋난다.
     params: { VERSION: '1.1.1', ...params },
     serverType: 'geoserver',
-    ratio: 1,
+    ratio: 1.5,
     imageLoadFunction: geoserverWmsImageLoadFunction,
   });
 }

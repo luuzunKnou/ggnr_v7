@@ -413,7 +413,7 @@ export function useWtlNetworkMapLayer({
             CQL_FILTER: cql,
           },
           serverType: 'geoserver',
-          ratio: 1,
+          ratio: 1.5,
           imageLoadFunction: geoserverWmsImageLoadFunction,
         }),
         visible: true,

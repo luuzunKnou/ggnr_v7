@@ -70,7 +70,7 @@ export function MapSplitSecondaryHost({ active }: MapSplitSecondaryHostProps) {
       layers: [
         new TileLayer({
           preload: 1,
-          source: new OSM({ transition: 0 }),
+          source: new OSM(),
           properties: { name: 'background' },
         }),
         ...createCadastralLayers(),
@@ -193,11 +193,11 @@ export function MapSplitSecondaryHost({ active }: MapSplitSecondaryHostProps) {
 
   return (
     <div
-      className="relative h-full w-full bg-slate-100"
+      className="relative h-full w-full bg-black"
       data-map-split-secondary
     >
       <MapSplitSecondaryMapInputs map={secondaryMap} active={active && secondaryReady} />
-      <div ref={containerRef} className="h-full w-full [&_.ol-viewport]:bg-slate-100" />
+      <div ref={containerRef} className="h-full w-full [&_.ol-viewport]:bg-black" />
       {/* 우측 분할지도 중앙 마크 — 좌측과 동일 (주황 크로스헤어) */}
       <div
         className="pointer-events-none absolute left-1/2 top-1/2 z-[1] flex -translate-x-1/2 -translate-y-1/2 items-center justify-center"

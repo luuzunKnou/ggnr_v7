@@ -4361,7 +4361,7 @@ export default function OpenLayersMap({
           onPickPoint={aerialMarkerPopups.pano.onPickPoint}
         />
       ) : null}
-      <div ref={mapRef} className="w-full h-full bg-slate-100 [&_.ol-viewport]:bg-slate-100" />
+      <div ref={mapRef} className="w-full h-full bg-black [&_.ol-viewport]:bg-black" />
       {/* 풀오버레이 화면(실시간 통합현황·통신 상태)에서는 맵 크롬과 함께 축척도 숨김 */}
       {!mapChromeSuppressed ? (
         <MapScaleIndicator

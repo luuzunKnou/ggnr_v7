@@ -60,7 +60,7 @@ export function useMapInstance(
       layers: [
         new TileLayer({
           preload: 1,
-          source: new OSM({ transition: 0 }),
+          source: new OSM(),
           properties: { name: 'background' },
         }),
         ...createCadastralLayers(),

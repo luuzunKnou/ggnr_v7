@@ -679,8 +679,7 @@ function createServiceGeomLayer(kind: ServiceGeomKind, slotKey: ServiceLayerSlot
         EXCEPTIONS: 'application/vnd.ogc.se_xml',
       },
       serverType: 'geoserver',
-      // 1 미만이면 요청 그림이 화면보다 작아 관로·공사면이 상하좌우에서 잘린다.
-      ratio: 1,
+      ratio: 1.5,
       imageLoadFunction: createServiceWmsImageLoadFunction(sourceKey),
     }),
   });
@@ -709,7 +708,7 @@ function createServiceLabelLayer(): ImageLayer<ImageWMS> {
         EXCEPTIONS: 'application/vnd.ogc.se_xml',
       },
       serverType: 'geoserver',
-      ratio: 1,
+      ratio: 1.5,
       imageLoadFunction: createServiceWmsImageLoadFunction(sourceKey),
     }),
   });
