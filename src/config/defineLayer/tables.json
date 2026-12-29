@@ -13939,5 +13939,17 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_shp_excel": "auto"
+  },
+  {
+    "define_table_name": "user_su_05_addr_bonbun_bubun_cp949_csv_answers",
+    "define_table_kor_name": "05_addr_bonbun_bubun_cp949.csv.answers",
+    "define_table_shp_type": "POLYGON",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "나의지도",
+    "define_table_idx": "0",
+    "define_table_etc": "mymap",
+    "define_table_schema": "layer",
+    "define_table_source": "mymap"
   }
 ]
