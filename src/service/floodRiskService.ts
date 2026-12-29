@@ -10,7 +10,7 @@ import {
 import {
   contourPolylinesFromGeoJson,
   contourSegmentsFromPolylines,
-  visibleContourCandidates,
+  nearestContourCandidates,
   type ContourPolyline,
 } from '@/service/elevationContourRays';
 
@@ -296,7 +296,7 @@ async function elevationAt5181(
     }
     const candidates: ElevCandidate[] =
       Number.isFinite(px) && Number.isFinite(py)
-        ? visibleContourCandidates(px, py, contourSegmentsFromPolylines(polylines), SEARCH_RADIUS_M)
+        ? nearestContourCandidates(px, py, contourSegmentsFromPolylines(polylines), SEARCH_RADIUS_M)
         : [];
     if (!candidates.length) return null;
     const { elevation } = interpolateElevationFromCandidates(candidates);

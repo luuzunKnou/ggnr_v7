@@ -51,6 +51,13 @@ export type MediaPointPick = {
   fileId: string;
 };
 
+export type MediaPointOverlap = {
+  coordinate: [number, number];
+  /** 실제 클릭 화면 좌표(client) — 공통 겹침 목록 모달 위치 */
+  screenPixel?: { left: number; top: number };
+  items: MediaPointPick[];
+};
+
 /**
  * 목록·선택 모두 촬영 위치 점은 유지.
  * 파일 선택 → 해당 지점으로 이동하고, 점 표시 위에 강조만 얹는다.
@@ -64,9 +71,22 @@ export function useAerialMediaMapFocus(params: {
   listUnits?: WorkUnitItem[] | null;
   /** 같은 배열을 갈아끼워도 지도 점을 다시 그리게 하는 목록 갱신 번호 */
   listRevision?: number;
+  /** false 면 목록이 바뀌어도 지도를 점들에 맞추지 않는다 (지도 범위 필터 중) */
+  fitOnListChange?: boolean;
+  /** 같은 자리에 점이 겹쳐 있을 때 — 겹친 파일 목록과 클릭 좌표(EPSG:3857) */
+  onPickMany?: (hit: MediaPointOverlap) => void;
   onPick?: (hit: MediaPointPick) => void;
 }) {
-  const { enabled, unit, selectedFileId, listUnits = null, listRevision = 0, onPick } = params;
+  const {
+    enabled,
+    unit,
+    selectedFileId,
+    listUnits = null,
+    listRevision = 0,
+    fitOnListChange = true,
+    onPickMany,
+    onPick,
+  } = params;
   const mapContext = useMapContext();
   const mapReady = Boolean(mapContext?.mapReady);
   const layerRef = useRef<VectorLayer<VectorSource> | null>(null);
@@ -80,6 +100,8 @@ export function useAerialMediaMapFocus(params: {
   const radarStyleFnRef = useRef(createDataQuerySelectionRowHighlightStyle(() => pulsePhaseRef.current));
   const onPickRef = useRef(onPick);
   onPickRef.current = onPick;
+  const onPickManyRef = useRef(onPickMany);
+  onPickManyRef.current = onPickMany;
 
   useEffect(() => {
     if (!enabled) {
@@ -127,11 +149,36 @@ export function useAerialMediaMapFocus(params: {
     layerRef.current?.setVisible(true);
 
     const onClick = (evt: MapBrowserEvent) => {
-      if (!onPickRef.current || !layerRef.current) return;
+      if (!layerRef.current) return;
       const hits = map.getFeaturesAtPixel(evt.pixel, {
         layerFilter: (candidate) => candidate === layerRef.current,
         hitTolerance: 8,
       }) as Feature[];
+      if (!onPickRef.current) return;
+      /** 같은 자리에 파일 점이 둘 이상 겹쳐 있으면 고르는 목록을 띄운다 */
+      const overlap: MediaPointPick[] = [];
+      const seen = new Set<string>();
+      for (const feat of hits) {
+        const unitId = feat.get('unitId');
+        const fileId = feat.get('fileId');
+        if (!unitId || !fileId || seen.has(String(fileId))) continue;
+        seen.add(String(fileId));
+        overlap.push({ unitId: String(unitId), fileId: String(fileId) });
+      }
+      if (overlap.length > 1 && onPickManyRef.current) {
+        evt.stopPropagation();
+        const oe = evt.originalEvent as MouseEvent | PointerEvent | undefined;
+        const screenPixel =
+          oe && Number.isFinite(oe.clientX) && Number.isFinite(oe.clientY)
+            ? { left: oe.clientX, top: oe.clientY }
+            : undefined;
+        onPickManyRef.current({
+          coordinate: evt.coordinate as [number, number],
+          screenPixel,
+          items: overlap,
+        });
+        return;
+      }
       const picked = hits.find((feat) => feat.get('unitId') && feat.get('fileId'));
       if (!picked) return;
       evt.stopPropagation();
@@ -228,7 +275,7 @@ export function useAerialMediaMapFocus(params: {
         );
       }
     }
-    if (coords3857.length === 0 || unit) return;
+    if (coords3857.length === 0 || unit || !fitOnListChange) return;
 
     const applyPadding = () => mapContext?.applyMapViewPaddingRef?.current?.();
     if (coords3857.length === 1) {
@@ -241,7 +288,15 @@ export function useAerialMediaMapFocus(params: {
       maxZoom: 17,
       padding: [80, 80, 80, 80],
     });
-  }, [enabled, listUnits, listRevision, unit, mapReady, mapContext?.mapInstanceRef]);
+  }, [
+    enabled,
+    listUnits,
+    listRevision,
+    unit,
+    fitOnListChange,
+    mapReady,
+    mapContext?.mapInstanceRef,
+  ]);
 
   /** 강조와 지도 이동만. 촬영 위치 점은 건드리지 않는다. */
   useEffect(() => {

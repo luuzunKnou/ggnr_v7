@@ -1,0 +1,152 @@
+[
+  {
+    "define_code_key": "1020",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU000",
+    "define_code_kor_name": "미분류"
+  },
+  {
+    "define_code_key": "1021",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU001",
+    "define_code_kor_name": "우수"
+  },
+  {
+    "define_code_key": "1022",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU002",
+    "define_code_kor_name": "오수"
+  },
+  {
+    "define_code_key": "1023",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU003",
+    "define_code_kor_name": "집수"
+  },
+  {
+    "define_code_key": "1024",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU004",
+    "define_code_kor_name": "합류"
+  },
+  {
+    "define_code_key": "1025",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU005",
+    "define_code_kor_name": "차집"
+  },
+  {
+    "define_code_key": "1026",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU900",
+    "define_code_kor_name": "1호"
+  },
+  {
+    "define_code_key": "1027",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU901",
+    "define_code_kor_name": "2호"
+  },
+  {
+    "define_code_key": "1028",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU902",
+    "define_code_kor_name": "3호"
+  },
+  {
+    "define_code_key": "1029",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU903",
+    "define_code_kor_name": "4호"
+  },
+  {
+    "define_code_key": "1030",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU904",
+    "define_code_kor_name": "5호"
+  },
+  {
+    "define_code_key": "1031",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU905",
+    "define_code_kor_name": "6호"
+  },
+  {
+    "define_code_key": "1032",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU906",
+    "define_code_kor_name": "7호"
+  },
+  {
+    "define_code_key": "1033",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU907",
+    "define_code_kor_name": "8호"
+  },
+  {
+    "define_code_key": "1034",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU908",
+    "define_code_kor_name": "구거용맨홀"
+  },
+  {
+    "define_code_key": "1035",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU909",
+    "define_code_kor_name": "부관부착맨홀"
+  },
+  {
+    "define_code_key": "1036",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU910",
+    "define_code_kor_name": "조립식맨홀"
+  },
+  {
+    "define_code_key": "1037",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU911",
+    "define_code_kor_name": "특1호"
+  },
+  {
+    "define_code_key": "1038",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU912",
+    "define_code_kor_name": "특2호"
+  },
+  {
+    "define_code_key": "1039",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU913",
+    "define_code_kor_name": "특3호"
+  },
+  {
+    "define_code_key": "1040",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU914",
+    "define_code_kor_name": "특4호"
+  },
+  {
+    "define_code_key": "1041",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU915",
+    "define_code_kor_name": "특5호"
+  },
+  {
+    "define_code_key": "1042",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU916",
+    "define_code_kor_name": "하수맨홀용도"
+  },
+  {
+    "define_code_key": "1043",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU917",
+    "define_code_kor_name": "현장타설관거용"
+  },
+  {
+    "define_code_key": "1044",
+    "define_code_field_key": "11449",
+    "define_code_name": "SMU999",
+    "define_code_kor_name": "기타"
+  }
+]

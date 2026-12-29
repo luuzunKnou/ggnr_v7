@@ -109,6 +109,10 @@ import {
 } from '../_mapContents/layerClickDetail/layerClickDetailMatchClose';
 import { useLayerClickDetail } from '../_mapContents/layerClickDetail/useLayerClickDetail';
 import {
+  LAYER_CLICK_DETAIL_OPEN_EVENT,
+  type LayerClickDetailOpenPayload,
+} from '../_mapContents/layerClickDetail/layerClickDetailOpenEvent';
+import {
   WTL_FACILITY_IDENTIFY_PICK_EVENT,
   type WtlFacilityIdentifyPickDetail,
 } from '../_mapContents/wtlAdmin/facility/useWtlFacilityMapClick';
@@ -236,6 +240,7 @@ import {
 } from '../_mapContents/aerialView/useAerialViewCheckedMarkers';
 import { AerialMediaPointPopup } from '../_mapContents/aerialView/AerialMediaPointPopup';
 import { AerialPanoPointViewer } from '../_mapContents/aerialView/AerialPanoPointViewer';
+import { openAerialFileFromIdentifyHit } from '../_mapContents/aerialView/openAerialFileFromIdentifyHit';
 import { useAerialOrthoCheckedTiles } from '../_mapContents/aerialView/useAerialOrthoCheckedTiles';
 import { useOrthoExtentBboxLayer } from '../_mapContents/aerialView/useOrthoExtentBboxLayer';
 import { useAerialOrthoPanelBbox } from '../_mapContents/aerialView/useAerialOrthoPanelBbox';
@@ -952,12 +957,13 @@ export default function OpenLayersMap({
           setVisibleThematicLayerNames(
             thematicValid.length ? new Set(thematicValid) : new Set()
           );
+        const undergroundLeafLayers = flattenThematicLeafLayers(UNDERGROUND_FACILITY_LAYERS);
         const undergroundValid = (state.visibleUndergroundFacilityLayerNames ?? []).filter((t) =>
-          UNDERGROUND_FACILITY_LAYERS.some((l) => l.tableName === t)
+          undergroundLeafLayers.some((l) => l.tableName === t)
         );
         // 데이터 조회 ↔ 지하시설물 복원값 병합
         const undergroundTableNames = new Set(
-          UNDERGROUND_FACILITY_LAYERS.map((l) => l.tableName)
+          undergroundLeafLayers.map((l) => l.tableName)
         );
         const mergedUnderground = new Set(undergroundValid);
         for (const t of restoredVisible) {
@@ -1030,7 +1036,9 @@ export default function OpenLayersMap({
       return next;
     });
     // 복원·타 시스템에 있던 UF가 visible에 남아 있으면 현재 시스템 가용분만 유지
-    const ufAllNames = new Set(UNDERGROUND_FACILITY_LAYERS.map((l) => l.tableName));
+    const ufAllNames = new Set(
+      flattenThematicLeafLayers(UNDERGROUND_FACILITY_LAYERS).map((l) => l.tableName)
+    );
     const setVisible = mapContextRef.current?.setVisibleLayerNames;
     if (!setVisible) return;
     setVisible((prev) => {
@@ -1402,6 +1410,9 @@ export default function OpenLayersMap({
     };
   }, []);
 
+  /** 같은 렌더에서 양방향 sync가 서로의 이전 값을 복사하면 끝없이 맞바뀐다 → visible 우선 */
+  const visibleDrivesUfRef = useRef(false);
+
   // 데이터 조회(·관망조회) visible → 지하시설물 선택 동기화
   useEffect(() => {
     if (!restored || undergroundFacilityCatalogLoading) return;
@@ -1431,6 +1442,7 @@ export default function OpenLayersMap({
       visibleLayerNames,
       undergroundFacilityAvailableTableNames
     );
+    visibleDrivesUfRef.current = true;
     setVisibleUndergroundFacilityLayerNames((prev) => {
       if (prev != null && sameStringSet(prev, fromVisible)) return prev;
       // 카탈로그에 없는 이름만 visible에 남은 경우
@@ -1458,6 +1470,7 @@ export default function OpenLayersMap({
   // 지하시설물 → 데이터 조회 선택 동기화
   useEffect(() => {
     if (!restored || undergroundFacilityCatalogLoading || !setVisibleLayerNames) return;
+    if (visibleDrivesUfRef.current) return;
     if (visibleUndergroundFacilityLayerNames == null) return;
     const selected = visibleUndergroundFacilityLayerNames;
     const available = undergroundFacilityAvailableTableNames;
@@ -1474,6 +1487,10 @@ export default function OpenLayersMap({
     ufAvailableSig,
     setVisibleLayerNames,
   ]);
+
+  useEffect(() => {
+    visibleDrivesUfRef.current = false;
+  });
 
   /**
    * 켠 레이어는 데이터조회 면·선·점 세 장에 모은다.
@@ -2086,6 +2103,40 @@ export default function OpenLayersMap({
     if (rightClickSupersedesLeftClickRef.current) return;
     layerClickDetail.openFromIdentify(popup, screenAnchor);
   };
+  /** 사진,동영상 등 자체 마커가 겹친 곳 — 기능에서 공통 기본 모달을 직접 연다 */
+  useEffect(() => {
+    const onOpen = (ev: Event) => {
+      const detail = (ev as CustomEvent<LayerClickDetailOpenPayload>).detail;
+      if (!detail?.popup) return;
+      layerClickFollowPendingRef.current = true;
+      setLayerClickFollowCoord(detail.popup.coordinate);
+      openLayerClickDetailRef.current(detail.popup, detail.anchor);
+    };
+    window.addEventListener(LAYER_CLICK_DETAIL_OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(LAYER_CLICK_DETAIL_OPEN_EVENT, onOpen);
+  }, []);
+  /** 기능에서 연 겹침 목록은 처음 클릭한 지도 위치에 붙어 지도와 함께 움직인다 */
+  const [layerClickFollowCoord, setLayerClickFollowCoord] = useState<[number, number] | null>(null);
+  const layerClickFollowPendingRef = useRef(false);
+  useEffect(() => {
+    if (!layerClickDetail.open) setLayerClickFollowCoord(null);
+  }, [layerClickDetail.open]);
+  /** 다른 경로(일반 지도 클릭)로 새로 열린 목록은 따라가지 않는다 */
+  useEffect(() => {
+    if (layerClickFollowPendingRef.current) {
+      layerClickFollowPendingRef.current = false;
+      return;
+    }
+    setLayerClickFollowCoord(null);
+  }, [layerClickDetail.placementToken]);
+  const layerClickMapFollow = useMemo(
+    () =>
+      layerClickFollowCoord && mapInstanceRef.current
+        ? { map: mapInstanceRef.current, coordinate: layerClickFollowCoord }
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 지도 인스턴스는 ref, 좌표가 바뀔 때만 갱신
+    [layerClickFollowCoord, mapReady]
+  );
   /** 그리기 시작 시 기본 모달만 닫기(고정창 kept 유지) */
   const closeLayerClickPrimaryRef = useRef(layerClickDetail.close);
   closeLayerClickPrimaryRef.current = layerClickDetail.close;
@@ -4898,6 +4949,7 @@ export default function OpenLayersMap({
                 onMinimizedChange={layerClickDetail.setMinimized}
                 focusToken={layerClickDetail.focusToken}
                 placementAsTopLeft
+                mapFollow={layerClickMapFollow}
                 anchorLeftPx={
                   layerClickDetail.anchor?.left ?? mapPaddingLeft + 56
                 }
@@ -4911,6 +4963,15 @@ export default function OpenLayersMap({
                 }
                 writeSerEng="dataQuery"
                 onSelectHit={(hitKey) => {
+                  /** 사진,동영상·항공뷰 행은 상세·간략 대신 지도 위 사진 창/뷰어로 연다 */
+                  const pickedHit = layerClickDetail.hits.find((h) => h.key === hitKey)
+                  if (
+                    pickedHit?.tableName === 'file_unit' &&
+                    openAerialFileFromIdentifyHit(pickedHit.data)
+                  ) {
+                    layerClickDetail.close()
+                    return
+                  }
                   if (isWtlFacilityIdentifyMenu) {
                     const hit = layerClickDetail.hits.find(
                       (h) => h.key === hitKey

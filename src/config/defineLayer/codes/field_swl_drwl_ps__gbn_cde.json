@@ -1,0 +1,32 @@
+[
+  {
+    "define_code_key": "27015",
+    "define_code_field_key": "11446",
+    "define_code_name": "GBN000",
+    "define_code_kor_name": "미분류"
+  },
+  {
+    "define_code_key": "27016",
+    "define_code_field_key": "11446",
+    "define_code_name": "GBN001",
+    "define_code_kor_name": "일반번지"
+  },
+  {
+    "define_code_key": "27017",
+    "define_code_field_key": "11446",
+    "define_code_name": "GBN002",
+    "define_code_kor_name": "산번지"
+  },
+  {
+    "define_code_key": "27018",
+    "define_code_field_key": "11446",
+    "define_code_name": "GBN003",
+    "define_code_kor_name": "블록/롯트"
+  },
+  {
+    "define_code_key": "27019",
+    "define_code_field_key": "11446",
+    "define_code_name": "GBN999",
+    "define_code_kor_name": "기타"
+  }
+]

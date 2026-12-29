@@ -1,7 +1,11 @@
 import * as XLSX from 'xlsx-js-style'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { downloadExcelWithPledge } from '@/app/(pages)/_components/securityPledge/excelPledgeGate'
-import type { WtlNetworkDipMatrix } from './wtlNetworkTypes'
+import {
+  agedCriteriaMemoLines,
+  formatAxisColumnLabel,
+  type WtlNetworkDipMatrix,
+} from './wtlNetworkTypes'
 
 /** 화면 교차표와 동일(틀고정: 관재질·계 열 + 헤더·총계 행) */
 const STICKY_COLS = 2
@@ -57,12 +61,26 @@ function setCell(
   ws[addr] = { t: typeof v === 'number' ? 'n' : 's', v, s: style }
 }
 
-/** SheetJS는 freeze를 쓰지 않으므로 xlsx zip의 sheetViews에 pane 주입 */
+/**
+ * 라이브러리의 메모 상자는 작고 연녹색 고정 — 글이 잘리지 않게 키우고 Excel 기본 메모 색으로 바꾼다.
+ * anchor = [왼쪽열, 여백, 위행, 여백, 오른쪽열, 여백, 아래행, 여백]
+ */
+function resizeMemoShape(vml: string, memoCol: number, lineCount: number): string {
+  const anchor = [memoCol + 1, 15, 0, 2, memoCol + 5, 15, lineCount + 1, 0]
+  return vml
+    .replace(/<x:Anchor>[^<]*<\/x:Anchor>/, `<x:Anchor>${anchor.join(',')}</x:Anchor>`)
+    .replace(/width:[\d.]+pt;height:[\d.]+pt/, `width:230pt;height:${(lineCount + 1) * 15}pt`)
+    .replace(/fillcolor="[^"]*" strokecolor="[^"]*"/, 'fillcolor="#ffffe1" strokecolor="#808080"')
+    .replace(/<v:fill\b[^>]*>[\s\S]*?<\/v:fill>/g, '<v:fill color2="#ffffe1"/>')
+}
+
+/** SheetJS는 freeze를 쓰지 않으므로 xlsx zip의 sheetViews에 pane 주입 (메모 상자 보정 포함) */
 function injectFrozenPanes(
   xlsxBytes: Uint8Array,
   xSplit: number,
   ySplit: number,
-  topLeftCell: string
+  topLeftCell: string,
+  memo: { col: number; lineCount: number }
 ): Uint8Array {
   const files = unzipSync(xlsxBytes)
   const paneXml =
@@ -74,9 +92,13 @@ function injectFrozenPanes(
     `</sheetViews>`
 
   for (const name of Object.keys(files)) {
-    if (!/^xl\/worksheets\/sheet\d+\.xml$/i.test(name)) continue
     const raw = files[name]
     if (!raw) continue
+    if (/^xl\/drawings\/vmlDrawing\d+\.vml$/i.test(name)) {
+      files[name] = strToU8(resizeMemoShape(strFromU8(raw), memo.col, memo.lineCount))
+      continue
+    }
+    if (!/^xl\/worksheets\/sheet\d+\.xml$/i.test(name)) continue
     let xml = strFromU8(raw)
     if (/<sheetViews[\s\S]*?<\/sheetViews>/.test(xml)) {
       xml = xml.replace(/<sheetViews[\s\S]*?<\/sheetViews>/, paneXml)
@@ -88,33 +110,43 @@ function injectFrozenPanes(
   return zipSync(files, { level: 6 })
 }
 
-function downloadXlsxBytes(data: Uint8Array, filename: string): void {
+function downloadXlsxBytes(data: Uint8Array, filename: string, domain: 'wtl' | 'swl'): void {
   downloadExcelWithPledge({
     data,
     fileName: filename,
     tableKorName: filename.replace(/\.xlsx?$/i, '') || '관로연장',
-    // 관로 교차표 — 부모 상수관로 SHP/엑셀 권한 적용
-    tableNames: ['wtl_pipe_lm'],
+    // 관로 교차표 — 부모 상수·하수관로 SHP/엑셀 권한 적용
+    tableNames: [`${domain}_pipe_lm`],
   })
 }
 
-function buildSheet(matrix: WtlNetworkDipMatrix): XLSX.WorkSheet {
+function buildSheet(matrix: WtlNetworkDipMatrix, domain: 'wtl' | 'swl'): XLSX.WorkSheet {
+  /** 비내식성 비율은 상수 전용 */
+  const showNonCorrosion = domain === 'wtl'
   const ws: XLSX.WorkSheet = {}
   const isYear = matrix.axis === 'year'
   const headers = [
     matrix.axis === 'year' ? '관재질\\연도' : '관재질\\관경',
     '계',
-    ...matrix.columns,
+    ...matrix.columns.map(formatAxisColumnLabel),
     '경년관 연장',
     '경년관 비율(%)',
     ...(isYear ? ['연장가중 평균연령'] : []),
-    '비내식성 관로 비율(%)',
+    ...(showNonCorrosion ? ['비내식성 관로 비율(%)'] : []),
   ]
   const colCount = headers.length
   const hs = headerStyle()
   const headerRows = isYear ? 2 : 1
 
   headers.forEach((h, c) => setCell(ws, 0, c, h, hs))
+
+  /** «경년관 연장» 칸 — 마우스를 올릴 때만 보이는 판정 기준 메모 */
+  const agedHeader = ws[
+    XLSX.utils.encode_cell({ r: 0, c: STICKY_COLS + matrix.columns.length })
+  ] as XLSX.CellObject
+  const memo: XLSX.Comments = [{ a: 'ggnr', t: agedCriteriaMemoLines(domain).join('\n') }]
+  memo.hidden = true
+  agedHeader.c = memo
 
   if (isYear) {
     setCell(ws, 1, 0, '사용연수', hs)
@@ -146,13 +178,15 @@ function buildSheet(matrix: WtlNetworkDipMatrix): XLSX.WorkSheet {
     if (isYear) {
       setCell(ws, r, c++, row.avgAge != null ? fmtRatio(row.avgAge) : '', center)
     }
-    setCell(
-      ws,
-      r,
-      c,
-      row.nonCorrosionRatio != null ? fmtRatio(row.nonCorrosionRatio) : '',
-      center
-    )
+    if (showNonCorrosion) {
+      setCell(
+        ws,
+        r,
+        c,
+        row.nonCorrosionRatio != null ? fmtRatio(row.nonCorrosionRatio) : '',
+        center
+      )
+    }
   })
 
   const lastRow = headerRows + matrix.rows.length - 1
@@ -170,12 +204,15 @@ function buildSheet(matrix: WtlNetworkDipMatrix): XLSX.WorkSheet {
 }
 
 /** 현재 화면에 보이는 교차표(검색 조건 반영분)를 틀고정 포함 엑셀로 저장 */
-export function exportWtlDipMatrixExcel(matrix: WtlNetworkDipMatrix): void {
+export function exportWtlDipMatrixExcel(
+  matrix: WtlNetworkDipMatrix,
+  domain: 'wtl' | 'swl' = 'wtl'
+): void {
   if (!matrix.rows.length) return
 
   const isYear = matrix.axis === 'year'
   const wb = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(wb, buildSheet(matrix), isYear ? '연도별연장' : '관경별연장')
+  XLSX.utils.book_append_sheet(wb, buildSheet(matrix, domain), isYear ? '연도별연장' : '관경별연장')
 
   const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '')
   const filename = `${isYear ? '연도별' : '관경별'}_관로연장_${stamp}.xlsx`
@@ -185,6 +222,9 @@ export function exportWtlDipMatrixExcel(matrix: WtlNetworkDipMatrix): void {
   const hasTotal = matrix.rows[0]?.isTotal
   const ySplit = headerRows + (hasTotal ? 1 : 0)
   const topLeft = XLSX.utils.encode_cell({ r: ySplit, c: STICKY_COLS })
-  const frozen = injectFrozenPanes(new Uint8Array(raw), STICKY_COLS, ySplit, topLeft)
-  downloadXlsxBytes(frozen, filename)
+  const frozen = injectFrozenPanes(new Uint8Array(raw), STICKY_COLS, ySplit, topLeft, {
+    col: STICKY_COLS + matrix.columns.length,
+    lineCount: agedCriteriaMemoLines(domain).length,
+  })
+  downloadXlsxBytes(frozen, filename, domain)
 }

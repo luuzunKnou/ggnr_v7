@@ -63,9 +63,7 @@ function isGeoServerMapProxyPath(pathname: string): boolean {
   return true;
 }
 
-// 두 번째 인자 타입을 적어야 auth()가 middleware 오버로드(NextAuthMiddleware)를 고른다 — 아래 (req, event) 호출과 맞춤
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-const authMiddleware = auth((req, _event: NextFetchEvent) => {
+const authMiddleware = auth((req) => {
   const path = req.nextUrl.pathname;
 
 
@@ -121,7 +119,7 @@ export default function middleware(req: NextRequest, event: NextFetchEvent) {
   if (isGeoServerMapProxyPath(req.nextUrl.pathname)) {
     return NextResponse.next();
   }
-  return authMiddleware(req, event);
+  return authMiddleware(req, { params: Promise.resolve({}) });
 }
 
 export const config = {

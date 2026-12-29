@@ -12,6 +12,7 @@ import type {
   SectionSupplyBandSegment,
 } from './wtlNetworkSectionSvg'
 import type { SectionSupplyElevRow } from './useWtlNetworkSection'
+import type { SectionLegendQueryPlan } from './wtlNetworkSectionQueryPlan'
 import { WtlNetworkSectionThreeJsTab } from './WtlNetworkSectionThreeJsTab'
 import { WtlNetworkSectionChart } from './wtlNetworkSectionChart'
 import {
@@ -37,6 +38,7 @@ type Props = {
   lineLonLat: [number, number][] | null
   line3857?: [number, number][] | null
   enabledKeys?: string[]
+  sectionQueryPlan?: SectionLegendQueryPlan
   supplyAreaLines?: SectionSupplyAreaLine[]
   supplyAreaBands?: SectionSupplyBandSegment[]
   supplyElevComposition?: SectionSupplyElevRow[]
@@ -66,6 +68,7 @@ export function WtlNetworkSectionPanel({
   lineLonLat: _lineLonLat,
   line3857 = null,
   enabledKeys = [],
+  sectionQueryPlan,
   supplyAreaLines: _supplyAreaLines = [],
   supplyAreaBands = [],
   supplyElevComposition = [],
@@ -201,6 +204,7 @@ export function WtlNetworkSectionPanel({
             <WtlNetworkSectionThreeJsTab
               line3857={line3857}
               enabledKeys={enabledKeys}
+              sectionQueryPlan={sectionQueryPlan}
               onLegendItemSelect={onLegendItemSelect}
             />
           </div>

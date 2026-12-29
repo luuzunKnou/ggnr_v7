@@ -3,7 +3,7 @@
  * schema: layer
  *
  * 지도 본 표시는 켠 테이블을 면·선·점·심볼 GetMap 으로 묶는다.
- * 그림은 저장 좌표(5181)로 받고, 웹 좌표 화면에 브라우저가 붙인다.
+ * 그림은 화면 좌표로 받는다. 좌표 변환은 지도 서버가 맡는다.
  * 한 장 안에서는 지도 서버가 글자 겹침을 같이 처리한다. 테이블별 그림은 위상분석 전용 복제만 쓴다.
  * - 끄면 해당 모양 묶음에서 빼거나 묶음을 숨긴다 (소스 유지·재요청 최소화)
  * - 관망 검색 CQL은 묶음 레이어 updateParams
@@ -27,6 +27,7 @@ import type {
   ThematicMapLayerGroup,
   ThematicMapLayerOption,
 } from './thematicMapLayerFactory';
+import { nestThematicLayersByParent } from './thematicMapLayerFactory';
 import { getGeoServerBase } from '@/lib/geoserverUrl';
 import { geoserverWmsImageLoadFunction } from '@/lib/geoserverWmsImageLoad';
 import { applyIconScaleWmsEnvToLayer, getMapIconScaleIgnore } from './iconScaleWmsEnv';
@@ -126,9 +127,8 @@ const UNDERGROUND_FACILITY_GROUP_ORDER = [
 ];
 
 const UNDERGROUND_FACILITY_SCHEMA = 'layer';
-
-/** 지하시설물 저장 좌표. 화면이 3857이어도 GetMap은 이 좌표로 요청한다. */
-const UF_WMS_DATA_PROJECTION = 'EPSG:5181';
+/** 같은 그룹에 분할 자식이 없을 때만 부모를 리프로 남김 (하수도과 «하수관로») */
+const UNDERGROUND_FACILITY_KEEP_PARENT_TABLES = new Set(['swl_pipe_lm']);
 
 function createUfWmsSource(url: string, params: Record<string, string>): ImageWMS {
   return new ImageWMS({
@@ -136,7 +136,6 @@ function createUfWmsSource(url: string, params: Record<string, string>): ImageWM
     // 1.3.0은 5181의 가로·세로 순서를 서버가 반대로 읽어 위치가 어긋난다.
     params: { VERSION: '1.1.1', ...params },
     serverType: 'geoserver',
-    projection: UF_WMS_DATA_PROJECTION,
     ratio: 1,
     imageLoadFunction: geoserverWmsImageLoadFunction,
   });
@@ -187,7 +186,8 @@ function hasLayerTable(existing: Set<string>, name: string): boolean {
 
 /**
  * tables.json(또는 프로젝트 분할 merge 결과) `layer` 스키마 중 지하시설물 대상 그룹을 묶어 패널·WMS 목록 생성.
- * 주제도와 동일: 부모 제외, 선택적 DB·데이터 필터.
+ * 부모는 UI 폴더, 선택·WMS는 자식·단독 리프. 선택적 DB·데이터 필터.
+ * KEEP_PARENT(하수도과 하수관로)는 같은 그룹에 분할 자식이 없을 때만 리프로 남긴다.
  */
 export function buildUndergroundFacilityLayerGroups(
   existingLayerTables?: Set<string> | null,
@@ -207,7 +207,12 @@ export function buildUndergroundFacilityLayerGroups(
       ? new Set([...layersWithData].map((n) => n.trim().toLowerCase()).filter(Boolean))
       : null;
 
-  const byGroup = new Map<string, ThematicMapLayerOption[]>();
+  const parentMetaByGroup = new Map<
+    string,
+    Map<string, { tableName: string; layerName: string; tableIdx?: number }>
+  >();
+  const byGroupLeaves = new Map<string, ThematicMapLayerOption[]>();
+  const keepParentByGroup = new Map<string, ThematicMapLayerOption[]>();
 
   for (const t of rows) {
     const schema = String(t.define_table_schema ?? '').trim();
@@ -224,8 +229,31 @@ export function buildUndergroundFacilityLayerGroups(
     const parentTableName = String(t.define_table_parents_layer ?? '').trim() || undefined;
     const cqlFilter = String(t.define_table_div_query ?? '').trim() || undefined;
     const tableIdx = parseDefineTableIdx(t.define_table_idx);
+    const tableKey = tableName.toLowerCase();
 
-    if (parentNames.has(tableName.toLowerCase())) continue;
+    if (parentNames.has(tableKey)) {
+      const metaMap = parentMetaByGroup.get(group) ?? new Map();
+      metaMap.set(tableKey, { tableName, layerName, tableIdx });
+      parentMetaByGroup.set(group, metaMap);
+      if (UNDERGROUND_FACILITY_KEEP_PARENT_TABLES.has(tableKey)) {
+        const parentMissing =
+          existingLayerTables != null && !hasLayerTable(existingLayerTables, tableName);
+        const parentNoData = dataNamesLower != null && !dataNamesLower.has(tableKey);
+        if (!parentMissing && !parentNoData) {
+          const keepList = keepParentByGroup.get(group) ?? [];
+          keepList.push({
+            tableName,
+            layerName,
+            tableIdx,
+            minZoom: 8,
+            maxZoom: 30,
+          });
+          keepParentByGroup.set(group, keepList);
+          if (!byGroupLeaves.has(group)) byGroupLeaves.set(group, []);
+        }
+      }
+      continue;
+    }
     if (!parentTableName && layerName.startsWith('(연속주제)')) continue;
 
     if (existingLayerTables) {
@@ -236,9 +264,9 @@ export function buildUndergroundFacilityLayerGroups(
       }
     }
 
-    if (dataNamesLower && !dataNamesLower.has(tableName.toLowerCase())) continue;
+    if (dataNamesLower && !dataNamesLower.has(tableKey)) continue;
 
-    const list = byGroup.get(group) ?? [];
+    const list = byGroupLeaves.get(group) ?? [];
     list.push({
       tableName,
       layerName,
@@ -248,20 +276,38 @@ export function buildUndergroundFacilityLayerGroups(
       minZoom: 8,
       maxZoom: 30,
     });
-    byGroup.set(group, list);
+    byGroupLeaves.set(group, list);
   }
 
-  return [...byGroup.entries()]
+  return [...byGroupLeaves.entries()]
     .sort(([a], [b]) => {
       const da = groupSortKey(a) - groupSortKey(b);
       if (da !== 0) return da;
       return a.localeCompare(b, 'ko');
     })
-    .map(([title, layers]) => ({
-      id: title,
-      title,
-      layers: layers.sort(compareUndergroundLayers),
-    }));
+    .map(([title, leaves]) => {
+      const nested = nestThematicLayersByParent(
+        leaves,
+        parentMetaByGroup.get(title) ?? new Map(),
+        compareUndergroundLayers,
+        compareUndergroundLayers
+      );
+      const folderKeys = new Set(
+        nested
+          .filter((opt) => opt.isParentFolder)
+          .map((opt) => String(opt.tableName ?? '').trim().toLowerCase())
+          .filter(Boolean)
+      );
+      const keepLeaves = (keepParentByGroup.get(title) ?? []).filter(
+        (opt) => !folderKeys.has(String(opt.tableName ?? '').trim().toLowerCase())
+      );
+      const layers =
+        keepLeaves.length === 0
+          ? nested
+          : [...nested, ...keepLeaves].sort(compareUndergroundLayers);
+      return { id: title, title, layers };
+    })
+    .filter((g) => g.layers.length > 0);
 }
 
 export const UNDERGROUND_FACILITY_LAYER_GROUPS: ThematicMapLayerGroup[] =

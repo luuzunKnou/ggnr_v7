@@ -99,6 +99,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
             <sld:Label>
@@ -126,6 +127,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
             <sld:Label>
@@ -153,6 +155,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
         </sld:Rule>
         <sld:Rule>
@@ -250,6 +253,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
             <sld:Label>
@@ -277,6 +281,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
             <sld:Label>
@@ -304,6 +309,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
         </sld:Rule>
         <sld:Rule>
@@ -401,6 +407,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
             <sld:Label>
@@ -428,6 +435,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
             <sld:Label>
@@ -455,6 +463,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
         </sld:Rule>
         <sld:Rule>
@@ -552,6 +561,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
             <sld:Label>
@@ -579,6 +589,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
             <sld:Label>
@@ -606,6 +617,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
         </sld:Rule>
         <sld:Rule>
@@ -703,6 +715,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
             <sld:Label>
@@ -730,6 +743,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
             <sld:Label>
@@ -757,6 +771,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
         </sld:Rule>
         <sld:Rule>
@@ -854,6 +869,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
             <sld:Label>
@@ -881,6 +897,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
             <sld:Label>
@@ -908,6 +925,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
         </sld:Rule>
         <sld:Rule>
@@ -1005,6 +1023,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
             <sld:Label>
@@ -1032,6 +1051,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
             <sld:Label>
@@ -1059,6 +1079,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
         </sld:Rule>
         <sld:Rule>
@@ -1156,6 +1177,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
             <sld:Label>
@@ -1183,6 +1205,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
             <sld:Label>
@@ -1210,6 +1233,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
         </sld:Rule>
         <sld:Rule>
@@ -1307,6 +1331,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
             <sld:Label>
@@ -1334,6 +1359,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
             <sld:Label>
@@ -1361,6 +1387,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
         </sld:Rule>
         <sld:Rule>
@@ -2073,6 +2100,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
             <sld:Label>
@@ -2100,6 +2128,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
           <sld:TextSymbolizer>
             <sld:Label>
@@ -2127,6 +2156,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#ffffff</sld:CssParameter>
             </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
         </sld:Rule>
         <sld:Rule>

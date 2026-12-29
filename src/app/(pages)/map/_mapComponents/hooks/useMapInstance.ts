@@ -3,8 +3,6 @@ import { Map, View } from 'ol';
 import TileLayer from 'ol/layer/Tile';
 import OSM from 'ol/source/OSM';
 import { defaults } from 'ol/control';
-import { defaults as defaultInteractions, DoubleClickZoom, DragPan } from 'ol/interaction';
-import Kinetic from 'ol/Kinetic';
 import { getTransform } from 'ol/proj';
 import '../config/projections'; // 좌표계 등록
 import { DEFAULT_CENTER_LON, DEFAULT_CENTER_LAT, DEFAULT_ZOOM_2D, VIEW_RESOLUTIONS_3857 } from '../config/mapDefaults';
@@ -22,27 +20,6 @@ import {
   mergeDefineLayerShpTypesIntoGeometryMap,
 } from '@/lib/mapLayerGeometryOrder';
 import tables from '@/config/defineLayer/tables.json';
-
-/**
- * 휠·더블클릭·키보드 확대는 애니메이션 없이 다음 단계로 바로 붙는다.
- * OpenLayers 기본 상호작용은 드래그 관성을 옵션으로 못 바꾸므로, 이동만 관성 없이 다시 넣는다.
- */
-export function createSnappyMapInteractions() {
-  const interactions = defaultInteractions({
-    dragPan: false,
-    zoomDuration: 0,
-  });
-  const afterDoubleClick = interactions
-    .getArray()
-    .findIndex((interaction) => interaction instanceof DoubleClickZoom);
-  interactions.insertAt(
-    afterDoubleClick >= 0 ? afterDoubleClick + 1 : 0,
-    new DragPan({
-      kinetic: new Kinetic(-1, 1, 100),
-    }),
-  );
-  return interactions;
-}
 
 /**
  * OpenLayers 지도 인스턴스 생성 및 관리 훅
@@ -102,10 +79,8 @@ export function useMapInstance(
         minZoom: 0,
         maxZoom: VIEW_RESOLUTIONS_3857.length - 1,
         constrainResolution: true,
-        smoothResolutionConstraint: false,
         enableRotation: false,
       }),
-      interactions: createSnappyMapInteractions(),
       controls: defaults({
         zoom: false,
         attribution: false,

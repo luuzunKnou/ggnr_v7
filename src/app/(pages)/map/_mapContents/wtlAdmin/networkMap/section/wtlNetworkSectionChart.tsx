@@ -387,6 +387,13 @@ function hasSewerManholeFace(f: SectionFeatureMark): boolean {
   )
 }
 
+/** 토구 가로·세로·표고가 없으면 심볼 대신 점만 그린다 */
+function spewPointOnly(f: SectionFeatureMark): boolean {
+  return f.kind === 'point' && f.layerKey === 'swl_spew_ps' && !hasSewerManholeFace(f)
+}
+
+const SPEW_POINT_RADIUS_PX = 3
+
 /** 하수맨홀 심볼 높이 — 면이 있으면 고도와 저고의 가운데 */
 function pointMarkElev(
   f: SectionFeatureMark,
@@ -395,7 +402,17 @@ function pointMarkElev(
   if (hasSewerManholeFace(f)) {
     return (f.manholeTopElevM! + f.manholeBottomElevM!) / 2
   }
-  return f.surfaceElevM ?? groundElevAt(ground, f.distM)
+  const surf = f.surfaceElevM ?? groundElevAt(ground, f.distM)
+  // 관로와 겹친 변류시설은 관로 중심 높이
+  if (
+    f.layerKey === 'wtl_valv_ps' &&
+    Number.isFinite(f.depthM) &&
+    f.depthM > 0 &&
+    surf != null
+  ) {
+    return surf - f.depthM
+  }
+  return surf
 }
 
 /** 그래프 캔버스에 하수맨홀 면을 심볼보다 먼저 그린다 */
@@ -1330,6 +1347,11 @@ function CrossSectionChart({
     visibleFeatures,
     toggleLegendItem,
     toggleLegendLayer,
+    groupTabs,
+    selectedGroup,
+    setSelectedGroup,
+    groupCheckState,
+    toggleLegendGroup,
   } = useSectionFeatureLegend(features)
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const featuresSig = useMemo(
@@ -1592,6 +1614,7 @@ function CrossSectionChart({
       const pointPts = group.map((p) => {
         const surf = pointMarkElev(p, ground) ?? 0
         const st = styleForFeature(stylesByKey, p)
+        const pointOnly = spewPointOnly(p)
         return {
           x: p.distM,
           y: surf,
@@ -1600,9 +1623,10 @@ function CrossSectionChart({
           fill: st?.fillColor ?? normalizeStroke(p.color),
           stroke: st?.strokeColor ?? normalizeStroke(p.color),
           legendSrc: st?.legendSrc || '',
-          symbolImg: st?.symbolImg ?? null,
+          symbolImg: pointOnly ? null : (st?.symbolImg ?? null),
           markSize: st?.markSize,
           strokeWidth: st?.strokeWidth ?? 1.5,
+          pointOnly,
         }
       })
       datasets.push({
@@ -1617,10 +1641,14 @@ function CrossSectionChart({
         ),
         borderWidth: pointPts.map((p) => (p.symbolImg ? 0 : p.strokeWidth)),
         pointRadius: pointPts.map((p) =>
-          p.symbolImg ? pointRadiusFromMarkSize(p.markSize) : 5
+          p.pointOnly ? SPEW_POINT_RADIUS_PX : p.symbolImg ? pointRadiusFromMarkSize(p.markSize) : 5
         ),
         pointHoverRadius: pointPts.map((p) =>
-          p.symbolImg ? pointRadiusFromMarkSize(p.markSize) + 1 : 6
+          p.pointOnly
+            ? SPEW_POINT_RADIUS_PX + 1
+            : p.symbolImg
+              ? pointRadiusFromMarkSize(p.markSize) + 1
+              : 6
         ),
         pointHitRadius: 12,
         pointStyle: pointPts.map((p) => p.symbolImg ?? ('circle' as const)),
@@ -1810,6 +1838,11 @@ function CrossSectionChart({
           setSelectedKey(item.key)
           onLegendItemSelect?.(item)
         }}
+        groupTabs={groupTabs}
+        selectedGroup={selectedGroup}
+        onSelectGroup={setSelectedGroup}
+        groupCheckState={groupCheckState}
+        onToggleGroup={toggleLegendGroup}
       />
     </div>
   )
@@ -1846,6 +1879,11 @@ function LongSectionChart({
     visibleFeatures,
     toggleLegendItem,
     toggleLegendLayer,
+    groupTabs,
+    selectedGroup,
+    setSelectedGroup,
+    groupCheckState,
+    toggleLegendGroup,
   } = useSectionFeatureLegend(features)
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const featuresSig = useMemo(
@@ -2110,11 +2148,16 @@ function LongSectionChart({
       const legendName = labelById.get(p.id) || layerLegendName(p)
       const layerName = layerLegendName(p)
       const st = styleForFeature(stylesByKey, p)
-      const symbolImg = st?.symbolImg ?? null
+      const pointOnly = spewPointOnly(p)
+      const symbolImg = pointOnly ? null : (st?.symbolImg ?? null)
       const fill = st?.fillColor ?? normalizeStroke(p.color)
       const stroke = st?.strokeColor ?? normalizeStroke(p.color)
       const surf = pointMarkElev(p, ground) ?? 0
-      const baseR = symbolImg ? pointRadiusFromMarkSize(st?.markSize) : 5
+      const baseR = pointOnly
+        ? SPEW_POINT_RADIUS_PX
+        : symbolImg
+          ? pointRadiusFromMarkSize(st?.markSize)
+          : 5
       datasets.push({
         type: 'scatter' as const,
         label: legendName,
@@ -2143,9 +2186,11 @@ function LongSectionChart({
         borderColor: symbolImg ? 'rgba(0,0,0,0)' : stroke,
         borderWidth: symbolImg ? 0 : st?.strokeWidth ?? 1.5,
         pointRadius: baseR,
-        pointHoverRadius: symbolImg
-          ? pointRadiusFromMarkSize(st?.markSize) + 1
-          : 6,
+        pointHoverRadius: pointOnly
+          ? SPEW_POINT_RADIUS_PX + 1
+          : symbolImg
+            ? pointRadiusFromMarkSize(st?.markSize) + 1
+            : 6,
         pointHitRadius: 12,
         pointStyle: symbolImg ?? ('circle' as const),
         order: CHART_Z.point,
@@ -2348,6 +2393,11 @@ function LongSectionChart({
           setSelectedKey(item.key)
           onLegendItemSelect?.(item)
         }}
+        groupTabs={groupTabs}
+        selectedGroup={selectedGroup}
+        onSelectGroup={setSelectedGroup}
+        groupCheckState={groupCheckState}
+        onToggleGroup={toggleLegendGroup}
       />
     </div>
   )

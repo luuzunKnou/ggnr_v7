@@ -9,14 +9,15 @@ import {
   useRef,
   useState,
 } from 'react'
+import type { Map as OlMap } from 'ol'
 import {
   ChevronLeft,
   Crosshair,
+  Film,
   GripVertical,
+  ImageIcon,
   Pin,
   Search,
-  SquareArrowOutUpRight,
-  X,
 } from 'lucide-react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useSession } from 'next-auth/react'
@@ -67,6 +68,7 @@ import {
 } from '../wtlAdmin/facility/WtlFacilityRelatedDetailFloating'
 import type { LayerClickHit } from './useLayerClickDetail'
 import { claimMapLayerClickDetailHighlight } from '@/lib/mapLayerClickDetailHighlight'
+import { armMapSplitSelectionViewMirror } from '../mapSplit/useMapSplitViewSync'
 import {
   pickLayerClickHitGeom,
   useLayerClickDetailMapHighlight,
@@ -105,13 +107,6 @@ const PICK_LIST_MAX_WIDTH_PX = 480
 const PICK_LIST_WIDTH_STORAGE_KEY = 'ggnr.mapLayerClickDetail.pickListWidth'
 /** 상세보기/간소화 보기 선택 — 브라우저 유지 */
 const DETAIL_EXPANDED_STORAGE_KEY = 'ggnr.mapLayerClickDetail.expanded'
-/** 최초 닫기 여부 — localStorage (브라우저 유지) */
-const DETAIL_UI_TIP_STORAGE_KEY = 'ggnr.mapLayerClickDetail.uiTipSeen'
-/** 최초 이후 세션당 1회 — sessionStorage */
-const DETAIL_UI_TIP_SESSION_KEY = 'ggnr.mapLayerClickDetail.uiTipSessionSeen'
-/** 최초 닫은 뒤 자동 닫힘(ms) */
-const DETAIL_UI_TIP_MS = 8000
-
 /** 슈퍼유저: th title에 한글명(영문 필드명) 병기. 화면 라벨은 한글만 */
 function dualFieldTitle(
   korOrLabel: string,
@@ -141,42 +136,6 @@ function dualCodeValueTitle(
     asLiteral: true,
   }).trim()
   return dualFieldTitle(primary, rawLiteral, true)
-}
-
-function readUiTipFirstClosed(): boolean {
-  if (typeof window === 'undefined') return false
-  try {
-    return window.localStorage.getItem(DETAIL_UI_TIP_STORAGE_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-function writeUiTipFirstClosed(): void {
-  if (typeof window === 'undefined') return
-  try {
-    window.localStorage.setItem(DETAIL_UI_TIP_STORAGE_KEY, '1')
-  } catch {
-    /* ignore */
-  }
-}
-
-function readUiTipSessionSeen(): boolean {
-  if (typeof window === 'undefined') return false
-  try {
-    return window.sessionStorage.getItem(DETAIL_UI_TIP_SESSION_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-function writeUiTipSessionSeen(): void {
-  if (typeof window === 'undefined') return
-  try {
-    window.sessionStorage.setItem(DETAIL_UI_TIP_SESSION_KEY, '1')
-  } catch {
-    /* ignore */
-  }
 }
 
 /** null = 아직 저장 없음 */
@@ -335,6 +294,8 @@ type Props = {
   startAsSimple?: boolean
   /** true면 anchor를 패널 좌상단으로 사용(사분면 배치 생략) */
   placementAsTopLeft?: boolean
+  /** 지정하면 창이 처음 클릭한 지도 위치를 따라 이동(지도 이동·확대 시 화면 고정 아님) */
+  mapFollow?: { map: OlMap; coordinate: [number, number] } | null
   /** 최소화 하단 도킹 슬롯 (여러 모달 겹침 방지) */
   dockIndex?: number
   dockLeftStartPx?: number
@@ -355,6 +316,13 @@ type Props = {
 function parseFieldMaxLength(raw: unknown): number {
   const n = parseInt(String(raw ?? '').trim(), 10)
   return Number.isFinite(n) && n > 0 ? n : 0
+}
+
+/** 영상관리(file_unit) 행이 동영상인지 — media_type 또는 파일 확장자 */
+function isVideoFileHit(hit: LayerClickHit): boolean {
+  if (String(hit.data.media_type ?? '').toLowerCase() === 'video') return true
+  const name = String(hit.data.file_name ?? hit.titleValue ?? '').toLowerCase()
+  return /\.(mp4|mov|avi|mkv|wmv)$/.test(name)
 }
 
 function hitLabel(hit: LayerClickHit): string {
@@ -412,6 +380,7 @@ export function LayerClickDetailFloating({
   onOpenFullDetail,
   startAsSimple = false,
   placementAsTopLeft = false,
+  mapFollow = null,
   dockIndex = 0,
   dockLeftStartPx,
   undergroundFacilityTableNames = null,
@@ -427,7 +396,31 @@ export function LayerClickDetailFloating({
   useLayerClickDetailMapHighlight(open ? selected : null)
   const canWrite = useSerWriteAccess(writeSerEng)
   const panelRef = useRef<HTMLDivElement | null>(null)
-  const [uiTipVisible, setUiTipVisible] = useState(false)
+
+  /** 지도 위 한 지점에 붙여 두기 — 지도가 움직이는 만큼 창도 같이 이동 */
+  useEffect(() => {
+    if (!mapFollow) return
+    const { map, coordinate } = mapFollow
+    const toClient = () => {
+      const pixel = map.getPixelFromCoordinate(coordinate)
+      const rect = (map.getTargetElement?.() as HTMLElement | null | undefined)?.getBoundingClientRect?.()
+      if (!pixel || !rect) return null
+      return { x: rect.left + pixel[0], y: rect.top + pixel[1] }
+    }
+    const base = toClient()
+    if (!base) return
+    const onPostRender = () => {
+      const cur = toClient()
+      const el = panelRef.current
+      if (!cur || !el) return
+      el.style.transform = `translate(${cur.x - base.x}px, ${cur.y - base.y}px)`
+    }
+    map.on('postrender', onPostRender)
+    return () => {
+      map.un('postrender', onPostRender)
+      if (panelRef.current) panelRef.current.style.transform = ''
+    }
+  }, [mapFollow])
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
@@ -1337,6 +1330,8 @@ export function LayerClickDetailFloating({
       (extent[1] + extent[3]) / 2,
     ]
     const zoom = map.getView().getZoom() ?? MAP_AUTO_NAV_MAX_ZOOM
+    // 지도 분할: 이동 동기화가 꺼져 있어도 서브 지도가 같이 이동
+    armMapSplitSelectionViewMirror()
     scheduleAnimateMapToCenter3857(map, center, zoom, {
       duration: 450,
       applyMapViewPadding: () =>
@@ -1350,40 +1345,7 @@ export function LayerClickDetailFloating({
     onBackToList?.()
   }
 
-  const dismissUiTip = useCallback(() => {
-    setUiTipVisible(false)
-    writeUiTipFirstClosed()
-    writeUiTipSessionSeen()
-  }, [])
-
   const pickListMode = hits.length > 1 && !selected
-
-  // 최초(localStorage 없음): 닫기까지 유지.
-  // 이후: 세션당 1회·8초 자동 닫힘 (닫으면 같은 세션에 다시 안 뜸)
-  // 다중 레이어 선택 목록에서는 표시하지 않음
-  useEffect(() => {
-    if (!open || kept || minimized || pickListMode) {
-      setUiTipVisible(false)
-      return
-    }
-    const firstClosed = readUiTipFirstClosed()
-    if (!firstClosed) {
-      setUiTipVisible(true)
-      return
-    }
-    if (readUiTipSessionSeen()) {
-      setUiTipVisible(false)
-      return
-    }
-    setUiTipVisible(true)
-    const t = window.setTimeout(() => {
-      setUiTipVisible(false)
-      writeUiTipSessionSeen()
-    }, DETAIL_UI_TIP_MS)
-    return () => {
-      window.clearTimeout(t)
-    }
-  }, [open, kept, minimized, pickListMode])
 
   const handlePickListResize = useCallback((e: MouseEvent) => {
     const viewportCap = Math.max(
@@ -1456,33 +1418,6 @@ export function LayerClickDetailFloating({
     Math.max(PICK_LIST_MIN_WIDTH_PX, viewportW - 32)
   )}px`
 
-  const uiTipOverlay =
-    uiTipVisible && !minimized && !pickListMode ? (
-      <div
-        className="pointer-events-none absolute left-0 top-0 z-10 -translate-x-full pr-1"
-        role="status"
-      >
-        <div className="pointer-events-auto flex max-w-[min(420px,calc(100vw-2rem))] items-start gap-2 rounded-[5px] border border-amber-200 bg-amber-50/95 px-3 py-1.5 text-[12px] font-medium text-amber-900 shadow-md">
-          <div className="min-w-0 space-y-0.5 whitespace-normal">
-            <p className="m-0">제목을 두 번 클릭하면 최소화됩니다</p>
-            <p className="m-0">제목을 끌면 창을 옮길 수 있습니다</p>
-            <p className="m-0">
-              헤더에서 고정창·새 창으로 열 수 있습니다
-            </p>
-          </div>
-          <button
-            type="button"
-            title="튜토리얼 닫기"
-            aria-label="튜토리얼 닫기"
-            className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded p-0.5 text-amber-900 hover:bg-amber-200/50"
-            onClick={dismissUiTip}
-          >
-            <X className="h-3.5 w-3.5" aria-hidden />
-          </button>
-        </div>
-      </div>
-    ) : null
-
   const pickListResizeHandle =
     pickListMode && !minimized ? (
       <div
@@ -1496,14 +1431,6 @@ export function LayerClickDetailFloating({
           <GripVertical className="h-4 w-4" />
         </span>
       </div>
-    ) : null
-
-  const panelOverlay =
-    uiTipOverlay || pickListResizeHandle ? (
-      <>
-        {uiTipOverlay}
-        {pickListResizeHandle}
-      </>
     ) : null
 
   return (
@@ -1525,7 +1452,7 @@ export function LayerClickDetailFloating({
       focusToken={focusToken}
       onActivate={handleActivate}
       panelRef={panelRef}
-      overlay={panelOverlay}
+      overlay={pickListResizeHandle}
       width={pickListMode ? pickListWidthCss : DETAIL_WIDTH}
       minimizedWidth={MAP_DETAIL_FLOAT_MINIMIZED_WIDTH}
       maxHeight={DETAIL_MAX_HEIGHT}
@@ -1643,14 +1570,24 @@ export function LayerClickDetailFloating({
                     className="standard-map-float-row-hover flex w-full cursor-pointer items-center justify-between gap-2 py-0.5 pl-2 pr-2 text-left"
                   >
                     <span className="flex min-w-0 flex-1 items-center gap-2">
-                      <img
-                        src={legendSrc}
-                        alt=""
-                        className="h-5 w-5 shrink-0 rounded border border-slate-200 object-contain dark:border-white/20"
-                        onError={(e) => {
-                          e.currentTarget.style.display = 'none'
-                        }}
-                      />
+                      {hit.tableName === 'file_unit' ? (
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center">
+                          {isVideoFileHit(hit) ? (
+                            <Film className="h-4 w-4 text-violet-500" aria-label="동영상" />
+                          ) : (
+                            <ImageIcon className="h-4 w-4 text-sky-500" aria-label="사진" />
+                          )}
+                        </span>
+                      ) : (
+                        <img
+                          src={legendSrc}
+                          alt=""
+                          className="h-5 w-5 shrink-0 rounded border border-slate-200 object-contain dark:border-white/20"
+                          onError={(e) => {
+                            e.currentTarget.style.display = 'none'
+                          }}
+                        />
+                      )}
                       <span className="min-w-0 flex-1 truncate text-xs text-slate-700 dark:text-white/90">
                         {hit.korName ? (
                           <>
@@ -1670,54 +1607,6 @@ export function LayerClickDetailFloating({
                           hit.titleValue || '—'
                         )}
                       </span>
-                    </span>
-                    <span className="flex shrink-0 items-center gap-0.5">
-                      <button
-                        type="button"
-                        title="고정창으로 전환"
-                        aria-label="고정창으로 전환"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setListHighlightKey(hit.key)
-                          if (!onDetach) {
-                            onSelectHit(hit.key)
-                            return
-                          }
-                          const el = panelRef.current
-                          const rect = el?.getBoundingClientRect()
-                          const origin =
-                            rect && rect.width > 0 && rect.height > 0
-                              ? {
-                                  top: Math.round(rect.top),
-                                  left: Math.round(rect.left),
-                                }
-                              : undefined
-                          onDetach(origin, hit.key)
-                        }}
-                        className="standard-map-float-header-close inline-flex h-6 w-6 items-center justify-center text-primary"
-                      >
-                        <Pin className="h-3.5 w-3.5" aria-hidden />
-                      </button>
-                      <button
-                        type="button"
-                        title="새 창으로 보기"
-                        aria-label="새 창으로 보기"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setListHighlightKey(hit.key)
-                          openLayerClickDetailBlank(
-                            hit,
-                            undefined,
-                            mapContext?.mapBackgroundMapIdRef?.current
-                          )
-                        }}
-                        className="standard-map-float-header-close inline-flex h-6 w-6 items-center justify-center text-primary"
-                      >
-                        <SquareArrowOutUpRight
-                          className="h-3.5 w-3.5"
-                          aria-hidden
-                        />
-                      </button>
                     </span>
                   </div>
                 </li>

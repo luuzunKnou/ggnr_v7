@@ -31,9 +31,16 @@ function layerMatchKey(layer: BaseLayer): string | undefined {
   if (layer.get('cadastralMergedLayer')) {
     return 'cadastralMerged';
   }
+  if (layer.get('cadastralMergedLabelLayer')) {
+    return 'cadastralMergedLabel';
+  }
   if (layer.get('thematicMergedLayer')) {
     const gid = propString(layer, 'thematicMergedGroupId');
     if (gid) return `thematicMerged:${gid}`;
+  }
+  if (layer.get('thematicMergedLabelLayer')) {
+    const gid = propString(layer, 'thematicMergedGroupId');
+    if (gid) return `thematicMergedLabel:${gid}`;
   }
   const table = propString(layer, 'layerTableName');
   if (table) return `table:${table}`;

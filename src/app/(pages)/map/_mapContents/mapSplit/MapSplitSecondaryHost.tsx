@@ -8,7 +8,6 @@ import { defaults } from 'ol/control';
 import { Crosshair } from 'lucide-react';
 import { useMapContext } from '../../_mapComponents/MapContext';
 import { VIEW_RESOLUTIONS_3857 } from '../../_mapComponents/config/mapDefaults';
-import { createSnappyMapInteractions } from '../../_mapComponents/hooks/useMapInstance';
 import '../../_mapComponents/config/projections';
 import { createCadastralLayers, createBuildingRoadLayers } from '../../_mapComponents/layerFactory/boundaryLayerFactory';
 import { createBasicSectionLayers } from '../../_mapComponents/layerFactory/basicSectionLayerFactory';
@@ -89,10 +88,8 @@ export function MapSplitSecondaryHost({ active }: MapSplitSecondaryHostProps) {
         minZoom: 0,
         maxZoom: VIEW_RESOLUTIONS_3857.length - 1,
         constrainResolution: true,
-        smoothResolutionConstraint: false,
         enableRotation: false,
       }),
-      interactions: createSnappyMapInteractions(),
       controls: defaults({
         zoom: false,
         attribution: false,

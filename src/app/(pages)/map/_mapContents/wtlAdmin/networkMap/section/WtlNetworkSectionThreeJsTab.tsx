@@ -3,7 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { call } from '@/lib/api'
 import { useResolvedThemeSafe } from '@/app/(pages)/(index)/theme-provider'
-import { WTL_LAYER_SHAPE_DEFS } from '@/lib/wtlLayerShapeDefs'
+import { getWtlLayerShapeDef, WTL_LAYER_SHAPE_DEFS } from '@/lib/wtlLayerShapeDefs'
+import {
+  logicalSectionCatalogTable,
+  sectionLegendPhysicalQueryTable,
+} from '@/lib/sectionLegendLayerGroups'
 import { SECTION_DEFAULT_HALF_WIDTH_M } from '@/app/(pages)/dev/_components/threeJs/groundSection'
 import { ViewportCompass } from '@/app/(pages)/dev/_components/threeJs/ViewportCompass'
 import { WtlNetworkSectionMouseHint } from './WtlNetworkSectionMouseHint'
@@ -23,6 +27,12 @@ import {
   type LongPipeLegendItem,
 } from './wtlNetworkSectionLegend'
 import { networkIdOf } from './useWtlNetworkSection'
+import { fetchWtlSectionStrokeColor } from './useWtlSectionLayerStyles'
+import {
+  isUnrestrictedSectionTable,
+  sectionFeatureLayerGroup,
+  type SectionLegendQueryPlan,
+} from './wtlNetworkSectionQueryPlan'
 
 /**
  * ThreeJs 뷰·씬 배경색 (조절 지점)
@@ -54,6 +64,7 @@ type Props = {
   line3857: Pt3857[]
   /** 관망조회에서 켜진 레이어 키 → 지형 파생 도형 */
   enabledKeys: string[]
+  sectionQueryPlan?: SectionLegendQueryPlan
   /** 데이터 범례 항목 선택 — 지도 하이라이트(이동 없음) */
   onLegendItemSelect?: (item: LongPipeLegendItem) => void
 }
@@ -62,29 +73,46 @@ type Props = {
  * 켜진 레이어 키 → Three.js «지형에서 파생» 가능한 도형 kind.
  * (분할 saa/sba 는 물리 테이블 하나로 묶음)
  */
-function resolveGroundLayerKinds(enabledKeys: string[]): string[] {
+function resolveGroundLayerKinds(
+  enabledKeys: string[],
+  queryPlan?: SectionLegendQueryPlan
+): string[] {
   const tables = new Set<string>()
-  for (const key of enabledKeys) {
-    const def = getWtlNetLayerDef(key as WtlNetLayerKey)
-    const table = (def?.table ?? key).toLowerCase()
-    if (table.startsWith('wtl_pipe_lm')) {
-      tables.add('wtl_pipe_lm')
-      continue
+  if (queryPlan && (queryPlan.lineTables.length || queryPlan.pointTables.length)) {
+    for (const t of [...queryPlan.lineTables, ...queryPlan.pointTables]) {
+      const table = sectionLegendPhysicalQueryTable(String(t ?? ''))
+      if (table) tables.add(table)
     }
-    if (table.startsWith('swl_pipe_lm')) {
-      tables.add('swl_pipe_lm')
-      continue
+  } else {
+    for (const key of enabledKeys) {
+      const def = getWtlNetLayerDef(key as WtlNetLayerKey)
+      const table = (def?.table ?? key).toLowerCase()
+      if (table.startsWith('wtl_pipe_lm')) {
+        tables.add('wtl_pipe_lm')
+        continue
+      }
+      if (table.startsWith('swl_pipe_lm')) {
+        tables.add('swl_pipe_lm')
+        continue
+      }
+      tables.add(table)
     }
-    tables.add(table)
   }
-  // 상수관로 심도·하수관거심도는 관로 깊이 계산에만 쓰고 3D 도형으로는 그리지 않는다.
-  return WTL_LAYER_SHAPE_DEFS.filter(
-    (d) =>
-      d.fromGround &&
-      tables.has(d.table.toLowerCase()) &&
-      d.table !== 'wtl_pipe_ps' &&
-      d.table !== 'swl_dept_ps'
-  ).map((d) => d.kind)
+  const kinds: string[] = []
+  for (const table of tables) {
+    const logical = logicalSectionCatalogTable(table)
+    if (
+      table === 'wtl_pipe_ps' ||
+      table === 'swl_dept_ps' ||
+      logical === 'wtl_pipe_ps' ||
+      logical === 'swl_dept_ps'
+    ) {
+      continue
+    }
+    const shape = getWtlLayerShapeDef(table)
+    if (shape?.fromGround) kinds.push(table)
+  }
+  return kinds
 }
 
 function swlPipeLmSplitKey(sbaCde: string): string {
@@ -112,12 +140,14 @@ function swlConnLsSplitKey(sbaCde: string): string {
 function resolvePipeLayerMeta(
   table: string,
   saaCde: string | undefined,
-  enabledKeys: Set<string>
+  enabledKeys: Set<string>,
+  unrestricted = false
 ): { key: string; kor: string; defineTable: string } | null {
-  if (table === 'wtl_pipe_lm') {
+  const logical = logicalSectionCatalogTable(table)
+  if (logical === 'wtl_pipe_lm' || table === 'wtl_pipe_lm') {
     const code = String(saaCde ?? '').toUpperCase()
     if (code === 'SAA003') {
-      if (!enabledKeys.has('wtl_pipe_lm_saa003')) return null
+      if (!unrestricted && !enabledKeys.has('wtl_pipe_lm_saa003')) return null
       return {
         key: 'wtl_pipe_lm_saa003',
         defineTable: 'wtl_pipe_lm_saa003',
@@ -126,7 +156,7 @@ function resolvePipeLayerMeta(
       }
     }
     if (code === 'SAA004') {
-      if (!enabledKeys.has('wtl_pipe_lm_saa004')) return null
+      if (!unrestricted && !enabledKeys.has('wtl_pipe_lm_saa004')) return null
       return {
         key: 'wtl_pipe_lm_saa004',
         defineTable: 'wtl_pipe_lm_saa004',
@@ -134,25 +164,25 @@ function resolvePipeLayerMeta(
           wtlNetKorNameForTable('wtl_pipe_lm_saa004') || '배수관로',
       }
     }
-    if (!enabledKeys.has('wtl_pipe_lm_etc')) return null
+    if (!unrestricted && !enabledKeys.has('wtl_pipe_lm_etc')) return null
     return {
       key: 'wtl_pipe_lm_etc',
       defineTable: 'wtl_pipe_lm_etc',
       kor: wtlNetKorNameForTable('wtl_pipe_lm_etc') || '상수관로(기타)',
     }
   }
-  if (table === 'swl_pipe_lm') {
+  if (logical === 'swl_pipe_lm' || table === 'swl_pipe_lm') {
     const key = swlPipeLmSplitKey(String(saaCde ?? ''))
-    if (!enabledKeys.has(key)) return null
+    if (!unrestricted && !enabledKeys.has(key)) return null
     return {
       key,
       defineTable: key,
       kor: wtlNetKorNameForTable(key) || '하수관거',
     }
   }
-  if (table === 'swl_conn_ls') {
+  if (logical === 'swl_conn_ls' || table === 'swl_conn_ls') {
     const key = swlConnLsSplitKey(String(saaCde ?? ''))
-    if (!enabledKeys.has(key)) return null
+    if (!unrestricted && !enabledKeys.has(key)) return null
     return {
       key,
       defineTable: key,
@@ -161,9 +191,17 @@ function resolvePipeLayerMeta(
   }
   const keyHit = [...enabledKeys].find((k) => {
     const def = getWtlNetLayerDef(k as WtlNetLayerKey)
-    return def?.table === table || k === table
+    const defTable = String(def?.table ?? '').toLowerCase()
+    return defTable === table || defTable === logical || k === table || k === logical
   })
-  if (!keyHit) return null
+  if (!keyHit) {
+    if (!unrestricted) return null
+    return {
+      key: table,
+      defineTable: table,
+      kor: wtlNetKorNameForTable(table) || table,
+    }
+  }
   const def = getWtlNetLayerDef(keyHit as WtlNetLayerKey)
   const defineTable = def?.defineTable || keyHit
   return {
@@ -179,9 +217,11 @@ function resolvePipeLayerMeta(
 function resolvePointLayerMeta(
   table: string,
   enabledKeys: Set<string>,
-  styleCode?: string
+  styleCode?: string,
+  unrestricted = false
 ): { key: string; kor: string; defineTable: string } | null {
-  if (table === 'swl_manh_ps') {
+  const logical = logicalSectionCatalogTable(table)
+  if (logical === 'swl_manh_ps' || table === 'swl_manh_ps') {
     const code = String(styleCode ?? '').toUpperCase()
     const key =
       code === 'SMU002'
@@ -195,14 +235,14 @@ function resolvePointLayerMeta(
               : code === 'SMU003'
                 ? 'swl_manh_ps_smu003'
                 : 'swl_manh_ps_etc'
-    if (!enabledKeys.has(key)) return null
+    if (!unrestricted && !enabledKeys.has(key)) return null
     return {
       key,
       defineTable: key,
       kor: wtlNetKorNameForTable(key) || '하수맨홀',
     }
   }
-  if (table === 'swl_spot_ps') {
+  if (logical === 'swl_spot_ps' || table === 'swl_spot_ps') {
     const code = String(styleCode ?? '').toUpperCase()
     const key =
       code === 'SBD002'
@@ -213,7 +253,7 @@ function resolvePointLayerMeta(
             code === 'SBD901'
           ? 'swl_spot_ps_sbd001'
           : 'swl_spot_ps_etc'
-    if (!enabledKeys.has(key)) return null
+    if (!unrestricted && !enabledKeys.has(key)) return null
     return {
       key,
       defineTable: key,
@@ -223,9 +263,17 @@ function resolvePointLayerMeta(
   const keyHit =
     [...enabledKeys].find((k) => {
       const def = getWtlNetLayerDef(k as WtlNetLayerKey)
-      return def?.table === table || k === table
-    }) ?? (enabledKeys.has(table) ? table : null)
-  if (!keyHit) return null
+      const defTable = String(def?.table ?? '').toLowerCase()
+      return defTable === table || defTable === logical || k === table || k === logical
+    }) ?? (enabledKeys.has(table) || enabledKeys.has(logical) ? table : null)
+  if (!keyHit) {
+    if (!unrestricted) return null
+    return {
+      key: table,
+      defineTable: table,
+      kor: wtlNetKorNameForTable(table) || table,
+    }
+  }
   const def = getWtlNetLayerDef(keyHit as WtlNetLayerKey)
   const defineTable = def?.defineTable || keyHit
   return {
@@ -249,6 +297,7 @@ function featureIdOf(ud: {
 export function WtlNetworkSectionThreeJsTab({
   line3857,
   enabledKeys,
+  sectionQueryPlan,
   onLegendItemSelect,
 }: Props) {
   const theme = useResolvedThemeSafe()
@@ -284,7 +333,14 @@ export function WtlNetworkSectionThreeJsTab({
   const [legendFeatures, setLegendFeatures] = useState<SectionFeatureMark[]>([])
   const [legendActiveKey, setLegendActiveKey] = useState<string | null>(null)
 
-  const kinds = useMemo(() => resolveGroundLayerKinds(enabledKeys), [enabledKeys])
+  const kinds = useMemo(
+    () => resolveGroundLayerKinds(enabledKeys, sectionQueryPlan),
+    [enabledKeys, sectionQueryPlan]
+  )
+  const unrestrictedTables = useMemo(
+    () => new Set(sectionQueryPlan?.unrestrictedTables ?? []),
+    [sectionQueryPlan]
+  )
   const kindsSig = kinds.slice().sort().join('\u0001')
   const lineSig = line3857.map((p) => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(';')
 
@@ -294,6 +350,11 @@ export function WtlNetworkSectionThreeJsTab({
     featureLegendGroups,
     toggleLegendItem,
     toggleLegendLayer,
+    groupTabs,
+    selectedGroup,
+    setSelectedGroup,
+    groupCheckState,
+    toggleLegendGroup,
   } = useSectionFeatureLegend(legendFeatures)
   hiddenKeysRef.current = hiddenKeys
 
@@ -362,7 +423,7 @@ export function WtlNetworkSectionThreeJsTab({
       }
       const fid = featureIdOf(ud)
       if (!fid) return
-      if (!(ud.isFill || ud.isEdge || ud.isInner)) return
+      if (!(ud.isFill || ud.isEdge || ud.isInner || obj.userData?.ggnrManholeSymbol || obj.userData?.ggnrManholeLabel)) return
       obj.visible = !hiddenKeys.has(fid)
     })
   }, [hiddenKeys])
@@ -691,6 +752,7 @@ export function WtlNetworkSectionThreeJsTab({
             srid: 3857,
             radiusM,
             stepM: SECTION_STEP_M,
+            blendDigitalMap: true,
           },
         })
         const elevData = (elevRes?.data ?? elevRes) as {
@@ -755,6 +817,7 @@ export function WtlNetworkSectionThreeJsTab({
           srid: 3857,
           radiusM: field.radiusM,
           polygon3857,
+          blendDigitalMap: true,
         }
         const collected: SectionFeatureMark[] = [
           {
@@ -774,9 +837,12 @@ export function WtlNetworkSectionThreeJsTab({
         for (const kind of kinds) {
           if (cancelled) return
           const sk = kind as ShapeKind
-          const layerDef = WTL_LAYER_SHAPE_DEFS.find((d) => d.kind === kind)
+          const layerDef =
+            WTL_LAYER_SHAPE_DEFS.find((d) => d.kind === kind) ??
+            getWtlLayerShapeDef(kind)
           const layerKorFallback = layerDef?.label ?? kind
           const layerColor = layerDef?.fallbackColor ?? '#888888'
+          const unrestricted = isUnrestrictedSectionTable(kind, unrestrictedTables)
           if (isLineLayerShape(sk)) {
             setStatus(`${layerKorFallback} 관로 조회 중…`)
             const pipeRes = await call('', 'POST', {
@@ -795,10 +861,19 @@ export function WtlNetworkSectionThreeJsTab({
             // 횡·종단과 동일 — define_table(송수·배수·기타)로 필터·표기
             const pipes: PipeSegment[] = []
             for (const pipe of pipesRaw) {
-              const meta = resolvePipeLayerMeta(kind, pipe.saaCde, enabledSet)
+              const meta = resolvePipeLayerMeta(
+                kind,
+                pipe.saaCde,
+                enabledSet,
+                unrestricted
+              )
               if (!meta) continue
+              // 횡·종단과 같이 SLD 선 색 우선, 못 읽으면 조회 결과 색
+              const color =
+                (await fetchWtlSectionStrokeColor(meta.defineTable)) || pipe.color || layerColor
               pipes.push({
                 ...pipe,
+                color,
                 layerKorName: meta.kor,
                 fieldsTable: pipe.fieldsTable || meta.defineTable,
               })
@@ -810,7 +885,8 @@ export function WtlNetworkSectionThreeJsTab({
                 label: (pipe.label && pipe.label.trim()) || pipe.id,
                 layerKorName: meta.kor,
                 layerKey: meta.defineTable,
-                color: pipe.color || layerColor,
+                layerGroup: sectionFeatureLayerGroup(meta.defineTable, kind),
+                color,
                 kind: 'pipe',
                 styleCode: pipe.saaCde,
                 networkId: networkIdOf(meta.defineTable, pipe.ogcFid),
@@ -854,7 +930,8 @@ export function WtlNetworkSectionThreeJsTab({
               const pointMeta = resolvePointLayerMeta(
                 kind,
                 enabledSet,
-                m.styleCode
+                m.styleCode,
+                unrestricted
               )
               if (!pointMeta) continue
               manholes.push(m)
@@ -866,6 +943,7 @@ export function WtlNetworkSectionThreeJsTab({
                 label: String(m.label ?? '').trim() || m.id,
                 layerKorName: pointMeta.kor,
                 layerKey: pointMeta.defineTable,
+                layerGroup: sectionFeatureLayerGroup(pointMeta.defineTable, kind),
                 color: m.color || layerColor,
                 kind: 'point',
                 styleCode: m.styleCode,
@@ -930,7 +1008,7 @@ export function WtlNetworkSectionThreeJsTab({
           }
           const fid = featureIdOf(ud)
           if (!fid) return
-          if (!(ud.isFill || ud.isEdge || ud.isInner)) return
+          if (!(ud.isFill || ud.isEdge || ud.isInner || obj.userData?.ggnrManholeSymbol || obj.userData?.ggnrManholeLabel)) return
           obj.visible = !hiddenKeysRef.current.has(fid)
         })
 
@@ -1317,6 +1395,11 @@ export function WtlNetworkSectionThreeJsTab({
             flashFeature(item.key)
             onLegendItemSelect?.(item)
           }}
+          groupTabs={groupTabs}
+          selectedGroup={selectedGroup}
+          onSelectGroup={setSelectedGroup}
+          groupCheckState={groupCheckState}
+          onToggleGroup={toggleLegendGroup}
         />
       ) : showLegendSkeleton ? (
         <SectionFeatureLegendSkeleton />

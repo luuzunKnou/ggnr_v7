@@ -41,6 +41,8 @@ export type SectionFeatureMark = {
   layerKorName?: string
   /** GeoServer 스타일·범례용 define_table 키 (예: wtl_pipe_lm) */
   layerKey?: string
+  /** 레이어 설정 그룹 — 데이터 범례 탭 */
+  layerGroup?: string
   /** SLD 조건 심볼 키 (ftr_cde 등, 대문자) */
   styleCode?: string
   color: string
@@ -1234,6 +1236,11 @@ function SectionSvgWithLegend({
     visibleFeatures,
     toggleLegendItem,
     toggleLegendLayer,
+    groupTabs,
+    selectedGroup,
+    setSelectedGroup,
+    groupCheckState,
+    toggleLegendGroup,
   } = useSectionFeatureLegend(features)
 
   return (
@@ -1263,6 +1270,11 @@ function SectionSvgWithLegend({
         hiddenKeys={hiddenKeys}
         onToggleItem={toggleLegendItem}
         onToggleLayer={toggleLegendLayer}
+        groupTabs={groupTabs}
+        selectedGroup={selectedGroup}
+        onSelectGroup={setSelectedGroup}
+        groupCheckState={groupCheckState}
+        onToggleGroup={toggleLegendGroup}
       />
     </div>
   )

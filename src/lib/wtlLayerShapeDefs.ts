@@ -3,6 +3,15 @@
  * 서버 조회·클라이언트 ShapeKind가 동일 테이블명을 쓴다.
  */
 
+import {
+  isSectionLegendLineShp,
+  isSectionLegendPointShp,
+  logicalSectionCatalogTable,
+  sectionLegendKorOfTable,
+  sectionLegendShpType,
+} from '@/lib/sectionLegendLayerGroups';
+
+
 export type WtlLayerGeomKind = 'line' | 'point_std';
 
 export type WtlLayerColorMode = 'pipe_saa' | 'css_stroke' | 'sld_stroke' | 'point_svg';
@@ -388,8 +397,8 @@ export const WTL_LAYER_SHAPE_DEFS: readonly WtlLayerShapeDef[] = [
     colorMode: 'point_svg',
     styleName: 'swl_spew_ps',
     fallbackColor: '#0891b2',
-    defaultDisplayDepthM: 0.35,
-    defaultDiameterM: 0.3,
+    defaultDisplayDepthM: 0,
+    defaultDiameterM: 0,
     fromGround: true,
   },
   {
@@ -519,8 +528,81 @@ const DEF_BY_KIND = new Map(
   WTL_LAYER_SHAPE_DEFS.map((d) => [d.kind, d] as const)
 );
 
+const GENERATED_DEF_CACHE = new Map<string, WtlLayerShapeDef>();
+
+function cloneShapeDefForTable(
+  base: WtlLayerShapeDef,
+  table: string
+): WtlLayerShapeDef {
+  return {
+    ...base,
+    kind: table,
+    table,
+    styleName: table,
+    label: sectionLegendKorOfTable(table) || base.label,
+  };
+}
+
+function genericShapeDefForTable(table: string): WtlLayerShapeDef | null {
+  const shp = sectionLegendShpType(table);
+  const kor = sectionLegendKorOfTable(table) || table;
+  if (isSectionLegendLineShp(shp)) {
+    return {
+      kind: table,
+      label: kor,
+      geom: 'line',
+      table,
+      diameterCols: ['std_dip', 'STD_DIP', 'pip_dip', 'PIP_DIP'],
+      depthCols: ['lay_dep', 'LAY_DEP', 'pip_dep', 'PIP_DEP'],
+      depthHighCols: ['hgh_dep', 'HGH_DEP'],
+      depthLowCols: ['low_dep', 'LOW_DEP'],
+      labelCols: ['pip_lbl', 'PIP_LBL', 'ftr_idn', 'FTR_IDN'],
+      colorMode: 'css_stroke',
+      styleName: table,
+      fallbackColor: '#64748b',
+      defaultDisplayDepthM: 1.2,
+      defaultDiameterM: 0.1,
+      fromGround: true,
+    };
+  }
+  if (isSectionLegendPointShp(shp)) {
+    return {
+      kind: table,
+      label: kor,
+      geom: 'point_std',
+      table,
+      diameterCols: ['std_dip', 'STD_DIP', 'man_std', 'MAN_STD'],
+      depthCols: ['pip_dep', 'PIP_DEP', 'lay_dep', 'LAY_DEP'],
+      depthHighCols: [],
+      depthLowCols: [],
+      labelCols: ['ftr_idn', 'FTR_IDN', 'pip_lbl', 'PIP_LBL'],
+      colorMode: 'point_svg',
+      styleName: table,
+      fallbackColor: '#64748b',
+      defaultDisplayDepthM: 0.4,
+      defaultDiameterM: 0.4,
+      fromGround: true,
+    };
+  }
+  return null;
+}
+
 export function getWtlLayerShapeDef(kind: string): WtlLayerShapeDef | null {
-  return DEF_BY_KIND.get(kind) ?? null;
+  const key = String(kind ?? '')
+    .trim()
+    .toLowerCase();
+  if (!key) return null;
+  const exact = DEF_BY_KIND.get(key);
+  if (exact) return exact;
+  const cached = GENERATED_DEF_CACHE.get(key);
+  if (cached) return cached;
+  const logical = logicalSectionCatalogTable(key);
+  const base = logical !== key ? DEF_BY_KIND.get(logical) : undefined;
+  const generated = base
+    ? cloneShapeDefForTable(base, key)
+    : genericShapeDefForTable(key);
+  if (generated) GENERATED_DEF_CACHE.set(key, generated);
+  return generated;
 }
 
 export function isWtlLineLayerKind(kind: string): boolean {
@@ -532,7 +614,7 @@ export function isWtlPointLayerKind(kind: string): boolean {
 }
 
 export function isWtlLayerShapeKind(kind: string): boolean {
-  return DEF_BY_KIND.has(kind);
+  return getWtlLayerShapeDef(kind) != null;
 }
 
 /**
@@ -547,13 +629,28 @@ const BURIED_LINE_TABLES = new Set([
 ]);
 
 export function isBuriedLineLayerTable(table: string): boolean {
-  return BURIED_LINE_TABLES.has(String(table ?? '').trim().toLowerCase());
+  const t = String(table ?? '')
+    .trim()
+    .toLowerCase();
+  if (!t) return false;
+  if (BURIED_LINE_TABLES.has(t)) return true;
+  const logical = logicalSectionCatalogTable(t);
+  if (logical !== t && BURIED_LINE_TABLES.has(logical)) return true;
+  if (t.startsWith('ufl_') && (t.includes('pip') || t.endsWith('_lm') || t.endsWith('_ls'))) {
+    return true;
+  }
+  return false;
 }
 
 /**
  * 윗면 지표·몸통 지하 POINT — 물받이·배수설비.
  */
-const TOP_AT_GRADE_POINT_TABLES = new Set(['swl_spot_ps', 'swl_bssb_ps', 'swl_manh_ps']);
+const TOP_AT_GRADE_POINT_TABLES = new Set([
+  'swl_spot_ps',
+  'swl_bssb_ps',
+  'swl_manh_ps',
+  'swl_spew_ps',
+]);
 
 export function isTopAtGradePointTable(table: string): boolean {
   return TOP_AT_GRADE_POINT_TABLES.has(String(table ?? '').trim().toLowerCase());

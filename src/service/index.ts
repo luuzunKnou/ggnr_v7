@@ -36,7 +36,6 @@ import * as roadNetworkService from './roadNetworkService';
 import * as bikeRoadNetService from './bikeRoadNetService';
 import * as bikeRoadService from './bikeRoadService';
 import * as wtlNetworkService from './wtlNetworkService';
-import * as swlNetworkStatusService from './swlNetworkStatusService';
 import * as wtlFacilityService from './wtlFacilityService';
 import * as swlAssetService from './swlAssetService';
 import * as wtlRequestService from './wtlRequestService';
@@ -126,6 +125,7 @@ import * as dataRequestService from './dataRequestService';
 import * as layerDownloadAuthService from './layerDownloadAuthService';
 import * as systemFeedbackService from './systemFeedbackService';
 import * as userLayerStyleService from './userLayerStyleService';
+import * as layerGeomLabelStyleService from './layerGeomLabelStyleService';
 import * as mapSheetService from './mapSheetService';
 
 export {
@@ -166,7 +166,6 @@ export {
   bikeRoadNetService,
   bikeRoadService,
   wtlNetworkService,
-  swlNetworkStatusService,
   wtlFacilityService,
   swlAssetService,
   wtlRequestService,
@@ -253,5 +252,6 @@ export {
   layerDownloadAuthService,
   systemFeedbackService,
   userLayerStyleService,
+  layerGeomLabelStyleService,
   mapSheetService,
 };
