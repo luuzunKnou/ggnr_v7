@@ -5,7 +5,10 @@ import type BaseLayer from "ol/layer/Base";
 import type ImageTile from "ol/ImageTile";
 import type TileLayer from "ol/layer/Tile";
 import type XYZ from "ol/source/XYZ";
-import { createLocalOrthoTileLayer } from "../../../../_mapComponents/layerFactory/backgroundLayerFactory";
+import {
+  BACKGROUND_LABEL_LAYER_NAME,
+  createLocalOrthoTileLayer,
+} from "../../../../_mapComponents/layerFactory/backgroundLayerFactory";
 import { useMapContext } from "../../../../_mapComponents/MapContext";
 
 const RIVER_ORTHO_LAYER_NAME = "riverOrtho";
@@ -40,7 +43,7 @@ function loadTileBlackAsTransparent(tile: ImageTile, src: string): void {
   img.src = src;
 }
 
-/** 하천 드론영상 타일을 배경지도 바로 위(데이터 레이어 최하단)에 깐다. 빈 배열이면 모두 제거 */
+/** 하천 드론영상 타일을 배경지도·명칭 바로 위(데이터 레이어 최하단)에 깐다. 빈 배열이면 모두 제거 */
 export function useRiverOrthoLayers(groupIds: string[]): void {
   const mapContext = useMapContext();
   const map = mapContext?.mapInstanceRef.current ?? null;
@@ -57,8 +60,10 @@ export function useRiverOrthoLayers(groupIds: string[]): void {
       layer.set("name", RIVER_ORTHO_LAYER_NAME);
       layer.set("riverOrthoGroup", id);
       const layers = map.getLayers();
-      const bgIndex = layers.getArray().findIndex((l) => l.get("name") === "background");
-      layers.insertAt(bgIndex + 1, layer);
+      const arr = layers.getArray();
+      const bgIndex = arr.findIndex((l) => l.get("name") === "background");
+      const labelIndex = arr.findIndex((l) => l.get("name") === BACKGROUND_LABEL_LAYER_NAME);
+      layers.insertAt(Math.max(bgIndex, labelIndex) + 1, layer);
       added.push(layer);
     }
     return () => {

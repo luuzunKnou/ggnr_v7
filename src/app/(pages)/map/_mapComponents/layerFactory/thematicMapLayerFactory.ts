@@ -6,6 +6,7 @@ import tables from '@/config/defineLayer/tables.json';
 import { WORKSPACE } from './serviceLayerFactory';
 import { getGeoServerBase } from '@/lib/geoserverUrl';
 import { geoserverWmsImageLoadFunction } from '@/lib/geoserverWmsImageLoad';
+import { markLayerGeomStack } from '@/lib/mapLayerGeometryOrder';
 
 type DefineTableRow = {
   define_table_name?: string;
@@ -319,6 +320,8 @@ function createThematicMergedGroupLayer(group: ThematicMapLayerGroup): ImageLaye
   layer.set('thematicMergedLayer', true);
   layer.set('thematicMergedGroupId', group.id);
   layer.set('layerTableNames', [] as string[]);
+  // 묶음은 layerTableName이 없어 자동 분류되지 않으므로 직접 지정
+  markLayerGeomStack(layer, 'POLYGON');
   return layer;
 }
 

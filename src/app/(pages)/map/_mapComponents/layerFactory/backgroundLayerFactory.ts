@@ -278,7 +278,8 @@ export function createKakaoHybridLabelLayer(): TileLayer<XYZ> {
       ),
       attributions: '© Kakao',
     }),
-    zIndex: 1,
+    // 지적도·주제도 묶음처럼 높이 미지정(0) 레이어도 위에 오도록 배경과 같은 0. 배경 위 순서는 삽입 위치로 정한다.
+    zIndex: 0,
   });
 }
 

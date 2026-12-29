@@ -7,6 +7,7 @@ import { WORKSPACE } from './serviceLayerFactory';
 import { BUILDING_ROAD_LAYER_DEFS } from './buildingRoadLayerConfig';
 import { getGeoServerBase } from '@/lib/geoserverUrl';
 import { geoserverWmsImageLoadFunction } from '@/lib/geoserverWmsImageLoad';
+import { markLayerGeomStack } from '@/lib/mapLayerGeometryOrder';
 
 export { BUILDING_ROAD_LAYER_DEFS } from './buildingRoadLayerConfig';
 
@@ -125,6 +126,8 @@ function createCadastralMergedLayer(): ImageLayer<ImageWMS> {
   layer.set('cadastralMergedLayer', true);
   layer.set('cadastralMergedGroupId', CADASTRAL_MERGED_GROUP_ID);
   layer.set('layerTableNames', [] as string[]);
+  // 묶음은 layerTableName이 없어 자동 분류되지 않으므로 직접 지정(없으면 높이 0 → 드론영상 등에 가려짐)
+  markLayerGeomStack(layer, 'POLYGON');
   return layer;
 }
 

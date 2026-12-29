@@ -80,70 +80,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#DC2626</sld:CssParameter>
             </sld:Fill>
-          </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>plc_nm</ogc:PropertyName>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">Malgun Gothic</sld:CssParameter>
-              <sld:CssParameter name="font-size">14</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:LabelPlacement>
-              <sld:PointPlacement>
-                <sld:AnchorPoint>
-                  <sld:AnchorPointX>0.5</sld:AnchorPointX>
-                  <sld:AnchorPointY>1.0</sld:AnchorPointY>
-                </sld:AnchorPoint>
-                <sld:Displacement>
-                  <sld:DisplacementX>0</sld:DisplacementX>
-                  <sld:DisplacementY>-16</sld:DisplacementY>
-                </sld:Displacement>
-              </sld:PointPlacement>
-            </sld:LabelPlacement>
-            <sld:Halo>
-              <sld:Radius>2</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#FFFFFF</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#DC2626</sld:CssParameter>
-            </sld:Fill>
-          </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>plc_nm</ogc:PropertyName>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">SansSerif</sld:CssParameter>
-              <sld:CssParameter name="font-size">14</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:LabelPlacement>
-              <sld:PointPlacement>
-                <sld:AnchorPoint>
-                  <sld:AnchorPointX>0.5</sld:AnchorPointX>
-                  <sld:AnchorPointY>1.0</sld:AnchorPointY>
-                </sld:AnchorPoint>
-                <sld:Displacement>
-                  <sld:DisplacementX>0</sld:DisplacementX>
-                  <sld:DisplacementY>-16</sld:DisplacementY>
-                </sld:Displacement>
-              </sld:PointPlacement>
-            </sld:LabelPlacement>
-            <sld:Halo>
-              <sld:Radius>2</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#FFFFFF</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#DC2626</sld:CssParameter>
-            </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
         </sld:Rule>
         <sld:Rule>
@@ -222,70 +159,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#1C94D8</sld:CssParameter>
             </sld:Fill>
-          </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>plc_nm</ogc:PropertyName>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">Malgun Gothic</sld:CssParameter>
-              <sld:CssParameter name="font-size">14</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:LabelPlacement>
-              <sld:PointPlacement>
-                <sld:AnchorPoint>
-                  <sld:AnchorPointX>0.5</sld:AnchorPointX>
-                  <sld:AnchorPointY>1.0</sld:AnchorPointY>
-                </sld:AnchorPoint>
-                <sld:Displacement>
-                  <sld:DisplacementX>0</sld:DisplacementX>
-                  <sld:DisplacementY>-16</sld:DisplacementY>
-                </sld:Displacement>
-              </sld:PointPlacement>
-            </sld:LabelPlacement>
-            <sld:Halo>
-              <sld:Radius>2</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#FFFFFF</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#1C94D8</sld:CssParameter>
-            </sld:Fill>
-          </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>plc_nm</ogc:PropertyName>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">SansSerif</sld:CssParameter>
-              <sld:CssParameter name="font-size">14</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:LabelPlacement>
-              <sld:PointPlacement>
-                <sld:AnchorPoint>
-                  <sld:AnchorPointX>0.5</sld:AnchorPointX>
-                  <sld:AnchorPointY>1.0</sld:AnchorPointY>
-                </sld:AnchorPoint>
-                <sld:Displacement>
-                  <sld:DisplacementX>0</sld:DisplacementX>
-                  <sld:DisplacementY>-16</sld:DisplacementY>
-                </sld:Displacement>
-              </sld:PointPlacement>
-            </sld:LabelPlacement>
-            <sld:Halo>
-              <sld:Radius>2</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#FFFFFF</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#1C94D8</sld:CssParameter>
-            </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
         </sld:Rule>
         <sld:Rule>
@@ -364,70 +238,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#DC2626</sld:CssParameter>
             </sld:Fill>
-          </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>plc_nm</ogc:PropertyName>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">Malgun Gothic</sld:CssParameter>
-              <sld:CssParameter name="font-size">14</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:LabelPlacement>
-              <sld:PointPlacement>
-                <sld:AnchorPoint>
-                  <sld:AnchorPointX>0.5</sld:AnchorPointX>
-                  <sld:AnchorPointY>1.0</sld:AnchorPointY>
-                </sld:AnchorPoint>
-                <sld:Displacement>
-                  <sld:DisplacementX>0</sld:DisplacementX>
-                  <sld:DisplacementY>-16</sld:DisplacementY>
-                </sld:Displacement>
-              </sld:PointPlacement>
-            </sld:LabelPlacement>
-            <sld:Halo>
-              <sld:Radius>2</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#FFFFFF</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#DC2626</sld:CssParameter>
-            </sld:Fill>
-          </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>plc_nm</ogc:PropertyName>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">SansSerif</sld:CssParameter>
-              <sld:CssParameter name="font-size">14</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:LabelPlacement>
-              <sld:PointPlacement>
-                <sld:AnchorPoint>
-                  <sld:AnchorPointX>0.5</sld:AnchorPointX>
-                  <sld:AnchorPointY>1.0</sld:AnchorPointY>
-                </sld:AnchorPoint>
-                <sld:Displacement>
-                  <sld:DisplacementX>0</sld:DisplacementX>
-                  <sld:DisplacementY>-16</sld:DisplacementY>
-                </sld:Displacement>
-              </sld:PointPlacement>
-            </sld:LabelPlacement>
-            <sld:Halo>
-              <sld:Radius>2</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#FFFFFF</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#DC2626</sld:CssParameter>
-            </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
         </sld:Rule>
         <sld:Rule>
@@ -506,70 +317,7 @@
             <sld:Fill>
               <sld:CssParameter name="fill">#0EA54B</sld:CssParameter>
             </sld:Fill>
-          </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>plc_nm</ogc:PropertyName>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">Malgun Gothic</sld:CssParameter>
-              <sld:CssParameter name="font-size">14</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:LabelPlacement>
-              <sld:PointPlacement>
-                <sld:AnchorPoint>
-                  <sld:AnchorPointX>0.5</sld:AnchorPointX>
-                  <sld:AnchorPointY>1.0</sld:AnchorPointY>
-                </sld:AnchorPoint>
-                <sld:Displacement>
-                  <sld:DisplacementX>0</sld:DisplacementX>
-                  <sld:DisplacementY>-16</sld:DisplacementY>
-                </sld:Displacement>
-              </sld:PointPlacement>
-            </sld:LabelPlacement>
-            <sld:Halo>
-              <sld:Radius>2</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#FFFFFF</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#0EA54B</sld:CssParameter>
-            </sld:Fill>
-          </sld:TextSymbolizer>
-          <sld:TextSymbolizer>
-            <sld:Label>
-              <ogc:PropertyName>plc_nm</ogc:PropertyName>
-            </sld:Label>
-            <sld:Font>
-              <sld:CssParameter name="font-family">SansSerif</sld:CssParameter>
-              <sld:CssParameter name="font-size">14</sld:CssParameter>
-              <sld:CssParameter name="font-style">normal</sld:CssParameter>
-              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
-            </sld:Font>
-            <sld:LabelPlacement>
-              <sld:PointPlacement>
-                <sld:AnchorPoint>
-                  <sld:AnchorPointX>0.5</sld:AnchorPointX>
-                  <sld:AnchorPointY>1.0</sld:AnchorPointY>
-                </sld:AnchorPoint>
-                <sld:Displacement>
-                  <sld:DisplacementX>0</sld:DisplacementX>
-                  <sld:DisplacementY>-16</sld:DisplacementY>
-                </sld:Displacement>
-              </sld:PointPlacement>
-            </sld:LabelPlacement>
-            <sld:Halo>
-              <sld:Radius>2</sld:Radius>
-              <sld:Fill>
-                <sld:CssParameter name="fill">#FFFFFF</sld:CssParameter>
-              </sld:Fill>
-            </sld:Halo>
-            <sld:Fill>
-              <sld:CssParameter name="fill">#0EA54B</sld:CssParameter>
-            </sld:Fill>
+            <sld:VendorOption name="maxDisplacement">100</sld:VendorOption>
           </sld:TextSymbolizer>
         </sld:Rule>
         <sld:VendorOption name="ruleEvaluation">first</sld:VendorOption>
