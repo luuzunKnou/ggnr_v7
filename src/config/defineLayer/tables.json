@@ -5705,7 +5705,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uq166",
-    "define_table_kor_name": "(연속주제)국토계획/보건위생시설",
+    "define_table_kor_name": "국토계획/보건위생시설",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -5718,7 +5718,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uq164",
-    "define_table_kor_name": "(연속주제)국토계획/공공문화체육시설",
+    "define_table_kor_name": "국토계획/공공문화체육시설",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -5731,7 +5731,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uq163",
-    "define_table_kor_name": "(연속주제)국토계획/유통및공급시설",
+    "define_table_kor_name": "국토계획/유통및공급시설",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -5744,7 +5744,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uq162",
-    "define_table_kor_name": "(연속주제)국토계획/공간시설",
+    "define_table_kor_name": "국토계획/공간시설",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -5757,7 +5757,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uq161",
-    "define_table_kor_name": "(연속주제)국토계획/교통시설",
+    "define_table_kor_name": "국토계획/교통시설",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -5770,7 +5770,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uq165",
-    "define_table_kor_name": "(연속주제)국토계획/방재시설",
+    "define_table_kor_name": "국토계획/방재시설",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -5783,7 +5783,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uq167",
-    "define_table_kor_name": "(연속주제)국토계획/환경기초시설",
+    "define_table_kor_name": "국토계획/환경기초시설",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -8089,7 +8089,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uq141",
-    "define_table_kor_name": "(연속주제)국토계획/구역",
+    "define_table_kor_name": "국토계획/구역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -8252,7 +8252,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uq129",
-    "define_table_kor_name": "(연속주제)국토계획/개발진흥지구",
+    "define_table_kor_name": "국토계획/개발진흥지구",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -8265,7 +8265,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uq126",
-    "define_table_kor_name": "(연속주제)국토계획/보호지구",
+    "define_table_kor_name": "국토계획/보호지구",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -8278,7 +8278,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uq125",
-    "define_table_kor_name": "(연속주제)국토계획/방재지구",
+    "define_table_kor_name": "국토계획/방재지구",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -8291,7 +8291,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uq128",
-    "define_table_kor_name": "(연속주제)국토계획/취락지구",
+    "define_table_kor_name": "국토계획/취락지구",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -8589,7 +8589,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uq111",
-    "define_table_kor_name": "(연속주제)국토계획/도시지역",
+    "define_table_kor_name": "국토계획/도시지역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -8602,7 +8602,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uq101",
-    "define_table_kor_name": "(연속주제)국토계획/도시지역경계",
+    "define_table_kor_name": "국토계획/도시지역경계",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -8615,7 +8615,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uq113",
-    "define_table_kor_name": "(연속주제)국토계획/농림지역",
+    "define_table_kor_name": "국토계획/농림지역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -8628,7 +8628,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uq112",
-    "define_table_kor_name": "(연속주제)국토계획/관리지역",
+    "define_table_kor_name": "국토계획/관리지역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -8641,7 +8641,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uq114",
-    "define_table_kor_name": "(연속주제)국토계획/자연환경보전지역",
+    "define_table_kor_name": "국토계획/자연환경보전지역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11101,7 +11101,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uf141",
-    "define_table_kor_name": "(연속주제)산림자원/산림자원조성관리",
+    "define_table_kor_name": "산림자원/산림자원조성관리",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11114,7 +11114,7 @@
   },
   {
     "define_table_name": "lsmd_cont_ug301",
-    "define_table_kor_name": "(연속주제)연안관리/용도지역",
+    "define_table_kor_name": "연안관리/용도지역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11127,7 +11127,7 @@
   },
   {
     "define_table_name": "lsmd_cont_ug101",
-    "define_table_kor_name": "(연속주제)수산/어항구역",
+    "define_table_kor_name": "수산/어항구역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11140,7 +11140,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uf811",
-    "define_table_kor_name": "(연속주제)산지관리/기타용도지역",
+    "define_table_kor_name": "산지관리/기타용도지역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11153,7 +11153,7 @@
   },
   {
     "define_table_name": "lsmd_cont_ui902",
-    "define_table_kor_name": "(연속주제)교통/주차장",
+    "define_table_kor_name": "교통/주차장",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11166,7 +11166,7 @@
   },
   {
     "define_table_name": "lsmd_cont_ui701",
-    "define_table_kor_name": "(연속주제)항공/공항구역",
+    "define_table_kor_name": "항공/공항구역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11179,7 +11179,7 @@
   },
   {
     "define_table_name": "lsmd_cont_um211",
-    "define_table_kor_name": "(연속주제)자연환경/용도지역",
+    "define_table_kor_name": "자연환경/용도지역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11192,7 +11192,7 @@
   },
   {
     "define_table_name": "lsmd_cont_um102",
-    "define_table_kor_name": "(연속주제)자연공원/용도지구",
+    "define_table_kor_name": "자연공원/용도지구",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11205,7 +11205,7 @@
   },
   {
     "define_table_name": "lsmd_cont_ul201",
-    "define_table_kor_name": "(연속주제)전원개발/용도구역",
+    "define_table_kor_name": "전원개발/용도구역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11218,7 +11218,7 @@
   },
   {
     "define_table_name": "lsmd_cont_un501",
-    "define_table_kor_name": "(연속주제)군사기지/군사시설보호",
+    "define_table_kor_name": "군사기지/군사시설보호",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11231,7 +11231,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uf801",
-    "define_table_kor_name": "(연속주제)산지관리/보전준보전산지",
+    "define_table_kor_name": "산지관리/보전준보전산지",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11244,7 +11244,7 @@
   },
   {
     "define_table_name": "lsmd_cont_up201",
-    "define_table_kor_name": "(연속주제)자연재해/자연재해위험개선지구",
+    "define_table_kor_name": "자연재해/자연재해위험개선지구",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11257,7 +11257,7 @@
   },
   {
     "define_table_name": "lsmd_cont_um101",
-    "define_table_kor_name": "(연속주제)자연공원/용도구역",
+    "define_table_kor_name": "자연공원/용도구역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11270,7 +11270,7 @@
   },
   {
     "define_table_name": "lsmd_cont_ui501",
-    "define_table_kor_name": "(연속주제)항만/용도구역",
+    "define_table_kor_name": "항만/용도구역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11283,7 +11283,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uf151",
-    "define_table_kor_name": "(연속주제)산림보호/산림보호",
+    "define_table_kor_name": "산림보호/산림보호",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11296,7 +11296,7 @@
   },
   {
     "define_table_name": "lsmd_cont_ue401",
-    "define_table_kor_name": "(연속주제)축산/가축보호지역",
+    "define_table_kor_name": "축산/가축보호지역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11309,7 +11309,7 @@
   },
   {
     "define_table_name": "lsmd_cont_ub201",
-    "define_table_kor_name": "(연속주제)지역/지역균형개발및중소기업육성",
+    "define_table_kor_name": "지역/지역균형개발및중소기업육성",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11322,7 +11322,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uf132",
-    "define_table_kor_name": "(연속주제)산림/이용형태에따른산림",
+    "define_table_kor_name": "산림/이용형태에따른산림",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11335,7 +11335,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uh101",
-    "define_table_kor_name": "(연속주제)산업입지/산업단지",
+    "define_table_kor_name": "산업입지/산업단지",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11348,7 +11348,7 @@
   },
   {
     "define_table_name": "lsmd_cont_ui310",
-    "define_table_kor_name": "(연속주제)철도안전/용도지역",
+    "define_table_kor_name": "철도안전/용도지역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11361,7 +11361,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uo601",
-    "define_table_kor_name": "(연속주제)관광진흥/관광지",
+    "define_table_kor_name": "관광진흥/관광지",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11374,7 +11374,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uo301",
-    "define_table_kor_name": "(연속주제)문화유산/문화유산보호",
+    "define_table_kor_name": "문화유산/문화유산보호",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11387,7 +11387,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uo101",
-    "define_table_kor_name": "(연속주제)학교환경위생정화구역",
+    "define_table_kor_name": "학교환경위생정화구역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11400,7 +11400,7 @@
   },
   {
     "define_table_name": "lsmd_cont_ub950",
-    "define_table_kor_name": "(연속주제)지역개발사업구역/지역개발사업구역",
+    "define_table_kor_name": "지역개발사업구역/지역개발사업구역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11413,7 +11413,7 @@
   },
   {
     "define_table_name": "lsmd_cont_um712",
-    "define_table_kor_name": "(연속주제)수도/공장설립승인지역",
+    "define_table_kor_name": "수도/공장설립승인지역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11426,7 +11426,7 @@
   },
   {
     "define_table_name": "lsmd_cont_um711",
-    "define_table_kor_name": "(연속주제)수도/공장설립제한지역",
+    "define_table_kor_name": "수도/공장설립제한지역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11439,7 +11439,7 @@
   },
   {
     "define_table_name": "lsmd_cont_ue102",
-    "define_table_kor_name": "(연속주제)영농여건불리농지/영농여건불리농지",
+    "define_table_kor_name": "영농여건불리농지/영농여건불리농지",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11452,7 +11452,7 @@
   },
   {
     "define_table_name": "lsmd_cont_um000",
-    "define_table_kor_name": "(연속주제)가축분뇨의관리및이용/가축사육제한구역",
+    "define_table_kor_name": "가축분뇨의관리및이용/가축사육제한구역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11465,7 +11465,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uj301",
-    "define_table_kor_name": "(연속주제)소하천/소하천구역",
+    "define_table_kor_name": "소하천/소하천구역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11478,7 +11478,7 @@
   },
   {
     "define_table_name": "lsmd_cont_ue301",
-    "define_table_kor_name": "(연속주제)농어촌정비/농어촌정비",
+    "define_table_kor_name": "농어촌정비/농어촌정비",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11491,7 +11491,7 @@
   },
   {
     "define_table_name": "lsmd_cont_zn002",
-    "define_table_kor_name": "(연속주제)경상북도조례/문화재보호",
+    "define_table_kor_name": "경상북도조례/문화재보호",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11504,7 +11504,7 @@
   },
   {
     "define_table_name": "lsmd_cont_um710",
-    "define_table_kor_name": "(연속주제)수도/상수원보호",
+    "define_table_kor_name": "수도/상수원보호",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11517,7 +11517,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uj401",
-    "define_table_kor_name": "(연속주제)온천/온천지구",
+    "define_table_kor_name": "온천/온천지구",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11530,7 +11530,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uj201",
-    "define_table_kor_name": "(연속주제)하천/용도구역",
+    "define_table_kor_name": "하천/용도구역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11543,7 +11543,7 @@
   },
   {
     "define_table_name": "lsmd_cont_ui101",
-    "define_table_kor_name": "(연속주제)도로/용도구역",
+    "define_table_kor_name": "도로/용도구역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11556,7 +11556,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uh212",
-    "define_table_kor_name": "(연속주제)산업집적활성화및공장설립/용도구역",
+    "define_table_kor_name": "산업집적활성화및공장설립/용도구역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11569,7 +11569,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uf401",
-    "define_table_kor_name": "(연속주제)초지/초지",
+    "define_table_kor_name": "초지/초지",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11582,7 +11582,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uf301",
-    "define_table_kor_name": "(연속주제)사방사업/사방지",
+    "define_table_kor_name": "사방사업/사방지",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11595,7 +11595,7 @@
   },
   {
     "define_table_name": "lsmd_cont_uf201",
-    "define_table_kor_name": "(연속주제)조수보호/조수보호",
+    "define_table_kor_name": "조수보호/조수보호",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11608,7 +11608,7 @@
   },
   {
     "define_table_name": "lsmd_cont_ud901",
-    "define_table_kor_name": "(연속주제)도시개발/도시개발구역",
+    "define_table_kor_name": "도시개발/도시개발구역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -11621,7 +11621,7 @@
   },
   {
     "define_table_name": "lsmd_cont_ue101",
-    "define_table_kor_name": "(연속주제)농지/농업진흥지역",
+    "define_table_kor_name": "농지/농업진흥지역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
