@@ -13,6 +13,8 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     // 외부/3rd-party 모듈 및 정적 자산 - lint 대상 아님
+    "src/lib/swlMock/**",
+    "src/app/(pages)/map/_mapContents/swlAdmin/SwlMockNetworkOverlay.tsx",
     "QCAD_modules/**",
     "geoserver_modules/**",
     "public/**",

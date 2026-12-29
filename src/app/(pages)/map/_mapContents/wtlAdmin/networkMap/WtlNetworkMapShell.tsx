@@ -101,8 +101,6 @@ import {
 } from './wtlNetworkMapSources'
 import { facilityTabLabel } from '../facility/wtlFacilityCatalog'
 import adminTabsJson from '@/config/wtlAdmin/adminTabs.json'
-import { setSwlMockNetworkVisibleKeys } from '@/lib/swlMock/networkMock'
-import { SWL_ADMIN_MOCK_ENABLED } from '@/lib/swlMock/swlMockEnabled'
 import tablesJson from '@/config/defineLayer/tables.json'
 import type {
   WtlNetworkFilterMeta,
@@ -1146,15 +1144,6 @@ export function WtlNetworkMapShell({
   const enabledKeys = useMemo(() => [...extraOn], [extraOn])
   const enabledKeySet = useMemo(() => new Set(enabledKeys), [enabledKeys])
 
-  /** 하수행정 목업 모드일 때만 — 켠 레이어를 목업 벡터에 반영 (실제 WMS 사용 시 생략) */
-  useEffect(() => {
-    if (domain !== 'swl' || !SWL_ADMIN_MOCK_ENABLED) return
-    setSwlMockNetworkVisibleKeys(enabledKeys)
-  }, [domain, enabledKeys])
-  useEffect(() => {
-    if (domain !== 'swl' || !SWL_ADMIN_MOCK_ENABLED) return
-    return () => setSwlMockNetworkVisibleKeys(null)
-  }, [domain])
   const section = useWtlNetworkSection(enabledKeys)
   /** 단면도 최소화 — 상세 도킹 뒤에 이어서 배치 */
   const [sectionMinimized, setSectionMinimized] = useState(false)
