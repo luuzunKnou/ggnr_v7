@@ -9,7 +9,6 @@ export { default as ComplaintListPanel } from "./_mapComponents/complaint/Compla
 export { default as ComplaintDetail } from "./_mapComponents/complaint/ComplaintDetail";
 export { default as ComplaintAdd } from "./_mapComponents/complaint/ComplaintAdd";
 export { default as AddressInfoDetail } from "./_mapComponents/AddressInfoDetail";
-export { default as MapRightClickMenu } from "./_mapComponents/mapRightClick/MapRightClickMenu";
 export { RiverBasicPlanListPanel as RiverBasicPlanListPanel } from "./_mapContents/river/riverBasicPlan/RiverBasicPlanListPanel";
 export { RiverBasicPlanDetailPanel as RiverBasicPlanDetailPanel } from "./_mapContents/river/riverBasicPlan/RiverBasicPlanDetailPanel";
 export { RiverBasicPlanMapDrawingFromMapHandler as RiverBasicPlanMapDrawingFromMapHandler } from "./_mapContents/river/riverBasicPlan/RiverBasicPlanMapDrawingFromMapHandler";

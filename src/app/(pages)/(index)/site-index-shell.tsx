@@ -7,6 +7,7 @@ import { HeaderAuthLinks } from '@/app/(pages)/(index)/header-auth-links';
 import { SysManagerNavLink } from '@/app/(pages)/(index)/SysManagerNavLink';
 import { getIndexLogoSrc, getIndexFooterConfig, getSystemKorName } from '@/service/configService';
 import { cn } from '@/lib/utils';
+import { withBasePath } from '@/lib/basePath';
 
 type SiteIndexShellProps = {
   children: React.ReactNode;
@@ -35,10 +36,11 @@ export function SiteIndexShell({ children, mainClassName, fillViewport = false }
         <div className="container mx-auto px-4 py-4 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-3 hover:opacity-90 transition-opacity">
             <Image
-              src={indexLogoSrc}
+              src={withBasePath(indexLogoSrc)}
               alt={siteTitle}
               width={100}
               height={38}
+              unoptimized
               className="h-9 w-auto max-w-[100px] max-h-[30px] object-contain object-left"
               priority
             />

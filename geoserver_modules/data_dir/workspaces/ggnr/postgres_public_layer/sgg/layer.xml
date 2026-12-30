@@ -1,12 +1,12 @@
 <layer>
   <name>sgg</name>
-  <id>LayerInfoImpl-767e4f41:19f1613ef30:38eb</id>
+  <id>LayerInfoImpl--7502b9f2:1a29c886aca:-1ac4</id>
   <type>VECTOR</type>
   <defaultStyle>
     <id>StyleInfoImpl-7fe1d2d6:19cb369c421:-2410</id>
   </defaultStyle>
   <resource class="featureType">
-    <id>FeatureTypeInfoImpl-767e4f41:19f1613ef30:38ea</id>
+    <id>FeatureTypeInfoImpl--7502b9f2:1a29c886aca:-1ac5</id>
   </resource>
   <queryable>true</queryable>
   <opaque>false</opaque>
@@ -14,6 +14,6 @@
     <logoWidth>0</logoWidth>
     <logoHeight>0</logoHeight>
   </attribution>
-  <dateCreated>2026-07-05 23:27:17.447 UTC</dateCreated>
-  <dateModified>2026-07-13 05:29:15.812 UTC</dateModified>
+  <dateCreated>2026-12-28 01:04:58.933 UTC</dateCreated>
+  <dateModified>2026-12-28 01:04:59.294 UTC</dateModified>
 </layer>

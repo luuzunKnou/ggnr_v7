@@ -1,5 +1,5 @@
 <featureType>
-  <id>FeatureTypeInfoImpl-767e4f41:19f1613ef30:38e8</id>
+  <id>FeatureTypeInfoImpl--7502b9f2:1a29c886aca:-1ac7</id>
   <name>ri</name>
   <nativeName>ri</nativeName>
   <namespace>
@@ -10,18 +10,38 @@
     <string>features</string>
     <string>ri</string>
   </keywords>
+  <nativeCRS class="projected">PROJCS[&quot;Korea 2000 / Central Belt&quot;, &#xd;
+  GEOGCS[&quot;Korea 2000&quot;, &#xd;
+    DATUM[&quot;Geocentric_datum_of_Korea&quot;, &#xd;
+      SPHEROID[&quot;GRS 1980&quot;, 6378137.0, 298.257222101], &#xd;
+      TOWGS84[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]], &#xd;
+    PRIMEM[&quot;Greenwich&quot;, 0.0], &#xd;
+    UNIT[&quot;degree&quot;, 0.017453292519943295], &#xd;
+    AXIS[&quot;Longitude&quot;, EAST], &#xd;
+    AXIS[&quot;Latitude&quot;, NORTH]], &#xd;
+  PROJECTION[&quot;Transverse_Mercator&quot;], &#xd;
+  PARAMETER[&quot;central_meridian&quot;, 127.0], &#xd;
+  PARAMETER[&quot;latitude_of_origin&quot;, 38.0], &#xd;
+  PARAMETER[&quot;scale_factor&quot;, 1.0], &#xd;
+  PARAMETER[&quot;false_easting&quot;, 200000.0], &#xd;
+  PARAMETER[&quot;false_northing&quot;, 500000.0], &#xd;
+  UNIT[&quot;m&quot;, 1.0], &#xd;
+  AXIS[&quot;x&quot;, EAST], &#xd;
+  AXIS[&quot;y&quot;, NORTH], &#xd;
+  AUTHORITY[&quot;EPSG&quot;,&quot;5181&quot;]]</nativeCRS>
   <srs>EPSG:5181</srs>
   <nativeBoundingBox>
-    <minx>376989.125</minx>
-    <maxx>406735.0</maxx>
-    <miny>334381.84375</miny>
-    <maxy>378281.5625</maxy>
+    <minx>322451.7839021515</minx>
+    <maxx>350077.2624176926</maxx>
+    <miny>209211.8652462756</miny>
+    <maxy>243964.710567237</maxy>
+    <crs class="projected">EPSG:5181</crs>
   </nativeBoundingBox>
   <latLonBoundingBox>
-    <minx>128.9751861628389</minx>
-    <maxx>129.3187631640765</maxx>
-    <miny>36.48539982437407</miny>
-    <maxy>36.8867115858739</maxy>
+    <minx>128.35044814854123</minx>
+    <maxx>128.65162716189</maxx>
+    <miny>35.36856951100143</miny>
+    <maxy>35.68315511014221</maxy>
     <crs>EPSG:4326</crs>
   </latLonBoundingBox>
   <projectionPolicy>FORCE_DECLARED</projectionPolicy>
