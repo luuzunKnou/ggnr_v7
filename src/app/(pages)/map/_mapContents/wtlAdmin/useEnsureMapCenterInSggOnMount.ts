@@ -38,9 +38,14 @@ export function useEnsureMapCenterInSggOnMount() {
           center3857?: [number, number]
         } | null
         if (!data?.move || !Array.isArray(data.center3857)) return
-        const cx = Number(data.center3857[0])
-        const cy = Number(data.center3857[1])
+        const rawX = data.center3857[0]
+        const rawY = data.center3857[1]
+        if (rawX == null || rawY == null) return
+        const cx = Number(rawX)
+        const cy = Number(rawY)
         if (!Number.isFinite(cx) || !Number.isFinite(cy)) return
+        // EPSG:3857 한국 주변만 허용 (mapAutoNavigation.parseExtent3857과 동일 범위)
+        if (cx < 10_000_000 || cx > 16_500_000 || cy < 2_000_000 || cy > 6_500_000) return
         const applyPad = () => mapContext?.applyMapViewPaddingRef?.current?.()
         queueMicrotask(() => {
           requestAnimationFrame(() => {

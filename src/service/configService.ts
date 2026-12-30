@@ -681,8 +681,9 @@ export async function resolveServiceMapFocus(params?: {
       | { inside?: boolean; cx?: unknown; cy?: unknown }
       | undefined
     inside = row?.inside === true
-    const cx = Number(row?.cx)
-    const cy = Number(row?.cy)
+    // sgg가 비어 있으면 centroid가 NULL — Number(null)=0 이라 [0,0](기니만)으로 이동하던 문제 방지
+    const cx = row?.cx == null ? NaN : Number(row.cx)
+    const cy = row?.cy == null ? NaN : Number(row.cy)
     if (Number.isFinite(cx) && Number.isFinite(cy)) {
       sggCx3857 = cx
       sggCy3857 = cy
