@@ -6030,7 +6030,8 @@ export async function dropLayerDbTable(params: {
   }
 
   try {
-    const listRes = await getLayerTableList();
+    // 목록 화면과 같은 기준(geometry 없는 속성 테이블 포함)으로 조회
+    const listRes = await getLayerTableList({ includeAttributeTables: true });
     if (!listRes.success) {
       return { success: false as const, error: listRes.error ?? '테이블 목록을 확인할 수 없습니다.' };
     }
