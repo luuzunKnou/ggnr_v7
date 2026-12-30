@@ -16,6 +16,7 @@
     "lint": "eslint",
     "digital-map:pmtiles": "tsx scripts/build-digital-map-pmtiles.ts",
     "test:private-land": "tsx --test scripts/test-private-land-seams.ts",
+    "test:wtl-outage": "tsx --test scripts/test-wtl-outage-cases.ts",
     "db:init": "tsx scripts/init-db.ts",
     "db:create-user": "tsx scripts/create-db-user.ts",
     "db:test": "tsx scripts/test-connection.ts",

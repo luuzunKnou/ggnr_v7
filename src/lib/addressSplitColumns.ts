@@ -217,6 +217,12 @@ export function createSplitAddressBuilder(c: SplitAddressConfig, sanColumnValues
     const emd = cell(c.emdCol);
     const ri = cell(c.riCol);
     let jibun = cell(c.jibunCol);
+    // 읍면동·리 칸에 이미 같은 지번이 끝에 적혀 있으면(소재지 칸에 지번까지 쓴 행) 지번 열을 또 붙이지 않는다
+    if (jibun) {
+      const head = [emd, ri].filter(Boolean).join(' ');
+      const esc = jibun.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (new RegExp(`(^|\\s)${esc}(번지)?\\s*$`).test(head)) jibun = '';
+    }
     if (jibun) {
       // 본번이 숫자뿐이면 앞의 0 을 지우고(0123 → 123) 부번을 붙인다. «123-4»·«산12» 같은 완성된 지번은 그대로 둔다
       if (/^\d+$/.test(jibun)) {
@@ -224,6 +230,8 @@ export function createSplitAddressBuilder(c: SplitAddressConfig, sanColumnValues
         const bu = cell(c.bubunCol).replace(/\D/g, '');
         if (bu && Number(bu) > 0) jibun = `${jibun}-${Number(bu)}`;
       }
+      // «644.15» → 644-15 (엑셀 숫자 칸에 부번을 소수점으로 적은 경우. 지번은 소수가 아니다)
+      jibun = jibun.replace(/^(산?\d{1,4})\.(\d{1,3})$/, '$1-$2');
       if (interpret && interpret(cell(c.sanCol)) === 'san' && !/^(산|임야)/.test(jibun)) jibun = `산${jibun}`;
       if (/\d/.test(jibun) && !/번지\s*$/.test(jibun)) jibun = `${jibun}번지`;
     }

@@ -1,6 +1,7 @@
 {
   "_comment": "상수 시설·설비, 하수 시설·설비 상단 탭. 키=serEng(wtlFacility·wtlEquipment·swlFacility·swlEquipment), 값은 define_table_name(영문). 화면 탭 문구는 tables.json 한글명. 서버 런타임 조회로 재빌드 없이 수정 반영.",
   "wtlFacility": [
+    "wtl_head_ps",
     "wtl_gain_ps",
     "wtl_puri_as",
     "wtl_serv_ps",
@@ -39,7 +40,34 @@
     "swl_rsph_ps",
     "swl_vent_ps"
   ],
-  "swlEquipment": [],
+  "swlEquipment": [
+    "swl_eqp_gpf",
+    "swl_eqp_pum",
+    "swl_eqp_ins",
+    "swl_eqp_equ",
+    "swl_eqp_val",
+    "swl_eqp_mix",
+    "swl_eqp_slg",
+    "swl_eqp_blo",
+    "swl_eqp_inf",
+    "swl_eqp_aid",
+    "swl_eqp_stt",
+    "swl_eqp_scc",
+    "swl_eqp_lif",
+    "swl_eqp_cbc",
+    "swl_eqp_trs",
+    "swl_eqp_ase",
+    "swl_eqp_slc",
+    "swl_eqp_fae",
+    "swl_eqp_def",
+    "swl_eqp_wsd",
+    "swl_eqp_dis",
+    "swl_eqp_deh",
+    "swl_eqp_mes",
+    "swl_eqp_deo",
+    "swl_eqp_aif",
+    "swl_eqp_thi"
+  ],
   "swlManhole": [
     "swl_manh_ps"
   ],

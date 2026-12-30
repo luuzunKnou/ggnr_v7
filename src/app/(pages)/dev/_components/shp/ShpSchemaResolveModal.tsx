@@ -27,6 +27,8 @@ export type SchemaResolvePayload = {
 export type SchemaResolveApplyInput = {
   mode: 'adjust' | 'recreate';
   typeChoices: Array<{ name: string; prefer: 'db' | 'shp' }>;
+  /** mode=recreate: 기존 테이블 백업 유지 여부 (UI 기본 false) */
+  keepBackup?: boolean;
 };
 
 type Props = {
@@ -47,7 +49,8 @@ export function ShpSchemaResolveModal({
   onApply,
 }: Props) {
   const [typePrefer, setTypePrefer] = useState<Record<string, 'db' | 'shp'>>({});
-  const [recreate, setRecreate] = useState(false);
+  const [recreate, setRecreate] = useState(true);
+  const [keepBackup, setKeepBackup] = useState(false);
 
   useEffect(() => {
     if (!open || !payload) return;
@@ -56,7 +59,8 @@ export function ShpSchemaResolveModal({
       next[t.name] = 'db';
     }
     setTypePrefer(next);
-    setRecreate(false);
+    setRecreate(true);
+    setKeepBackup(false);
   }, [open, payload]);
 
   const hasIssues = useMemo(() => {
@@ -71,7 +75,7 @@ export function ShpSchemaResolveModal({
   const handleApply = () => {
     if (!payload) return;
     if (recreate) {
-      void onApply({ mode: 'recreate', typeChoices: [] });
+      void onApply({ mode: 'recreate', typeChoices: [], keepBackup });
       return;
     }
     const typeChoices = payload.typeMismatches.map((t) => ({
@@ -192,14 +196,33 @@ export function ShpSchemaResolveModal({
                     onChange={(e) => setRecreate(e.target.checked)}
                   />
                   <span>
-                    <span className="font-medium">기존 테이블을 백업명으로 바꾼 뒤 SHP로 재생성</span>
+                    <span className="font-medium">SHP로 테이블 재생성</span>
                     <span className="mt-1 flex items-start gap-1 text-muted-foreground">
                       <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
-                      백업명은 _rctmp_테이블_날짜_시분초 형식입니다. 백업 삭제는 수동이며, 새
-                      테이블은 SHP 기준으로 새로 만들어집니다.
+                      새 테이블은 SHP 기준으로 새로 만들어집니다. 기존 테이블은 새 테이블 생성이
+                      끝난 뒤 교체됩니다.
                     </span>
                   </span>
                 </label>
+                {recreate ? (
+                  <label className="ml-6 flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={keepBackup}
+                      disabled={busy}
+                      onChange={(e) => setKeepBackup(e.target.checked)}
+                    />
+                    <span>
+                      <span className="font-medium">기존 테이블 백업</span>
+                      <span className="mt-1 block text-muted-foreground">
+                        {keepBackup
+                          ? '백업명은 _rctmp_테이블_날짜_시분초 형식입니다. 백업 삭제는 수동입니다.'
+                          : '백업하지 않으면 기존 테이블은 교체 후 삭제되며 되돌릴 수 없습니다.'}
+                      </span>
+                    </span>
+                  </label>
+                ) : null}
               </section>
             </>
           )}
@@ -229,7 +252,7 @@ export function ShpSchemaResolveModal({
                 적용 중…
               </>
             ) : recreate ? (
-              '백업 후 재생성'
+              keepBackup ? '백업 후 재생성' : '백업 없이 재생성'
             ) : (
               '적용 후 다시 검증'
             )}

@@ -31,7 +31,6 @@ import {
 import { fetchRoadSystemDefaultLayerPrefs } from "./_mapContents/systemDefaultLayers/roadSystemDefaultLayerPrefs"
 import { useRoadDefaultNetworkPick } from "./_mapContents/road/roadDefaultView/useRoadDefaultNetworkPick"
 import { patchBikeRoadSegmentMaintenance } from "./_mapContents/road/bikeRoad/bikeRoadMaintenance"
-// [비활성] import { SwlMockNetworkOverlay } from "./_mapContents/swlAdmin/SwlMockNetworkOverlay"
 import {
   createEmptyBikeRoadRoute,
   isNewBikeRoadRouteId,
@@ -1121,6 +1120,13 @@ function MapLayoutContent({
   const [myMapSelectedTable, setMyMapSelectedTable] = useState<string | null>(null)
   /** 나의지도 필드 설정 저장 시 상세 패널 재조회용 */
   const [myMapDetailReloadKey, setMyMapDetailReloadKey] = useState(0)
+  /** 나의지도 올린 직후 «지도에서 보기»·«설정 열기» 요청 (목록 패널이 한 번 처리) */
+  const [myMapAfterCreate, setMyMapAfterCreate] = useState<{
+    tableName: string
+    zoom?: boolean
+    openSettings?: boolean
+    nonce: number
+  } | null>(null)
   const [myMapListRefreshKey, setMyMapListRefreshKey] = useState(0)
   const [myMapCreateOpen, setMyMapCreateOpen] = useState(false)
   const [myMapSeedFiles, setMyMapSeedFiles] = useState<File[] | null>(null)
@@ -4075,8 +4081,6 @@ function MapLayoutContent({
               </MapSideListPanel>
             </div>
           )}
-          {/* 하수행정 시안 — GeoServer 대신 목업 관망 벡터 레이어 (system=swlAdmin 일 때만) */}
-          {/* [비활성] <SwlMockNetworkOverlay /> */}
           {bikeRoadOpen && (
           <BikeRoadMapOverlay
             open={bikeRoadOpen}
@@ -5646,6 +5650,7 @@ function MapLayoutContent({
                   onLayerFieldsChanged={(tableName) => {
                     if (tableName === myMapSelectedTable) setMyMapDetailReloadKey((k) => k + 1)
                   }}
+                  afterCreateRequest={myMapAfterCreate}
                 />
               </MapSideListPanel>
             </div>
@@ -5656,9 +5661,13 @@ function MapLayoutContent({
               open={myMapCreateOpen}
               initialFiles={myMapSeedFiles}
               onClose={handleCloseMyMapCreate}
-              onCreated={(tableName) => {
+              onCreated={(tableName, opts) => {
                 handleCloseMyMapCreate()
                 setMyMapListRefreshKey((k) => k + 1)
+                const created = String(tableName ?? "").trim()
+                if (created && (opts?.zoom || opts?.openSettings)) {
+                  setMyMapAfterCreate({ tableName: created, ...opts, nonce: Date.now() })
+                }
                 if (!openedWindows.includes(MY_MAP_OPENED_KEY)) {
                   setOpened([...openedWindows, MY_MAP_OPENED_KEY])
                 }
@@ -5685,6 +5694,7 @@ function MapLayoutContent({
                 <LayerDataPanel
                   dataTable={myMapSelectedTable}
                   reloadKey={myMapDetailReloadKey}
+                  rowFitMaxZoom={19}
                   onClose={() => {
                     setMyMapSelectedTable(null)
                     handleDataKeyChange(null)

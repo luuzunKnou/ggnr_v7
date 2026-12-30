@@ -328,11 +328,42 @@ export function LayerAttrManager({
       const body = await res.json()
       if (body.success && body.data) {
         const normalized = normalizeDefineFieldsTypes(body.data as Record<string, unknown>[])
-        setFields(normalized)
+        const more = (body.data?.length ?? 0) < (body.total ?? 0)
+        const isKeyOn = (f: Record<string, unknown>) =>
+          String(f.define_field_is_key ?? "").toLowerCase() === "true"
+        // 키 필드 설정 모드: key가 하나도 없으면 ogc_fid를 기본 체크(저장 전까지는 변경사항으로 표시됨)
+        let displayFields = normalized
+        if (keyFieldOnly) {
+          let hasKey = normalized.some(isKeyOn)
+          if (!hasKey && more) {
+            // 다음 페이지에 key가 있을 수 있으므로 전체 목록으로 확인
+            try {
+              const allRes = await fetch(`/api/config/defineLayer/fields/${encodeURIComponent(tableKey)}`)
+              const allBody = await allRes.json()
+              if (allBody.success && Array.isArray(allBody.data)) {
+                hasKey = (allBody.data as Record<string, unknown>[]).some(isKeyOn)
+              } else {
+                hasKey = true // 확인 불가 시 기본 체크하지 않음
+              }
+            } catch {
+              hasKey = true
+            }
+          }
+          if (!hasKey) {
+            const fidIdx = normalized.findIndex(
+              (f) => String(f.define_field_name ?? "").toLowerCase() === "ogc_fid"
+            )
+            if (fidIdx >= 0) {
+              displayFields = normalized.map((f, i) =>
+                i === fidIdx ? { ...f, define_field_is_key: "true" } : f
+              )
+            }
+          }
+        }
+        setFields(displayFields)
         originalFieldsRef.current = new Map(normalized.map((f, idx) => [idx, f]))
         setTotal(body.total ?? normalized.length)
         setPage(1)
-        const more = (body.data?.length ?? 0) < (body.total ?? 0)
         setHasMore(more)
         hasMoreRef.current = more
       } else {
@@ -346,7 +377,7 @@ export function LayerAttrManager({
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [keyFieldOnly])
 
   const loadMore = useCallback(async () => {
     if (!selectedTableKey || loadingMoreRef.current || !hasMoreRef.current) return

@@ -5,10 +5,17 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { Loader2, Undo2 } from 'lucide-react'
+import { GeomMiniMap, isGeomDetail } from './GeomMiniMap'
 import { call } from '@/lib/api'
 import { MAP_UI_Z } from '@/lib/mapUiZIndex'
 import { cn } from '@/lib/utils'
 import { useSerWriteAccess } from '@/hooks/useSerWriteAccess'
+import { isDefineFieldCodeType, resolveDefineCodeLabel } from '@/lib/defineLayerCodeDisplay'
+import {
+  loadWtlDefineDisplayBundle,
+  peekWtlDefineDisplayBundle,
+  type WtlDefineDisplayBundle,
+} from '../networkMap/wtlNetworkDefineDisplayCache'
 import {
   Dialog,
   DialogContent,
@@ -58,6 +65,7 @@ export type WtlDataHistorySourceRow = {
   record: Record<string, unknown>
   tableName?: string | null
   fieldsTable?: string | null
+  fieldsTableFallback?: string | null
   ogcFid?: number | null
 }
 
@@ -85,12 +93,15 @@ type Props = {
    * (후보지 변경이력 모달용)
    */
   flatRows?: boolean
+  /** true면 표 글꼴 12px (하수 시설/설비 전용) */
+  largeFont?: boolean
 }
 
 type FlatLine = {
   key: string
   hist: HistoryRow
   attr: string
+  colName?: string
   before: string
   after: string
   isCompare: boolean
@@ -141,6 +152,14 @@ function canExecuteRevert(row: HistoryRow): boolean {
   return canShowRevert(row) && row.workType === '수정'
 }
 
+/**
+ * 이력 탭 글자 12px — 공통 표 클래스(standard-detail-tab-td·th, 푸터)가 11px 로 박혀 있어
+ * 이 탭 안에서만 하위 선택자로 덮어씀 (하위 선택자라 공통 클래스보다 우선, 다른 화면의 표는 그대로)
+ */
+const BASE_ROOT = 'flex h-full min-h-0 flex-col overflow-hidden'
+const HISTORY_TAB_FONT =
+  'flex h-full min-h-0 flex-col overflow-hidden [&_th]:text-[12px] [&_td]:text-[12px] [&_td_span]:text-[12px] [&_.standard-list-footer]:text-[12px]'
+
 export function WtlFacilityDataHistoryTab({
   row,
   fields,
@@ -150,6 +169,7 @@ export function WtlFacilityDataHistoryTab({
   historyKeyField = null,
   detailInline = false,
   flatRows = false,
+  largeFont = false,
 }: Props) {
   const canWrite = useSerWriteAccess(serEng)
   const [rows, setRows] = useState<HistoryRow[]>([])
@@ -160,6 +180,45 @@ export function WtlFacilityDataHistoryTab({
   const [detailRow, setDetailRow] = useState<HistoryRow | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [actionLoading, setActionLoading] = useState(false)
+  /** 코드(CODE) 필드의 한글명 표시용 — 시설 상세와 같은 정의·코드표 캐시 */
+  const [bundle, setBundle] = useState<WtlDefineDisplayBundle | null>(null)
+  const bundleTable = String(row.fieldsTable || row.tableName || '').trim()
+  const bundleFallback = row.fieldsTableFallback
+  useEffect(() => {
+    if (!bundleTable) return
+    const peeked = peekWtlDefineDisplayBundle(bundleTable, bundleFallback)
+    if (peeked) {
+      setBundle(peeked)
+      return
+    }
+    let cancelled = false
+    void loadWtlDefineDisplayBundle(bundleTable, bundleFallback).then((b) => {
+      if (!cancelled) setBundle(b)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [bundleTable, bundleFallback])
+  /** 코드 필드 값이면 '한글명 (코드)' 로, 아니면 그대로 */
+  const showCode = useCallback(
+    (d: { colName?: string; name?: string }, raw: string | undefined): string | undefined => {
+      const v = String(raw ?? '').trim()
+      if (!v || v === '—') return raw
+      const col = String(d.colName ?? '').trim().toLowerCase()
+      const nm = String(d.name ?? '').trim()
+      const match = (list: DefineFieldLike[]) =>
+        list.find((f) => {
+          const fn = String(f.define_field_name ?? '').trim().toLowerCase()
+          return (col && fn === col) || (nm && (fn === nm.toLowerCase() || f.define_field_kor_name === nm))
+        })
+      const def = match(fields) ?? match(bundle?.fields ?? [])
+      if (!def || !isDefineFieldCodeType(def.define_field_type)) return raw
+      const codes = bundle?.codesByField[String(def.define_field_name ?? '').trim().toLowerCase()]
+      const label = resolveDefineCodeLabel(codes, v, '')
+      return label && label !== v ? `${label} (${v})` : raw
+    },
+    [fields, bundle]
+  )
 
   const tableName = useMemo(
     () =>
@@ -307,6 +366,7 @@ export function WtlFacilityDataHistoryTab({
               key: `${h.id}-${d.ddKey ?? d.colName ?? d.name}-${i}`,
               hist: h,
               attr,
+              colName: d.colName,
               before: isCompare ? shortenHistVal(cellText(d.before), attr) : '—',
               after: shortenHistVal(afterRaw, attr),
               isCompare,
@@ -416,7 +476,7 @@ export function WtlFacilityDataHistoryTab({
   if (flatRows) {
     const flatColCount = 6
     return (
-      <div className="flex h-full min-h-0 flex-col overflow-hidden">
+      <div className={largeFont ? HISTORY_TAB_FONT : BASE_ROOT}>
         <div className="standard-list-scroll min-h-0 flex-1">
           <table className="standard-detail-tab-table">
             <colgroup>
@@ -486,11 +546,11 @@ export function WtlFacilityDataHistoryTab({
                       <td className="standard-detail-tab-td" title={line.attr}>
                         {line.attr}
                       </td>
-                      <td className="standard-detail-tab-td break-all" title={line.before}>
-                        {line.isCompare ? line.before : '—'}
+                      <td className="standard-detail-tab-td break-all" title={showCode(line, line.before)}>
+                        {line.isCompare ? showCode(line, line.before) : '—'}
                       </td>
-                      <td className="standard-detail-tab-td break-all" title={line.after}>
-                        {line.after}
+                      <td className="standard-detail-tab-td break-all" title={showCode(line, line.after)}>
+                        {showCode(line, line.after)}
                       </td>
                     </tr>
                   )
@@ -520,7 +580,12 @@ export function WtlFacilityDataHistoryTab({
         <p className="py-6 text-center text-xs text-muted-foreground">변경된 속성이 없습니다.</p>
       ) : (
         <div className="overflow-hidden rounded border border-border">
-          <table className="w-full text-xs">
+          <table className="w-full table-fixed text-xs">
+            <colgroup>
+              <col style={{ width: '14rem' }} />
+              <col />
+              {isCompare ? <col /> : null}
+            </colgroup>
             <thead className="standard-detail-table-thead">
               <tr>
                 <th className="standard-detail-table-th standard-table-th-left">속성</th>
@@ -540,18 +605,25 @@ export function WtlFacilityDataHistoryTab({
                   <td className="px-2 py-1.5 align-top text-muted-foreground" title={d.name}>
                     {cellText(d.name)}
                   </td>
-                  {isCompare ? (
+                  {isGeomDetail(d) ? (
+                    <td colSpan={isCompare ? 2 : 1} className="px-2 py-1.5 align-top">
+                      <GeomMiniMap
+                        before={isCompare ? d.before : undefined}
+                        after={isCompare ? d.after : (d.value ?? d.after)}
+                      />
+                    </td>
+                  ) : isCompare ? (
                     <>
-                      <td className="break-all px-2 py-1.5 align-top" title={d.before}>
-                        {cellText(d.before)}
+                      <td className="break-all px-2 py-1.5 align-top" title={showCode(d, d.before)}>
+                        {cellText(showCode(d, d.before))}
                       </td>
-                      <td className="break-all px-2 py-1.5 align-top" title={d.after}>
-                        {cellText(d.after)}
+                      <td className="break-all px-2 py-1.5 align-top" title={showCode(d, d.after)}>
+                        {cellText(showCode(d, d.after))}
                       </td>
                     </>
                   ) : (
-                    <td className="break-all px-2 py-1.5 align-top" title={d.value ?? d.after}>
-                      {cellText(d.value ?? d.after)}
+                    <td className="break-all px-2 py-1.5 align-top" title={showCode(d, d.value ?? d.after)}>
+                      {cellText(showCode(d, d.value ?? d.after))}
                     </td>
                   )}
                 </tr>
@@ -564,7 +636,7 @@ export function WtlFacilityDataHistoryTab({
   )
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden">
+    <div className={largeFont ? HISTORY_TAB_FONT : BASE_ROOT}>
       <div className="standard-list-scroll min-h-0 flex-1">
         <table className="standard-detail-tab-table">
           <colgroup>

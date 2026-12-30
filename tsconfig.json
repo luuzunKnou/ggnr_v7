@@ -48,6 +48,8 @@
     "patches",
     "default",
     "integrations",
-    "lib"
+    "lib",
+    "src/lib/swlMock",
+    "src/app/(pages)/map/_mapContents/swlAdmin/SwlMockNetworkOverlay.tsx"
   ]
 }

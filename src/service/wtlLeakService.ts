@@ -625,6 +625,16 @@ function attachValvesToPipes(pipes: PipeEdge[], gates: GateRec[], valveM = VALVE
     };
     best.valves.push(v);
     valves.push(v);
+    // 겹쳐 그려진 평행 짧은 관: 제수변이 붙은 관(best)의 양 끝이 모두 옆 관(other) 위에 닿아 있고
+    // 제수변도 other에서 JOIN 허용오차 안이면 other를 따라 달릴 때도 같은 제수변으로 막는다.
+    // (예: 짧은 관 548 위 제수변이 긴 관 671에서 0.87m 떨어져 있어 671 탐색이 지나쳐 가던 문제)
+    for (const other of ordered) {
+      if (other === best || other.length <= best.length) continue;
+      if (distPointPolyline(g.x, g.y, other.coords) > JOIN_TOL_M) continue;
+      if (distPointPolyline(best.sx, best.sy, other.coords) > JOIN_TOL_M) continue;
+      if (distPointPolyline(best.ex, best.ey, other.coords) > JOIN_TOL_M) continue;
+      other.valves.push({ ...v, pipeId: other.id, index: projectIndex(other.coords, g.x, g.y) });
+    }
   }
   return valves;
 }

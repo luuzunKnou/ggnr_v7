@@ -6,7 +6,7 @@
  *  - 배경: 항공영상(기본) / 일반지도
  *  - 이 시스템의 시군 경계선(DB)만 표시 — 다른 지자체 경계·지명, 읍면 경계는 가독성을 위해 그리지 않는다
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Locate } from 'lucide-react';
 import { Map as OlMap, View, Feature } from 'ol';
 import VectorSource from 'ol/source/Vector';
@@ -28,6 +28,8 @@ const VIEW_PROJECTION = 'EPSG:3857';
 const DEFAULT_CENTER = fromLonLat([128.7229, 36.5664]);
 const DEFAULT_ZOOM = 7;
 const FIT_PADDING = [32, 32, 32, 32];
+/** 점 레이어 «한 건 확대» 줌 (축척 약 1:2,000 — 주변 점 몇 개가 함께 보인다) */
+const FOCUS_POINT_ZOOM = 18;
 /** 스타일을 고르기 전 강조색 (항공영상 위에서도 잘 보이는 주황·빨강) */
 const HIGHLIGHT_STROKE = '#ff3b1f';
 const HIGHLIGHT_FILL = '#ff7a00';
@@ -80,6 +82,13 @@ type Props = {
   strokeWidth?: number;
   strokeOpacity?: number;
   fillOpacity?: number;
+  /**
+   * true: 도형 하나(면적이 가장 큰 것, 점이면 첫 점 주변)를 확대해서 시작하고 «한 건 확대 / 전체 보기» 버튼을 둔다.
+   * 스타일 미리보기처럼 선 굵기·투명도를 가까이서 봐야 할 때 쓴다
+   */
+  focusToggle?: boolean;
+  /** 점 도형의 반지름(px). 기본 7 */
+  pointRadius?: number;
   /** 이 시스템의 시군 경계 (경위도 WKT) */
   boundaries?: PreviewAdminBoundaries | null;
   /** 지도 위에 겹쳐 놓은 요약 상자 높이(px). 지도를 맞출 때 위쪽 여백에 더해 도형이 가려지지 않게 한다 */
@@ -94,6 +103,8 @@ export function MyMapPreviewMap({
   strokeWidth,
   strokeOpacity,
   fillOpacity,
+  pointRadius,
+  focusToggle = false,
   boundaries,
   topInset = 0,
   className,
@@ -107,6 +118,76 @@ export function MyMapPreviewMap({
   const vectorLayerRef = useRef<VectorLayer<VectorSource> | null>(null);
   const extentRef = useRef<number[] | null>(null);
   const fitPadding = [FIT_PADDING[0]! + topInset, FIT_PADDING[1]!, FIT_PADDING[2]!, FIT_PADDING[3]!];
+  const fitPaddingRef = useRef(fitPadding);
+  /**
+   * 지도가 숨겨진 상태(설정 창의 다른 탭 등, 크기 0)에서 맞추면 엉뚱한 위치가 된다.
+   * 그때는 맞추기를 미뤄 두었다가 지도가 보여 크기가 생기면(ResizeObserver) 다시 맞춘다.
+   */
+  const pendingFitRef = useRef(false);
+  const hasSize = (map: OlMap) => {
+    map.updateSize();
+    const size = map.getSize();
+    return Boolean(size && size[0]! > 0 && size[1]! > 0);
+  };
+  /** 처음 화면: 시군 경계가 있으면 시군 전체, 없으면 도형 범위. 크기가 없으면 미룬다 */
+  /** focusToggle 일 때 보기: 한 건 확대 / 전체 */
+  const [viewMode, setViewMode] = useState<'focus' | 'all'>('focus');
+  const viewModeRef = useRef<'focus' | 'all'>('focus');
+  /** 한 건 확대: 면적이 가장 큰 면(모양이 잘 보이게), 점이면 첫 점 주변. 맞출 수 있으면 true */
+  const fitFocus = (map: OlMap, animate: boolean): boolean => {
+    let best: Geometry | null = null;
+    let bestArea = -1;
+    let firstPoint: number[] | null = null;
+    for (const feat of sourceRef.current.getFeatures()) {
+      const g = feat.getGeometry();
+      if (!g) continue;
+      const t = g.getType();
+      if (t === 'Polygon' || t === 'MultiPolygon') {
+        const a = (g as Polygon | MultiPolygon).getArea();
+        if (a > bestArea) {
+          bestArea = a;
+          best = g;
+        }
+      } else if (!firstPoint && (t === 'Point' || t === 'MultiPoint')) {
+        const ext = g.getExtent();
+        firstPoint = [(ext[0]! + ext[2]!) / 2, (ext[1]! + ext[3]!) / 2];
+      }
+    }
+    const view = map.getView();
+    if (best) {
+      view.fit(best.getExtent(), { padding: [48, 48, 48, 48], maxZoom: 19, duration: animate ? 250 : 0 });
+      return true;
+    }
+    if (firstPoint) {
+      view.animate({ center: firstPoint, zoom: FOCUS_POINT_ZOOM, duration: animate ? 250 : 0 });
+      return true;
+    }
+    return false;
+  };
+  const fitInitialRef = useRef<(animate: boolean) => void>(() => {});
+  // 렌더 중에 ref 를 바꾸지 않도록 effect 에서 최신 값·함수를 넣는다 (아래 도형·경계 effect 보다 먼저 실행)
+  useLayoutEffect(() => {
+  fitPaddingRef.current = fitPadding;
+  viewModeRef.current = viewMode;
+  fitInitialRef.current = (animate: boolean) => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!hasSize(map)) {
+      pendingFitRef.current = true;
+      return;
+    }
+    pendingFitRef.current = false;
+    if (focusToggle && viewModeRef.current === 'focus' && fitFocus(map, animate)) return;
+    const pad = fitPaddingRef.current;
+    const sysExt = boundarySourceRef.current.getExtent();
+    if (!isEmpty(sysExt) && sysExt.every(Number.isFinite)) {
+      map.getView().fit(sysExt, { padding: pad, duration: animate ? 250 : 0 });
+      return;
+    }
+    const ext = extentRef.current;
+    if (ext) map.getView().fit(ext, { padding: pad, maxZoom: 18, duration: animate ? 250 : 0 });
+  };
+  });
 
   /** 시군 경계 범위로 맞춘다. 경계가 없으면 false */
   const fitSystemArea = (animate: boolean): boolean => {
@@ -169,6 +250,8 @@ export function MyMapPreviewMap({
     mapRef.current = map;
     const ro = new ResizeObserver(() => {
       map.updateSize();
+      // 숨겨져 있다가 보이게 되면 미뤄 둔 처음 화면 맞추기를 한다
+      if (pendingFitRef.current) fitInitialRef.current(false);
     });
     ro.observe(containerRef.current);
     return () => {
@@ -199,8 +282,8 @@ export function MyMapPreviewMap({
       }
     }
     source.addFeatures(features);
-    // 기본 화면: 시군 전체
-    fitSystemArea(false);
+    // 기본 화면: 시군 전체 (지도가 숨겨져 있으면 보일 때 맞춘다)
+    fitInitialRef.current(false);
   }, [boundaries]);
 
   // 업로드 도형 스타일 (스타일 미지정이면 강조색)
@@ -217,7 +300,7 @@ export function MyMapPreviewMap({
     const polygonFill = new Fill({ color: hexToRgba(fillColor, fOpacity) });
     const pointStyle = new Style({
       image: new CircleStyle({
-        radius: 7,
+        radius: Number.isFinite(pointRadius) && pointRadius! > 0 ? Math.min(20, pointRadius!) : 7,
         fill: new Fill({ color: custom ? hexToRgba(fillColor, fOpacity) : strokeColor }),
         stroke: new Stroke({ color: custom ? hexToRgba(strokeColor, sOpacity) : '#ffffff', width: custom ? width : 2 }),
       }),
@@ -229,7 +312,7 @@ export function MyMapPreviewMap({
       const t = feature.getGeometry()?.getType() ?? '';
       return t === 'Point' || t === 'MultiPoint' ? pointStyle : polygonStyles;
     });
-  }, [stroke, fill, strokeWidth, strokeOpacity, fillOpacity]);
+  }, [stroke, fill, strokeWidth, strokeOpacity, fillOpacity, pointRadius]);
 
   // 도형 갱신 + 범위로 이동 (이 지도 안에서만 움직인다). 시군 경계가 있으면 시군 전체, 없으면 도형 범위
   useEffect(() => {
@@ -247,17 +330,15 @@ export function MyMapPreviewMap({
     source.addFeatures(features);
     if (!isEmpty(extent) && extent.every(Number.isFinite)) {
       extentRef.current = extent;
-      map.updateSize();
-      // 기본은 시군 전체. 시군 경계가 없는 시스템이면 도형 범위로
-      if (!fitSystemArea(true)) {
-        map.getView().fit(extent, { padding: fitPadding, maxZoom: 18, duration: 250 });
-      }
+      // 기본은 시군 전체. 시군 경계가 없으면(스타일 미리보기 등) 도형 범위로. 숨겨져 있으면 보일 때 맞춘다
+      fitInitialRef.current(true);
     }
   }, [geometries4326]);
 
   const goToExtent = () => {
     const map = mapRef.current;
     if (!map) return;
+    if (focusToggle && viewMode === 'focus' && fitFocus(map, true)) return;
     // 처음 화면과 같은 위치·확대 수준: 시군 전체 → 없으면 도형 범위 → 없으면 기본 위치
     if (fitSystemArea(true)) return;
     const ext = extentRef.current;
@@ -272,16 +353,46 @@ export function MyMapPreviewMap({
   return (
     <div className={cn('relative min-h-[260px] overflow-hidden rounded border border-border bg-muted/20', className)}>
       <div ref={containerRef} className="absolute inset-0" />
-      <div className="absolute bottom-1.5 right-1.5 z-10 flex gap-1.5">
-        <button
-          type="button"
-          onClick={goToExtent}
-          className="rounded-full border border-border bg-background/90 p-1.5 text-muted-foreground shadow-sm hover:bg-background hover:text-foreground"
-          title="처음 화면으로"
-        >
-          <Locate className="h-3.5 w-3.5" />
-        </button>
-      </div>
+      {focusToggle && (
+        <div className="absolute right-1.5 top-1.5 z-10 flex overflow-hidden rounded border border-border bg-background/90 text-[12px] shadow-sm">
+          {(
+            [
+              ['focus', '확대'],
+              ['all', '전체 보기'],
+            ] as const
+          ).map(([m, label]) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => {
+                setViewMode(m);
+                viewModeRef.current = m;
+                pendingFitRef.current = false;
+                fitInitialRef.current(true);
+              }}
+              className={cn(
+                'px-2.5 py-1',
+                viewMode === m ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:bg-muted/60'
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {/* «처음 화면으로» — 한 건 확대/전체 보기 버튼이 있는 지도(스타일 미리보기)에는 두지 않는다 */}
+      {!focusToggle && (
+        <div className="absolute bottom-1.5 right-1.5 z-10 flex gap-1.5">
+          <button
+            type="button"
+            onClick={goToExtent}
+            className="rounded-full border border-border bg-background/90 p-1.5 text-muted-foreground shadow-sm hover:bg-background hover:text-foreground"
+            title="처음 화면으로"
+          >
+            <Locate className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

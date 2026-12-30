@@ -71,6 +71,8 @@ const METER_KEEP_R_M = 3;
 const METER_BUFFER_CAP_M = 60;
 /** pip_idn 매칭이 안 될 때 단수 관로까지 허용하는 최대 거리(m) */
 const METER_MAX_M = 30;
+/** pip_idn 매칭 관이 계량기에서 이 거리(m) 안에 있을 때만 매칭을 믿는다 */
+const METER_PIP_TRUST_M = METER_MAX_M;
 /** 단수 관로와 공급 관로까지 거리 차가 이 값 미만이면 «애매» */
 const METER_AMBIG_M = 2;
 /** 애매한 계량기를 단수에 넣을지(기본: 제외) */
@@ -1896,7 +1898,11 @@ async function selectOutageMeters(
 
     let inside: boolean | null = null;
     const pip = asStr(r.pip);
-    const matched = pip ? byFtr.get(pip) : undefined;
+    // pip_idn이 가리키는 관이 계량기에서 METER_PIP_TRUST_M보다 멀면 연결 데이터가 틀린 것으로 보고
+    // (예: 관로 ftr_idn을 재부여해 pip_idn과 어긋난 경우) 거리 판정으로 넘긴다.
+    const matched = (pip ? byFtr.get(pip) : undefined)?.filter(
+      (p) => distPointPolyline2(x, y, pipeCoordsOf(p)) <= METER_PIP_TRUST_M * METER_PIP_TRUST_M
+    );
     if (matched && matched.length > 0) {
       if (matched.some((p) => dryKeys.has(p.key) && !partialKeys.has(p.key))) inside = true;
       else if (matched.every((p) => !dryKeys.has(p.key))) inside = false;
@@ -2044,7 +2050,9 @@ async function buildingGeomInfo(): Promise<{ col: string; srid: number } | null>
  * 반환: 건물군이 있는 계량기 index(points 기준) + 그 건물군들을 합친 면(4326, 여유 포함).
  */
 async function queryMeterBuildings(
-  points: [number, number][]
+  points: [number, number][],
+  /** points와 같은 순서의 단수 계량기 ogc_fid — 이 밖의 계량기는 급수 중으로 본다 */
+  outageFids: number[] = []
 ): Promise<{ withBuilding: Set<number>; rings: [number, number][][] }> {
   const empty = { withBuilding: new Set<number>(), rings: [] as [number, number][][] };
   if (points.length === 0) return empty;
@@ -2057,18 +2065,46 @@ async function queryMeterBuildings(
   const values = points
     .map((p, i) => `(${i}, ${Number(p[0])}, ${Number(p[1])})`)
     .join(',');
+  const fidList = outageFids.filter((f) => Number.isInteger(f));
+  /**
+   * 급수 중인 계량기가 단수 계량기보다 가깝거나 같은 거리에 있는 건물군은 넣지 않는다.
+   * (예: 단수 계량기가 큰 건물군 경계 5m 안에 있을 뿐, 건물군 안에는 급수 중인 계량기가 있는 경우)
+   */
+  let liveFilter = '';
+  if (await tableExists('layer', 'wtl_meta_ps')) {
+    const metaSrid =
+      Number(
+        ((await db.execute(sql.raw(`SELECT ST_SRID(geom) AS s FROM layer.wtl_meta_ps WHERE geom IS NOT NULL LIMIT 1`)))
+          .rows?.[0] as { s?: unknown } | undefined)?.s
+      ) || srid;
+    liveFilter = `WHERE NOT EXISTS (
+           SELECT 1 FROM layer.wtl_meta_ps o
+           WHERE o.geom && ST_Transform(ST_Expand(h.g, h.dmin + 0.01), ${metaSrid})
+             ${fidList.length > 0 ? `AND o.ogc_fid NOT IN (${fidList.join(',')})` : ''}
+             AND ST_DWithin(ST_Transform(o.geom, ${srid}), h.g, h.dmin + 0.01)
+         )`;
+  }
   const res = await db.execute(
     sql.raw(
       `WITH m AS (
          SELECT v.i, ST_Transform(ST_SetSRID(ST_MakePoint(v.lon, v.lat), 4326), ${srid}) AS g
          FROM (VALUES ${values}) AS v(i, lon, lat)
        ),
-       hit AS (
-         SELECT m.i, ${bGeom} AS g
+       near AS (
+         SELECT m.i, b.ctid AS bid, ${bGeom} AS g, ST_Distance(${bGeom}, m.g) AS d
          FROM m
          JOIN ${BUILDING_SCHEMA}.${BUILDING_TABLE} b
            ON b.${col} IS NOT NULL
           AND ST_DWithin(${bGeom}, m.g, ${BUILDING_NEAR_M})
+       ),
+       grp AS (
+         SELECT DISTINCT ON (bid) bid, g, min(d) OVER (PARTITION BY bid) AS dmin FROM near
+       ),
+       kept AS (
+         SELECT h.bid FROM grp h ${liveFilter}
+       ),
+       hit AS (
+         SELECT near.i, near.g FROM near JOIN kept ON kept.bid = near.bid
        )
        SELECT
          (SELECT COALESCE(array_agg(DISTINCT hit.i), '{}') FROM hit) AS idx,
@@ -2511,7 +2547,7 @@ export async function analyzeWtlOutage(params: {
   let meterlessBuildingCount = 0;
   if (meterSel && isoPieces) {
     try {
-      const bld = await queryMeterBuildings(meterSel.points);
+      const bld = await queryMeterBuildings(meterSel.points, meterSel.fids);
       if (bld.rings.length > 0 && bld.withBuilding.size > 0) {
         buildingRings = bld.rings;
         buildingMeterCount = bld.withBuilding.size;

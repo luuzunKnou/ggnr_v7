@@ -14,11 +14,14 @@ import {
   riNameLookupCandidates,
   toBeopjeongRiName,
 } from '@/lib/excelUploadAddressNormalize';
-import { isAmbiguousJibunAddress } from '@/lib/addressBatchNormalize';
+import { isAmbiguousJibunAddress, looksLikeRoadAddress } from '@/lib/addressBatchNormalize';
+export { looksLikeRoadAddress };
 import { getJijukGeomByPnu, getPnuFromAddress } from '@/service/excelUploadService';
 
 /** 행당 시도할 후보 주소 최대 개수 */
 const MAX_CANDIDATES = 5;
+/** 도로명 주소를 VWorld 에 동시에 조회하는 수 */
+const ROAD_LOOKUP_CONCURRENCY = 6;
 /** 한 번의 필지 조회에 넣는 PNU 개수 */
 const PNU_QUERY_CHUNK = 2000;
 
@@ -28,15 +31,26 @@ const PNU_QUERY_CHUNK = 2000;
  * ambiguous_ri: 같은 이름의 리가 여러 읍면에 있음(읍면 없이 리만 적힘) · no_parcel: 해당 지번 필지 없음
  * ambiguous_jibun: 부번 구분이 모호한 지번 («180~1», «9 2») — 추정하지 않는다
  */
-export type MyMapAddrFailReason = 'empty' | 'no_jibun' | 'parse' | 'ambiguous_ri' | 'ambiguous_jibun' | 'no_parcel';
+export type MyMapAddrFailReason =
+  | 'empty'
+  | 'no_jibun'
+  | 'parse'
+  | 'ambiguous_ri'
+  | 'ambiguous_jibun'
+  | 'road_address'
+  | 'no_parcel';
 const ADDR_FAIL_PRIORITY: MyMapAddrFailReason[] = [
   'ambiguous_jibun',
   'no_parcel',
   'ambiguous_ri',
+  'road_address',
   'parse',
   'no_jibun',
   'empty',
 ];
+
+/** 도로명 주소 조회기: 이 시스템 시군 안의 필지 번호(PNU) 목록(없으면 []), 조회 불가면 null */
+export type RoadLookup = (address: string) => Promise<string[] | null>;
 
 export type MyMapAddrResolveResult = { wkt: string | null; reason: MyMapAddrFailReason | null; pnu: string | null };
 
@@ -127,6 +141,10 @@ function looseRewriteAddress(
     if (/리$/u.test(t)) {
       const legal = toBeopjeongRiName(t);
       if (emds.some((e) => e.riNames.includes(legal))) riCands.push({ ri: legal, wordIdx, explicit: true });
+      // «중리» 처럼 리 이름(중리리)에서 끝의 «리» 를 뗀 약칭이 «…리» 로 끝나는 경우
+      else if (t.length >= 2 && emds.some((e) => e.riNames.includes(`${t}리`))) {
+        riCands.push({ ri: `${t}리`, wordIdx, explicit: false });
+      }
     } else if (t.length >= 2 && emds.some((e) => e.riNames.includes(`${t}리`))) {
       riCands.push({ ri: `${t}리`, wordIdx, explicit: false });
     }
@@ -167,7 +185,14 @@ function looseRewriteAddress(
  */
 export async function resolveAddressGeomsBatch(
   rows: string[][],
-  opts: { simplifyMeters?: number; withGeom?: (rowIndex: number) => boolean } = {}
+  opts: {
+    simplifyMeters?: number;
+    withGeom?: (rowIndex: number) => boolean;
+    /** 지번이 없는 도로명 주소를 지번 주소로 바꾸는 조회기 (없으면 도로명 주소는 실패 처리) */
+    roadLookup?: RoadLookup;
+    /** 한 번에 조회할 도로명 주소 최대 수 (넘는 주소는 조회하지 않고 도로명 주소 실패로 둔다) */
+    roadLookupMax?: number;
+  } = {}
 ): Promise<MyMapAddrResolveResult[]> {
   const emds = await loadAdmin();
   const wantGeom = opts.withGeom ?? (() => true);
@@ -182,30 +207,70 @@ export async function resolveAddressGeomsBatch(
   }
 
   // 1) 행마다 시도할 PNU 목록 (DB 조회 없음)
+  /** 후보 주소 하나를 PNU 시도 목록·실패 사유에 더한다 */
+  const addCandidate = (cand: string, attempts: string[], reasons: MyMapAddrFailReason[]) => {
+    const p = strictPnu(cand, emds);
+    if (p && !attempts.includes(p)) attempts.push(p);
+    const loose = looseRewriteAddress(cand, emds);
+    if (loose.address && loose.address !== cand) {
+      const p2 = strictPnu(loose.address, emds);
+      if (p2) {
+        if (!attempts.includes(p2)) attempts.push(p2);
+      } else {
+        reasons.push('parse');
+      }
+    } else if (loose.reason && !p) {
+      reasons.push(loose.reason);
+    }
+  };
+  /** 행마다 (PNU 시도 목록, 실패 사유, 지번을 못 읽은 도로명 주소 후보) */
   const plans = rows.map((cands) => {
     const list = (cands ?? []).map((a) => String(a ?? '').trim()).filter(Boolean).slice(0, MAX_CANDIDATES);
     const attempts: string[] = [];
     const reasons: MyMapAddrFailReason[] = [];
-    if (list.length === 0) return { attempts, reasons: ['empty' as MyMapAddrFailReason] };
+    const roadCands: string[] = [];
+    if (list.length === 0) return { attempts, reasons: ['empty' as MyMapAddrFailReason], roadCands };
     // 부번 구분이 모호하면 어떤 필지에도 붙이지 않는다
-    if (list.some(isAmbiguousJibunAddress)) return { attempts, reasons: ['ambiguous_jibun' as MyMapAddrFailReason] };
-    for (const cand of list) {
-      const p = strictPnu(cand, emds);
-      if (p && !attempts.includes(p)) attempts.push(p);
-      const loose = looseRewriteAddress(cand, emds);
-      if (loose.address && loose.address !== cand) {
-        const p2 = strictPnu(loose.address, emds);
-        if (p2) {
-          if (!attempts.includes(p2)) attempts.push(p2);
-        } else {
-          reasons.push('parse');
-        }
-      } else if (loose.reason && !p) {
-        reasons.push(loose.reason);
-      }
+    if (list.some(isAmbiguousJibunAddress)) {
+      return { attempts, reasons: ['ambiguous_jibun' as MyMapAddrFailReason], roadCands };
     }
-    return { attempts, reasons };
+    for (const cand of list) {
+      const before = attempts.length;
+      addCandidate(cand, attempts, reasons);
+      if (attempts.length === before && looksLikeRoadAddress(cand)) roadCands.push(cand);
+    }
+    return { attempts, reasons, roadCands };
   });
+
+  // 1-2) 지번을 읽지 못한 도로명 주소: VWorld 가 알려 주는 지번 주소로 바꿔 같은 규칙으로 다시 시도
+  const roadPending = plans.map((pl, i) => ({ pl, i })).filter(({ pl }) => pl.attempts.length === 0 && pl.roadCands.length > 0);
+  if (roadPending.length > 0) {
+    const uniq = [...new Set(roadPending.flatMap(({ pl }) => pl.roadCands))];
+    const max = Math.max(0, opts.roadLookupMax ?? 0);
+    const toLookup = opts.roadLookup ? uniq.slice(0, max) : [];
+    const found = new Map<string, string[]>();
+    // 연결 문제로 중단되면 남은 주소는 조회하지 않는다 (lookup 이 null 을 돌려준다)
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < toLookup.length) {
+        const addr = toLookup[cursor++]!;
+        const parcels = await opts.roadLookup!(addr);
+        // 검색 결과가 서로 다른 필지 여럿이면 어느 건물인지 알 수 없다 → 쓰지 않는다 (추정 금지)
+        const distinct = [...new Set(parcels ?? [])];
+        if (distinct.length === 1) found.set(addr, distinct);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(ROAD_LOOKUP_CONCURRENCY, toLookup.length) }, worker));
+    for (const { pl } of roadPending) {
+      for (const road of pl.roadCands) {
+        // VWorld 가 알려 준 필지 번호를 그대로 시도한다 (아래에서 같은 필지 테이블에서 도형을 찾는다)
+        for (const pnu of found.get(road) ?? []) if (!pl.attempts.includes(pnu)) pl.attempts.push(pnu);
+        if (pl.attempts.length > 0) break;
+      }
+      // 지번 주소를 받지 못했으면 «도로명 주소» 실패 (읍면·리를 찾지 못함 같은 사유로 덮어쓰지 않는다)
+      if (pl.attempts.length === 0) pl.reasons.push('road_address');
+    }
+  }
 
   // 2) 모든 PNU(대장구분 변형 포함)를 덩어리 단위로 한 번씩 조회.
   //    도형이 필요한 행의 PNU 만 도형을 받고, 나머지는 필지가 있는지만 확인한다 (응답·조회 가볍게)
@@ -283,7 +348,12 @@ export type MyMapParcelResolveResult = MyMapAddrResolveResult & { address: strin
  */
 export async function resolveParcelsBatch(
   rows: string[][],
-  opts: { simplifyMeters?: number; withGeom?: (rowIndex: number) => boolean } = {}
+  opts: {
+    simplifyMeters?: number;
+    withGeom?: (rowIndex: number) => boolean;
+    roadLookup?: RoadLookup;
+    roadLookupMax?: number;
+  } = {}
 ): Promise<MyMapParcelResolveResult[][]> {
   const flat: string[][] = [];
   const owner: number[] = [];
@@ -297,6 +367,8 @@ export async function resolveParcelsBatch(
   const resolved = await resolveAddressGeomsBatch(flat, {
     simplifyMeters: opts.simplifyMeters,
     withGeom: wantGeom ? (k) => wantGeom(owner[k]!) : undefined,
+    roadLookup: opts.roadLookup,
+    roadLookupMax: opts.roadLookupMax,
   });
   const out: MyMapParcelResolveResult[][] = rows.map(() => []);
   const seen: Array<Set<string>> = rows.map(() => new Set());

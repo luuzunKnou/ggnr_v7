@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ChevronUp, X } from 'lucide-react'
 import { call } from '@/lib/api'
 import {
@@ -56,6 +56,8 @@ type Props = {
   /** 다른 상세를 새로 열어도 접힘 유지 */
   collapsed: boolean
   onToggleCollapsed: () => void
+  /** 하수 설비 상세와 같은 모양 — 너비 640px, 속성 4열(이름|값|이름|값), 글자 12px (상수 시설관리 관련 설비 상세) */
+  wide?: boolean
 }
 
 export type WtlMappedFacilityTarget = {
@@ -82,10 +84,13 @@ export function FloatingChrome({
   collapsed,
   onToggleCollapsed,
   width = '420px',
+  minFont12 = false,
   children,
 }: {
   /** 패널 너비 (기본 420px) */
   width?: string
+  /** 모달 안 글자 최소 12px — 머리 레이어명(11px)·하단 닫기(11px)를 12px 로 */
+  minFont12?: boolean
   title: string
   subtitle?: string
   onClose: () => void
@@ -130,7 +135,11 @@ export function FloatingChrome({
             />
           </button>
           <div className="standard-detail-float-heading pr-2">
-            <span className="standard-detail-float-layer" title={title}>
+            <span
+              className="standard-detail-float-layer"
+              style={minFont12 ? { fontSize: 12 } : undefined}
+              title={title}
+            >
               {title}
             </span>
             {subtitle ? (
@@ -164,6 +173,7 @@ export function FloatingChrome({
             title="닫기"
             onClick={onClose}
             className="standard-detail-hdr-btn"
+            style={minFont12 ? { fontSize: 12 } : undefined}
           >
             닫기
           </button>
@@ -325,6 +335,34 @@ export function WtlMappedFacilityFloating({
   )
 }
 
+/** wide 모달 너비 — 하수 설비 상세(EQUIP_DETAIL_WIDTH_PX)와 같음 */
+const WIDE_WIDTH_PX = 640
+const WIDE_FONT = { fontSize: 12 } as const
+/**
+ * wide 배치에서 반드시 한 줄에 묶을 속성 짝 — 테이블별 (필드명 소문자).
+ * 여기 없는 속성은 자동 규칙(긴 속성은 한 줄 전체, 나머지는 순서대로 둘씩).
+ */
+const WIDE_PAIRS: Record<string, readonly (readonly [string, string])[]> = {
+  /** 수질 계측기 */
+  wtl_meter_ps: [
+    ['inf_chk', 'inf_ymd'], // 염소투입설비 | 설치일자(염소)
+    ['bld_nam', 'mtr_cde'], // 시설명 | 계측기 명칭
+    ['mtr_agn', 'mtr_ymd'], // 제조사 | 제조년도
+    ['ssr_nam', 'ssr_idn'], // 센서 모델명 | 센서 시리얼 번호
+    ['ctr_nam', 'ctr_idn'], // 컨트롤러 모델명 | 컨트롤러 시리얼 번호
+  ],
+  /** 염소투입설비 */
+  wtl_infeed_ps: [
+    ['inf_ymd', 'inf_agn'], // 설치일자 | 설치업체 (염소투입기)
+    ['chl_ymd', 'chl_agn'], // 냉각기 설치일자 | 설치업체 (냉각기)
+    ['inf_cnt', 'inf_vol'], // 약품탱크 갯수 | 약품탱크 용량
+  ],
+}
+/** wide 배치에서 항상 한 줄 전체로 둘 속성 — 테이블별 (필드명 소문자) */
+const WIDE_FULL: Record<string, readonly string[]> = {
+  /** 염소투입설비 — 약품농도·냉각기 여부는 따로 한 줄 */
+  wtl_infeed_ps: ['inf_pct', 'chl_chk'],
+}
 /** 현황 행 상세 — 플로팅 모달 */
 export function WtlFacilityRelatedDetailFloating({
   title,
@@ -339,6 +377,7 @@ export function WtlFacilityRelatedDetailFloating({
   anchorPosition = null,
   collapsed,
   onToggleCollapsed,
+  wide = false,
 }: Props) {
   const mapContext = useMapContext()
   const floatingLeftPx = (mapContext?.mapPaddingLeft ?? 0) + 20 + stackOffset
@@ -443,8 +482,63 @@ export function WtlFacilityRelatedDetailFloating({
     return fallbackDetailFields(row.record)
   }, [bundle?.fields, row.record])
 
-  const codesByField = bundle?.codesByField ?? {}
-
+  const codesByField = useMemo(() => bundle?.codesByField ?? {}, [bundle?.codesByField])
+  /**
+   * wide 배치 — 긴 속성(비고·주소·위치·명칭류, 또는 값이 20자 넘음)은 한 줄 전체, 나머지는 순서대로 둘씩.
+   * 짝이 될 다음 칸이 한 줄 전체면 지금 칸도 한 줄 전체.
+   */
+  const wideRows = useMemo(() => {
+    if (!wide) return []
+    const fullSet = new Set(WIDE_FULL[tableName] ?? [])
+    const isFull = (f: DefineFieldLike) => {
+      const key = String(f.define_field_name ?? '').trim()
+      if (fullSet.has(key.toLowerCase())) return true
+      const label = getDefineFieldDisplayLabel(key, f.define_field_kor_name)
+      if (/remark|_adr$|_loc$|비고|주소|위치|소재지/i.test(`${key} ${label}`)) return true
+      const raw = getRowValueByField(row.record, key)
+      const v = formatDefineFieldDisplayValue(raw, f.define_field_type, codesByField[key.toLowerCase()], '')
+      return v.length > 20
+    }
+    const nameOf = (f: DefineFieldLike) => String(f.define_field_name ?? '').trim().toLowerCase()
+    const byName = new Map(detailFields.map((f) => [nameOf(f), f]))
+    const partner = new Map<string, string>()
+    for (const [a, b] of WIDE_PAIRS[tableName] ?? []) {
+      if (byName.has(a) && byName.has(b)) {
+        partner.set(a, b)
+        partner.set(b, a)
+      }
+    }
+    const used = new Set<string>()
+    const rows: DefineFieldLike[][] = []
+    let pending: DefineFieldLike | null = null
+    for (const f of detailFields) {
+      const n = nameOf(f)
+      if (used.has(n)) continue
+      const p = partner.get(n)
+      if (p && !used.has(p)) {
+        // 정해진 짝 — 앞에 남은 칸은 한 줄 전체로 먼저 내보냄
+        if (pending) rows.push([pending])
+        pending = null
+        used.add(n)
+        used.add(p)
+        rows.push([f, byName.get(p)!])
+        continue
+      }
+      used.add(n)
+      if (isFull(f)) {
+        if (pending) rows.push([pending])
+        pending = null
+        rows.push([f])
+      } else if (pending) {
+        rows.push([pending, f])
+        pending = null
+      } else {
+        pending = f
+      }
+    }
+    if (pending) rows.push([pending])
+    return rows
+  }, [wide, detailFields, row.record, codesByField, tableName])
   const subtitle = useMemo(() => {
     const titleField = (bundle?.fields ?? []).find((f) =>
       isDefineFieldFlagTrue(f.define_field_show_title)
@@ -475,10 +569,76 @@ export function WtlFacilityRelatedDetailFloating({
       zLayer={zLayer}
       collapsed={collapsed}
       onToggleCollapsed={onToggleCollapsed}
+      width={wide ? `min(${WIDE_WIDTH_PX}px, calc(100vw - 2rem))` : undefined}
+      minFont12={wide}
     >
       <div className="standard-detail-scroll">
         {detailFields.length === 0 ? (
           <p className="standard-detail-attr-empty">표시할 상세 필드가 없습니다.</p>
+        ) : wide ? (
+          // 하수 설비 상세(Attr)와 같은 표 — 순서대로 둘씩 한 줄, 남는 하나는 한 줄 전체
+          <table className="standard-detail-attr-table">
+            <tbody>
+              {wideRows.map((pair, ri) => (
+                <tr key={String(pair[0].define_field_name ?? '') || `r-${ri}`}>
+                  {pair.map((f, ci) => {
+                    const key = String(f.define_field_name ?? '').trim()
+                    const label = getDefineFieldDisplayLabel(key, f.define_field_kor_name)
+                    const raw = getRowValueByField(row.record, key)
+                    const useBoolCheck = shouldUseBooleanCheckbox(
+                      f.define_field_type,
+                      columnTypes[key.toLowerCase()],
+                      columnTypesReady
+                    )
+                    const value = formatDefineFieldDisplayValue(
+                      raw,
+                      f.define_field_type,
+                      codesByField[key.toLowerCase()],
+                      '—'
+                    )
+                    return (
+                      <Fragment key={key || `c-${ri}-${ci}`}>
+                        <th
+                          scope="row"
+                          className="standard-detail-attr-label standard-detail-attr-cell-border"
+                          style={WIDE_FONT}
+                          title={label}
+                        >
+                          {label}
+                        </th>
+                        <td
+                          colSpan={pair.length === 1 ? 3 : 1}
+                          className={cn(
+                            'standard-detail-attr-value standard-detail-attr-cell-border',
+                            isDefineFieldFlagTrue(f.define_field_show_title) &&
+                              'standard-detail-attr-value-title'
+                          )}
+                          style={WIDE_FONT}
+                          title={useBoolCheck ? formatBooleanYeobu(raw, '—') : value}
+                        >
+                          {useBoolCheck ? (
+                            <input
+                              type="checkbox"
+                              className="pointer-events-none h-3.5 w-3.5 accent-primary"
+                              title={formatBooleanYeobu(raw, '—')}
+                              aria-label={label}
+                              aria-readonly="true"
+                              checked={parseDefineBooleanValue(raw)}
+                              readOnly
+                              tabIndex={-1}
+                              onChange={() => {}}
+                            />
+                          ) : (
+                            value
+                          )}
+                        </td>
+                      </Fragment>
+                    )
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         ) : (
           <div className="standard-detail-attr-table">
             {detailFields.map((f, i) => {

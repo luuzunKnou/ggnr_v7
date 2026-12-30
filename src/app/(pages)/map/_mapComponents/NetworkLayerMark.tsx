@@ -4,8 +4,6 @@ import { useEffect, useState } from 'react'
 import { getLegendGraphicUrl } from '@/app/(pages)/map/_mapComponents/layerFactory/serviceLayerFactory'
 import { call } from '@/lib/api'
 import { getGeoServerBase } from '@/lib/geoserverUrl'
-import { isSwlMockActive } from '@/lib/swlMock'
-import { swlMockLegendColor } from '@/lib/swlMock/swlMockLegend'
 
 export type NetworkLayerGeomKind = 'line' | 'point' | 'area'
 
@@ -106,18 +104,13 @@ export function NetworkLayerMark({
 }) {
   const isLine = geomKind === 'line'
   const wms = String(styleName ?? '').trim()
-  const mockColor = isSwlMockActive() ? swlMockLegendColor(wms) : null
   const [failed, setFailed] = useState(false)
   const [lineColor, setLineColor] = useState(
-    () => mockColor ?? (wms ? strokeCache.get(wms.toLowerCase()) : undefined) ?? ''
+    () => (wms ? strokeCache.get(wms.toLowerCase()) : undefined) ?? ''
   )
-  const src = !mockColor && !isLine && wms ? getLegendGraphicUrl(wms, wms) : ''
+  const src = !isLine && wms ? getLegendGraphicUrl(wms, wms) : ''
 
   useEffect(() => {
-    if (mockColor) {
-      setLineColor(mockColor)
-      return
-    }
     if (!isLine || !wms) return
     let cancelled = false
     const cached = strokeCache.get(wms.toLowerCase())
@@ -131,7 +124,7 @@ export function NetworkLayerMark({
     return () => {
       cancelled = true
     }
-  }, [isLine, wms, mockColor])
+  }, [isLine, wms])
 
   useEffect(() => {
     setFailed(false)
@@ -141,15 +134,6 @@ export function NetworkLayerMark({
     return <HorizontalLineMark color={lineColor || DEFAULT_LINE_STROKE} />
   }
 
-  if (mockColor) {
-    return (
-      <span
-        className="inline-block h-3.5 w-3.5 shrink-0 rounded-sm border border-white/80"
-        style={{ backgroundColor: mockColor }}
-        aria-hidden
-      />
-    )
-  }
 
   if (!src || failed) return <FallbackMark />
 

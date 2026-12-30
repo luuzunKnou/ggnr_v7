@@ -2188,5 +2188,35 @@
     "define_code_field_key": "",
     "define_code_name": "ZD400",
     "define_code_kor_name": "1/5000 색인도"
+  },
+  {
+    "define_code_key": "88267",
+    "define_code_field_key": "",
+    "define_code_name": " AE200",
+    "define_code_kor_name": "도로반사경 "
+  },
+  {
+    "define_code_key": "88268",
+    "define_code_field_key": "",
+    "define_code_name": " AZ901",
+    "define_code_kor_name": "전력맨홀 "
+  },
+  {
+    "define_code_key": "88269",
+    "define_code_field_key": "",
+    "define_code_name": " AZ902",
+    "define_code_kor_name": "통신맨홀 "
+  },
+  {
+    "define_code_key": "88270",
+    "define_code_field_key": "",
+    "define_code_name": " AZ903",
+    "define_code_kor_name": "가스맨홀 "
+  },
+  {
+    "define_code_key": "88271",
+    "define_code_field_key": "",
+    "define_code_name": " AZ904",
+    "define_code_kor_name": "기타맨홀 "
   }
 ]

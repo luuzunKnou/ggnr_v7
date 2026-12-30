@@ -997,6 +997,18 @@
     "define_table_auth_type": "auto"
   },
   {
+    "define_table_name": "wtl_topo_request_geom",
+    "define_table_kor_name": "wtl_topo_request_geom",
+    "define_table_shp_type": "POLYGON",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "",
+    "define_table_idx": "0",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp"
+  },
+  {
     "define_table_name": "ufl_gman_ps",
     "define_table_kor_name": "천연가스맨홀",
     "define_table_shp_type": "POINT",
@@ -1283,7 +1295,7 @@
   },
   {
     "define_table_name": "wtl_cons_as",
-    "define_table_kor_name": "상수도 공사대장",
+    "define_table_kor_name": "상수 공사대장",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -1322,7 +1334,7 @@
   },
   {
     "define_table_name": "wtl_cons_as_solo",
-    "define_table_kor_name": "상수도 공사대장_개별",
+    "define_table_kor_name": "상수 공사대장 구역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -1822,6 +1834,18 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_auth_type": "auto"
+  },
+  {
+    "define_table_name": "user_su_05_addr_bonbun_bubun_cp949_csv_answers",
+    "define_table_kor_name": "05_addr_bonbun_bubun_cp949.csv.answers",
+    "define_table_shp_type": "POLYGON",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "나의지도",
+    "define_table_idx": "0",
+    "define_table_etc": "mymap",
+    "define_table_schema": "layer",
+    "define_table_source": "shp"
   },
   {
     "define_table_name": "rdl_perch_endpoint_ps",
@@ -6827,20 +6851,6 @@
     "define_table_auth_type": "auto"
   },
   {
-    "define_table_name": "wtl_pipe_lm_etc",
-    "define_table_kor_name": "상수관로(기타)",
-    "define_table_shp_type": "LINE",
-    "define_table_read_share": "P",
-    "define_table_write_share": "P",
-    "define_table_group": "상수",
-    "define_table_idx": "130",
-    "define_table_etc": "",
-    "define_table_schema": "layer",
-    "define_table_source": "shp",
-    "define_table_div_query": "saa_cde IS NULL OR saa_cde NOT IN ('SAA003', 'SAA004')",
-    "define_table_parents_layer": "wtl_pipe_lm"
-  },
-  {
     "define_table_name": "wtl_tank_ps",
     "define_table_kor_name": "저수조",
     "define_table_shp_type": "POLYGON",
@@ -6960,6 +6970,20 @@
     "define_table_parents_layer": "wtl_pipe_lm"
   },
   {
+    "define_table_name": "wtl_pipe_lm_etc",
+    "define_table_kor_name": "상수관로(기타)",
+    "define_table_shp_type": "LINE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "상수",
+    "define_table_idx": "130",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp",
+    "define_table_div_query": "saa_cde IS NULL OR saa_cde NOT IN ('SAA003', 'SAA004')",
+    "define_table_parents_layer": "wtl_pipe_lm"
+  },
+  {
     "define_table_name": "wtl_sply_ls",
     "define_table_kor_name": "급수관로",
     "define_table_shp_type": "LINE",
@@ -7062,6 +7086,18 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_auth_type": "auto"
+  },
+  {
+    "define_table_name": "wtl_head_ps",
+    "define_table_kor_name": "수원지",
+    "define_table_shp_type": "POLYGON",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "상수",
+    "define_table_idx": "5200",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp"
   },
   {
     "define_table_name": "wtl_meta_ps",
@@ -7168,21 +7204,6 @@
     "define_table_auth_type": "auto"
   },
   {
-    "define_table_name": "d_wtl_pipe_lm_etc",
-    "define_table_kor_name": "상수관로(기타)",
-    "define_table_shp_type": "LINE",
-    "define_table_read_share": "P",
-    "define_table_write_share": "P",
-    "define_table_group": "상수(대진)",
-    "define_table_idx": "130",
-    "define_table_etc": "",
-    "define_table_schema": "layer",
-    "define_table_source": "shp",
-    "define_table_div_query": "saa_cde IS NULL OR saa_cde NOT IN ('SAA003', 'SAA004')",
-    "define_table_parents_layer": "d_wtl_pipe_lm",
-    "define_table_auth_type": "auto"
-  },
-  {
     "define_table_name": "d_wtl_pipe_lm_saa004",
     "define_table_kor_name": "배수관",
     "define_table_shp_type": "LINE",
@@ -7209,6 +7230,21 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_div_query": "saa_cde = 'SAA003'",
+    "define_table_parents_layer": "d_wtl_pipe_lm",
+    "define_table_auth_type": "auto"
+  },
+  {
+    "define_table_name": "d_wtl_pipe_lm_etc",
+    "define_table_kor_name": "상수관로(기타)",
+    "define_table_shp_type": "LINE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "상수(대진)",
+    "define_table_idx": "130",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp",
+    "define_table_div_query": "saa_cde IS NULL OR saa_cde NOT IN ('SAA003', 'SAA004')",
     "define_table_parents_layer": "d_wtl_pipe_lm",
     "define_table_auth_type": "auto"
   },
@@ -12293,20 +12329,6 @@
     "define_table_auth_type": "auto"
   },
   {
-    "define_table_name": "swl_pipe_lm_etc",
-    "define_table_kor_name": "하수관거(기타)",
-    "define_table_shp_type": "LINE",
-    "define_table_read_share": "P",
-    "define_table_write_share": "P",
-    "define_table_group": "하수",
-    "define_table_idx": "50",
-    "define_table_etc": "",
-    "define_table_schema": "layer",
-    "define_table_source": "shp",
-    "define_table_div_query": "sba_cde = 'SBA000'",
-    "define_table_parents_layer": "swl_pipe_lm"
-  },
-  {
     "define_table_name": "swl_pipe_lm_sba003",
     "define_table_kor_name": "우수관",
     "define_table_shp_type": "LINE",
@@ -12374,6 +12396,20 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_div_query": "sba_cde IN ('SBA002', 'SBA907', 'SBA908')",
+    "define_table_parents_layer": "swl_pipe_lm"
+  },
+  {
+    "define_table_name": "swl_pipe_lm_etc",
+    "define_table_kor_name": "하수관거(기타)",
+    "define_table_shp_type": "LINE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수",
+    "define_table_idx": "50",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp",
+    "define_table_div_query": "sba_cde = 'SBA000'",
     "define_table_parents_layer": "swl_pipe_lm"
   },
   {
@@ -12487,20 +12523,6 @@
     "define_table_auth_type": "auto"
   },
   {
-    "define_table_name": "swl_manh_ps_etc",
-    "define_table_kor_name": "하수맨홀(기타)",
-    "define_table_shp_type": "POINT",
-    "define_table_read_share": "P",
-    "define_table_write_share": "P",
-    "define_table_group": "하수",
-    "define_table_idx": "470",
-    "define_table_etc": "",
-    "define_table_schema": "layer",
-    "define_table_source": "shp",
-    "define_table_div_query": "smu_cde IS NULL OR smu_cde NOT IN ('SMU001', 'SMU002', 'SMU005', 'SMU004', 'SMU003')",
-    "define_table_parents_layer": "swl_manh_ps"
-  },
-  {
     "define_table_name": "swl_manh_ps_smu001",
     "define_table_kor_name": "우수맨홀",
     "define_table_shp_type": "POINT",
@@ -12572,6 +12594,20 @@
     "define_table_parents_layer": "swl_manh_ps"
   },
   {
+    "define_table_name": "swl_manh_ps_etc",
+    "define_table_kor_name": "하수맨홀(기타)",
+    "define_table_shp_type": "POINT",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수",
+    "define_table_idx": "470",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp",
+    "define_table_div_query": "smu_cde IS NULL OR smu_cde NOT IN ('SMU001', 'SMU002', 'SMU005', 'SMU004', 'SMU003')",
+    "define_table_parents_layer": "swl_manh_ps"
+  },
+  {
     "define_table_name": "swl_spot_ps",
     "define_table_kor_name": "물받이",
     "define_table_shp_type": "POINT",
@@ -12583,20 +12619,6 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_auth_type": "auto"
-  },
-  {
-    "define_table_name": "swl_spot_ps_etc",
-    "define_table_kor_name": "물받이(기타)",
-    "define_table_shp_type": "POINT",
-    "define_table_read_share": "P",
-    "define_table_write_share": "P",
-    "define_table_group": "하수",
-    "define_table_idx": "530",
-    "define_table_etc": "",
-    "define_table_schema": "layer",
-    "define_table_source": "shp",
-    "define_table_div_query": "sbd_cde IS NULL OR sbd_cde NOT IN ('SBD001', 'SBD003', 'SBD900', 'SBD901', 'SBD002')",
-    "define_table_parents_layer": "swl_spot_ps"
   },
   {
     "define_table_name": "swl_spot_ps_sbd001",
@@ -12624,6 +12646,20 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_div_query": "sbd_cde = 'SBD002'",
+    "define_table_parents_layer": "swl_spot_ps"
+  },
+  {
+    "define_table_name": "swl_spot_ps_etc",
+    "define_table_kor_name": "물받이(기타)",
+    "define_table_shp_type": "POINT",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수",
+    "define_table_idx": "530",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp",
+    "define_table_div_query": "sbd_cde IS NULL OR sbd_cde NOT IN ('SBD001', 'SBD003', 'SBD900', 'SBD901', 'SBD002')",
     "define_table_parents_layer": "swl_spot_ps"
   },
   {
@@ -12718,6 +12754,19 @@
     "define_table_auth_type": "auto"
   },
   {
+    "define_table_name": "swl_drwl_ps",
+    "define_table_kor_name": "집수정",
+    "define_table_shp_type": "POINT",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수",
+    "define_table_idx": "5200",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp",
+    "define_table_auth_type": "auto"
+  },
+  {
     "define_table_name": "swl_pump_ps",
     "define_table_kor_name": "하수펌프장",
     "define_table_shp_type": "POINT",
@@ -12770,17 +12819,352 @@
     "define_table_auth_type": "auto"
   },
   {
-    "define_table_name": "swl_drwl_ps",
-    "define_table_kor_name": "집수정",
-    "define_table_shp_type": "POINT",
+    "define_table_name": "swl_eqp_gpf",
+    "define_table_kor_name": "발전및동력설비",
+    "define_table_shp_type": "NONE",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
-    "define_table_group": "하수",
-    "define_table_idx": "5200",
-    "define_table_etc": "",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6000",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
     "define_table_schema": "layer",
-    "define_table_source": "shp",
-    "define_table_auth_type": "auto"
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_pum",
+    "define_table_kor_name": "펌프",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6001",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_ins",
+    "define_table_kor_name": "계측기",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6002",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_equ",
+    "define_table_kor_name": "공기구비품",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6003",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_val",
+    "define_table_kor_name": "밸브",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6004",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_mix",
+    "define_table_kor_name": "교반장치",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6005",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_slg",
+    "define_table_kor_name": "수문",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6006",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_blo",
+    "define_table_kor_name": "송풍기",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6007",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_inf",
+    "define_table_kor_name": "계장설비",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6008",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_aid",
+    "define_table_kor_name": "산기장치",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6009",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_stt",
+    "define_table_kor_name": "저장장치",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6010",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_scc",
+    "define_table_kor_name": "협잡물제거장치",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6011",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_lif",
+    "define_table_kor_name": "인양기",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6012",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_cbc",
+    "define_table_kor_name": "적재함",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6013",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_trs",
+    "define_table_kor_name": "운송장치",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6014",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_ase",
+    "define_table_kor_name": "소포및살수장치",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6015",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_slc",
+    "define_table_kor_name": "하수찌꺼기제거장치",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6016",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_fae",
+    "define_table_kor_name": "여과흡착장치",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6017",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_def",
+    "define_table_kor_name": "탈취팬장치",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6018",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_wsd",
+    "define_table_kor_name": "급배수장치",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6019",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_dis",
+    "define_table_kor_name": "소독기",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6020",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_deh",
+    "define_table_kor_name": "탈수기",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6021",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_mes",
+    "define_table_kor_name": "분리막",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6022",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_deo",
+    "define_table_kor_name": "탈취장치",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6023",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_aif",
+    "define_table_kor_name": "공기여과장치",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6024",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_eqp_thi",
+    "define_table_kor_name": "농축기",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6025",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_ast_bld",
+    "define_table_kor_name": "건물",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6026",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_ast_str",
+    "define_table_kor_name": "구축물",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6027",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
+  },
+  {
+    "define_table_name": "swl_ast_lnd",
+    "define_table_kor_name": "토지",
+    "define_table_shp_type": "NONE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수 설비",
+    "define_table_idx": "6028",
+    "define_table_etc": "하수도 자산 등록양식(2025-11-19, 의성) — 위치 없음",
+    "define_table_schema": "layer",
+    "define_table_source": "excel"
   },
   {
     "define_table_name": "cons_data_as",

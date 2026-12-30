@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { call } from '@/lib/api'
 import {
   WtlFacilityShell,
+  EQUIPMENT_DETAIL_DEFAULT_WIDTH,
+  EQUIPMENT_DETAIL_MIN_WIDTH,
   type WtlFacilityShellCatalog,
 } from '../facility/WtlFacilityShell'
 import {
@@ -74,6 +76,9 @@ export function WtlEquipmentShell(props: Props) {
       emptyNoTab: '활성화된 설비 레이어가 없습니다.',
       emptyNoLayer: '선택한 설비에 등록된 레이어가 없습니다.',
       emptyNoQuery: '설비를 조회할 수 없습니다.',
+      // 상세 너비 450(최소 420) — 하수 설비관리와 같음
+      detailDefaultWidth: EQUIPMENT_DETAIL_DEFAULT_WIDTH,
+      detailMinWidth: EQUIPMENT_DETAIL_MIN_WIDTH,
     }),
     [enabledSet, tabs, tabsLoading]
   )

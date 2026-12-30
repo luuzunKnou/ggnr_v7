@@ -2,16 +2,33 @@
 
 /**
  * 하수행정 시안 — 시설관리(처리장)·설비관리(처리장 설비) 상세 탭.
- * 자료는 의성 하수도 자산관리 시스템 등록양식(assetMock). 저장 없음.
+ * 자료는 의성 하수도 자산관리 시스템 등록양식(DB: swl_eqp_*·swl_ast_*). 저장 없음.
  */
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useMapContext } from '../../_mapComponents/MapContext'
 import { FloatingChrome } from '../wtlAdmin/facility/WtlFacilityRelatedDetailFloating'
+import { MultiCheckSelect } from './MultiCheckSelect'
 import type { RelatedChildModalPlacement } from '../layerClickDetail/relatedChildModalPlacement'
 /** 설비 상세 플로팅 너비 — 관망조회 시설상세(LayerClickDetailFloating DETAIL_WIDTH)와 같음 */
-const EQUIP_DETAIL_WIDTH_PX = 640
+export const EQUIP_DETAIL_WIDTH_PX = 640
+/**
+ * 선택 행 왼쪽 강조선 — 첫 칸 안 왼쪽 끝에 겹치는 막대(4px). 첫 칸에 position:relative 필요(SELECTED_ROW_ACCENT).
+ * 행 테두리(border-l)는 칸 밖에 붙어 행이 밀리고, 칸 안쪽 그림자는 border-collapse 표에서 안 그려져서 막대로.
+ */
+export function SelectedRowAccent() {
+  return (
+    <span
+      aria-hidden
+      className="pointer-events-none absolute inset-y-0 left-0 w-1 bg-primary"
+    />
+  )
+}
+/** 강조선을 넣을 첫 칸 — 막대 기준점 */
+export const SELECTED_ROW_ACCENT = { position: 'relative' } as const
+/** 선택 행 — 공통 클래스(standard-list-row-selected)의 왼쪽 테두리를 끔. 배경·테두리 고리는 그대로 */
+export const SELECTED_ROW_NO_BORDER = { borderLeftWidth: 0 } as const
 import {
   SWL_EQUIP_SYS_ORDER,
   SWL_EQUIP_TYPES,
@@ -31,7 +48,7 @@ import {
   type SwlAsset,
   type SwlAssetDiag,
   type SwlAssetValue,
-} from '@/lib/swlMock/assetMock'
+} from '@/lib/swlAsset/swlAsset'
 
 const PLANT_TABS = [
   { id: 'swlA:site', label: '부지' },
@@ -77,12 +94,6 @@ function txt(v: SwlAssetValue | undefined | unknown): string {
 function won(v: SwlAssetValue | undefined): string {
   const n = swlAssetNum(v)
   return n == null ? '-' : `${n.toLocaleString('ko-KR')}원`
-}
-
-function hash(s: string): number {
-  let h = 2166136261
-  for (let i = 0; i < s.length; i += 1) h = Math.imul(h ^ s.charCodeAt(i), 16777619)
-  return h >>> 0
 }
 
 function Empty({ text }: { text: string }) {
@@ -165,16 +176,20 @@ function Table({
             className={cn(
               'border-b border-border',
               onRow && 'cursor-pointer hover:bg-primary/5',
+              // 왼쪽 강조선은 행 테두리 대신 첫 칸 안쪽 그림자로 — 칸 밖으로 밀리지 않고 안쪽 여백에 겹침
               selectedIndex === i && 'standard-list-row-selected'
             )}
+            style={selectedIndex === i ? SELECTED_ROW_NO_BORDER : undefined}
             onClick={onRow ? () => onRow(i) : undefined}
           >
             {r.map((c, j) => (
               <td
                 key={j}
                 className={cn('truncate px-2 py-1.5 text-foreground', aligns?.[j] && ALIGN_CLASS[aligns[j]!])}
+                style={selectedIndex === i && j === 0 ? SELECTED_ROW_ACCENT : undefined}
                 title={typeof c === 'string' ? c : undefined}
               >
+                {selectedIndex === i && j === 0 ? <SelectedRowAccent /> : null}
                 {c}
               </td>
             ))}
@@ -186,9 +201,28 @@ function Table({
 }
 
 /** 속성 표 — 관망조회 시설상세와 같은 table 형식, 한 줄에 두 항목 (홀수면 마지막은 한 줄 전체) */
-function Attr({ items }: { items: [string, ReactNode][] }) {
+/** 모달 속성 표 글자 — 12px (공통 상세 표 11px보다 크게). 클래스는 공통 유틸리티에 밀릴 수 있어 인라인 */
+const ATTR_FONT = { fontSize: 12 } as const
+/** 세 번째 값 true — 그 항목은 한 줄 전체 (용역명처럼 긴 값) */
+type AttrItem = [string, ReactNode] | [string, ReactNode, true]
+export function Attr({ items }: { items: AttrItem[] }) {
+  // 한 줄 전체 항목은 따로, 나머지는 순서대로 둘씩 (짝이 없으면 한 줄 전체)
   const pairs: [string, ReactNode][][] = []
-  for (let i = 0; i < items.length; i += 2) pairs.push(items.slice(i, i + 2))
+  let pending: [string, ReactNode] | null = null
+  for (const it of items) {
+    const kv: [string, ReactNode] = [it[0], it[1]]
+    if (it[2]) {
+      if (pending) pairs.push([pending])
+      pending = null
+      pairs.push([kv])
+    } else if (pending) {
+      pairs.push([pending, kv])
+      pending = null
+    } else {
+      pending = kv
+    }
+  }
+  if (pending) pairs.push([pending])
   return (
     <table className="standard-detail-attr-table">
       <tbody>
@@ -196,12 +230,18 @@ function Attr({ items }: { items: [string, ReactNode][] }) {
           <tr key={pair[0][0]}>
             {pair.map(([k, v]) => (
               <Fragment key={k}>
-                <th scope="row" className="standard-detail-attr-label standard-detail-attr-cell-border" title={k}>
+                <th
+                  scope="row"
+                  className="standard-detail-attr-label standard-detail-attr-cell-border"
+                  style={ATTR_FONT}
+                  title={k}
+                >
                   {k}
                 </th>
                 <td
                   colSpan={pair.length === 1 ? 3 : 1}
                   className="standard-detail-attr-value standard-detail-attr-cell-border"
+                  style={ATTR_FONT}
                 >
                   {v}
                 </td>
@@ -313,24 +353,17 @@ function LifeBadge({ a }: { a: SwlAsset }) {
 
 /* ───────── 처리장 탭 ───────── */
 
-const LAND_JIMOK = ['잡종지', '공장용지', '대']
-
-function SiteTab({ plant, record }: { plant: string; record: Record<string, unknown> }) {
+function SiteTab({ plant }: { plant: string }) {
   const lands = swlAssetsOfPlant(plant, ['토지'])
-  const area = Number(recordText(record, ['부지면적(㎡)', 'drn_ara', 'gai_ara']).replace(/,/g, '')) || null
-  // 목업은 '의성읍' 같은 이름, 실제 DB는 hjd_cde 코드(4773025000)라 코드면 자산 자료 처리장의 읍면으로
-  const emdRaw = recordText(record, ['행정읍/면/동'])
-  const emd = emdRaw && !/^\d+$/.test(emdRaw) ? emdRaw : (SWL_PLANTS.find((p) => p.name === plant)?.emd ?? '')
-  const h = hash(plant)
-  // 양식에 토지가 없거나 칸이 비면 목업 값으로 채운다
-  const mockMain = 100 + (h % 800)
-  const base: [string, string, string, string, string, string][] = (lands.length ? lands : [null]).map((a, i) => [
-    a ? txt(a.f['자산명']) : '처리시설 부지',
-    a?.f['소재지'] ? txt(a.f['소재지']) : `경상북도 의성군 ${emd}`,
-    a?.f['본번'] ? `${txt(a.f['본번'])}${a.f['부번'] ? `-${txt(a.f['부번'])}` : ''}` : `${mockMain + i}`,
-    a?.f['지목'] ? txt(a.f['지목']) : LAND_JIMOK[h % LAND_JIMOK.length],
-    a?.f['지적'] ? `${txt(a.f['지적'])}㎡` : area ? `${area.toLocaleString('ko-KR')}㎡` : '-',
-    a?.f['소유권자'] ? txt(a.f['소유권자']) : '의성군',
+  if (lands.length === 0) return <Empty text="토지 자산 자료가 없습니다." />
+  // 토지 자산(layer.swl_ast_lnd) 값 그대로 — 양식에서 비어 있는 칸은 '-'
+  const base: [string, string, string, string, string, string][] = lands.map((a) => [
+    txt(a.f['자산명']),
+    txt(a.f['소재지']),
+    a.f['본번'] ? `${txt(a.f['본번'])}${a.f['부번'] ? `-${txt(a.f['부번'])}` : ''}` : '-',
+    txt(a.f['지목']),
+    a.f['지적'] ? `${txt(a.f['지적'])}㎡` : '-',
+    txt(a.f['소유권자']),
   ])
   return (
     <div className="min-h-0 flex-1 overflow-auto">
@@ -339,11 +372,9 @@ function SiteTab({ plant, record }: { plant: string; record: Record<string, unkn
         widths={['w-[18%]', undefined, 'w-[11%]', 'w-[11%]', 'w-[14%]', 'w-[12%]']}
         rows={base}
       />
-      {lands.length > 0 ? (
-        <div className="px-2 py-1 text-[11px] text-muted-foreground">
-          토지 자산 {lands.length}건 · 취득일 {lands.map((a) => txt(a.f['설치일자'])).join(', ')}
-        </div>
-      ) : null}
+      <div className="px-2 py-1 text-[11px] text-muted-foreground">
+        토지 자산 {lands.length}건 · 취득일 {lands.map((a) => txt(a.f['설치일자'])).join(', ')}
+      </div>
     </div>
   )
 }
@@ -430,52 +461,12 @@ const EQUIP_GONGJONG_ORDER = ['기계', '전기', '계측', '통신', '운영']
 function gongjong(a: SwlAsset): string {
   return txt(a.f['공종']) === '-' ? '미분류' : String(a.f['공종'])
 }
-/** [임시] 설비 탭 칩 비교용 — system: 공종→처리계통, systemLoc: 처리계통→공정 위치(공정 탭과 같은 구조) */
-export type SwlEquipSubMode = 'system' | 'systemLoc'
-type EquipSubMode = SwlEquipSubMode
-/** [임시] 상세 패널 탭 줄 빈 칸에 놓는 2단 기준 토글 */
-export function SwlEquipModeToggle({
-  value,
-  onChange,
-}: {
-  value: SwlEquipSubMode
-  onChange: (v: SwlEquipSubMode) => void
-}) {
-  return (
-    <div className="inline-flex h-9 min-w-0 flex-1 items-center justify-end gap-1 border-b-2 border-transparent px-2 text-[10px]">
-      <span className="shrink-0 text-amber-800">[임시]</span>
-      {(
-        [
-          { id: 'system', label: '공종→처리계통' },
-          { id: 'systemLoc', label: '처리계통→공정 위치' },
-        ] as const
-      ).map((m) => (
-        <button
-          key={m.id}
-          type="button"
-          aria-pressed={value === m.id}
-          className={cn(
-            'shrink-0 rounded border px-1.5 leading-5',
-            value === m.id
-              ? 'border-amber-600 bg-amber-600 text-white'
-              : 'border-border bg-background text-foreground hover:bg-amber-100'
-          )}
-          onClick={() => onChange(m.id)}
-        >
-          {m.label}
-        </button>
-      ))}
-    </div>
-  )
-}
 function processSystem(a: SwlAsset): string {
   return txt(a.f['세부시스템'])
 }
-/** 모드별 1단·2단 칸 값 */
-const EQUIP_LEVELS: Record<EquipSubMode, [(a: SwlAsset) => string, (a: SwlAsset) => string]> = {
-  system: [gongjong, processSystem],
-  systemLoc: [processSystem, (a) => txt(a.f['설비위치'])],
-}
+/** 설비 탭 칩 — 1단 공종, 2단 처리계통(등록양식 '세부시스템') */
+const key1 = gongjong
+const key2 = processSystem
 /** 칩 순서 — 공종은 정한 순서, 처리계통·공정 위치는 건수 많은 순 */
 function orderChipKeys(count: Map<string, number>, fixed: string[] | null): string[] {
   if (fixed) {
@@ -494,7 +485,7 @@ function chipItems(list: SwlAsset[], key: (a: SwlAsset) => string, fixed: string
  * (지도 모달 Dialog가 화면 가운데에 뜨는 것과 맞춤) 최대 높이 500px (화면이 낮으면 위아래 여백만큼 줄임).
  */
 const EQUIP_DETAIL_MAX_HEIGHT_PX = 500
-function overPanelCenter(panel: { left: number; width: number }): RelatedChildModalPlacement {
+export function overPanelCenter(panel: { left: number; width: number }): RelatedChildModalPlacement {
   const pad = 8
   const w = Math.min(EQUIP_DETAIL_WIDTH_PX, window.innerWidth - 32)
   const vw = window.innerWidth
@@ -504,19 +495,11 @@ function overPanelCenter(panel: { left: number; width: number }): RelatedChildMo
   const top = Math.max(pad, (vh - h) / 2)
   return { top: Math.round(top), left: Math.round(left), maxHeightPx: h }
 }
-function EquipTab({ plant, mode }: { plant: string; mode: EquipSubMode }) {
+function EquipTab({ plant }: { plant: string }) {
   const list = swlEquipAssetsOfPlant(plant)
-  const [key1, key2] = EQUIP_LEVELS[mode]
-  /** 1단·2단에서 고른 값 */
+  /** 1단(공종) 칩 하나, 2단(처리계통) 여러 개 — 2단이 비면 전체 */
   const [first, setFirst] = useState<string | null>(null)
-  const [second, setSecond] = useState<string | null>(null)
-  /** 모드가 바뀌면 1단 기준이 달라져 둘 다 초기화 (렌더 중 이전 값 비교) */
-  const [prevMode, setPrevMode] = useState(mode)
-  if (prevMode !== mode) {
-    setPrevMode(mode)
-    setFirst(null)
-    setSecond(null)
-  }
+  const [seconds, setSeconds] = useState<Set<string>>(() => new Set())
   const [sort, setSort] = useState<SortState>(null)
   const [sel, setSel] = useState<SwlAsset | null>(null)
   /** 설비 상세 플로팅 — 관망도 연관 시설 상세와 같은 껍데기, 상세 패널 위에 겹쳐 화면 가운데에 띄움 */
@@ -534,21 +517,18 @@ function EquipTab({ plant, mode }: { plant: string; mode: EquipSubMode }) {
   }
   /** 1단 칩 — 이 처리장에 설비가 있는 값만, 건수 표시 */
   const firstChips = useMemo(
-    () => chipItems(list, key1, mode === 'system' ? EQUIP_GONGJONG_ORDER : null),
-    [list, key1, mode]
+    () => chipItems(list, key1, EQUIP_GONGJONG_ORDER),
+    [list]
   )
   /** 2단 칩 — 1단에서 고른 값 안에서 설비가 있는 값만 */
-  const secondChips = useMemo(() => {
-    if (!first) return []
-    return chipItems(
-      list.filter((a) => key1(a) === first),
-      key2,
-      null
-    )
-  }, [list, first, key1, key2])
+  /** 2단 항목 — 1단에서 고른 공종 안(전체면 모두)에 설비가 있는 처리계통, 건수 많은 순 */
+  const secondItems = useMemo(
+    () => chipItems(first ? list.filter((a) => key1(a) === first) : list, key2, null),
+    [list, first]
+  )
   if (list.length === 0) return <Empty text="등록된 설비가 없습니다." />
   const inFirst = first ? list.filter((a) => key1(a) === first) : list
-  const filtered = second ? inFirst.filter((a) => key2(a) === second) : inFirst
+  const filtered = seconds.size ? inFirst.filter((a) => seconds.has(key2(a))) : inFirst
   const rows = sort ? sortEquip(filtered, sort) : filtered
   const over = rows.filter(swlAssetOverLife).length
   return (
@@ -559,13 +539,22 @@ function EquipTab({ plant, mode }: { plant: string; mode: EquipSubMode }) {
         value={first}
         onChange={(v) => {
           setFirst(v)
-          setSecond(null)
+          setSeconds(new Set())
         }}
         right={`내용연수 경과 ${over}`}
       />
-      {first ? (
-        <Chips items={secondChips} allCount={inFirst.length} value={second} onChange={setSecond} />
-      ) : null}
+      <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1">
+        <MultiCheckSelect
+          label="처리계통"
+          items={secondItems}
+          value={seconds}
+          onChange={setSeconds}
+          className="w-[220px]"
+          disabled={!first}
+          disabledHint="공종을 먼저 선택하세요"
+        />
+        <span className="ml-auto text-[11px] text-muted-foreground tabular-nums">{rows.length}건</span>
+      </div>
       <div className="min-h-0 flex-1 overflow-auto">
         <Table
           head={['종류', '자산명', '공정 위치', '설치일자', '내용연수']}
@@ -737,12 +726,12 @@ function DiagHistTab({ plant }: { plant: string }) {
           <div className="standard-detail-scroll">
             <Attr
               items={[
-                ['용역명', <span key="n" className="break-keep whitespace-normal">{txt(d.name)}</span>],
-                ['수행기간', txt(d.period)],
+                ['용역명', <span key="n" className="break-keep whitespace-normal">{txt(d.name)}</span>, true],
+                ['수행기간', txt(d.period), true],
                 ['사업금액', txt(d.amount)],
-                ['수급사', <span key="c" className="break-keep whitespace-normal">{txt(d.contractor)}</span>],
                 ['함께 진단한 처리장', others.length ? others.join(', ') : '-'],
-                ['비고', <span key="m" className="break-keep whitespace-normal">{txt(d.note)}</span>],
+                ['수급사', <span key="c" className="break-keep whitespace-normal">{txt(d.contractor)}</span>, true],
+                ['비고', <span key="m" className="break-keep whitespace-normal">{txt(d.note)}</span>, true],
               ]}
             />
           </div>
@@ -771,12 +760,14 @@ function diagDate(d: SwlAssetDiag): string {
 }
 
 /** 합계 점수 배지 */
-function ScorePill({ sum, className }: { sum: number | null; className?: string }) {
+/** large: 설비 상세 모달 안 — 글자 최소 12px */
+function ScorePill({ sum, className, large = false }: { sum: number | null; className?: string; large?: boolean }) {
   const g = diagGrade(sum)
   return (
     <span
       className={cn(
-        'inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] leading-none tabular-nums',
+        'inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 leading-none tabular-nums',
+        large ? 'text-[12px]' : 'text-[11px]',
         g.bg,
         g.text,
         className
@@ -792,12 +783,12 @@ function ScorePill({ sum, className }: { sum: number | null; className?: string 
 }
 
 /** 외관·가동·주변 점수 막대 */
-function ScoreBar({ label, value, full }: { label: string; value: number | null; full: number }) {
+function ScoreBar({ label, value, full, large = false }: { label: string; value: number | null; full: number; large?: boolean }) {
   const pct = value == null ? 0 : Math.max(0, Math.min(100, (value / full) * 100))
   const g = diagGrade(value == null ? null : (value / full) * 100)
   return (
     <div className="min-w-0">
-      <div className="flex items-baseline justify-center gap-1 text-[11px]">
+      <div className={cn('flex items-baseline justify-center gap-1', large ? 'text-[12px]' : 'text-[11px]')}>
         <span className="text-muted-foreground">{label}</span>
         <span className="tabular-nums text-foreground">
           {value ?? '-'}
@@ -845,25 +836,25 @@ function DiagCard({
           <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
         )}
         <span className="text-[12px] font-semibold tabular-nums text-foreground">{diagDate(d)}</span>
-        <span className="truncate text-[11px] text-muted-foreground">{d.sheet} 진단표</span>
+        <span className={cn('truncate text-muted-foreground', inset ? 'text-[12px]' : 'text-[11px]')}>{d.sheet} 진단표</span>
         {latest ? (
-          <span className="shrink-0 rounded bg-primary/10 px-1 text-[10px] leading-4 text-primary">최근</span>
+          <span className={cn('shrink-0 rounded bg-primary/10 px-1 leading-4 text-primary', inset ? 'text-[12px]' : 'text-[10px]')}>최근</span>
         ) : null}
-        <ScorePill sum={s.합계} className="ml-auto" />
+        <ScorePill sum={s.합계} className="ml-auto" large={inset} />
       </button>
       {open ? (
         <div className="space-y-2 px-3 pb-2.5">
           {/* 좌우 여백을 같게 — 점수·측정표가 펼침 영역 가운데에 오도록 */}
           {s.합계 != null ? (
             <div className="grid grid-cols-3 gap-3">
-              <ScoreBar label="외관" value={s.외관} full={40} />
-              <ScoreBar label="가동" value={s.가동} full={40} />
-              <ScoreBar label="주변" value={s.주변} full={20} />
+              <ScoreBar label="외관" value={s.외관} full={40} large={inset} />
+              <ScoreBar label="가동" value={s.가동} full={40} large={inset} />
+              <ScoreBar label="주변" value={s.주변} full={20} large={inset} />
             </div>
           ) : null}
           {meas.length > 0 ? (
             <div className="overflow-hidden rounded border border-border">
-            <table className="w-full table-fixed border-collapse text-center text-[11px]">
+            <table className={cn('w-full table-fixed border-collapse text-center', inset ? 'text-[12px]' : 'text-[11px]')}>
               <thead className="bg-muted">
                 <tr className="text-muted-foreground">
                   <th className="px-2 py-1 font-medium">측정 항목</th>
@@ -889,7 +880,7 @@ function DiagCard({
             </table>
             </div>
           ) : (
-            <p className="text-[11px] text-muted-foreground">측정 항목이 없습니다.</p>
+            <p className={cn('text-muted-foreground', inset ? 'text-[12px]' : 'text-[11px]')}>측정 항목이 없습니다.</p>
           )}
         </div>
       ) : null}
@@ -914,16 +905,18 @@ function DiagList({ list, inset = false }: { list: SwlAssetDiag[]; inset?: boole
       return next
     })
   const allOpen = open.size === sorted.length
+  /** 설비 상세 모달 안(inset) — 글자 최소 12px */
+  const fsz = inset ? 'text-[12px]' : 'text-[11px]'
   return (
     <div>
       {/* 요약 — 최근 점수와 진단 회차별 점수 추이 (오래된 것 → 최근) */}
       <div className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-muted/40', inset ? 'px-3 py-2' : 'px-2 py-1.5')}>
-        <span className="text-[11px] text-muted-foreground">
+        <span className={cn('text-muted-foreground', fsz)}>
           진단 <b className="font-semibold text-foreground">{sorted.length}</b>회 · 최근 {diagDate(sorted[0])}
         </span>
-        <ScorePill sum={latest} />
+        <ScorePill sum={latest} large={inset} />
         {sorted.length > 1 ? (
-          <span className="flex min-w-0 flex-wrap items-center gap-1 text-[11px] tabular-nums">
+          <span className={cn('flex min-w-0 flex-wrap items-center gap-1 tabular-nums', fsz)}>
             {[...sorted].reverse().map((d, i, arr) => {
               const sum = swlDiagScore(d).합계
               return (
@@ -941,7 +934,7 @@ function DiagList({ list, inset = false }: { list: SwlAssetDiag[]; inset?: boole
         {sorted.length > 1 ? (
           <button
             type="button"
-            className="ml-auto shrink-0 cursor-pointer text-[11px] text-muted-foreground hover:text-foreground"
+            className={cn('ml-auto shrink-0 cursor-pointer text-muted-foreground hover:text-foreground', fsz)}
             onClick={() => setOpen(allOpen ? new Set([0]) : new Set(sorted.map((_, i) => i)))}
           >
             {allOpen ? '접기' : '모두 펼치기'}
@@ -969,21 +962,9 @@ type Props = {
   tableName: string
   record: Record<string, unknown>
   /** [임시] 설비 탭 2단 기준 */
-  equipMode?: SwlEquipSubMode
 }
 
-/** 목업 레코드는 한글 키, 실제 DB 레코드는 컬럼명(drn_nam 등, 대소문자 무관)이라 둘 다 찾는다 */
-function recordText(record: Record<string, unknown>, keys: string[]): string {
-  for (const k of keys) {
-    const lower = k.toLowerCase()
-    const hit = Object.keys(record).find((x) => x === k || x.toLowerCase() === lower)
-    const v = hit != null ? record[hit] : undefined
-    if (v != null && String(v).trim() !== '') return String(v).trim()
-  }
-  return ''
-}
-
-export function SwlAssetTabBody({ tab, tableName, record, equipMode = 'system' }: Props) {
+export function SwlAssetTabBody({ tab, tableName, record }: Props) {
   const ready = useSwlAssetsReady()
   if (!ready) return <Empty text="자산 자료를 불러오는 중입니다." />
   const t = String(tableName ?? '').trim().toLowerCase()
@@ -992,11 +973,11 @@ export function SwlAssetTabBody({ tab, tableName, record, equipMode = 'system' }
     if (!plant) return <Empty text="자산 자료가 연결되지 않은 처리장입니다." />
     return (
       <div className="flex h-full min-h-0 flex-col overflow-hidden">
-        {tab === 'swlA:site' && <SiteTab plant={plant} record={record} />}
+        {tab === 'swlA:site' && <SiteTab plant={plant} />}
         {tab === 'swlA:bld' && <BuildingTab plant={plant} type="건물" />}
         {tab === 'swlA:str' && <BuildingTab plant={plant} type="구축물" />}
         {tab === 'swlA:proc' && <ProcessTab plant={plant} />}
-        {tab === 'swlA:eq' && <EquipTab plant={plant} mode={equipMode} />}
+        {tab === 'swlA:eq' && <EquipTab plant={plant} />}
         {tab === 'swlA:dhist' && <DiagHistTab plant={plant} />}
       </div>
     )
