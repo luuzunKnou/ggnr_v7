@@ -326,6 +326,8 @@ export function WtlFacilityShell({
     useState<EquipmentFacilityInfoPreview | null>(null)
   const facilityInfoPreviewReqRef = useRef(0)
   const rowsLenRef = useRef(0)
+  /** 추가 페이지 중복 판단용 — setRows 업데이트 함수는 즉시 실행이 보장되지 않음 */
+  const rowsRef = useRef<WtlFacilityListRow[]>([])
   const totalRef = useRef(0)
   const loadingMoreRef = useRef(false)
   const loadSourceKeyRef = useRef('')
@@ -1188,6 +1190,7 @@ export function WtlFacilityShell({
       ? '구역해제'
       : '구역설정'
 
+  rowsRef.current = rows
   rowsLenRef.current = rows.length
   totalRef.current = total
 
@@ -1313,14 +1316,17 @@ export function WtlFacilityShell({
           setTotal((t) => Math.min(t, rowsLenRef.current))
           return
         }
-        let appendedCount = 0
-        setRows((prev) => {
-          const seen = new Set(prev.map((r) => r.id))
-          const appended = next.filter((r) => !seen.has(r.id))
-          appendedCount = appended.length
-          return appended.length ? [...prev, ...appended] : prev
-        })
-        if (appendedCount === 0) {
+        // 새 행 여부는 업데이트 함수 밖에서 판단 (함수 안 대입값은 다음 렌더까지 0일 수 있음)
+        const known = new Set(rowsRef.current.map((r) => r.id))
+        const hasNew = next.some((r) => !known.has(r.id))
+        if (hasNew) {
+          setRows((prev) => {
+            const seen = new Set(prev.map((r) => r.id))
+            const appended = next.filter((r) => !seen.has(r.id))
+            return appended.length ? [...prev, ...appended] : prev
+          })
+        }
+        if (!hasNew) {
           setTotal((t) => Math.min(t, rowsLenRef.current))
         } else if (typeof data?.total === 'number') {
           setTotal(Number(data.total) || 0)
