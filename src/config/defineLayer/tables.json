@@ -997,6 +997,18 @@
     "define_table_auth_type": "auto"
   },
   {
+    "define_table_name": "wtl_topo_request_geom",
+    "define_table_kor_name": "wtl_topo_request_geom",
+    "define_table_shp_type": "POLYGON",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "",
+    "define_table_idx": "0",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp"
+  },
+  {
     "define_table_name": "ufl_gman_ps",
     "define_table_kor_name": "천연가스맨홀",
     "define_table_shp_type": "POINT",
@@ -1283,7 +1295,7 @@
   },
   {
     "define_table_name": "wtl_cons_as",
-    "define_table_kor_name": "상수도 공사대장",
+    "define_table_kor_name": "상수 공사대장",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -1322,7 +1334,7 @@
   },
   {
     "define_table_name": "wtl_cons_as_solo",
-    "define_table_kor_name": "상수도 공사대장_개별",
+    "define_table_kor_name": "상수 공사대장 구역",
     "define_table_shp_type": "POLYGON",
     "define_table_read_share": "P",
     "define_table_write_share": "P",
@@ -1822,6 +1834,18 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_auth_type": "auto"
+  },
+  {
+    "define_table_name": "user_su_05_addr_bonbun_bubun_cp949_csv_answers",
+    "define_table_kor_name": "05_addr_bonbun_bubun_cp949.csv.answers",
+    "define_table_shp_type": "POLYGON",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "나의지도",
+    "define_table_idx": "0",
+    "define_table_etc": "mymap",
+    "define_table_schema": "layer",
+    "define_table_source": "shp"
   },
   {
     "define_table_name": "rdl_perch_endpoint_ps",
@@ -6827,20 +6851,6 @@
     "define_table_auth_type": "auto"
   },
   {
-    "define_table_name": "wtl_pipe_lm_etc",
-    "define_table_kor_name": "상수관로(기타)",
-    "define_table_shp_type": "LINE",
-    "define_table_read_share": "P",
-    "define_table_write_share": "P",
-    "define_table_group": "상수",
-    "define_table_idx": "130",
-    "define_table_etc": "",
-    "define_table_schema": "layer",
-    "define_table_source": "shp",
-    "define_table_div_query": "saa_cde IS NULL OR saa_cde NOT IN ('SAA003', 'SAA004')",
-    "define_table_parents_layer": "wtl_pipe_lm"
-  },
-  {
     "define_table_name": "wtl_tank_ps",
     "define_table_kor_name": "저수조",
     "define_table_shp_type": "POLYGON",
@@ -6960,6 +6970,20 @@
     "define_table_parents_layer": "wtl_pipe_lm"
   },
   {
+    "define_table_name": "wtl_pipe_lm_etc",
+    "define_table_kor_name": "상수관로(기타)",
+    "define_table_shp_type": "LINE",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "상수",
+    "define_table_idx": "130",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp",
+    "define_table_div_query": "saa_cde IS NULL OR saa_cde NOT IN ('SAA003', 'SAA004')",
+    "define_table_parents_layer": "wtl_pipe_lm"
+  },
+  {
     "define_table_name": "wtl_sply_ls",
     "define_table_kor_name": "급수관로",
     "define_table_shp_type": "LINE",
@@ -7062,6 +7086,18 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_auth_type": "auto"
+  },
+  {
+    "define_table_name": "wtl_head_ps",
+    "define_table_kor_name": "수원지",
+    "define_table_shp_type": "POLYGON",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "상수",
+    "define_table_idx": "5200",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp"
   },
   {
     "define_table_name": "wtl_meta_ps",
@@ -12718,6 +12754,19 @@
     "define_table_auth_type": "auto"
   },
   {
+    "define_table_name": "swl_drwl_ps",
+    "define_table_kor_name": "집수정",
+    "define_table_shp_type": "POINT",
+    "define_table_read_share": "P",
+    "define_table_write_share": "P",
+    "define_table_group": "하수",
+    "define_table_idx": "5200",
+    "define_table_etc": "",
+    "define_table_schema": "layer",
+    "define_table_source": "shp",
+    "define_table_auth_type": "auto"
+  },
+  {
     "define_table_name": "swl_pump_ps",
     "define_table_kor_name": "하수펌프장",
     "define_table_shp_type": "POINT",
@@ -12764,19 +12813,6 @@
     "define_table_write_share": "P",
     "define_table_group": "하수",
     "define_table_idx": "5900",
-    "define_table_etc": "",
-    "define_table_schema": "layer",
-    "define_table_source": "shp",
-    "define_table_auth_type": "auto"
-  },
-  {
-    "define_table_name": "swl_drwl_ps",
-    "define_table_kor_name": "집수정",
-    "define_table_shp_type": "POINT",
-    "define_table_read_share": "P",
-    "define_table_write_share": "P",
-    "define_table_group": "하수",
-    "define_table_idx": "5200",
     "define_table_etc": "",
     "define_table_schema": "layer",
     "define_table_source": "shp",
@@ -13939,17 +13975,5 @@
     "define_table_schema": "layer",
     "define_table_source": "shp",
     "define_table_shp_excel": "auto"
-  },
-  {
-    "define_table_name": "user_su_05_addr_bonbun_bubun_cp949_csv_answers",
-    "define_table_kor_name": "05_addr_bonbun_bubun_cp949.csv.answers",
-    "define_table_shp_type": "POLYGON",
-    "define_table_read_share": "P",
-    "define_table_write_share": "P",
-    "define_table_group": "나의지도",
-    "define_table_idx": "0",
-    "define_table_etc": "mymap",
-    "define_table_schema": "layer",
-    "define_table_source": "mymap"
   }
 ]

@@ -1,0 +1,362 @@
+[
+  {
+    "define_code_key": "95179",
+    "define_code_field_key": "",
+    "define_code_name": "5150089",
+    "define_code_kor_name": "5150089"
+  },
+  {
+    "define_code_key": "95180",
+    "define_code_field_key": "",
+    "define_code_name": "A000100",
+    "define_code_kor_name": "한국수자원공사"
+  },
+  {
+    "define_code_key": "95181",
+    "define_code_field_key": "",
+    "define_code_name": "A010100",
+    "define_code_kor_name": "한국가스공사"
+  },
+  {
+    "define_code_key": "95182",
+    "define_code_field_key": "",
+    "define_code_name": "A010200",
+    "define_code_kor_name": "강남도시가스"
+  },
+  {
+    "define_code_key": "95183",
+    "define_code_field_key": "",
+    "define_code_name": "A010300",
+    "define_code_kor_name": "강원도시가스"
+  },
+  {
+    "define_code_key": "95184",
+    "define_code_field_key": "",
+    "define_code_name": "A010400",
+    "define_code_kor_name": "경남도시가스"
+  },
+  {
+    "define_code_key": "95185",
+    "define_code_field_key": "",
+    "define_code_name": "A010500",
+    "define_code_kor_name": "경동도시가스"
+  },
+  {
+    "define_code_key": "95186",
+    "define_code_field_key": "",
+    "define_code_name": "A010600",
+    "define_code_kor_name": "경북도시가스"
+  },
+  {
+    "define_code_key": "95187",
+    "define_code_field_key": "",
+    "define_code_name": "A010700",
+    "define_code_kor_name": "군산도시가스"
+  },
+  {
+    "define_code_key": "95188",
+    "define_code_field_key": "",
+    "define_code_name": "A010800",
+    "define_code_kor_name": "대구도시가스"
+  },
+  {
+    "define_code_key": "95189",
+    "define_code_field_key": "",
+    "define_code_name": "A010900",
+    "define_code_kor_name": "대한도시가스"
+  },
+  {
+    "define_code_key": "95190",
+    "define_code_field_key": "",
+    "define_code_name": "A011000",
+    "define_code_kor_name": "대화도시가스"
+  },
+  {
+    "define_code_key": "95191",
+    "define_code_field_key": "",
+    "define_code_name": "A011100",
+    "define_code_kor_name": "목포도시가스"
+  },
+  {
+    "define_code_key": "95192",
+    "define_code_field_key": "",
+    "define_code_name": "A011200",
+    "define_code_kor_name": "부산도시가스"
+  },
+  {
+    "define_code_key": "95193",
+    "define_code_field_key": "",
+    "define_code_name": "A011300",
+    "define_code_kor_name": "삼천리도시가스"
+  },
+  {
+    "define_code_key": "95194",
+    "define_code_field_key": "",
+    "define_code_name": "A011400",
+    "define_code_kor_name": "서라벌도시가스"
+  },
+  {
+    "define_code_key": "95195",
+    "define_code_field_key": "",
+    "define_code_name": "A011500",
+    "define_code_kor_name": "서울도시가스"
+  },
+  {
+    "define_code_key": "95196",
+    "define_code_field_key": "",
+    "define_code_name": "A011600",
+    "define_code_kor_name": "서해도시가스"
+  },
+  {
+    "define_code_key": "95197",
+    "define_code_field_key": "",
+    "define_code_name": "A011700",
+    "define_code_kor_name": "에스코도시가스"
+  },
+  {
+    "define_code_key": "95198",
+    "define_code_field_key": "",
+    "define_code_name": "A011800",
+    "define_code_kor_name": "영남ES도시가스"
+  },
+  {
+    "define_code_key": "95199",
+    "define_code_field_key": "",
+    "define_code_name": "A011900",
+    "define_code_kor_name": "인천도시가스"
+  },
+  {
+    "define_code_key": "95200",
+    "define_code_field_key": "",
+    "define_code_name": "A012000",
+    "define_code_kor_name": "전남도시가스"
+  },
+  {
+    "define_code_key": "95201",
+    "define_code_field_key": "",
+    "define_code_name": "A012100",
+    "define_code_kor_name": "전북도시가스"
+  },
+  {
+    "define_code_key": "95202",
+    "define_code_field_key": "",
+    "define_code_name": "A012200",
+    "define_code_kor_name": "전북ES도시가스"
+  },
+  {
+    "define_code_key": "95203",
+    "define_code_field_key": "",
+    "define_code_name": "A012300",
+    "define_code_kor_name": "제주도시가스"
+  },
+  {
+    "define_code_key": "95204",
+    "define_code_field_key": "",
+    "define_code_name": "A012400",
+    "define_code_kor_name": "중부도시가스"
+  },
+  {
+    "define_code_key": "95205",
+    "define_code_field_key": "",
+    "define_code_name": "A012500",
+    "define_code_kor_name": "지에스이도시가스"
+  },
+  {
+    "define_code_key": "95206",
+    "define_code_field_key": "",
+    "define_code_name": "A012600",
+    "define_code_kor_name": "참빛속초도시가스"
+  },
+  {
+    "define_code_key": "95207",
+    "define_code_field_key": "",
+    "define_code_name": "A012700",
+    "define_code_kor_name": "참빛영동도시가스"
+  },
+  {
+    "define_code_key": "95208",
+    "define_code_field_key": "",
+    "define_code_name": "A012800",
+    "define_code_kor_name": "참빛원주도시가스"
+  },
+  {
+    "define_code_key": "95209",
+    "define_code_field_key": "",
+    "define_code_name": "A012900",
+    "define_code_kor_name": "참빛충북도시가스"
+  },
+  {
+    "define_code_key": "95210",
+    "define_code_field_key": "",
+    "define_code_name": "A013000",
+    "define_code_kor_name": "충남도시가스"
+  },
+  {
+    "define_code_key": "95211",
+    "define_code_field_key": "",
+    "define_code_name": "A013100",
+    "define_code_kor_name": "충청ES도시가스"
+  },
+  {
+    "define_code_key": "95212",
+    "define_code_field_key": "",
+    "define_code_name": "A013200",
+    "define_code_kor_name": "포항도시가스"
+  },
+  {
+    "define_code_key": "95213",
+    "define_code_field_key": "",
+    "define_code_name": "A013300",
+    "define_code_kor_name": "한진도시가스"
+  },
+  {
+    "define_code_key": "95214",
+    "define_code_field_key": "",
+    "define_code_name": "A013400",
+    "define_code_kor_name": "해양도시가스"
+  },
+  {
+    "define_code_key": "95215",
+    "define_code_field_key": "",
+    "define_code_name": "A020100",
+    "define_code_kor_name": "한국전력공사"
+  },
+  {
+    "define_code_key": "95216",
+    "define_code_field_key": "",
+    "define_code_name": "A030100",
+    "define_code_kor_name": "KT"
+  },
+  {
+    "define_code_key": "95217",
+    "define_code_field_key": "",
+    "define_code_name": "A030200",
+    "define_code_kor_name": "SK브로드밴드"
+  },
+  {
+    "define_code_key": "95218",
+    "define_code_field_key": "",
+    "define_code_name": "A030300",
+    "define_code_kor_name": "LG유플러스"
+  },
+  {
+    "define_code_key": "95219",
+    "define_code_field_key": "",
+    "define_code_name": "A030400",
+    "define_code_kor_name": "SK텔레콤"
+  },
+  {
+    "define_code_key": "95220",
+    "define_code_field_key": "",
+    "define_code_name": "A030500",
+    "define_code_kor_name": "SK네크웍스"
+  },
+  {
+    "define_code_key": "95221",
+    "define_code_field_key": "",
+    "define_code_name": "A030600",
+    "define_code_kor_name": "드림라인"
+  },
+  {
+    "define_code_key": "95222",
+    "define_code_field_key": "",
+    "define_code_name": "A030700",
+    "define_code_kor_name": "세종텔레콤"
+  },
+  {
+    "define_code_key": "95223",
+    "define_code_field_key": "",
+    "define_code_name": "A040100",
+    "define_code_kor_name": "대한송유관공사"
+  },
+  {
+    "define_code_key": "95224",
+    "define_code_field_key": "",
+    "define_code_name": "A050100",
+    "define_code_kor_name": "한국지역난방공사"
+  },
+  {
+    "define_code_key": "95225",
+    "define_code_field_key": "",
+    "define_code_name": "MNG000",
+    "define_code_kor_name": "미분류"
+  },
+  {
+    "define_code_key": "95226",
+    "define_code_field_key": "",
+    "define_code_name": "MNG001",
+    "define_code_kor_name": "안동시"
+  },
+  {
+    "define_code_key": "95227",
+    "define_code_field_key": "",
+    "define_code_name": "MNG100",
+    "define_code_kor_name": "경상북도 의성군"
+  },
+  {
+    "define_code_key": "95228",
+    "define_code_field_key": "",
+    "define_code_name": "MNG101",
+    "define_code_kor_name": "정보통신과"
+  },
+  {
+    "define_code_key": "95229",
+    "define_code_field_key": "",
+    "define_code_name": "MNG102",
+    "define_code_kor_name": "건설과"
+  },
+  {
+    "define_code_key": "95230",
+    "define_code_field_key": "",
+    "define_code_name": "MNG103",
+    "define_code_kor_name": "도시과"
+  },
+  {
+    "define_code_key": "95231",
+    "define_code_field_key": "",
+    "define_code_name": "MNG104",
+    "define_code_kor_name": "재난관리과"
+  },
+  {
+    "define_code_key": "95232",
+    "define_code_field_key": "",
+    "define_code_name": "MNG105",
+    "define_code_kor_name": "상하수도과"
+  },
+  {
+    "define_code_key": "95233",
+    "define_code_field_key": "",
+    "define_code_name": "MNG106",
+    "define_code_kor_name": "교통행정과"
+  },
+  {
+    "define_code_key": "95234",
+    "define_code_field_key": "",
+    "define_code_name": "MNG107",
+    "define_code_kor_name": "산림녹지과"
+  },
+  {
+    "define_code_key": "95235",
+    "define_code_field_key": "",
+    "define_code_name": "MNG200",
+    "define_code_kor_name": "수자원공사"
+  },
+  {
+    "define_code_key": "95236",
+    "define_code_field_key": "",
+    "define_code_name": "MNG300",
+    "define_code_kor_name": "경찰서"
+  },
+  {
+    "define_code_key": "95237",
+    "define_code_field_key": "",
+    "define_code_name": "MNG400",
+    "define_code_kor_name": "소방서"
+  },
+  {
+    "define_code_key": "95238",
+    "define_code_field_key": "",
+    "define_code_name": "MNG999",
+    "define_code_kor_name": "기타"
+  }
+]

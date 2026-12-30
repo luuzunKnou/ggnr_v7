@@ -27586,5 +27586,41 @@
     "define_code_field_key": "",
     "define_code_name": "4889046037",
     "define_code_kor_name": "용주면 가호리"
+  },
+  {
+    "define_code_key": "95019",
+    "define_code_field_key": "",
+    "define_code_name": "4776025000",
+    "define_code_kor_name": "영양읍"
+  },
+  {
+    "define_code_key": "95035",
+    "define_code_field_key": "",
+    "define_code_name": "4776031000",
+    "define_code_kor_name": "입암면"
+  },
+  {
+    "define_code_key": "95049",
+    "define_code_field_key": "",
+    "define_code_name": "4776032000",
+    "define_code_kor_name": "청기면"
+  },
+  {
+    "define_code_key": "95063",
+    "define_code_field_key": "",
+    "define_code_name": "4776033000",
+    "define_code_kor_name": "일월면"
+  },
+  {
+    "define_code_key": "95075",
+    "define_code_field_key": "",
+    "define_code_name": "4776034000",
+    "define_code_kor_name": "수비면"
+  },
+  {
+    "define_code_key": "95085",
+    "define_code_field_key": "",
+    "define_code_name": "4776035000",
+    "define_code_kor_name": "석보면"
   }
 ]
