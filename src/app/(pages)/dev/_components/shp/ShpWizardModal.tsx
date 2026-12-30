@@ -513,6 +513,8 @@ export function ShpWizardModal({
   const [targetDbSchema, setTargetDbSchema] = useState<'layer' | 'public_layer'>('layer');
   /** 사용자가 라디오를 직접 바꾼 뒤에는 define 자동선택을 덮어쓰지 않음 */
   const targetDbSchemaTouchedRef = useRef(false);
+  /** 마지막 스키마 검증에 쓴 저장 스키마 — 이후 스키마가 바뀌면 재검증 */
+  const lastValidatedSchemaRef = useRef<'layer' | 'public_layer' | null>(null);
   /** 1단계 그룹명·저장 스키마 (상세 옵션) */
   const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
   const [folderEpsg, setFolderEpsg] = useState<string | null>(null);
@@ -1256,6 +1258,7 @@ export function ShpWizardModal({
   }, []);
 
   const runSchemaValidation = useCallback(async (relPath: string) => {
+    lastValidatedSchemaRef.current = targetDbSchema;
     setSchemaChecking(true);
     const waiversByFile: Record<string, { keepDbTypes?: string[]; keepDbOnlyColumns?: boolean }> = {};
     setLayers((prev) => {
@@ -1385,6 +1388,20 @@ export function ShpWizardModal({
       setSchemaChecking(false);
     }
   }, [syncTargetSchemaFromDefine, targetDbSchema]);
+  /**
+   * 검증 후 저장 스키마가 바뀌면(define 자동 선택·라디오 변경) 재검증.
+   * 폴더 선택 직후 검증은 기본값 'layer'로 돌고 define 자동 선택(public_layer)은 그 뒤에 반영된다.
+   * 재검증하지 않으면 public_layer에 이미 있는 테이블이 '신규'로 판정되어
+   * 테이블 생성은 건너뛰고(기존) 정합성 반영도 건너뛰어(신규) 데이터가 적재되지 않는다.
+   */
+  useEffect(() => {
+    if (!readyPath || schemaChecking) return;
+    const last = lastValidatedSchemaRef.current;
+    if (last == null || last === targetDbSchema) return;
+    // 진행 중인 좌표계 탐지는 재검증 시작 시 취소되므로, 재검증 후 다시 돌도록 허용
+    crsDetectStartedRef.current = false;
+    void runSchemaValidation(readyPath);
+  }, [readyPath, schemaChecking, targetDbSchema, runSchemaValidation]);
 
   const openSchemaResolve = useCallback((row: LayerRow) => {
     if (row.schemaStatus !== 'mismatch' || !row.schemaCompare) {
@@ -1406,14 +1423,20 @@ export function ShpWizardModal({
       setSchemaResolveBusy(true);
       setSchemaResolveError(null);
       try {
+        // 사용자가 지정/확정한 EPSG를 넘겨 서버의 범위 겹침 자동 추정에 의존하지 않게 한다.
+        const resolveLayerRow = layers.find(
+          (l) => l.name.toLowerCase() === schemaResolvePayload.sourceFile.toLowerCase()
+        );
         const res = await call('', 'POST', {
           service: 'shpUploadService',
           action: 'resolveShpSchemaMismatch',
           params: {
             pathOrResult: schemaResolvePayload.pathOrResult,
+            sourceSrsOverride: resolveLayerRow?.epsg != null ? `EPSG:${resolveLayerRow.epsg}` : undefined,
             dbSchema: targetDbSchema,
             mode: input.mode,
             typeChoices: input.typeChoices,
+            keepBackup: input.keepBackup,
             createUser: operatorLabel || null,
           },
         });
@@ -1461,6 +1484,7 @@ export function ShpWizardModal({
     },
     [
       schemaResolvePayload,
+      layers,
       readyPath,
       targetDbSchema,
       operatorLabel,
@@ -1665,8 +1689,11 @@ export function ShpWizardModal({
   // Windows의 conda run 임시파일 충돌이 나서 둘 다 멈춘다. 스키마 검증이 끝난 뒤에만 시작한다.
   useEffect(() => {
     if (!readyPath || layers.length === 0 || schemaChecking || crsDetectStartedRef.current) return;
+    // 저장 스키마 변경으로 재검증이 예약된 상태면 재검증 후 시작 (시작 직후 취소되어 멈추는 것 방지)
+    if (lastValidatedSchemaRef.current != null && lastValidatedSchemaRef.current !== targetDbSchema) return;
     crsDetectStartedRef.current = true;
     let cancelled = false;
+    let finished = false;
 
     void (async () => {
       for (const layer of layers) {
@@ -1731,10 +1758,15 @@ export function ShpWizardModal({
           setLayersError((prev) => prev ?? `좌표계 자동 탐지 중 오류 (${layer.name}): ${e instanceof Error ? e.message : String(e)}`);
         }
       }
+      if (!cancelled) finished = true;
     })();
 
-    return () => { cancelled = true; };
-  }, [readyPath, layers.length, folderEpsg, schemaChecking, setLayerEpsg, markLayerCrsChecked]);
+    return () => {
+      cancelled = true;
+      // 끝나기 전에 취소(스키마 재검증 시작 등)되면 다음 조건 충족 시 다시 시작
+      if (!finished) crsDetectStartedRef.current = false;
+    };
+  }, [readyPath, layers.length, folderEpsg, schemaChecking, targetDbSchema, setLayerEpsg, markLayerCrsChecked]);
 
   // 행의 "확인" 버튼: 캐시된 후보(없으면 재조회) + 미리보기 도형을 불러와 모달로 확인
   const openCrsModalForFile = useCallback(async (pathOrResult: string, currentEpsg: number | null, fileSize?: number | null) => {

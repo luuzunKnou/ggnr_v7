@@ -2202,6 +2202,8 @@ export async function createTableFromShp(params: {
   spatialIndex?: boolean;
   /** overwrite(기본): 테이블 교체 · append: 기존 테이블에 행 추가 */
   writeMode?: 'overwrite' | 'append';
+  /** true면 ogr2ogr 전체를 한 트랜잭션으로 (-gt unlimited). 중간 실패 시 일부만 들어가는 것 방지 */
+  singleTransaction?: boolean;
 }): Promise<{ success: boolean; error?: string }> {
   const pathOrResult = params?.pathOrResult?.trim();
   if (!pathOrResult) return { success: false, error: 'pathOrResult가 필요합니다.' };
@@ -2284,6 +2286,7 @@ export async function createTableFromShp(params: {
         // 깨진 Real(24.15) 등 → 폭 제거 + 자릿수 없는 NUMERIC
         ...ogrBrokenNumericFieldArgs(columnTypesLco),
         writeMode === 'append' ? '-append' : '-overwrite',
+        ...(params.singleTransaction ? (['-gt', 'unlimited'] as const) : []),
       ];
       const execArgs = ogr2ogrRunPrefix.length > 0 ? [...ogr2ogrRunPrefix, ...ogr2ogrArgs] : ogr2ogrArgs;
       const child = spawnGdalProcess(ogr2ogrCmd, execArgs, gdalEnv);
@@ -4104,6 +4107,8 @@ async function resolveShpSchemaMismatchImpl(params: {
   typeChoices?: Array<{ name: string; prefer: 'db' | 'shp' }>;
   createUser?: string | null;
   sourceSrsOverride?: string;
+  /** mode=recreate: 기존 테이블 백업 유지 여부(기본 true). false면 교체 성공 후 백업 삭제 */
+  keepBackup?: boolean;
 }): Promise<{
   success: boolean;
   error?: string;
@@ -4208,6 +4213,20 @@ async function resolveShpSchemaMismatchImpl(params: {
     }
     log.push(`임시 테이블 ${tmpName} → ${tableName} 로 교체`);
 
+    // 백업 안 함: 새 테이블 교체까지 성공한 뒤에만 백업을 삭제한다(실패 시 원본 복구 가능).
+    let backupKept = true;
+    if (params.keepBackup === false) {
+      try {
+        await dropLayerTableIfExists(dbSchema, backupName);
+        backupKept = false;
+        log.push(`백업 테이블 ${dbSchema}.${backupName} 삭제 (백업 안 함 선택)`);
+      } catch (e: unknown) {
+        log.push(
+          `백업 테이블 ${backupName} 삭제 실패(수동 삭제 필요): ${e instanceof Error ? e.message : String(e)}`
+        );
+      }
+    }
+
     try {
       const absolutePath = path.join(getGgnrDataDir(), pathOrResult.replace(/\//g, path.sep));
       const geometryType = await getShpGeometryType(absolutePath).catch(() => null);
@@ -4232,7 +4251,7 @@ async function resolveShpSchemaMismatchImpl(params: {
           compare.error ??
           compare.message ??
           '테이블은 교체됐지만 구조 검증이 여전히 실패합니다.',
-        backupTableName: backupName,
+        backupTableName: backupKept ? backupName : undefined,
         waivers: {},
         log,
         compare,
@@ -4240,7 +4259,7 @@ async function resolveShpSchemaMismatchImpl(params: {
     }
     return {
       success: true,
-      backupTableName: backupName,
+      backupTableName: backupKept ? backupName : undefined,
       waivers: {},
       log,
       compare,
@@ -6320,6 +6339,17 @@ export async function applySyncEntries(params: {
   const intentOnly = !!params.intentOnly;
 
   const syncTemps = new Map<string, SyncHydrateTemp>();
+  /** extra 원본 매핑 유무 — 테이블별 1회만 조회 (행마다 DB를 여러 번 왕복하던 부분) */
+  const extraMapUsedCache = new Map<string, Promise<boolean>>();
+  const hasExtraSourceMap = (tbl: string): Promise<boolean> => {
+    const key = tbl.toLowerCase();
+    let p = extraMapUsedCache.get(key);
+    if (!p) {
+      p = readShpExtraSourceMap(tbl).then((items) => items.length > 0);
+      extraMapUsedCache.set(key, p);
+    }
+    return p;
+  };
   try {
     const { db } = await import('@/database/db');
     const { sql } = await import('drizzle-orm');
@@ -6391,7 +6421,7 @@ export async function applySyncEntries(params: {
       if (syncTemps.has(tbl.toLowerCase())) continue;
       const nd = log.sl_new_data;
       const needsGeom = !!(nd && isSyncGeomMeta(nd.geom));
-      const needsExtra = (await readShpExtraSourceMap(tbl)).length > 0 && !!nd;
+      const needsExtra = (await hasExtraSourceMap(tbl)) && !!nd;
       if (!needsGeom && !needsExtra) continue;
       const shpPath = await resolveShpPathForSync({
         dhKey: params.dhKey,
@@ -6495,7 +6525,7 @@ export async function applySyncEntries(params: {
         const colNames = cols.map((c) => `"${c}"`).join(', ');
         const vals = cols.map((c) => sqlVal(c, pickSyncDataVal(insertData, c))).join(', ');
         await db.execute(sql.raw(`INSERT INTO ${fq} (${colNames}) VALUES (${vals})`));
-        if (syncTemp && (await readShpExtraSourceMap(tbl)).length > 0 && colMap.get('extra')) {
+        if (syncTemp && (await hasExtraSourceMap(tbl)) && colMap.get('extra')) {
           const whereSql = `"${keyCol}"::text = '${String(kv).replace(/'/g, "''")}'`;
           await setRowExtraFromSyncTempByKey({
             tableName: tbl,
@@ -6522,7 +6552,7 @@ export async function applySyncEntries(params: {
             `UPDATE ${fq} SET ${setClauses} WHERE ${whereSql}`
           ));
         }
-        if (syncTemp && (await readShpExtraSourceMap(tbl)).length > 0 && colMap.get('extra')) {
+        if (syncTemp && (await hasExtraSourceMap(tbl)) && colMap.get('extra')) {
           await setRowExtraFromSyncTempByKey({
             tableName: tbl,
             fq,
@@ -6965,6 +6995,167 @@ async function mirrorShpDhKeyToDataLog(params: MirrorShpDataLogParams, meta: Shp
   }
 }
 
+/** 빈 테이블 빠른 적재 최소 건수 — 소량은 기존 건별 반영이 더 단순·충분히 빠름 */
+const FAST_APPEND_MIN_ROWS = 200;
+
+/**
+ * 빈 테이블 + 미반영 의도가 전부 append 인 경우의 빠른 반영.
+ * 건별 INSERT 대신 ogr2ogr -append 로 SHP를 한 번에 적재하고, 의도 행은 반영 완료로만 표시한다
+ * (sync_log 최종 상태는 건별 반영과 동일 → 이력 조회·롤백 동일).
+ *
+ * 조건이 안 맞거나 적재 결과 검증(행 수·키·속성 누락)에 실패하면 적재분을 지워 원래(빈 테이블)로
+ * 되돌리고 applied=false 를 반환한다 → 호출측이 기존 건별 반영으로 진행.
+ */
+async function tryFastAppendIntoEmptyTable(params: {
+  tableName: string;
+  dhKey: number;
+  shpPath?: string;
+  sourceSrsOverride?: string;
+}): Promise<
+  | { applied: true; appendedCount: number }
+  /** fatal: 적재분을 되돌리지 못함 → 건별 반영으로 넘어가면 중복 적재되므로 실패 처리해야 함 */
+  | { applied: false; reason: string; fatal?: boolean }
+> {
+  const { db } = await import('@/database/db');
+  const { sql } = await import('drizzle-orm');
+  const esc = (v: string) => v.replace(/'/g, "''");
+  const qi = (v: string) => `"${v.replace(/"/g, '""')}"`;
+  const { tableName, dhKey } = params;
+  const scope = (alias: string) =>
+    `LOWER(${alias}sl_table_name) = LOWER('${esc(tableName)}')
+     AND ${alias}sl_applied_at IS NULL
+     AND (${alias}sl_dh_key IS NULL OR ${alias}sl_dh_key = ${dhKey})`;
+
+  // 1. 의도 구성: 전부 append, 키 필드 1개, 키 값 정상·중복 없음
+  const statRes = await db.execute(sql.raw(
+    `SELECT
+       count(*) FILTER (WHERE sl_operation = 'append')::int AS a,
+       count(*) FILTER (WHERE sl_operation IS DISTINCT FROM 'append')::int AS other,
+       count(DISTINCT lower(sl_key_field))::int AS kf_cnt,
+       min(sl_key_field) AS kf,
+       count(*) FILTER (
+         WHERE sl_key_value IS NULL OR btrim(sl_key_value) = '' OR sl_key_value ~ '#s[0-9]+$'
+       )::int AS bad_key,
+       count(DISTINCT btrim(sl_key_value))::int AS distinct_keys
+     FROM sync_log
+     WHERE ${scope('')}`
+  ));
+  const st = statRes.rows?.[0] as
+    | { a: number; other: number; kf_cnt: number; kf: string | null; bad_key: number; distinct_keys: number }
+    | undefined;
+  const appendCnt = Number(st?.a ?? 0);
+  if (appendCnt < FAST_APPEND_MIN_ROWS) return { applied: false, reason: `append ${appendCnt}건(최소 ${FAST_APPEND_MIN_ROWS})` };
+  if (Number(st?.other ?? 0) > 0) return { applied: false, reason: 'append 외 의도 포함' };
+  if (Number(st?.kf_cnt ?? 0) !== 1 || !st?.kf) return { applied: false, reason: '키 필드 불명확' };
+  if (Number(st.bad_key ?? 0) > 0) return { applied: false, reason: '빈 키·공간중복 키 포함' };
+  if (Number(st.distinct_keys ?? 0) !== appendCnt) return { applied: false, reason: '키 중복' };
+  const keyField = String(st.kf).trim();
+  if (keyField.toLowerCase() === 'ogc_fid') return { applied: false, reason: 'ogc_fid 키' };
+
+  // 2. 대상 테이블: 정규 이름, extra 원본 매핑 없음, 키 컬럼 존재, 비어 있음
+  const resolved = await resolveSyncTableForWrite(tableName);
+  if ('error' in resolved) return { applied: false, reason: resolved.error };
+  const { fq, schema, table, colMap } = resolved;
+  if (safeTableName(table) !== table) return { applied: false, reason: '비정규 테이블명' };
+  if ((await readShpExtraSourceMap(table)).length > 0) return { applied: false, reason: 'extra 원본 매핑 사용' };
+  const keyCol = colMap.get(keyField.toLowerCase());
+  if (!keyCol) return { applied: false, reason: '키 컬럼 없음' };
+  const nonEmpty = await db.execute(sql.raw(`SELECT 1 AS x FROM ${fq} LIMIT 1`));
+  if ((nonEmpty.rows?.length ?? 0) > 0) return { applied: false, reason: '테이블이 비어 있지 않음' };
+
+  const shpPath = await resolveShpPathForSync({ dhKey, tableName: table, shpPathHint: params.shpPath });
+  if (!shpPath) return { applied: false, reason: 'SHP 경로 없음' };
+
+  // 3. 검증 대상 속성 컬럼 (비교 JSON 키 → 테이블 컬럼)
+  const geomCol = colMap.get('geom') ?? 'geom';
+  const keysRes = await db.execute(sql.raw(
+    `SELECT DISTINCT k FROM (
+       SELECT jsonb_object_keys(sl_new_data) AS k
+       FROM sync_log
+       WHERE ${scope('')} AND jsonb_typeof(sl_new_data) = 'object'
+     ) t`
+  ));
+  const attrPairs: Array<{ jsonKey: string; col: string }> = [];
+  for (const r of keysRes.rows as Array<{ k: string }>) {
+    const k = String(r.k ?? '');
+    if (!k || k.startsWith('__')) continue;
+    const col = colMap.get(k.toLowerCase());
+    if (!col) continue;
+    const lc = col.toLowerCase();
+    if (lc === geomCol.toLowerCase() || lc === 'ogc_fid' || lc === 'extra' || lc === keyCol.toLowerCase()) continue;
+    attrPairs.push({ jsonKey: k, col });
+  }
+
+  const revert = async (reason: string): Promise<{ applied: false; reason: string; fatal?: boolean }> => {
+    // 원래 빈 테이블이었고 반영 잠금 중 → 적재분 전체 삭제로 원상 복구
+    try {
+      await db.execute(sql.raw(`DELETE FROM ${fq}`));
+    } catch (e: unknown) {
+      const msg = `빠른 적재 되돌리기 실패 (${schema}.${table}): ${e instanceof Error ? e.message : String(e)} / 원인: ${reason}`;
+      console.error(`[fastAppend] ${msg}`);
+      return { applied: false, reason: msg, fatal: true };
+    }
+    console.warn(`[fastAppend] ${schema}.${table} 되돌림 → 건별 반영: ${reason}`);
+    return { applied: false, reason };
+  };
+
+  // 4. ogr2ogr -append (단일 트랜잭션). define 갱신 방지를 위해 테이블명 지정(override) 사용
+  let created: { success: boolean; error?: string };
+  try {
+    created = await createTableFromShp({
+      pathOrResult: shpPath,
+      sourceSrsOverride: params.sourceSrsOverride,
+      dbSchema: schema,
+      tableNameOverride: table,
+      writeMode: 'append',
+      singleTransaction: true,
+    });
+  } catch (e: unknown) {
+    return revert(`ogr2ogr 오류: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  if (!created.success) return revert(created.error ?? 'ogr2ogr 실패');
+
+  // 5. 검증: 전체 행 수 = append 수, 키 전부 일치, 비교 JSON에 값이 있던 속성이 비지 않음
+  try {
+    const totalRes = await db.execute(sql.raw(`SELECT count(*)::int AS n FROM ${fq}`));
+    const total = Number((totalRes.rows?.[0] as { n?: number } | undefined)?.n ?? 0);
+    if (total !== appendCnt) return revert(`행 수 불일치 (적재 ${total} / 의도 ${appendCnt})`);
+    const missingExpr = attrPairs.length
+      ? attrPairs
+          .map(
+            (p) =>
+              `(CASE WHEN NULLIF(btrim(sl.sl_new_data->>'${esc(p.jsonKey)}'), '') IS NOT NULL AND e.${qi(p.col)} IS NULL THEN 1 ELSE 0 END)`
+          )
+          .join(' + ')
+      : '0';
+    const chkRes = await db.execute(sql.raw(
+      `SELECT count(*)::int AS matched, COALESCE(sum(${missingExpr}), 0)::int AS missing
+       FROM sync_log sl
+       JOIN ${fq} e ON btrim(e.${qi(keyCol)}::text) = btrim(sl.sl_key_value)
+       WHERE ${scope('sl.')} AND sl.sl_operation = 'append'`
+    ));
+    const chk = chkRes.rows?.[0] as { matched?: number; missing?: number } | undefined;
+    if (Number(chk?.matched ?? 0) !== appendCnt) return revert(`키 불일치 (일치 ${chk?.matched ?? 0} / ${appendCnt})`);
+    if (Number(chk?.missing ?? 0) > 0) return revert(`속성 누락 ${chk?.missing}건`);
+  } catch (e: unknown) {
+    return revert(`검증 오류: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
+  // 6. 의도 확정 — 건별 반영 완료와 같은 상태 (operation=append, applied_at, dh_key)
+  let appendedCount: number;
+  try {
+    const done = await db.execute(sql.raw(
+      `UPDATE sync_log SET sl_applied_at = NOW(), sl_dh_key = ${dhKey}
+       WHERE ${scope('')} AND sl_operation = 'append'`
+    ));
+    appendedCount = (done as { rowCount?: number }).rowCount ?? appendCnt;
+  } catch (e: unknown) {
+    return revert(`의도 확정 오류: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  console.info(`[fastAppend] ${schema}.${table} ${appendedCount}건 일괄 적재`);
+  return { applied: true, appendedCount };
+}
+
 async function commitSyncIntentsImpl(params: {
   tableName: string;
   dhKey: number;
@@ -7003,6 +7194,36 @@ async function commitSyncIntentsImpl(params: {
        RETURNING sl_key`
     ));
     const keptCount = (keptRes.rows as Array<{ sl_key: number }>).length;
+
+    // 빈 테이블 + 전부 append → ogr2ogr 일괄 적재 (조건·검증 불충족 시 아래 건별 반영으로 진행)
+    if (keptCount === 0) {
+      let fast: Awaited<ReturnType<typeof tryFastAppendIntoEmptyTable>>;
+      try {
+        fast = await tryFastAppendIntoEmptyTable({
+          tableName,
+          dhKey,
+          shpPath: params.shpPath,
+          sourceSrsOverride: params.sourceSrsOverride,
+        });
+      } catch (e: unknown) {
+        // 적재 전 단계(조건 확인) 예외만 여기로 온다 — 적재 이후 예외는 함수 내부에서 되돌림 처리
+        fast = { applied: false, reason: e instanceof Error ? e.message : String(e) };
+        console.warn(`[fastAppend] ${tableName} 건너뜀: ${fast.reason}`);
+      }
+      if (!fast.applied && fast.fatal) {
+        return { success: false, appendedCount: 0, updatedCount: 0, removedCount: 0, keptCount, error: fast.reason };
+      }
+      if (fast.applied) {
+        await finishShpDhKeyHistory({
+          dhKey,
+          tableName,
+          logUser: params.logUser,
+          group: params.group,
+          tableKorName: params.tableKorName,
+        });
+        return { success: true, appendedCount: fast.appendedCount, updatedCount: 0, removedCount: 0, keptCount };
+      }
+    }
 
     const applyIntentRes = await db.execute(sql.raw(
       `SELECT sl_key FROM sync_log
