@@ -1,0 +1,19 @@
+<layer>
+  <name>wtl_topo_request_geom</name>
+  <id>LayerInfoImpl--7131047c:1a2bf9505b0:-7904</id>
+  <type>VECTOR</type>
+  <defaultStyle>
+    <id>StyleInfoImpl--7131047c:1a2bf9505b0:-7903</id>
+  </defaultStyle>
+  <resource class="featureType">
+    <id>FeatureTypeInfoImpl--7131047c:1a2bf9505b0:-7905</id>
+  </resource>
+  <queryable>true</queryable>
+  <opaque>false</opaque>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-12-30 01:13:57.81 UTC</dateCreated>
+  <dateModified>2026-12-30 01:13:58.133 UTC</dateModified>
+</layer>
