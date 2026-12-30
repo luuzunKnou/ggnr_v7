@@ -15,6 +15,7 @@ export const WTL_NET_LAYER_KEYS = [
   'wtl_sply_ls',
   'wtl_valv_ps',
   'wtl_manh_ps',
+  'wtl_head_ps',
   'wtl_gain_ps',
   'wtl_puri_as',
   'wtl_serv_ps',
@@ -168,6 +169,18 @@ export const WTL_NET_LAYER_DEFS: readonly WtlNetLayerDef[] = [
     materialCol: null,
     lengthCol: null,
     yearCol: 'ist_ymd',
+  },
+  {
+    key: 'wtl_head_ps',
+    table: 'wtl_head_ps',
+    defineTable: 'wtl_head_ps',
+    /** tables.json define_table_shp_type=POLYGON. hea_nam 값이 비어 있어 관리번호로 대체 */
+    geomKind: 'area',
+    nameExpr: `COALESCE(NULLIF(trim(hea_nam),''), NULLIF(trim(ftr_idn::text),''), ogc_fid::text)`,
+    diameterCol: null,
+    materialCol: null,
+    lengthCol: null,
+    yearCol: 'fns_ymd',
   },
   {
     key: 'wtl_gain_ps',

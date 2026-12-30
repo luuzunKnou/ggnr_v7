@@ -121,6 +121,8 @@ const PIPE_DISPLAY_ORDER = [
  * 관로는 PIPE_ALWAYS_RULES로 전 탭 공통(버튼 숨김·자동 ON). 직접 매칭은 Shell 자동 ON.
  */
 export const FACILITY_RELATED_RULES: Record<string, readonly WtlFacilityRelatedRule[]> = {
+  /** 수원지 — 관련 없음 */
+  wtl_head_ps: [],
   /** 취수장 — 관련 설비·시설 없음 */
   wtl_gain_ps: [],
   /** 정수장 — 관련 설비만(염소투입·수질계측·펌프). 관련 시설(유량계·수압계) 제외 */

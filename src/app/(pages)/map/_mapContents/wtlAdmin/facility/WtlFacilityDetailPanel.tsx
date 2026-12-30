@@ -138,6 +138,8 @@ const SWL_EQP_LAYOUT: readonly (readonly string[])[] = [
  * 기본정보에서 숨길 칸 — 테이블별 (필드명 소문자).
  * 가압장: PRS_VOL·prs_saf 둘 다 '가압능력'이라 prs_saf 를 숨김 (정의 정리 전 임시)
  */
+/** 설비관리 기본정보 — 속성명 칸 최대 폭(px) */
+const EQUIPMENT_LABEL_COL_MAX_PX = 110
 const DETAIL_HIDDEN: Record<string, readonly string[]> = {
   wtl_pres_ps: ['prs_saf'],
   // 흡수정·펌프현황 — 정의에서 geom 이 상세 표시로 되어 있어 좌표 문자열이 칸에 나옴
@@ -307,6 +309,25 @@ const DETAIL_LAYOUTS: Record<string, readonly (readonly string[])[]> = {
     ['ctr_nam', 'ctr_idn'], // 컨트롤러 모델명 | 컨트롤러 시리얼 번호
   ],
   // ── 상수 시설관리 — 식별 → 이름 → 관리·위치 → 일자 → 제원(종류·방법 → 용량·수치) → 도면 → 기타 ──
+  wtl_head_ps: [
+    ['ftr_idn', 'ftr_cde'], // 관리번호 | 지형지물부호
+    ['hea_nam'], // 수원지명
+    ['mng_cde', 'hjd_cde'], // 관리기관코드 | 행정읍/면/동
+    ['bjd_cde', 'fns_ymd'], // 법정동 | 준공일자
+    ['rhd_adr'], // 도로명주소
+    ['wsr_cde', 'riv_nam'], // 수원구분 | 하천명
+    ['rsv_vol', 'tot_stw'], // 유효저수량 | 총저수량
+    ['rsv_ara', 'ful_ara'], // 유역면적 | 만수면적
+    ['thr_wal', 'hth_wal'], // 갈수위 | 최대갈수위
+    ['dra_wal', 'hdr_wal'], // 홍수위 | 최대홍수위
+    ['avg_wal', 'kee_wal'], // 평수위 | 사수위
+    ['gua_ara', 'gua_pop'], // 상수원보호구역면적 | 상수원보호구역인구
+    ['cnt_num', 'sht_num'], // 공사번호 | 도엽번호
+    ['sys_chk', 'org_idn'], // 대장초기화여부 | 기관코드
+    ['ogc_fid', 'gbn_cde'], // 번호 | 구분코드
+    ['ins_usr', 'ins_ymd'], // 입력자 | 입력일자
+    ['mod_usr', 'mod_ymd'], // 수정자 | 수정일자
+  ],
   wtl_gain_ps: [
     ['FTR_IDN', 'FTR_CDE'], // 관리번호 | 지형지물부호
     ['GAI_NAM'], // 취수장명
@@ -398,8 +419,11 @@ const DETAIL_LAYOUTS: Record<string, readonly (readonly string[])[]> = {
  */
 const EQUIP_FACILITY_DETAIL_TOP = 60
 const EQUIP_FACILITY_DETAIL_GAP = 20
-/** 칸 형식이 TEXT 인데 값은 수치인 칸 — 수치처럼 오른쪽 정렬 (우수토실·환기구의 방향각, 환기구구경) */
-const NUMERIC_TEXT_FIELDS = new Set(['ang_dir', 'vnt_dip'])
+/**
+ * 칸 형식이 TEXT 인데 값은 수치인 칸 — 수치처럼 오른쪽 정렬
+ * (우수토실·환기구의 방향각, 환기구구경, 변류시설의 제수변총회전수·제수변회전전수·설정압력)
+ */
+const NUMERIC_TEXT_FIELDS = new Set(['ang_dir', 'vnt_dip', 'tro_cnt', 'cro_cnt', 'val_saf'])
 
 import { WtlFacilityTableLoadingRow } from './WtlFacilityTableLoadingRow'
 import { resolveSwlOwnerFacility, type SwlOwnerFacility } from './swlOwnerFacility'
@@ -1376,8 +1400,9 @@ export function WtlFacilityDetailPanel({
     : 380
   /**
    * 4열 배치의 속성명 칸 폭(px) — 이 표에서 가장 긴 속성명이 한 줄에 들어가도록 실제 글자 폭(캔버스 측정)으로 계산.
-   * 최소 96, 최대 160. 안쪽 여백(16)·경계선·여유 합쳐 +22
+   * 최소 96, 최대 160(설비관리는 110). 안쪽 여백(16)·경계선·여유 합쳐 +22
    */
+  const labelColMaxPx = serviceName === '설비관리' ? EQUIPMENT_LABEL_COL_MAX_PX : 160
   const labelColPx = useMemo(() => {
     if (!detailLayout || typeof document === 'undefined') return 96
     const ctx = document.createElement('canvas').getContext('2d')
@@ -1388,8 +1413,8 @@ export function WtlFacilityDetailPanel({
       const label = getDefineFieldDisplayLabel(String(f.define_field_name ?? '').trim(), f.define_field_kor_name)
       max = Math.max(max, ctx.measureText(label).width)
     }
-    return Math.min(160, Math.max(96, Math.ceil(max) + 22))
-  }, [detailLayout, layoutFields])
+    return Math.min(labelColMaxPx, Math.max(96, Math.ceil(max) + 22))
+  }, [detailLayout, layoutFields, labelColMaxPx])
 
   const tabs = useMemo(() => {
     const out: { id: ActiveTab; label: string; icon: ElementType }[] = []
@@ -2025,7 +2050,9 @@ export function WtlFacilityDetailPanel({
               <div
                 className={cn(
                   'standard-detail-attr-table',
-                  !detailLayout && isSwlTable && 'grid-cols-[160px_minmax(0,1fr)]!'
+                  !detailLayout && isSwlTable && serviceName !== '설비관리' && 'grid-cols-[160px_minmax(0,1fr)]!',
+                  // 설비관리 — 속성명 칸 최대 110px (EQUIPMENT_LABEL_COL_MAX_PX)
+                  !detailLayout && serviceName === '설비관리' && 'grid-cols-[110px_minmax(0,1fr)]!'
                 )}
                 // 4열 배치는 인라인으로 — 유틸리티 클래스가 기본 2열(7.5rem|1fr)에 밀려 col-span-3 이 3번째 열을 새로 만들던 문제
                 style={

@@ -362,6 +362,7 @@ const LAYER_KOR: Record<string, string> = {
   wtl_meta_ps: '급수전계량기',
   wtl_leak_ps: '누수지점 및 복구내역',
   wtl_pres_ps: '가압장',
+  wtl_head_ps: '수원지',
   wtl_gain_ps: '취수장',
   wtl_serv_ps: '배수지',
   wtl_rsrv_ps: '저수조',
