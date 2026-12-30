@@ -519,7 +519,7 @@ export async function runIntegration(p: Params) {
         const folder = String(p.folder ?? '').trim();
         await updateIntegrationJobProgress(
           ijlKey,
-          `진행중 | GNMS | GIS 파라미터 준비 folder=${folder || '-'}`
+          `GIS | 파라미터 준비 folder=${folder || '-'}`
         );
         const { getGnmsBaseDataExportParams } = await import('@/service/gnmsBaseDataService');
         const exportParams = await getGnmsBaseDataExportParams({ folder });
@@ -549,12 +549,12 @@ export async function runIntegration(p: Params) {
       const dateFilter = dateRaw || null;
       await updateIntegrationJobProgress(
         ijlKey,
-        `진행중 | GNMS | 로그 수집(브라우저 업로드 대기)${dateFilter ? ` date=${dateFilter}` : ' (전체)'}`
+        `로그 | 수집(브라우저 업로드 대기)${dateFilter ? ` date=${dateFilter}` : ' (전체)'}`
       );
       const prepared = await prepareLocalServiceLogsForBrowser({ dateFilter });
       await updateIntegrationJobProgress(
         ijlKey,
-        `준비 | GNMS | session=${prepared.sessionId} files=${prepared.files.length} — 브라우저 업로드 필요`
+        `로그 | session=${prepared.sessionId} files=${prepared.files.length} — 브라우저 업로드 필요`
       );
       await pool.query(
         `update integration_job_log

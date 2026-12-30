@@ -79,6 +79,10 @@ function logItem(folder: FolderKey, content: string): void {
   logLine(`${FOLDER_LABEL[folder]} : ${content}`);
 }
 
+function jobMessage(folder: FolderKey, content: string): string {
+  return `${FOLDER_LABEL[folder]} | ${content}`;
+}
+
 function canServerFetchGnmsBaseData(): boolean {
   const env = (process.env.GGNR_ENV ?? '').trim().toLowerCase();
   return env === 'dev' || env === 'demo';
@@ -452,7 +456,7 @@ async function fetchAndImportFolder(options: {
   const zipPath = path.join(workDir, `${body.bjd_cde || folder}_${folder}.zip`);
   const extractDir = path.join(workDir, 'extract');
 
-  await updateJobLog(ijlKey, `진행중 | GNMS | ${FOLDER_LABEL[folder]} | 수신`);
+  await updateJobLog(ijlKey, jobMessage(folder, '수신'));
   await downloadZipToFile({ body, destPath: zipPath });
   logItem(folder, '수신 완료');
 
@@ -472,7 +476,7 @@ async function fetchAndImportFolder(options: {
       if (!shpAbs) {
         throw new Error(`SHP 파일명이 예상과 다릅니다: ${table}`);
       }
-      await updateJobLog(ijlKey, `진행중 | GNMS | ${FOLDER_LABEL[folder]} | 적재 ${PUBLIC_SCHEMA}.${table}`);
+      await updateJobLog(ijlKey, jobMessage(folder, `적재 ${PUBLIC_SCHEMA}.${table}`));
       await importShpTable({ shpAbs, tableName: table });
       createdNow.push(table);
       imported.push(table);
@@ -499,9 +503,6 @@ async function publishImportedTables(folder: FolderKey, tables: string[]): Promi
 
 async function skipFolder(folder: FolderKey, reason: string, tables: string[]): Promise<void> {
   logItem(folder, reason);
-  const jobReason = reason.includes('테이블 있음') ? '테이블 있음' : reason;
-  const ijlKey = await insertJobLog(`건너뜀 | GNMS | ${FOLDER_LABEL[folder]} | ${jobReason}`);
-  await finishJobLog(ijlKey, 'SUCCESS', `건너뜀 | GNMS | ${FOLDER_LABEL[folder]} | ${jobReason}`);
   if (reason.includes('테이블 있음')) {
     await republishIfLayerMissing(folder, tables);
   }
@@ -509,8 +510,8 @@ async function skipFolder(folder: FolderKey, reason: string, tables: string[]): 
 
 async function failFolder(folder: FolderKey, reason: string, ijlKey?: number): Promise<void> {
   logItem(folder, `실패 ${reason}`);
-  const key = ijlKey ?? (await insertJobLog(`실패 | GNMS | ${FOLDER_LABEL[folder]} | ${reason}`));
-  await finishJobLog(key, 'FAILED', `실패 | GNMS | ${FOLDER_LABEL[folder]} | ${reason}`);
+  const key = ijlKey ?? (await insertJobLog(jobMessage(folder, reason)));
+  await finishJobLog(key, 'FAILED', jobMessage(folder, reason));
 }
 
 async function checkFolderOnly(folder: FolderKey, tables: string[]): Promise<void> {
@@ -520,13 +521,11 @@ async function checkFolderOnly(folder: FolderKey, tables: string[]): Promise<voi
   }
   if (missing.length === 0) {
     logItem(folder, '테이블 있음, 건너뜀');
-    const ijlKey = await insertJobLog(`건너뜀 | GNMS | ${FOLDER_LABEL[folder]} | 테이블 있음`);
-    await finishJobLog(ijlKey, 'SUCCESS', `건너뜀 | GNMS | ${FOLDER_LABEL[folder]} | 테이블 있음`);
     return;
   }
   logItem(folder, PROD_MISSING_GUIDE);
-  const ijlKey = await insertJobLog(`안내 | GNMS | ${FOLDER_LABEL[folder]} | ${PROD_MISSING_GUIDE}`);
-  await finishJobLog(ijlKey, 'SUCCESS', `안내 | GNMS | ${FOLDER_LABEL[folder]} | ${PROD_MISSING_GUIDE}`);
+  const ijlKey = await insertJobLog(jobMessage(folder, PROD_MISSING_GUIDE));
+  await finishJobLog(ijlKey, 'SUCCESS', jobMessage(folder, PROD_MISSING_GUIDE));
 }
 
 async function resolveColAdmSe(): Promise<{ admSectC: string; bjdCde: string }> {
@@ -557,7 +556,7 @@ async function runSgg(): Promise<boolean> {
   const sggCode = getBootRuntimeSggCode();
   const bjdCde = sggCode ? padBjdCde(sggCode, 10) : '';
   logItem(folder, `테이블 없음, 수신 시작 keyword=${keyword} bjd_cde=${bjdCde || '-'}`);
-  const ijlKey = await insertJobLog(`진행중 | GNMS | 시군구 | 수신`);
+  const ijlKey = await insertJobLog(jobMessage(folder, '수신'));
   try {
     const imported = await fetchAndImportFolder({
       folder,
@@ -568,7 +567,7 @@ async function runSgg(): Promise<boolean> {
     const done = imported[0] ? `${PUBLIC_SCHEMA}.${imported[0]}` : `${PUBLIC_SCHEMA}.sgg`;
     logItem(folder, `적재 완료 ${done}`);
     await publishImportedTables(folder, imported);
-    await finishJobLog(ijlKey, 'SUCCESS', `완료 | GNMS | 시군구 | 적재 ${done}`);
+    await finishJobLog(ijlKey, 'SUCCESS', jobMessage(folder, `적재 ${done}`));
     return true;
   } catch (e) {
     await failFolder(folder, compactError(e), ijlKey);
@@ -588,7 +587,7 @@ async function runEmdOrRi(folder: 'emd' | 'ri'): Promise<boolean> {
   }
   const colAdmSe = admSectC || bjdCde;
   logItem(folder, `테이블 없음, 수신 시작 col_adm_se=${colAdmSe}`);
-  const ijlKey = await insertJobLog(`진행중 | GNMS | ${FOLDER_LABEL[folder]} | 수신`);
+  const ijlKey = await insertJobLog(jobMessage(folder, '수신'));
   try {
     const imported = await fetchAndImportFolder({
       folder,
@@ -604,7 +603,7 @@ async function runEmdOrRi(folder: 'emd' | 'ri'): Promise<boolean> {
     const done = imported[0] ? `${PUBLIC_SCHEMA}.${imported[0]}` : `${PUBLIC_SCHEMA}.${folder}`;
     logItem(folder, `적재 완료 ${done}`);
     await publishImportedTables(folder, imported);
-    await finishJobLog(ijlKey, 'SUCCESS', `완료 | GNMS | ${FOLDER_LABEL[folder]} | 적재 ${done}`);
+    await finishJobLog(ijlKey, 'SUCCESS', jobMessage(folder, `적재 ${done}`));
     return true;
   } catch (e) {
     await failFolder(folder, compactError(e), ijlKey);
@@ -640,7 +639,7 @@ async function runElevation(): Promise<boolean> {
     return false;
   }
   logItem(folder, `테이블 없음, 수신 시작 bjd_cde=${body.bjd_cde || '-'}`);
-  const ijlKey = await insertJobLog(`진행중 | GNMS | 등고선 | 수신`);
+  const ijlKey = await insertJobLog(jobMessage(folder, '수신'));
   try {
     const imported = await fetchAndImportFolder({
       folder,
@@ -651,7 +650,7 @@ async function runElevation(): Promise<boolean> {
     const done = imported[0] ? `${PUBLIC_SCHEMA}.${imported[0]}` : `${PUBLIC_SCHEMA}.elevation`;
     logItem(folder, `적재 완료 ${done}`);
     await publishImportedTables(folder, imported);
-    await finishJobLog(ijlKey, 'SUCCESS', `완료 | GNMS | 등고선 | 적재 ${done}`);
+    await finishJobLog(ijlKey, 'SUCCESS', jobMessage(folder, `적재 ${done}`));
     return true;
   } catch (e) {
     await failFolder(folder, compactError(e), ijlKey);
@@ -695,7 +694,7 @@ async function runBml(): Promise<boolean> {
     return false;
   }
   logItem(folder, `없는 테이블 ${missing.join(', ')}, 수신 시작 bjd_cde=${body.bjd_cde || '-'}`);
-  const ijlKey = await insertJobLog(`진행중 | GNMS | 도엽 | 수신`);
+  const ijlKey = await insertJobLog(jobMessage(folder, '수신'));
   try {
     const imported = await fetchAndImportFolder({
       folder,
@@ -706,7 +705,7 @@ async function runBml(): Promise<boolean> {
     const done = imported.join(', ');
     logItem(folder, `적재 완료 ${done}`);
     await publishImportedTables(folder, imported);
-    await finishJobLog(ijlKey, 'SUCCESS', `완료 | GNMS | 도엽 | 적재 ${done}`);
+    await finishJobLog(ijlKey, 'SUCCESS', jobMessage(folder, `적재 ${done}`));
     return imported.length === missing.length;
   } catch (e) {
     await failFolder(folder, compactError(e), ijlKey);
@@ -731,7 +730,7 @@ async function runKais(): Promise<boolean> {
   }
   const { bjdCde } = await resolveColAdmSe();
   logItem(folder, `없는 테이블 ${missing.join(', ')}, 수신 시작`);
-  const ijlKey = await insertJobLog(`진행중 | GNMS | KAIS | 수신`);
+  const ijlKey = await insertJobLog(jobMessage(folder, '수신'));
   try {
     const imported = await fetchAndImportFolder({
       folder,
@@ -742,7 +741,7 @@ async function runKais(): Promise<boolean> {
     const done = imported.join(', ');
     logItem(folder, `적재 완료 ${done}`);
     await publishImportedTables(folder, imported);
-    await finishJobLog(ijlKey, 'SUCCESS', `완료 | GNMS | KAIS | 적재 ${done}`);
+    await finishJobLog(ijlKey, 'SUCCESS', jobMessage(folder, `적재 ${done}`));
     return imported.length === missing.length;
   } catch (e) {
     await failFolder(folder, compactError(e), ijlKey);
